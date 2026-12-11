@@ -301,11 +301,13 @@ export class RpcChain {
   async finalizedInfo() { const e = await this.conn.getEpochInfo('finalized'); return { slot: e.absoluteSlot, height: e.blockHeight }; }
   blockHeight(commitment = 'finalized') { return this.conn.getBlockHeight(commitment); }
   // signatures touching the hot wallet newer than `until`, oldest first
-  async signaturesSince(until, commitment = 'confirmed') {
+  // the hot wallet's history since `until` (or another address's: a retired hot wallet), oldest first
+  async signaturesSince(until, commitment = 'confirmed', address = null) {
     const all = [];
     let before;
+    const who = address ? new PublicKey(address) : this.house.publicKey;
     for (let page = 0; page < 20; page++) {
-      const r = await this.conn.getSignaturesForAddress(this.house.publicKey, { until: until || undefined, before, limit: 1000 }, commitment);
+      const r = await this.conn.getSignaturesForAddress(who, { until: until || undefined, before, limit: 1000 }, commitment);
       all.push(...r);
       if (r.length < 1000) break;
       before = r[r.length - 1].signature;

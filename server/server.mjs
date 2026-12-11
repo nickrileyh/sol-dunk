@@ -111,6 +111,15 @@ export async function createServer(CFG, log) {
   const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs });
   const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs });
   const backups = createBackupWatch(CFG, log);
+  // every hot wallet address this database has run with: after a key change, the old one belongs in
+  // RETIRED_HOUSE_ADDRESSES, so SOL players still send there is found (lib/payments.mjs, watchRetired)
+  if (!CFG.mock) {
+    const seen = await tx((t) => t.setting('houseAddresses', []));
+    const known = Array.isArray(seen) ? seen : [];
+    if (!known.includes(chain.address)) await tx((t) => t.putSetting('houseAddresses', [...known, chain.address]));
+    const missing = known.filter((a) => a !== chain.address && !CFG.retiredHouse.includes(a));
+    if (missing.length) log.alert('house-changed', `The hot wallet is now ${chain.address}, but this database also ran with ${missing.join(', ')}. Add ${missing.length > 1 ? 'them' : 'it'} to RETIRED_HOUSE_ADDRESSES and restart, so SOL players still send there is found and set aside for you, and move what's left in ${missing.length > 1 ? 'those wallets' : 'that wallet'} to the cold wallet.`, { level: 'warn', everyMs: 24 * 60 * 60 * 1000 });
+  }
 
   // ---------------------------------------------------------------- the bankroll
   // free = reserves (hot + cold) - everything owed. One bet's biggest possible win may use at most RISK_FRACTION of
@@ -413,7 +422,12 @@ export async function createServer(CFG, log) {
     if (!tr.found) { res.status(202); return { status: 'pending', message: 'Deposit seen. It will be credited as soon as the network finalizes it.' }; }
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
-    if (!r) throw bad('No transfer from your wallet to the house wallet in that transaction');
+    if (!r) {
+      // sent to the house's old address, from before a key change: set aside for the team, never credited by itself
+      const old = (await payments.setAsideRetired(signature, tr, u.address))[0];
+      if (old && !old.duplicate) { res.status(202); return { status: 'held', message: 'That went to an old address of the house wallet. It is set aside for the team to credit to you or send back, so there is no need to send it again. Deposit only from this page: it always uses the current address.' }; }
+      throw bad('No transfer from your wallet to the house wallet in that transaction');
+    }
     // the deposit is credited by now: a busy database here mustn't answer "busy, nothing was changed". The answer then
     // leaves the balance out, and the page reads it again in a moment
     const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false }))).catch((e) => { if (!busyError(e)) throw e; log.warn('deposit: balance re-read busy; answered without it', { signature }); return {}; });

@@ -95,6 +95,8 @@ export function loadConfig(env = process.env) {
     houseSecret: env.HOUSE_SECRET || '',
     houseKeyFile: env.HOUSE_KEY_FILE || '',
     coldAddress: env.COLD_ADDRESS || '',
+    retiredLookbackDays: num('RETIRED_LOOKBACK_DAYS', 30),  // how far back the first look at a retired hot wallet goes
+    retiredHouse: list('RETIRED_HOUSE_ADDRESSES'), // hot wallets the server used before a key change: SOL still sent there is set aside for review
     reserveAddresses: list('RESERVE_ADDRESSES'),   // other house addresses counted in the bankroll (defaults to the cold one)
     hotMin: num('HOT_MIN_LAMPORTS', sol(2)),         // alert below this
     hotTarget: num('HOT_TARGET_LAMPORTS', sol(5)),   // a sweep leaves this much
@@ -229,6 +231,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
+  for (const a of CFG.retiredHouse) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`RETIRED_HOUSE_ADDRESSES: ${a.slice(0, 48)} is not a Solana address`);
+  if (CFG.coldAddress && CFG.retiredHouse.includes(CFG.coldAddress)) errors.push('RETIRED_HOUSE_ADDRESSES must not list COLD_ADDRESS');
   if (CFG.balanceMax && !(CFG.balanceMax >= CFG.minDeposit)) errors.push('BALANCE_MAX_LAMPORTS must be at least MIN_DEPOSIT_LAMPORTS (or 0 for no limit)');
   if (CFG.fundsMax && !(CFG.fundsMax >= CFG.minDeposit)) errors.push('PLAYER_FUNDS_MAX_LAMPORTS must be at least MIN_DEPOSIT_LAMPORTS (or 0 for no limit)');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');

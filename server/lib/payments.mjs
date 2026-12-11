@@ -25,7 +25,8 @@ const LOW = 'Waiting for the hot wallet to be topped up';
 export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null }) {
   const house = chain.address;
   // transfers from these are the house's own money, not deposits (cold-to-hot top-ups)
-  const notDeposits = new Set([house, CFG.coldAddress, ...CFG.reserveAddresses].filter(Boolean));
+  const retired = new Set((CFG.retiredHouse || []).filter((a) => a !== house));
+  const notDeposits = new Set([house, CFG.coldAddress, ...CFG.reserveAddresses, ...retired].filter(Boolean));
   const inFlight = new Set();
   const misses = new Map(); // signature -> { n, at }: looks that found an expired transfer gone
   const landed = (s) => !!s && !s.err && (s.status === 'finalized' || (s.status === 'confirmed' && CFG.withdrawCommitment !== 'finalized'));
@@ -214,6 +215,59 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     }
   }
 
+  // ---- SOL sent to a hot wallet the server no longer uses (RETIRED_HOUSE_ADDRESSES): after a key change, a player who
+  // sends to the old address (from the wallet's recent recipients, or a page opened before the change) would otherwise
+  // never be found. It is never credited by itself: if the old key got out, whoever has it could send their own SOL
+  // there, take it back with the key and withdraw the credit here. Each is set aside for the operator to credit or
+  // send back from the current wallet, with an alert.
+  async function setAsideRetired(signature, tr, onlyFrom) {
+    const out = [];
+    const bySender = new Map();
+    for (const x of tr.transfers || []) {
+      if (!retired.has(x.to) || notDeposits.has(x.from) || (onlyFrom && x.from !== onlyFrom)) continue;
+      const k = x.from + ' ' + x.to;
+      bySender.set(k, (bySender.get(k) || 0) + x.lamports);
+    }
+    for (const [k, lamports] of bySender) {
+      const [from, to] = k.split(' ');
+      out.push(await db.tx(async (t) => {
+        if (await t.q(`select 1 from deposits where signature = $1 and address = $2`, [signature, from]).then((r) => r.rowCount)) return { from, lamports, duplicate: true };
+        if (!(await t.insertUnmatched({ signature, from, lamports, slot: tr.slot }))) return { from, lamports, retired: true };
+        const frozen = screen.has(from);
+        await t.q(`update unmatched_deposits set status = $3, note = $4 where signature = $1 and from_address = $2`,
+          [signature, from, frozen ? 'frozen' : 'open', frozen ? 'blocked wallet, sent to a retired hot wallet ' + to : 'sent to the retired hot wallet ' + to]);
+        await t.addReview(frozen ? 'blocked_wallet_deposit' : 'retired_house_deposit', from, signature, { lamports, to });
+        t.afterCommit(() => log.alert('retired-house-' + signature, `${(lamports / 1e9).toFixed(4)} SOL arrived from ${from} at ${to}, a hot wallet the server no longer uses (${signature}). It is set aside, not credited: ${frozen ? 'the sender is on the blocked wallets list, so don\'t send it back before taking legal advice' : 'if the old key is still yours, credit it with `npm run admin -- unmatched <signature> <address> credit` (or send it back); if the key got out, check the sender before crediting'}. Move what's left in that wallet to the cold wallet.`, { level: frozen ? 'error' : 'warn', everyMs: 0 }));
+        return { from, lamports, retired: true, frozen };
+      }));
+    }
+    return out;
+  }
+  // a signature the server already knows: a deposit it credited, one set aside, or one of its own sends
+  async function knownSignature(signature) {
+    const r = await db.pool.query(`select 1 from deposits where signature = $1 union all select 1 from unmatched_deposits where signature = $1
+      union all select 1 from withdrawals where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
+      union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text)) limit 1`, [signature]);
+    return r.rowCount > 0;
+  }
+  async function watchRetired() {
+    for (const addr of retired) {
+      const key = 'retiredCursor:' + addr;
+      const cursor = await db.tx((t) => t.setting(key, null));
+      let sigs = await chain.signaturesSince(cursor, 'confirmed', addr);
+      // the first look goes back RETIRED_LOOKBACK_DAYS, not through the wallet's whole history
+      if (!cursor) { const from = Date.now() / 1000 - CFG.retiredLookbackDays * 86400; sigs = sigs.filter((x) => x.blockTime == null || x.blockTime >= from); }
+      for (const x of sigs) {
+        if (!x.err && !(await knownSignature(x.signature))) {
+          const tr = await chain.readTransfers(x.signature, CFG.depositCommitment);
+          if (!tr.found) break; // not at the deposit commitment yet: look again next time
+          if (!tr.failed) await setAsideRetired(x.signature, tr);
+        }
+        await db.tx((t) => t.putSetting(key, x.signature));
+      }
+    }
+  }
+
   // The server signs every transfer from the hot wallet itself and records its signature before sending it (a resend
   // keeps the old one in history), so a transaction the hot wallet signed that isn't on record was made by someone
   // else holding the key. The operator hears at once, and withdrawals pause (PAUSE_ON_UNKNOWN_SEND) so the server stops
@@ -282,9 +336,10 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     every(CFG.mock ? 1000 : 5000, 'withdrawal queue', processQueue);
     every(CFG.mock ? 1000 : 10_000, 'reconcile', reconcile);
     if (!CFG.mock && CFG.watchDeposits) every(20_000, 'deposit watcher', watchDeposits);
+    if (!CFG.mock && CFG.watchDeposits && retired.size) every(60_000, 'retired wallet watcher', watchRetired);
     if (!CFG.mock) every(60_000, 'sweep', sweep, false);
     if (!CFG.mock) every(60_000, 'health', watchHealth);
   }
   const stop = () => { if (!jobs) own.stop(); };
-  return { send, kick, reconcile, processQueue, creditTransfers, watchDeposits, sweep, watchHealth, start, stop, notDeposits };
+  return { send, kick, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, watchHealth, start, stop, notDeposits, retired };
 }

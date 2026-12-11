@@ -328,7 +328,7 @@ export function mountAdmin(app, ctx) {
   }));
   r.post('/sweep', wrap(async (req) => { const id = await payments.sweep(); await tx((t) => t.audit(actor(req), 'sweep.manual', id, {})); return { ok: true, transfer: id }; }));
   r.post('/reconcile', wrap(async () => { await payments.reconcile(); await payments.processQueue(); await settlePots(); return { ok: true }; }));
-  r.post('/watch-deposits', wrap(async () => { await payments.watchDeposits(); return { ok: true }; }));
+  r.post('/watch-deposits', wrap(async () => { await payments.watchDeposits(); if (payments.retired.size) await payments.watchRetired(); return { ok: true }; }));
 
   app.use('/api/admin', r);
 }
