@@ -847,6 +847,8 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 /* ---------- pages: pushed over the current tab, a back button in the top bar and the large title under it ---------- */
 .view.page { z-index: 8; }
 .view.page.hide { transform: translateX(32px); }
+/* like iOS: the tab underneath steps back a little to the left as a page pushes in over it, and returns when it closes */
+body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .view.page .vscroll { padding-top: calc(var(--safe-t) + 54px); }
 .pg-head { position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; padding: calc(var(--safe-t) + 10px) max(8px, calc((100% - max(var(--col), 400px)) / 2 + 8px)) 0; }
 .pg-head .back { height: 40px; padding: 0 12px 0 2px; gap: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; font-size: 17px; font-weight: 400; color: var(--accent-hi); }
@@ -960,7 +962,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
   #notice { transition: opacity 0.2s; transform: translate(-50%, 0); }
   .streak.broke { opacity: 0; }
   .sheet, .card, .panel, .view, #tabbar { transition: opacity 0.15s; }
-  .view.page.hide { transform: none; }
+  .view.page.hide, body.page-open .view:not(.page):not(.hide) { transform: none; }
 }
 
 /* ---------- edges: every panel on the black page has a hairline, so its shape is crisp without a glow ---------- */
