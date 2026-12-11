@@ -141,7 +141,12 @@ export function loadConfig(env = process.env) {
     heartbeatUrl: (env.HEARTBEAT_URL || '').trim(),
     heartbeatMs: num('HEARTBEAT_MS', 60_000),
     jobFailAlert: num('JOB_FAIL_ALERT', 5),               // alert once a background job has failed this many times in a row
-    jobStuckMs: num('JOB_STUCK_MS', 300_000),             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
+    jobStuckMs: num('JOB_STUCK_MS', 300_000),
+    // time limits in the database, so one stuck query can't hold a player's row or use up every connection
+    dbStatementMs: num('DB_STATEMENT_MS', 30_000),        // a single query is cancelled after this long
+    dbLockMs: num('DB_LOCK_MS', 10_000),                  // a query waiting this long for another's lock gives up ("busy, try again")
+    dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
+    dbBusyAlert: num('DB_BUSY_ALERT', 20),                // alert when this many requests are turned away as busy in 5 minutes             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
     // backups and disk: the backup service's status.json (deploy/backup.sh), read for alerts when backups stop or a
     // copy fails, and the free space on the disk that holds them
     backupStatusFile: (env.BACKUP_STATUS_FILE || '').trim(),
@@ -197,6 +202,10 @@ export function loadConfig(env = process.env) {
   if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
   if (!(CFG.jobFailAlert >= 1)) errors.push('JOB_FAIL_ALERT must be at least 1');
   if (!(CFG.jobStuckMs >= 1000)) errors.push('JOB_STUCK_MS must be at least 1000');
+  for (const [k, v] of [['DB_STATEMENT_MS', CFG.dbStatementMs], ['DB_LOCK_MS', CFG.dbLockMs], ['DB_IDLE_TX_MS', CFG.dbIdleTxMs]])
+    if (!(Number.isInteger(v) && v >= 1000)) errors.push(`${k} must be a whole number of milliseconds, at least 1000`);
+  if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
+  if (CFG.dbLockMs >= CFG.dbStatementMs) errors.push('DB_LOCK_MS must be shorter than DB_STATEMENT_MS, so a wait for a lock ends as "busy, try again"');
   if (!(CFG.backupMaxAgeHours > 0)) errors.push('BACKUP_MAX_AGE_HOURS must be above 0');
   if (!(CFG.backupCheckMs >= 1000)) errors.push('BACKUP_CHECK_MS must be at least 1000');
   if (!(CFG.diskMinFreePct >= 0 && CFG.diskMinFreePct <= 100)) errors.push('DISK_MIN_FREE_PCT must be from 0 to 100');

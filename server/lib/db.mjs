@@ -495,14 +495,30 @@ export async function syncOwedRate(c, log, rate = Number(TR.RATE)) {
   return true;
 }
 
-export async function openDb(url, log) {
+// the answer a player gets when the database is too busy to take a request now: nothing was changed (the transaction
+// rolled back), so the page tries again by itself on the requests it may repeat
+export const BUSY = new Set(['55P03', '57014']); // lock_not_available (lock_timeout), query_canceled (statement_timeout)
+export function busyError(e) {
+  if (!e) return false;
+  if (BUSY.has(e.code)) return true;
+  return /timeout exceeded when trying to connect/i.test(String(e.message || '')); // every connection taken for DB_WAIT_MS
+}
+
+export async function openDb(url, log, limits = {}) {
+  const { statementMs = 30_000, lockMs = 10_000, idleTxMs = 60_000 } = limits;
   // connectionTimeoutMillis: when every connection is busy, a request gives up after this long instead of waiting forever,
   // so a burst can slow the server down but never freeze it (its transaction rolls back and frees its connection)
-  const pool = new pg.Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX) || 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: Number(process.env.DB_WAIT_MS) || 15_000 });
+  // statement_timeout, lock_timeout and idle_in_transaction_session_timeout are set on every connection: a hung query is
+  // cancelled, a wait for another request's row lock ends as "busy", and a transaction left open (a crash between
+  // begin and commit) is ended by the database, so its row locks can't hold a player's balance for good
+  const pool = new pg.Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX) || 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: Number(process.env.DB_WAIT_MS) || 15_000,
+    statement_timeout: statementMs, lock_timeout: lockMs, idle_in_transaction_session_timeout: idleTxMs, application_name: 'soldunk' });
   pool.on('error', (e) => log.error('postgres pool error', { err: e }));
   // migrations, one server at a time
   const c = await pool.connect();
   try {
+    // a migration or a recount over every account may take longer than a request may, and waits for the other server
+    await c.query("set statement_timeout = 0; set lock_timeout = 0; set idle_in_transaction_session_timeout = 0");
     await c.query('select pg_advisory_lock(7311000)');
     await c.query('create table if not exists schema_migrations (v int primary key, at timestamptz not null default now())');
     const done = new Set((await c.query('select v from schema_migrations')).rows.map((r) => r.v));
@@ -516,6 +532,7 @@ export async function openDb(url, log) {
     await syncOwedRate(c, log);
   } finally {
     await c.query('select pg_advisory_unlock(7311000)').catch(() => {});
+    await c.query('reset statement_timeout; reset lock_timeout; reset idle_in_transaction_session_timeout').catch(() => {});
     c.release();
   }
 

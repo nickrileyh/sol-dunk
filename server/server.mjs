@@ -21,7 +21,7 @@ import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
 import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
-import { openDb, OPEN } from './lib/db.mjs';
+import { openDb, OPEN, busyError } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
@@ -62,7 +62,7 @@ export async function createServer(CFG, log) {
     dbUrl = await devPg.createDb('soldunk');
     log.info('using a local Postgres (set DATABASE_URL for a real one)', { port: devPg.port });
   }
-  const db = await openDb(dbUrl, log);
+  const db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs });
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
   for (const a of CFG.allowlist) if (validAddress(a)) await db.pool.query(`insert into allowlist (address, note) values ($1, 'ALLOWLIST') on conflict do nothing`, [a]);
@@ -198,7 +198,19 @@ export async function createServer(CFG, log) {
   const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + req.ip; };
   app.use('/api', limit('ip', 600, 60_000));
   const geo = geoGate(CFG);
+  // the database too busy to take a request now (a lock held past DB_LOCK_MS, a query past DB_STATEMENT_MS, every
+  // connection taken): nothing was changed, so the answer is 503 and the page asks again on the requests it may repeat.
+  // Many in a few minutes is something for the operator to look at.
+  const busy = { at: [] };
+  const busyHit = (p) => {
+    const now = Date.now();
+    busy.at = busy.at.filter((t) => now - t < 5 * 60_000); busy.at.push(now);
+    log.warn('database busy', { p });
+    if (busy.at.length >= CFG.dbBusyAlert) log.alert('db-busy', `The database turned away ${busy.at.length} requests as busy in the last 5 minutes (a slow query, or one holding locks). Players see "busy, try again". Look at the server's logs and the database's running queries.`, { level: 'error', everyMs: 15 * 60_000 });
+  };
+  const BUSY_TEXT = 'The server is busy. Nothing was changed; try again in a moment.';
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
+    if (busyError(e)) { busyHit(req.path); if (!res.headersSent) res.status(503).set('retry-after', '2').json({ error: BUSY_TEXT, code: 'busy' }); return; }
     const status = e.status || 500;
     if (status >= 500) log.error('request failed', { err: e, p: req.path });
     if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'Server error' : e.message, ...(e.code && status < 500 ? { code: e.code } : {}) });
@@ -1282,6 +1294,7 @@ export async function createServer(CFG, log) {
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   // malformed JSON and other errors from the parsers
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (busyError(err)) { busyHit(req.path); return res.status(503).set('retry-after', '2').json({ error: BUSY_TEXT, code: 'busy' }); }
     const status = err.status || err.statusCode || 500;
     if (status >= 500) log.error('unhandled', { err, p: req.path });
     res.status(status).json({ error: status >= 500 ? 'Server error' : 'Bad request' });
