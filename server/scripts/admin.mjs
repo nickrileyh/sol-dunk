@@ -6,6 +6,7 @@
 //   node scripts/admin.mjs overview                      solvency, pause switches, queues
 //   node scripts/admin.mjs reviews                       everything waiting for a person
 //   node scripts/admin.mjs approve <withdrawal-id> [note]
+//   node scripts/admin.mjs audit [name] [count]          what was done through the operator API, newest first (one person's with a name)
 //   node scripts/admin.mjs approvals                     requests waiting for a second admin (big credits by hand, big withdrawal approvals)
 //   node scripts/admin.mjs confirm <request-id>          confirm another admin's request: it happens now, under your name
 //   node scripts/admin.mjs cancel-request <request-id>   drop a request that shouldn't happen
@@ -47,6 +48,11 @@ const cmds = {
     console.log(j.ok ? 'every background job is finishing' : 'unwell: ' + j.unwell.map((b) => `${b.name} (${b.why})`).join(', '));
     if (!j.heartbeat) console.log('no HEARTBEAT_URL: an uptime monitor won\'t hear if the server stops');
     for (const x of j.jobs) console.log(`${x.name.padEnd(18)} every ${String(x.everyMs / 1000).padStart(5)} s  last ok ${x.lastOkAgoMs == null ? 'never' : Math.round(x.lastOkAgoMs / 1000) + ' s ago'}${x.failsInARow ? `  failed ${x.failsInARow}x: ${x.lastError}` : ''}${x.busyMs != null && x.busyMs > x.everyMs ? `  running ${Math.round(x.busyMs / 1000)} s` : ''}`);
+  },
+  async audit() {
+    const { audit } = await call(`/audit?who=${encodeURIComponent(a[0] || '')}&limit=${Number(a[1]) || 50}`);
+    if (!audit.length) return console.log('nothing in the audit log' + (a[0] ? ' for ' + a[0] : ''));
+    for (const x of audit) console.log(`${new Date(x.created_at).toISOString().slice(0, 19).replace('T', ' ')}  ${String(x.actor).padEnd(28)} ${x.action.padEnd(20)} ${x.target || ''}${x.details && Object.keys(x.details).length ? '  ' + JSON.stringify(x.details).slice(0, 120) : ''}`);
   },
   async approvals() {
     const { approvals } = await call('/approvals');

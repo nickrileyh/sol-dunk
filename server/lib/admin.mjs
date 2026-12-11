@@ -13,15 +13,45 @@ export function mountAdmin(app, ctx) {
   const limit = createLimiter(CFG);
   r.use(limit('admin', 120, 60_000));
   const keys = CFG.adminKeys || (CFG.adminToken ? [{ name: 'admin', token: CFG.adminToken, role: 'admin' }] : []);
+  // A stolen or guessed token should be noticed. Refused sign-ins are counted over 10 minutes, and ADMIN_REFUSED_ALERT
+  // of them raise an alert (someone guessing, or an old token still in a script). Without ADMIN_IPS, the first time a
+  // token is used from an address it hasn't used before raises an alert naming the token and the address; the
+  // addresses each token has used are kept in the database, so a restart doesn't make them new again.
+  let refused = [];
+  const refusedHit = (ip) => {
+    const now = Date.now(); refused = refused.filter((t) => now - t < 10 * 60_000); refused.push(now);
+    if (refused.length >= CFG.adminRefusedAlert) {
+      log.alert('admin-refused', `The operator API refused ${refused.length} sign-ins in the last 10 minutes (the last from ${ip}). Someone may be guessing tokens, or a script is using a token that was taken out. Set ADMIN_IPS if it isn't set.`, { level: 'error', everyMs: 30 * 60_000 });
+    }
+  };
+  let seen = null; // name -> Set of addresses
+  const MAX_SEEN = 50;
+  async function checkSeen(name, ip) {
+    if (CFG.adminIps.length) return;
+    if (!seen) {
+      const v = await tx((t) => t.setting('adminSeen', {}));
+      seen = new Map(Object.entries(v || {}).map(([k, list]) => [k, new Set(list)]));
+    }
+    const s = seen.get(name) || new Set();
+    if (s.has(ip)) return;
+    // kept first, then remembered: if the write fails, the next request from there tries (and alerts) again
+    const next = new Set([...s, ip]);
+    while (next.size > MAX_SEEN) next.delete(next.values().next().value);
+    const all = Object.fromEntries([...seen, [name, next]].map(([k, v]) => [k, [...v]]));
+    await tx((t) => t.putSetting('adminSeen', all));
+    seen.set(name, next);
+    log.alert('admin-new-ip-' + name + '-' + ip, `Operator token "${name}" was used from an address it hasn't used before: ${ip}. If that wasn't ${name}, take the token out of ADMIN_TOKENS and restart the server, then look at the audit log.`, { level: 'error', everyMs: 24 * 60 * 60_000 });
+  }
   r.use((req, res, next) => {
     if (!keys.length) return res.status(404).json({ error: 'Not found' });
-    if (CFG.adminIps.length && !CFG.adminIps.includes(req.ip)) return res.status(403).json({ error: 'Forbidden' });
+    if (CFG.adminIps.length && !CFG.adminIps.includes(req.ip)) { refusedHit(req.ip); return res.status(403).json({ error: 'Forbidden' }); }
     const h = req.get('authorization') || '';
     // every token compared, so how long the check takes says nothing about which one nearly matched
     let key = null;
     if (h.startsWith('Bearer ')) for (const k of keys) if (safeEqual(h.slice(7), k.token) && !key) key = k;
     if (!key) {
       log.warn('admin sign-in refused', { ip: req.ip, p: req.path });
+      refusedHit(req.ip);
       return res.status(401).json({ error: 'Unauthorized' });
     }
     res.locals.who = key.name; res.locals.role = key.role;
@@ -29,7 +59,8 @@ export function mountAdmin(app, ctx) {
       log.warn('admin change refused for a support token', { who: key.name, ip: req.ip, p: req.path });
       return res.status(403).json({ error: 'This is a support token: it can look, not change anything.' });
     }
-    next();
+    // a busy database here mustn't lock the operator out: the alert waits for the next request
+    checkSeen(key.name, req.ip).then(() => next(), (e) => { log.warn('admin: could not note the address a token is used from', { err: e }); next(); });
   });
   const actor = (req) => ((req.res && req.res.locals.who) || 'admin') + '@' + req.ip;
   const addr = (a) => { if (!validAddress(a)) throw bad('Invalid address'); return a; };
@@ -64,6 +95,13 @@ export function mountAdmin(app, ctx) {
     t.afterCommit(() => log.alert('approval-' + id, `${nameOf(req)} asks to ${action.replace('.', ' ')} ${lamports / 1e9} SOL (${target}). It waits for a second admin: npm run admin -- confirm ${id}`, { everyMs: 0 }));
     return { pending: true, approval: Number(id), text: `This needs a second person: another admin confirms it with \`npm run admin -- confirm ${id}\` within a day.` };
   }
+  // the audit log, newest first: everything done through this API, by whom (name@address); ?who=alice for one person
+  r.get('/audit', wrap(async (req) => {
+    const who = String(req.query.who || ''), n = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+    const rows = (await db.pool.query(`select id, actor, action, target, details, created_at from audit
+      where ($1 = '' or split_part(actor, '@', 1) = $1) order by id desc limit $2`, [who, n])).rows;
+    return { audit: rows };
+  }));
   r.get('/approvals', wrap(async () => ({ approvals: (await db.pool.query(`select * from approvals where status = 'pending' and created_at > now() - interval '1 day' order by id`)).rows })));
   r.get('/approvals/:id', wrap(async (req) => {
     const a = (await db.pool.query(`select * from approvals where id = $1`, [Number(req.params.id)])).rows[0];

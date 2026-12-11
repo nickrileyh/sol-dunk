@@ -41,10 +41,42 @@ try {
   const pool = new pg.Pool({ connectionString: s.dbUrl }); pool.on('error', () => {});
   const who = (await pool.query(`select actor from audit where action = 'pause' order by id`)).rows.map((r) => r.actor.split('@')[0]);
   check(who.join() === 'alice,admin', 'the audit log names who paused and who resumed: ' + who.join());
+  const au = await root('/audit?who=alice');
+  check(au.audit.length >= 1 && au.audit.every((x) => x.actor.startsWith('alice@')) && au.audit[0].action === 'pause', 'the operator API reads the audit log, one person\'s at a time: ' + JSON.stringify(au.audit.map((x) => x.actor + ' ' + x.action)));
+  const auOut = execFileSync('node', [path.join(here, '../scripts/admin.mjs'), 'audit', 'alice'], { env: { ...process.env, ADMIN_URL: s.url, ADMIN_TOKEN: T('a') } }).toString();
+  check(/alice@\S+\s+pause/.test(auOut) && !/admin@/.test(auOut), 'and so does the command line: ' + auOut.trim().split('\n')[0]);
   await pool.end();
   const out = execFileSync('node', [path.join(here, '../scripts/admin.mjs'), 'whoami'], { env: { ...process.env, ADMIN_URL: s.url, ADMIN_TOKEN: T('d') } }).toString();
   check(/^sam \(support: can look, not change\)/.test(out), 'the command line says whose token it holds: ' + out.trim());
   s.kill();
+
+  // ---- a stolen or guessed token gets noticed
+  check(/ADMIN_IPS is not set/.test(loadConfig({ ...main, ADMIN_TOKENS: `alice=${T('b')},bob=${T('c')}` }).warnings.join(' ')) &&
+    !/ADMIN_IPS is not set/.test(loadConfig({ ...main, ADMIN_TOKENS: `alice=${T('b')},bob=${T('c')}`, ADMIN_IPS: '203.0.113.7' }).warnings.join(' ')),
+    'mainnet warns when the operator API answers from any address');
+  check(/ADMIN_REFUSED_ALERT must be a whole number/.test(cfg({ ADMIN_REFUSED_ALERT: '0' }).errors.join(' ')), 'the refused sign-in alert needs a count');
+  const s3 = await bootServer({ ADMIN_TOKENS: `alice=${T('b')}`, ADMIN_REFUSED_ALERT: '3', TRUST_PROXY: '1' });
+  const from = (ip, tok) => fetch(s3.url + '/api/admin/overview', { headers: { authorization: 'Bearer ' + tok, 'x-forwarded-for': ip } });
+  for (let i = 0; i < 2; i++) await from('198.51.100.9', T('z'));
+  check(!/admin-refused/.test(s3.output()), 'two refused sign-ins are only logged');
+  await from('198.51.100.9', T('y'));
+  check(/"alert":"admin-refused"/.test(s3.output()) && /refused 3 sign-ins in the last 10 minutes \(the last from 198\.51\.100\.9\)/.test(s3.output()), 'a third one in ten minutes raises an alert');
+  check((await from('203.0.113.7', T('b'))).status === 200, 'alice signs in from her address');
+  const newIp = () => (s3.output().match(/Operator token \\"alice\\" was used from an address it hasn't used before: 203\.0\.113\.7/g) || []).length;
+  check(newIp() === 1, 'the first use from an address raises an alert naming the token and the address');
+  await from('203.0.113.7', T('b')); await from('203.0.113.7', T('b'));
+  check(newIp() === 1, 'later uses from there don\'t');
+  await from('192.0.2.66', T('b'));
+  check(/Operator token \\"alice\\" was used from an address it hasn't used before: 192\.0\.2\.66/.test(s3.output()), 'a use from somewhere new does, whoever it is');
+  check(!/Bearer|b{40}/.test(s3.output()), 'and no alert or log line carries the token');
+  const p3 = new pg.Pool({ connectionString: s3.dbUrl }); p3.on('error', () => {});
+  const kept = (await p3.query(`select value from settings where key = 'adminSeen'`)).rows[0].value;
+  check(JSON.stringify(kept.alice) === JSON.stringify(['203.0.113.7', '192.0.2.66']), 'the addresses are kept in the database, so a restart doesn\'t make them new: ' + JSON.stringify(kept));
+  await p3.end();
+  s3.kill();
+  const s4 = await bootServer({ ADMIN_TOKENS: `alice=${T('b')}`, ADMIN_IPS: '127.0.0.1' });
+  check((await admin(s4.url, T('b'))('/overview')).status === 200 && !/used from an address it hasn't used before/.test(s4.output()), 'with ADMIN_IPS set, the list is the check and there is no new-address alert');
+  s4.kill();
 
   // with no token at all there is no operator API
   const s2 = await bootServer({});

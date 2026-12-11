@@ -88,6 +88,7 @@ export function loadConfig(env = process.env) {
     // ADMIN_TOKENS=name=token,... can do everything; SUPPORT_TOKENS=name=token,... can only look (every GET, no change)
     adminKeys: [],
     adminIps: list('ADMIN_IPS'),
+    adminRefusedAlert: num('ADMIN_REFUSED_ALERT', 10),    // alert when the operator API refuses this many sign-ins in 10 minutes
     originSecret: env.ORIGIN_SECRET || '',
 
     // wallets: the hot wallet signs withdrawals; the cold (ideally multisig) address only ever receives sweeps
@@ -245,6 +246,7 @@ export function loadConfig(env = process.env) {
   for (const [k, v] of [['TWO_PERSON_LAMPORTS', CFG.twoPersonLamports], ['TWO_PERSON_WITHDRAW_LAMPORTS', CFG.twoPersonWithdrawLamports]])
     if (!(Number.isSafeInteger(v) && v >= 0)) errors.push(`${k} must be a whole number of lamports (0: every amount)`);
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
+  if (!(Number.isInteger(CFG.adminRefusedAlert) && CFG.adminRefusedAlert >= 1)) errors.push('ADMIN_REFUSED_ALERT must be a whole number, at least 1');
   if (CFG.dbSlowMs < CFG.dbStatementMs) errors.push('DB_SLOW_MS must be at least DB_STATEMENT_MS: it is the longer limit for the long jobs');
   if (CFG.dbLockMs >= CFG.dbStatementMs) errors.push('DB_LOCK_MS must be shorter than DB_STATEMENT_MS, so a wait for a lock ends as "busy, try again"');
   if (!(CFG.backupMaxAgeHours > 0)) errors.push('BACKUP_MAX_AGE_HOURS must be above 0');
@@ -276,7 +278,8 @@ export function loadConfig(env = process.env) {
     if (!CFG.databaseUrl) errors.push('DATABASE_URL is required on mainnet');
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
     if (!CFG.adminKeys.some((x) => x.role === 'admin')) errors.push('ADMIN_TOKEN (or ADMIN_TOKENS) is required on mainnet (at least 32 random characters)');
-    else if (CFG.adminKeys.filter((x) => x.role === 'admin').length < 2) warnings.push('Only one admin token: big credits by hand and big withdrawal approvals need no second person. Give two people their own token in ADMIN_TOKENS');
+    else if (!CFG.adminIps.length) warnings.push('ADMIN_IPS is not set: the operator API (which credits SOL and approves withdrawals) answers from anywhere, so a stolen token works from anywhere. Set it to the addresses you work from; until then, each new address a token is used from raises an alert');
+    if (CFG.adminKeys.some((x) => x.role === 'admin') && CFG.adminKeys.filter((x) => x.role === 'admin').length < 2) warnings.push('Only one admin token: big credits by hand and big withdrawal approvals need no second person. Give two people their own token in ADMIN_TOKENS');
     if (!CFG.houseSecret && !CFG.houseKeyFile) errors.push('HOUSE_SECRET or HOUSE_KEY_FILE is required on mainnet (the server never makes a mainnet key itself)');
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
     if (!/^https:\/\//.test(publicUrl)) errors.push('PUBLIC_URL must be the https:// address players use');
