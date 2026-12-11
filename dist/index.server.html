@@ -1685,6 +1685,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   body .view.page .vscroll { padding-top: calc(var(--safe-t) + 10px); }
   body .view.page .vtitle { position: sticky; top: 0; z-index: 3; height: 40px; margin: 0 0 8px; padding: 0 108px; font-family: var(--font-title); font-size: 16px; line-height: 40px; text-align: center; white-space: nowrap; text-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 }
+
+/* a number not set yet (no runs, no best) reads as a quiet dash, not as a value */
+.tiles b.nil, .bests b.nil, .rec-t b.nil { font-weight: 500; color: var(--label-3); text-shadow: none; }
 </style>
 </head>
 <body class="hud-lobby">
@@ -10551,7 +10554,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!CFG.serverUrl) {
       const net = stats.returned - stats.wagered, flat = Math.abs(net) < 0.00005;
       return `<div class="sp-prize wl-bal"><span class="k">Demo balance</span><div class="big"><span class="num">${fmtBal(wallet.balance)}</span><span class="unit">SOL</span></div></div>
-        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
+        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
         ${rulesHtml([
           ['practice', 'You’re playing with demo SOL. Nothing won or lost here is real.'],
           ['next', 'Real SOL play runs through the SOL DUNK server, with Phantom or Solflare.'],
@@ -10706,10 +10709,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
 
   function statsHtml() {
     const rtp = stats.wagered > 0 ? (stats.returned / stats.wagered * 100).toFixed(1) + '%' : '–', net = stats.returned - stats.wagered;
-    return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
+    return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
       ${formHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
-      <div class="bests">${E.DIFFS.map((D, i) => `<div><b>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
+      <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       <div class="sec-h"><h3>Records</h3></div>
       ${recordsHtml()}
       ${dunkRecordsHtml()}
@@ -10719,13 +10722,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
-    const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num">${v}</b><span>${label}</span></span></div>`;
+    const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
     return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>`;
   }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
     if (!dunk.days) return '';
-    const md = dunk.medals || {}, tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num">${v}</b><span>${label}</span></span></div>`;
+    const md = dunk.medals || {}, tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
     const ms = MEDALS.slice().reverse().filter(([m]) => md[m]).map(([m]) => md[m] + ' ' + m).join(', ');
     const today = ddDay(), days = []; for (let i = 34, d = today; i >= 0; i--) { days.unshift(d); d = ddPrev(d); }
     const n = days.filter((x) => x in (dunk.hist || {})).length, mh = dunk.mh || {};
