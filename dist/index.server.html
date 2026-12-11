@@ -8573,7 +8573,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (beamEl) return beamEl;
     const w = 96, h = 512, el = newCanvas(w, h), g = el.getContext('2d');
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.12, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0.05)');
+    gr.addColorStop(0, 'rgba(236,255,246,1)'); gr.addColorStop(0.12, 'rgba(178,255,222,0.7)'); gr.addColorStop(1, 'rgba(20,241,149,0.08)'); // white at the lamp, green where it lands
     g.fillStyle = gr;
     for (let i = 0; i < 6; i++) { // nested, each wider and fainter: an edge that fades out instead of a hard line
       const k = 0.35 + i * 0.13, top = 1.5 + i * 0.8, bot = (w / 2) * k;
@@ -8599,7 +8599,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       const aimX = tx + side * 260 * sw, dx = aimX - sx, dy = ty - sy, len = Math.hypot(dx, dy);
       c.save();
       c.translate(sx, sy); c.rotate(Math.atan2(dy, dx) - Math.PI / 2);
-      c.globalAlpha = 0.2 * env;
+      c.globalAlpha = 0.17 * env;
       c.drawImage(sp, -len * 0.13, 0, len * 0.26, len); // the pool where it lands is about a quarter of its length wide
       c.restore();
       softGlow(c, sx, sy + 14, 26, 26, '226,255,242', 0.3 * env, 0.1); // the lamp itself, just inside the top
