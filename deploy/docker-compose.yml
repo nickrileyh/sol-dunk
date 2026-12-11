@@ -37,6 +37,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # the blocked wallets list (BLOCKED_WALLETS_FILE=/screening/blocked-wallets.txt): update the file here, the server re-reads it
+    volumes:
+      - ./screening:/screening:ro
     expose:
       - "8787"
     stop_grace_period: 15s

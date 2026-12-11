@@ -24,6 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
+import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
@@ -95,7 +96,8 @@ export async function createServer(CFG, log) {
     return pauseCache.v;
   }
   const isPaused = async (k) => !!(await pauses())[k];
-  const payments = createPayments({ db, chain, CFG, log, isPaused });
+  const screen = createScreen(CFG, log);
+  const payments = createPayments({ db, chain, CFG, log, isPaused, screen });
 
   // ---------------------------------------------------------------- the bankroll
   // free = reserves (hot + cold) - everything owed. One bet's biggest possible win may use at most RISK_FRACTION of
@@ -138,6 +140,7 @@ export async function createServer(CFG, log) {
     if (!tk) throw new HttpError(401, 'Sign in with your wallet first');
     const u = await t.user(tk.address, { lock, create: false });
     if (!u || (u.tv || 0) !== tk.ver) throw new HttpError(401, 'Sign in with your wallet again');
+    if (screen.has(u.address)) throw new HttpError(403, BLOCKED_TEXT);
     if (CFG.access === 'allowlist' && !(await t.allowed(u.address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
     return u;
   }
@@ -218,6 +221,7 @@ export async function createServer(CFG, log) {
   app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address } = req.body || {};
     if (!validAddress(address)) throw bad('Invalid wallet address');
+    if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
     return tx(async (t) => {
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const now = Date.now(), exp = now + 5 * 60_000;
@@ -242,6 +246,7 @@ export async function createServer(CFG, log) {
       if (typeof signedTx === 'string') ok = checkSignInTx(address, n.message, signedTx);
       else try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
       if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
+      if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const u = await t.user(address);
@@ -1214,7 +1219,7 @@ export async function createServer(CFG, log) {
   })));
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
@@ -1279,6 +1284,18 @@ export async function createServer(CFG, log) {
   // ---- the books, watched. Alerts only: the operator decides what to do (top up, pause, look into it).
   // Reserves under what's owed means not every player could be paid at once: new bets are already refused (no free
   // bankroll), but withdrawals still go, first come first served.
+  // the blocked wallets list, re-read; any account on it that holds SOL or has a withdrawal on its way is named to the
+  // operator once (it can't sign in, and its withdrawals are held, but the money is still on the books)
+  async function screenAccounts() {
+    screen.reload();
+    if (!screen.size) return;
+    const hit = (await db.pool.query(`select u.address, u.balance,
+        (select coalesce(sum(lamports), 0) from withdrawals w where w.address = u.address and w.status in ('review', 'queued', 'sending'))::bigint as out
+      from users u where u.address = any($1::text[])`, [screen.list()])).rows.filter((r) => Number(r.balance) > 0 || Number(r.out) > 0);
+    for (const r of hit) {
+      log.alert('blocked-account-' + r.address, `An account on the blocked wallets list holds ${solText(Number(r.balance))} SOL${Number(r.out) ? ` with ${solText(Number(r.out))} SOL of withdrawals waiting` : ''} (${r.address}). It can't sign in and its withdrawals are held. Don't pay it out or send it back before taking legal advice.`, { level: 'error', everyMs: 24 * 60 * 60 * 1000 });
+    }
+  }
   async function watchBooks() {
     const b = await bankroll({ fresh: true });
     if (b.free < 0) {
@@ -1299,6 +1316,8 @@ export async function createServer(CFG, log) {
   function startBackground() {
     every(CFG.booksCheckMs, 'books check', watchBooks);
     every(CFG.ledgerCheckMs, 'ledger check', watchLedger);
+    every(CFG.blockedWalletsReloadMs, 'blocked wallets', screenAccounts);
+    screenAccounts().catch((e) => log.error('blocked wallets failed', { err: e }));
     every(5_000, 'alive', () => tx((t) => t.putSetting('alive', Date.now())));
     every(15_000, 'run sweep', sweepRuns);
     every(60_000, 'duel sweep', sweepDuels);

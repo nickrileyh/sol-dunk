@@ -24,6 +24,7 @@ been done yet; it is a launch requirement (`docs/LAUNCH.md`).
 | Take over the operator API | Off unless `ADMIN_TOKEN` (32+ characters) is set; constant-time comparison; optional `ADMIN_IPS`; rate limited; every action in the `audit` table. | `security`: admin lock |
 | Run script in a player's page | The page is one file with a content security policy that allows only its own scripts by hash, no framing, and connections only to its own server. | `security`: headers; `tools/server_flow.py` plays the page under the policy |
 | Play from a blocked country | Run starts, pot and special entries and new deposits are refused by country (the CDN's header). `ORIGIN_SECRET` or a tunnel keeps that header from being faked. Withdrawals and balances stay open everywhere. | `security`: geo |
+| Play from a sanctioned wallet | Wallets in `BLOCKED_WALLETS_FILE` (re-read while running; an unreadable file keeps the last list) can't sign in or use a session they have; their withdrawals are held and can't be approved; SOL they send is frozen, never credited or offered back. The operator is alerted for each. | `blocked` |
 | Flood the server | Per-address and per-player rate limits, a 64 KB body limit, one open run per player (a unique index). | `security`: rate limit |
 | Start a real-money server unsafely | On `mainnet-beta` the server refuses to start with the mock chain, dev endpoints, no database, no token or admin secrets, no house key, no cold address, no HTTPS address, a weak real-time check or no country list. | `security`: config |
 

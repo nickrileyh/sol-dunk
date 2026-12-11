@@ -14,6 +14,7 @@
 //   node scripts/admin.mjs adjust <address> <lamports> <note>
 //   node scripts/admin.mjs pause play|deposits|withdrawals ...    and   resume ...
 //   node scripts/admin.mjs allow|disallow <address> ...  /  allowlist
+//   node scripts/admin.mjs blocked-wallets [reload]       how many wallets are screened out; reload re-reads BLOCKED_WALLETS_FILE now
 //   node scripts/admin.mjs resolve-review <id> [note]
 //   node scripts/admin.mjs unmatched <signature> <from-address> credit|refunded|ignore [note]
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
@@ -80,6 +81,7 @@ const cmds = {
   allow: async () => show(await call('/allowlist', { add: a })),
   disallow: async () => show(await call('/allowlist', { remove: a })),
   allowlist: async () => show(await call('/allowlist')),
+  'blocked-wallets': async () => show(a[0] === 'reload' ? await call('/blocked-wallets/reload', {}) : await call('/blocked-wallets')),
   'resolve-review': async () => show(await call(`/reviews/${a[0]}/resolve`, { note: a.slice(1).join(' ') || undefined })),
   unmatched: async () => show(await call('/unmatched/resolve', { signature: a[0], from: a[1], action: a[2], note: a.slice(3).join(' ') || undefined })),
   'ledger-check': async () => show(await call('/ledger-check')),

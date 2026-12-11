@@ -21,7 +21,7 @@ const TABLES = new Set(['withdrawals', 'transfers']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOW = 'Waiting for the hot wallet to be topped up';
 
-export function createPayments({ db, chain, CFG, log, isPaused }) {
+export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false } }) {
   const house = chain.address;
   // transfers from these are the house's own money, not deposits (cold-to-hot top-ups)
   const notDeposits = new Set([house, CFG.coldAddress, ...CFG.reserveAddresses].filter(Boolean));
@@ -58,6 +58,13 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
         if (table === 'withdrawals') {
           const p = (await t.q(`select value from settings where key = 'pause' for share`)).rows[0];
           if (p && p.value && p.value.withdrawals) return null;
+          // a wallet put on the blocked wallets list after it asked: held for a person, never sent
+          if (screen.has(w.address)) {
+            await set(t, table, id, { status: 'review', error: 'blocked wallet' });
+            await t.addReview('withdrawal', w.address, id, { reasons: ['blocked wallet'], lamports: Number(w.lamports) });
+            t.afterCommit(() => log.alert('blocked-withdrawal-' + id, `A withdrawal of ${(w.lamports / 1e9).toFixed(4)} SOL to ${w.address}, a wallet on the blocked wallets list, was held instead of sent.`, { level: 'error', everyMs: 0 }));
+            return null;
+          }
         }
         if (available < w.lamports + TX_FEE_MARGIN) {
           if (w.error !== LOW) await set(t, table, id, { error: LOW });
@@ -145,6 +152,16 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
     for (const [from, lamports] of bySender) {
       if (onlyFrom && from !== onlyFrom) continue;
       out.push(await db.tx(async (t) => {
+        if (screen.has(from)) {
+          // from a blocked wallet: frozen, neither credited nor offered to send back (sanctions rules usually require
+          // keeping and reporting it); the operator decides with a lawyer
+          if (await t.insertUnmatched({ signature, from, lamports, slot })) {
+            await t.q(`update unmatched_deposits set status = 'frozen', note = 'blocked wallet' where signature = $1 and from_address = $2`, [signature, from]);
+            await t.addReview('blocked_wallet_deposit', from, signature, { lamports });
+            t.afterCommit(() => log.alert('blocked-deposit-' + signature, `${(lamports / 1e9).toFixed(4)} SOL arrived from ${from}, a wallet on the blocked wallets list (${signature}). It is frozen: not credited. Don't send it back before taking legal advice.`, { level: 'error', everyMs: 0 }));
+          }
+          return { from, lamports, credited: false, frozen: true };
+        }
         const u = await t.user(from, { create: false });
         if (!u) {
           // money from a wallet that never signed in: kept aside for the operator to credit or send back

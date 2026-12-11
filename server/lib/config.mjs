@@ -1,6 +1,7 @@
 // Server configuration from the environment, with the checks that keep a real-money server from starting unsafely.
 //
 // Every setting is listed in deploy/.env.example. Amounts are in lamports (1 SOL = 1,000,000,000 lamports).
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -114,6 +115,11 @@ export function loadConfig(env = process.env) {
     access: env.ACCESS || 'open',                              // open | allowlist (closed beta)
     allowlist: list('ALLOWLIST'),
     blockedCountries: list('BLOCKED_COUNTRIES').map((c) => c.toUpperCase()),
+    // wallets that may not use the game: sanctioned addresses (OFAC's SDN list and the like, or a screening provider's
+    // export), one per line in BLOCKED_WALLETS_FILE (re-read every BLOCKED_WALLETS_RELOAD_MS), plus any in BLOCKED_WALLETS
+    blockedWallets: list('BLOCKED_WALLETS'),
+    blockedWalletsFile: (env.BLOCKED_WALLETS_FILE || '').trim(),
+    blockedWalletsReloadMs: num('BLOCKED_WALLETS_RELOAD_MS', 3_600_000),
     geoHeader: (env.GEO_HEADER || 'cf-ipcountry').toLowerCase(),
     geoRequired: env.GEO_REQUIRED === '1',
     rateLimit: env.RATE_LIMIT !== '0',
@@ -168,6 +174,9 @@ export function loadConfig(env = process.env) {
   if (CFG.rpcBackup.includes(CFG.rpc)) errors.push('RPC_URL_BACKUP must not repeat RPC_URL');
   if (!(CFG.rpcTimeoutMs >= 1000) || !(CFG.rpcRetryPrimaryMs >= 1000)) errors.push('RPC_TIMEOUT_MS and RPC_RETRY_PRIMARY_MS must be at least 1000');
   if (!(CFG.booksCheckMs >= 1000) || !(CFG.ledgerCheckMs >= 1000)) errors.push('BOOKS_CHECK_MS and LEDGER_CHECK_MS must be at least 1000');
+  for (const a of CFG.blockedWallets) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`BLOCKED_WALLETS: ${a.slice(0, 50)} is not a Solana address`);
+  if (CFG.blockedWalletsFile) { try { fs.accessSync(CFG.blockedWalletsFile, fs.constants.R_OK); } catch { errors.push('BLOCKED_WALLETS_FILE can\'t be read: ' + CFG.blockedWalletsFile); } }
+  if (!(CFG.blockedWalletsReloadMs >= 1000)) errors.push('BLOCKED_WALLETS_RELOAD_MS must be at least 1000');
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
@@ -189,6 +198,7 @@ export function loadConfig(env = process.env) {
     if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy, 2 with Cloudflare)');
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
+    if (!CFG.blockedWalletsFile && !CFG.blockedWallets.length) warnings.push('BLOCKED_WALLETS_FILE is not set: no wallet is screened against a sanctions list (put the sanctioned Solana addresses, from OFAC\'s SDN list or a screening provider, one per line in a file)');
     if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back (add a second provider)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');

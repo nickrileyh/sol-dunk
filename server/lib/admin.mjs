@@ -7,7 +7,7 @@ import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView, screen } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -38,6 +38,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from withdrawals where status = 'sending')::int as w_sending,
       (select count(*) from reviews where status = 'open')::int as reviews,
       (select count(*) from unmatched_deposits where status = 'open')::int as unmatched,
+      (select count(*) from unmatched_deposits where status = 'frozen')::int as frozen,
       (select count(*) from users where hold is not null)::int as held,
       (select count(*) from users where flagged is not null)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
@@ -49,7 +50,8 @@ export function mountAdmin(app, ctx) {
     return {
       reviews: await q(`select * from reviews where status = 'open' order by id limit 500`),
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
-      unmatched: await q(`select * from unmatched_deposits where status = 'open' order by created_at`)
+      unmatched: await q(`select * from unmatched_deposits where status = 'open' order by created_at`),
+      frozen: await q(`select * from unmatched_deposits where status = 'frozen' order by created_at`)
     };
   }));
   r.post('/reviews/:id/resolve', wrap(async (req) => tx(async (t) => {
@@ -66,6 +68,7 @@ export function mountAdmin(app, ctx) {
       const w = await t.withdrawal(id);
       if (!w) throw new HttpError(404, 'No such withdrawal');
       if (w.status !== 'review') throw bad('That withdrawal is ' + w.status + ', not waiting for review');
+      if (screen && screen.has(w.address)) throw bad('That wallet is on the blocked wallets list, so it can’t be paid out. Take legal advice; reject it to return it to the frozen balance.');
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
       await resolveRefs(t, id, actor(req), 'approved');
       await t.audit(actor(req), 'withdrawal.approve', id, { lamports: w.lamports, address: w.address, note: (req.body || {}).note });
@@ -118,6 +121,7 @@ export function mountAdmin(app, ctx) {
     if (!u) throw new HttpError(404, 'No such player');
     return {
       user: { ...u, bot: botScore(u.bot) },
+      blocked: !!(screen && screen.has(a)),
       money: await moneyOf(q, u),
       ledgerCheck: (await q(`select coalesce(sum(delta), 0)::bigint as sum from ledger where address = $1`))[0].sum === u.balance,
       ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 order by id desc limit 100`),
@@ -192,6 +196,14 @@ export function mountAdmin(app, ctx) {
     t.afterCommit(() => { resetPauses(); log.alert('pause-' + JSON.stringify(next), `Pause switches set: ${JSON.stringify(next)}`, { everyMs: 0 }); });
     return { pause: next };
   })));
+  // the blocked wallets list: how many, and re-read the file now (after updating it) instead of waiting for the timer
+  r.get('/blocked-wallets', wrap(async () => ({ size: screen.size, file: !!CFG.blockedWalletsFile, loadedAt: screen.loadedAt ? new Date(screen.loadedAt).toISOString() : null })));
+  r.post('/blocked-wallets/reload', wrap(async (req) => {
+    const r2 = screen.reload();
+    await tx((t) => t.audit(actor(req), 'blocked-wallets.reload', null, { size: r2.size, added: (r2.added || []).length, error: !!r2.error }));
+    if (r2.error) throw new HttpError(409, 'Couldn’t read BLOCKED_WALLETS_FILE; still using the last list (' + r2.size + ' addresses)');
+    return { size: r2.size, added: (r2.added || []).length };
+  }));
   r.get('/allowlist', wrap(async () => ({ access: CFG.access, addresses: (await db.pool.query(`select * from allowlist order by created_at`)).rows })));
   r.post('/allowlist', wrap(async (req) => tx(async (t) => {
     const { add = [], remove = [], note } = req.body || {};
