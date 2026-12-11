@@ -224,6 +224,21 @@ function runConfig(env) {
     check(firstWon >= 60000000 && me[0].hold === true, `the pot's winner (${firstWon} lamports) is held for review, as a big win is ${JSON.stringify(me.map((m) => m.hold))}`);
     check(me[1].hold === false && me[2].hold === false, 'smaller pot wins pay out as usual');
   }
+  // ---- a flight handed in right at the end of the day still counts: the pot closes a short grace after midnight, so
+  // a hand-in that was on time reaches the standings before they're read
+  {
+    const s10 = await bootServer({ POT_THEME: 'doors' });
+    const A = apiClient(s10.url);
+    await A.signIn(); await A.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const p0 = await A.api('/api/pot'), a = await A.api('/api/pot/start', {});
+    await A.api('/api/dev/pot/advance', { ms: p0.closesAt - Date.now() + 5000 }); // 5 s past the end of the day
+    await A.api('/api/pot'); // anyone looking at the pot runs the settlement
+    const f = await A.api('/api/pot/finish', { runId: a.runId, taps: [0, 40, 80] });
+    check(f.late === false && f.improved === true, `an attempt handed in 5 s after midnight still counts ${JSON.stringify({ late: f.late, improved: f.improved, error: f.error })}`);
+    await A.api('/api/dev/pot/advance', { ms: 60_000 });
+    const last = (await A.api('/api/pot')).last;
+    check(last && last.key === p0.key && last.me && last.me.place === 1, `the pot then closes with that attempt in it ${JSON.stringify(last && { key: last.key, me: last.me })}`);
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;

@@ -434,11 +434,15 @@ export async function createServer(CFG, log) {
     const es = (await t.potEntries(day)).filter((e) => e.best);
     return POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at, taps: e.best.taps, attempts: e.attempts || 0, won: e.won, place0: e.place })));
   }
-  // close every pot whose day is over, oldest first, so a rollover can roll on through quiet days
+  // close every pot whose day is over, oldest first, so a rollover can roll on through quiet days. A pot closes
+  // POT_GRACE_MS after its day ends: on mainnet's widest timing settings (LATE_RATIO 0.5, MAX_LATE_MS 30000) the
+  // longest flight started at the entry cutoff may be handed in right at the end of the day, and the grace lets that
+  // hand-in reach the database before the standings are read (otherwise a valid last best could be left out).
+  const POT_GRACE_MS = 30_000;
   async function settlePots() {
     for (let guard = 0; guard < 400; guard++) {
       const did = await tx(async (t) => {
-        const due = (await t.unsettledPots()).filter((p) => POTS.closesAt(p.day) <= potNow());
+        const due = (await t.unsettledPots()).filter((p) => POTS.closesAt(p.day) + POT_GRACE_MS <= potNow());
         if (!due.length) return false;
         const p = await t.pot(due[0].day, { lock: true });
         if (!p || p.settled) return true;
@@ -595,8 +599,9 @@ export async function createServer(CFG, log) {
   }));
   if (CFG.devEndpoints) {
     // tests: move the day clock on a day, closing today's pot
-    app.post('/api/dev/pot/advance', wrap(async () => {
-      potClock += POTS.DAY_MS;
+    app.post('/api/dev/pot/advance', wrap(async (req) => {
+      const ms = Math.floor(Number((req.body || {}).ms)); // tests: a smaller step than a day
+      potClock += ms > 0 && ms <= POTS.DAY_MS ? ms : POTS.DAY_MS;
       await tx((t) => t.putSetting('potClock', potClock));
       await settlePots();
       return { ok: true, houseRake: Number(await tx((t) => t.setting('houseRake', 0))) };
