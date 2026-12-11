@@ -132,6 +132,13 @@
     if (tried(0, 2) || tried(1, 1) || pr[0] >= 2 || pr[1] >= 2) prefs.met.mov = 1;
     if (tried(0, 4) || tried(1, 2) || pr[0] >= 4 || pr[1] >= 2) prefs.met.tilt = 1;
   }
+  if (!prefs.got) { // a player who has already cleared levels with moving or tilted rings gets no first-ring callout (see FIRST_GOT)
+    const clearedFrom = (di, L) => !!(profile.lv[di] && profile.lv[di].some((r, k) => k >= L - 1 && r && r[1] > 0));
+    const pr = prefs.pracReach || [1, 1]; // practice reach N means level N-1 was cleared
+    prefs.got = {};
+    if (clearedFrom(0, 2) || clearedFrom(1, 1) || pr[0] >= 3 || pr[1] >= 2) prefs.got.mov = 1;
+    if (clearedFrom(0, 4) || clearedFrom(1, 2) || pr[0] >= 5 || pr[1] >= 3) prefs.got.tilt = 1;
+  }
   if (profile.xpv !== 2) { // levels take more XP now: saved XP moves to the new curve at the same level, the same way through it
     profile.xp = profile.xp > 0 ? LV.fromOld(profile.xp) : 0; profile.xpv = 2; store.set('profile', profile);
   }
@@ -3091,11 +3098,27 @@
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
     }
+    firstGot(h);
     // one ring left in the level: the green ring pings once as it comes into view, with a soft rising two-note cue,
     // so the finish is felt coming (display and sound only)
     if (st.hoops.length >= 3 && st.hoops.length - st.outcomes.length === 1) run.lastPing = st.hoops[st.outcomes.length];
     liveGoals();
     return false;
+  }
+  // The first moving ring and the first tilted rim a player ever gets through are called out once each, closing the
+  // loop on the first-meeting line (NEW_KINDS): those rings end far more tries than still ones (casual bot: 15% and 22%
+  // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
+  const FIRST_GOT = [
+    ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
+    ['tilt', (h) => !!h.tilt, 'Over the high side', 'Your first tilted rim']
+  ];
+  function firstGot(h) {
+    const got = prefs.got || (prefs.got = {});
+    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && has(h)) {
+      got[k] = 1; saveAll();
+      callout(t, s, 'gold'); Sound.cheer(0.3); buzz([8, 30, 8]);
+      return;
+    }
   }
   function addPoints(n) {
     run.score += n;
@@ -4372,6 +4395,11 @@
     for (const o of vis) drawRing(c, o, false);
     drawParts(c, false);
     drawTexts(c, dt);
+    // A miss: the lights go down around the ball while it carries on in slow motion, so the eye stays on what
+    // happened and the moment lands (missLights). Nothing is in play by then.
+    const lit = phase === 'over' && run.lost ? 1 : 0;
+    view.miss = (view.miss || 0) + (lit - (view.miss || 0)) * (1 - Math.exp(-dt * (lit ? 2.6 : 9)));
+    if (view.miss > 0.01 && !ball.hidden) missLights(c, view.miss);
     if (view.flash > 0.004) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       c.globalCompositeOperation = 'lighter';
@@ -4775,6 +4803,20 @@
   // a breathing ring's sprites, one per unit of width, made when its level begins rather than in a frame
   function warmRings(def) {
     for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
+  }
+  // the lights going down after a miss: dark at the edges of the screen, clear round the ball. One gradient, made once
+  let missG = null;
+  function missLights(c, k) {
+    if (!missG) {
+      missG = c.createRadialGradient(0, 0, 0.16, 0, 0, 1);
+      missG.addColorStop(0, 'rgba(3,1,10,0)'); missG.addColorStop(0.45, 'rgba(3,1,10,0.55)'); missG.addColorStop(1, 'rgba(3,1,10,1)');
+    }
+    const x = view.bsx, y = view.bsy, R = Math.hypot(Math.max(x - stL, stL + stW - x), Math.max(y - stT, stT + stH - y)) * 1.05;
+    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.beginPath(); c.rect(stL, stT, stW, stH); c.clip(); // the stage: the screen, or the Play tab's window
+    c.translate(x, y); c.scale(R, R);
+    c.globalAlpha = 0.5 * Math.min(1, k); c.fillStyle = missG; c.fillRect(-1, -1, 2, 2);
+    c.restore();
   }
   // The rings light the ball: as it nears a ring, that ring's own glow falls on the side of the ball facing it, a
   // ring it flies through washes all of it, and the flare of a ring it just went through lights it up for a moment
