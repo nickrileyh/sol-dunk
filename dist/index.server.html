@@ -1214,6 +1214,10 @@ body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: 
 .nx-g span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-g b { font-family: var(--font-round); font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
 .nx-g:empty { display: none; }
+/* after a miss, one quiet line on which way to adjust */
+.res-tip { margin: 8px auto 0; max-width: 300px; font-size: 14px; line-height: 1.35; color: var(--label-2); text-wrap: balance; }
+.res-tip:empty { display: none; }
+@media (max-height: 560px) { .res-tip { display: none; } }
 .res-next { margin: 0 0 14px; padding: 9px 12px 10px; border-radius: 10px; background: var(--surface-2); text-align: left; }
 .res-next:empty { display: none; }
 .rn-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--label); }
@@ -1676,6 +1680,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   <div class="card-title" id="resTitle">Cashed out</div>
   <div class="big" id="resAmount"><span class="sol-ico"></span><span id="resNum">+0</span><span class="unit">SOL</span></div>
   <div class="under muted" id="resSub"></div>
+  <div class="res-tip" id="resTip"></div>
   <div class="tiles" id="resStats"></div>
   <div class="xp" id="resXp">
     <div class="xp-h"><span id="xpLvl">Level 1</span><span class="num" id="xpGain"></span></div>
@@ -4452,6 +4457,19 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         hiss(t + 0.03, d * 0.85, 1500, 2700, 0.9, 0.018 + 0.035 * k, 'bandpass');
         hiss(t + 0.02, d * 0.8, 280, 520, 0.8, 0.025 + 0.035 * k, 'bandpass');
       },
+      // the crowd draws its breath as the ball nears the green ring: a murmur that rises for most of a second, then lets go
+      swell(k) {
+        if (!on()) return; const t = ac.currentTime;
+        const g = (f0, f1, q, peak, d) => {
+          const s = ac.createBufferSource(); s.buffer = noise;
+          const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q;
+          f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + d);
+          const v = ac.createGain(); v.gain.setValueAtTime(0.0001, t);
+          v.gain.exponentialRampToValueAtTime(peak, t + d * 0.8); v.gain.exponentialRampToValueAtTime(0.0001, t + d * 1.25);
+          s.connect(f); f.connect(v); v.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + d * 1.25 + 0.05);
+        };
+        g(420, 900, 0.6, 0.02 + 0.035 * k, 0.95); g(1100, 2100, 0.9, 0.01 + 0.02 * k, 0.9);
+      },
       applause(k) {
         if (!on()) return; const t = ac.currentTime, n = Math.round(24 + 44 * k), span = 0.8 + 0.9 * k;
         for (let i = 0; i < n; i++) {
@@ -5347,7 +5365,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
-  const RUN_FRESH = { score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
+  const RUN_FRESH = { rattles: 0, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -5878,7 +5896,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       potState = Object.assign(r.pot, { last: potState && potState.last });
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
-      const you = r.you, best = r.best, wait = REDUCED ? 200 : 650, top = r.place && r.place <= 3;
+      const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
       const sub = r.late ? 'The pot had closed before this flight came in' : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
       const title = r.improved ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
       if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
@@ -6222,7 +6240,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const prev = view.st;
     view.prevHoops = keepBehind(prev);
     view.offset = first && prev ? ball.x + 140 : ball.x + 24;
-    run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total;
+    run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false;
     warmRings(def);
     ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : null;
     if (autoBot) autoBot = BOT.createBot(autoBot.p, E.makeRng('auto' + Math.random()));
@@ -6257,6 +6275,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     phase = 'play'; pendingTap = true; acc = DT;
   }
 
+  const SWELL_SECS = 0.85; // how long before the green ring the crowd starts to murmur
   let autoBot = null; // test hook: window.__solDunk.autoplay('pro')
   const dbg = { freezeOnRim: false, frozen: false, fx: null, hold: false }; // test hooks: freeze on a rim contact, force a flame, hold the frame
   function physicsTick() {
@@ -6268,6 +6287,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const hi = st.next;
     const ev = E.step(st, tap);
     ball.x = view.offset + b.x; ball.y = b.y; ball.vy = b.vy; ball.vx = b.vx;
+    // the green ring coming up: the crowd starts to murmur (the roar comes with the clear, in onClear)
+    const nx = st.hoops[st.next];
+    if (!run.swell && nx && nx.cp && !st.done && (nx.x - b.x) / Math.max(1, st.speed) < SWELL_SECS) { run.swell = true; Sound.swell(clamp(0.25 + 0.1 * run.level, 0.25, 0.85)); }
     if (ev) handleEvents(ev, st, hi);
     if (ghost && !ghost.st.done && phase === 'play') stepGhost();
   }
@@ -6275,7 +6297,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function handleEvents(ev, st, hi) {
     const h = st.hoops[hi];
     if (ev & EV.FLAP) { hopFx(); Sound.flap(ball.fire); }
-    if (ev & EV.RIM) { rimFx(h, st); if (dbg.freezeOnRim) { dbg.freezeOnRim = false; dbg.frozen = true; phase = 'paused'; acc = 0; } }
+    if (ev & EV.RIM) { if (h) noteTouch(h, st); rimFx(h, st); if (dbg.freezeOnRim) { dbg.freezeOnRim = false; dbg.frozen = true; phase = 'paused'; acc = 0; } }
     if (ev & EV.SCORE) {
       const o = st.outcomes[st.outcomes.length - 1];
       if (onScore(o, h, st)) return;
@@ -6283,6 +6305,18 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (ev & EV.CLEAR) { onClear(); return; }
     if (ev & (EV.MISS | EV.FLOOR | EV.BLOCK)) onBust(st.result === 'floor' || st.result === 'wall' ? st.result : st.missKind, h);
   }
+
+  // The first time the ball touches a ring: where along the rim it came down, for the "Rattled in" and "So close"
+  // moments and the tip after a miss. m is how far the ball's centre was past the end of the opening (below 0: over
+  // the opening). Read only for what the player is shown; the engine never sees it.
+  function noteTouch(h, st) {
+    if (run.touch && run.touch.h === h) return;
+    const t = st.tick * DT, b = st.ball, dx = b.x - h.x, dy = b.y - E.hoopY(h, t), lx = dx * h.c + dy * h.s;
+    run.touch = { h, tick: st.tick, m: Math.abs(lx) - E.hoopW(h, t) / 2, far: lx > 0 };
+  }
+  // a rim hit that still went in after a scare: it came down right at the end of the opening, or sat on the rim a while
+  const RATTLE_EDGE = 4, RATTLE_SECS = 0.9, HAIR_EDGE = 3;
+  const rattled = (h, st) => !!(run.touch && run.touch.h === h && !h.v && (Math.abs(run.touch.m) < RATTLE_EDGE || (st.tick - run.touch.tick) * DT > RATTLE_SECS));
 
   function onScore(o, h, st) {
     run.hoops++;
@@ -6340,6 +6374,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     confetti(ball.x, ball.y - 30, 56);
     Sound.checkpoint(); buzz([12, 40, 12]);
+    if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     if (run.lvlSw === NH) {
       run.perfect++;
       callout('Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
@@ -6357,6 +6392,38 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }).catch(netFail);
   }
 
+  // After a miss, one short line on which way to adjust, so a miss reads as something to fix rather than bad luck.
+  // Shown while a player is new (and in practice), and whenever the miss was close. Worked out from what the ball
+  // did; it changes nothing in the run.
+  const TIP_RUNS = 40;
+  function bustTip(kind, h, hair) {
+    if (!(hair || practicing() || stats.runs <= TIP_RUNS)) return '';
+    const up = h && h.v; // an upright ring is a gate: over and under are about height
+    if (kind === 'rimout') {
+      if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
+      const far = run.touch && run.touch.h === h ? run.touch.far : true;
+      return (far ? 'It caught the back of the rim' : 'It caught the front of the rim') + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
+    }
+    if (kind === 'over') return up ? 'It went over the gate. Fly a little lower.' : 'It flew over the ring. Start dropping a little sooner.';
+    if (kind === 'under') return up ? 'It went under the gate. Fly a little higher.' : 'It went under the ring. Stay a little higher.';
+    if (kind === 'floor') return 'It fell to the floor. Tap a little more often.';
+    if (kind === 'wall') return 'It touched a wall. Keep a little more height over them.';
+    return '';
+  }
+  // The death cam: after a miss the ball doesn't drop on a made-up path. A copy of the level carries on from the moment
+  // of the miss with no more taps, so the ball really bounces off the rim or sails on past the ring, in slow motion at
+  // first so the player sees what happened. The copy is only drawn: the run, its taps and its payout are already
+  // settled and never see it. A floor or wall miss keeps the plain fall.
+  function deathCam(kind) {
+    if (REDUCED || kind === 'floor' || kind === 'wall' || !run.st || typeof structuredClone !== 'function') return null;
+    let sim;
+    try { sim = structuredClone(run.st); } catch (e) { return null; }
+    view.st = sim; // the rings move on with the copy's clock
+    return { sim, acc: 0, t: 0, ts: CAM_SLOW, hover: false };
+  }
+  const CAM_SLOW = 0.22, CAM_HOLD = 0.32, CAM_EASE = 0.75, CAM_MAX = 2.4;
+  const camScale = (t) => t < CAM_HOLD ? CAM_SLOW : t > CAM_HOLD + CAM_EASE ? 1 : CAM_SLOW + (1 - CAM_SLOW) * (1 - Math.cos(Math.PI * (t - CAM_HOLD) / CAM_EASE)) / 2;
+  const bustWait = () => REDUCED ? 200 : ball.fall && ball.fall.sim ? 900 : 650;
   const BUST_TITLES = { rimout: 'Rimmed out', over: 'Over the rim', under: 'Under the rim', floor: 'Hit the floor', wall: 'Hit a wall', timeout: 'Out of time' };
   function onBust(kind, h) {
     phase = 'over';
@@ -6366,7 +6433,17 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
-    ball.fall = { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
+    const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
+    run.tip = bustTip(kind, h, hair);
+    ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
+    if (hair) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
+    // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
+    if (kind === 'rimout' && !REDUCED && h && !h.v && run.touch && run.touch.h === h) {
+      const t = run.st.tick * DT, sd = run.touch.far ? 1 : -1, half = E.hoopW(h, t) / 2;
+      const px = view.offset + h.x + sd * half * h.c, py = E.hoopY(h, t) + sd * half * h.s;
+      spawn({ x: px, y: py, kind: 3, life: 0.9, max: 0.9, size: P.RP + 2, grow: 26, lw: 3, a: 0.7, ry: 1, color: '#ffffff' });
+      spawn({ x: px, y: py, kind: 13, life: 0.7, max: 0.7, size: 14, grow: 30, a: 0.35, color: '255,255,255' });
+    }
     if (!REDUCED) {
       view.shake = 7;
       const floor = kind === 'floor', ix = ball.x, iy = floor ? W.FLOOR - 2 : ball.y;
@@ -6382,10 +6459,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const L = run.level, taps = run.taps.slice();
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
-      if (practicing()) { run.prog = null; setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), REDUCED ? 200 : 650); return; }
+      if (practicing()) { run.prog = null; setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return; }
       run.serverSeed = r.serverSeed || '';
       record(0, 'bust', r.missions);
-      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), REDUCED ? 200 : 650);
+      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), bustWait());
     }).catch(netFail);
   }
 
@@ -6488,7 +6565,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       recordDuel(r);
       const you = r.you, rv = r.rival, rings = (n) => n + (n === 1 ? ' ring' : ' rings');
       const line = rv ? `You ${rings(you.rings)} · rival ${rv.rings}` + (you.rings === rv.rings ? ` · score ${you.score} to ${rv.score}` : '') : `Your mark: ${rings(you.rings)} · score ${you.score}`;
-      const wait = REDUCED ? 200 : 650, net = r.payout - run.bet;
+      const wait = bustWait(), net = r.payout - run.bet;
       if (rv) ui.mult.textContent = you.rings + '–' + rv.rings; // the rival's whole flight, not only as far as the ghost had got
       if (r.status === 'won') { confetti(ball.x, ball.y - 30, 56); winFx(1.2); setTimeout(() => showResult('Duel won', '+' + fmtSol(net), 'win', line, net), 700); }
       else if (r.status === 'draw') setTimeout(() => showResult('A draw', '−' + fmtBet(-net), 'loss', line + ' · the pot is split'), wait);
@@ -6526,7 +6603,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       run.serverSeed = r.serverSeed || '';
       recordSpecial(r.payout, won);
       if (won) { winFx(1.4); setTimeout(() => showResult('Special cleared', '+' + fmtSol(r.payout - run.bet), 'win', `${R.name} · all ${n} rings · ${fmtAmt(r.payout)} SOL`, r.payout - run.bet), 700); }
-      else setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `${R.name} · out at ring ${at} of ${n}`), REDUCED ? 200 : 650);
+      else setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `${R.name} · out at ring ${at} of ${n}`), bustWait());
     }).catch(netFail);
   }
   function recordSpecial(payout, won) {
@@ -6657,6 +6734,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     $('resAmount').className = 'big ' + cls;
     $('resAmount').querySelector('.unit').textContent = run.mode === 'pot' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // a pot attempt's number is its score: the money comes at midnight
     $('resSub').textContent = sub;
+    $('resTip').textContent = run.lost && run.tip ? run.tip : ''; // after a miss: which way to adjust (bustTip)
     const sp = run.mode === 'special', du = run.mode === 'duel', pt = run.mode === 'pot', prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
@@ -6793,6 +6871,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (pr.achs.length || pr.unlocks.length || pr.dailies.length || pr.weeklies.length || pr.careers.length || released > 0) xpTimers.push(setTimeout(() => Sound.unlockItem(), up ? 1500 : 500));
   }
   function backToLobby() {
+    if (ball.fall && ball.fall.sim) ball.fall = { vx: ball.vx || 0, vy: ball.vy || 0, hover: false, t: 0 }; // the death cam ends with the run
     show(ui.res, false); show(ui.cp, false); hidePrompt(); clearNotices();
     setHudMode(false);
     phase = 'lobby';
@@ -6873,7 +6952,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     Sound.rim(p); buzz(8);
   }
   function scoreFx(o, h, st, m, streak, pts) {
-    const v = hoopVis(h);
+    const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
+    if (rat) run.rattles = (run.rattles || 0) + 1;
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
@@ -6895,13 +6975,15 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       Sound.swish(streak); buzz(10);
     } else {
       Sound.score();
-      for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(40, 130); spawn({ x: hx, y: hy + 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 20, life: 0.4, max: 0.4, size: rnd(1.2, 2.2), color: '#cdbcf2', kind: 0, drag: 2.4 }); }
+      for (let i = 0; i < (rat ? 12 : 6); i++) { const a = rnd(0, Math.PI * 2), sp = rnd(40, rat ? 190 : 130); spawn({ x: hx, y: hy + 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 20, life: 0.4, max: 0.4, size: rnd(1.2, 2.2), color: rat && i % 2 ? '#ffffff' : '#cdbcf2', kind: 0, drag: 2.4 }); }
+      // it rattled in: the crowd lets its breath out
+      if (rat) { Sound.cheer(0.18); buzz([6, 30, 10]); if (!REDUCED) spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: E.hoopW(h, st.tick * DT) / 2 + P.RP, grow: 40, lw: 4, a: 0.35, color: '#ffffff' }); }
     }
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
-      const label = called ? '+' + pts : (o === 'S' ? streakName(streak) : 'Rim') + (pts ? ' +' + pts : '');
-      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : 'rgba(222,230,255,0.75)';
+      const label = called ? '+' + pts : (o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
+      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
       // up and behind the ball's path, so the label never sits on the ball
       floatText(hx - 10, hy - 70, label, null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
@@ -7159,7 +7241,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       ball.vx = (d00 * g.fx + d01 * g.tx) / D + d10 * g.v0x + d11 * g.v1x;
       ball.vy = (d00 * g.fy + d01 * g.ty) / D + d10 * g.v0y + d11 * g.v1y;
       if (g.t >= 1) { ball.glide = null; ball.fall = null; ball.readyT = 0; }
-    } else if (ball.fall && (phase !== 'play' && (phase !== 'lobby' || !attract.st))) {
+    } else if (ball.fall && ball.fall.sim && phase !== 'play' && phase !== 'lobby') {
+      camStep(ball.fall, dt);
+    } else if (ball.fall && !ball.fall.sim && (phase !== 'play' && (phase !== 'lobby' || !attract.st))) {
       const f = ball.fall; f.t += dt;
       ball.px = ball.x; ball.py = ball.y;
       if (f.hover) {
@@ -7182,14 +7266,41 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     // got toward the next tick, so it moves evenly whatever the screen's refresh rate. The lobby's demo run does
     // the same (it used to draw the latest tick, so it judders whenever a frame got one tick more or fewer).
     const demo = phase === 'lobby' && attract.st && !ball.glide;
-    const alpha = phase === 'play' ? clamp(acc / DT, 0, 1) : demo ? clamp(attract.acc / DT, 0, 1) : 1;
-    view.alpha = alpha; view.interp = phase === 'play' || demo;
+    const cam = ball.fall && ball.fall.sim && phase !== 'play' && phase !== 'lobby' ? ball.fall : null; // the death cam, drawn between its ticks too
+    const alpha = phase === 'play' ? clamp(acc / DT, 0, 1) : demo ? clamp(attract.acc / DT, 0, 1) : cam ? clamp(cam.acc / DT, 0, 1) : 1;
+    view.alpha = alpha; view.interp = phase === 'play' || demo || !!cam;
     const ix = lerp(ball.px, ball.x, alpha), iy = lerp(ball.py, ball.y, alpha);
-    updateFx(dt, ix, iy);
-    render(alpha, ix + ball.ox, iy + ball.oy, dt);
+    const fdt = cam ? dt * cam.ts : dt; // in slow motion the sparks, shake and camera slow down with the ball
+    updateFx(fdt, ix, iy);
+    render(alpha, ix + ball.ox, iy + ball.oy, fdt);
     streakDodge();
     tickCounts(tNow); // writes to the page last
     requestAnimationFrame(frame);
+  }
+
+  // one frame of the death cam (see deathCam): the copy steps at the slowed clock; once the ball is down on the floor,
+  // or after CAM_MAX seconds, the plain fall takes over from where it is, at full speed
+  function camStep(f, dt) {
+    const sim = f.sim, b = sim.ball;
+    f.t += dt; f.ts = camScale(f.t); f.acc += dt * f.ts;
+    let n = 0;
+    while (f.acc >= DT && n++ < 12) {
+      f.acc -= DT;
+      ball.px = ball.x; ball.py = ball.y;
+      const hi = sim.next;
+      sim.done = false; sim.result = null; // the copy never ends: it only shows where the ball goes
+      const ev = E.step(sim, false);
+      ball.x = view.offset + b.x; ball.y = b.y; ball.vx = b.vx; ball.vy = b.vy;
+      if ((ev & EV.RIM) && sim.hoops[hi]) rimFx(sim.hoops[hi], sim);
+      // the missed ring keeps marking the copy as over, which skips the engine's own floor and wall tests: test here
+      const floor = b.y > W.FLOOR - P.R, wall = !floor && sim.walls.some((w) => b.x + P.R > w.x0 && b.x - P.R < w.x1 && b.y + P.R > w.y0);
+      if (floor || wall || f.t > CAM_MAX) {
+        ball.fall = { vx: wall ? -b.vx * 0.3 : b.vx * 0.7, vy: floor || wall ? -Math.abs(b.vy) * 0.35 : b.vy, hover: false, t: 0 };
+        if (floor) ball.y = W.FLOOR - P.R;
+        f.acc = 0;
+        return;
+      }
+    }
   }
 
   function updateFx(dt, ix, iy) {

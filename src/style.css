@@ -1205,6 +1205,10 @@ body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: 
 .nx-g span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-g b { font-family: var(--font-round); font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
 .nx-g:empty { display: none; }
+/* after a miss, one quiet line on which way to adjust */
+.res-tip { margin: 8px auto 0; max-width: 300px; font-size: 14px; line-height: 1.35; color: var(--label-2); text-wrap: balance; }
+.res-tip:empty { display: none; }
+@media (max-height: 560px) { .res-tip { display: none; } }
 .res-next { margin: 0 0 14px; padding: 9px 12px 10px; border-radius: 10px; background: var(--surface-2); text-align: left; }
 .res-next:empty { display: none; }
 .rn-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--label); }
