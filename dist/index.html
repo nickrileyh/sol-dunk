@@ -5424,7 +5424,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { rattles: 0, centers: 0, shaves: 0, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -6299,6 +6299,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // path through the same course, in step with theirs. Practice only, so nothing at stake changes; real runs, duels,
   // pots and specials never show it.
   const GUIDE_UNTIL = 3;
+  // the most rings passed in one free practice run, per difficulty (prefs, so it stays on this device)
+  const pracBest = () => ((prefs.pracBest || [])[run.di] || 0);
+  function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
   const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
   function guideTaps(def) {
     let best = null;
@@ -6364,7 +6367,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     if (run.level > 1) { banner('Level ' + run.level, goalLine(), 1400); liveGoals(); }
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : re ? lastTryLine(re, def) : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
   }
 
   function settleOffset() { ball.x += ball.ox; ball.y += ball.oy; ball.ox = 0; ball.oy = 0; }
@@ -6459,7 +6462,18 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (duelClinched()) { duelFinish('clinch'); return true; }
     if (run.mode === 'pot') potLive();
     // a practice retry: past the ring where the last try went out
-    if (run.beat != null && st.outcomes.length > run.beat && !st.done) { run.beat = null; callout('Past your last try', 'Ring ' + st.outcomes.length + ' of ' + st.hoops.length, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+    let calledBeat = false;
+    if (run.beat != null && st.outcomes.length > run.beat && !st.done) { run.beat = null; calledBeat = true; callout('Past your last try', 'Ring ' + st.outcomes.length + ' of ' + st.hoops.length, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+    // free practice keeps a record per difficulty: the most rings passed in one practice run. Passing it is called
+    // out once (not on a first practice, which has no record to pass), and the card says so after
+    if (practicing()) {
+      if (run.pracFrom == null) run.pracFrom = pracBest(); // the record as this practice run began
+      if (run.hoops > pracBest()) setPracBest(run.hoops);
+      if (run.pracFrom > 0 && run.hoops > run.pracFrom && !run.newPracBest) {
+        run.newPracBest = true;
+        if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+      }
+    }
     liveGoals();
     return false;
   }
@@ -6859,6 +6873,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     run.share = prac ? '' : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
+    if (prac) saveAll(); // keeps the practice record (pracBest)
     $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
     $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
@@ -6877,6 +6892,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // remember. Counts only, from what the player was shown; the engine and the payouts never see them.
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
+    if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
     if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
     if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
     else if (run.fires) out.push(run.fires === 1 ? 'Caught fire' : 'Caught fire ' + run.fires + ' times');
