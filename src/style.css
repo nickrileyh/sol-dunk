@@ -1557,3 +1557,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cc.dunk .cc-v svg { width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; color: var(--accent); }
 .cc.beat { box-shadow: inset 0 0 0 1px rgba(153, 69, 255, 0.55), 0 0 24px rgba(153, 69, 255, 0.16); }
 .dd-x { display: grid; place-items: center; width: 28px; height: 28px; margin-right: -6px; border-radius: 14px; font-size: 20px; line-height: 1; color: var(--label-2); background: rgba(255, 255, 255, 0.06); }
+/* a Daily Dunk warm-up has nothing to share */
+#result.noshare #shareBtn { display: none; }
+#result.noshare .pair { grid-template-columns: minmax(0, 1fr); }
+/* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
+.cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }

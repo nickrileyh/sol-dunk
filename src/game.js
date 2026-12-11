@@ -1667,6 +1667,9 @@
   async function shareRun() {
     if (!run.share || !armed(ui.res)) return;
     Sound.click();
+    if (navigator.share && run.mode === 'dunk' && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
+      try { await navigator.share({ text: run.share, files: [run.pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
     if (navigator.share) { try { await navigator.share({ text: run.share }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     toast((await copyText(run.share)) ? 'Run copied. Paste it anywhere to share.' : 'Sharing isn\'t available here.');
   }
@@ -1930,6 +1933,11 @@
   const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
   const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
+  if (!dunk.hist) { // the days played, by score: filled in from the streak for saves made before it was kept
+    dunk.hist = {};
+    if (dunk.last) { let d = dunk.last; for (let i = 0; i < Math.min(dunk.streak, 14); i++) { dunk.hist[d] = 0; d = ddPrev(d); } }
+    if (dunk.day && dunk.mine) dunk.hist[dunk.day] = dunk.mine.score;
+  }
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
@@ -2011,13 +2019,15 @@
     run.prog = null;
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
-    if (warm) { setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
+    if (warm) { k.warm = true; setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
     if (k.counted) {
       const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
       if (skip) dunk.saved = k.day;
       dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
       dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
       dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
+      dunk.hist[k.day] = you.score;
+      for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
       dunk.mine = { score: you.score, rings: you.rings, swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') };
       dunkSave();
       const got = grantUnlocks();
@@ -2051,6 +2061,45 @@
     if (L.length > 8) L.splice(0, L.length - 8);
     dunkSave();
   }
+  // the last seven days, oldest first: a lit segment for each day with a counted try
+  function dunkWeekHtml() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const n = days.filter((x) => x in dunk.hist).length;
+    if (!n) return '';
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+  }
+  // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
+  // ball's path through them and the score. Drawn once, off screen, when the result card opens.
+  function dunkPicture() {
+    const k = run.dk, def = DU.generate(run.levelSeed), st = E.createState(def), taps = run.taps, pts = [];
+    let ti = 0;
+    while (!st.done && st.tick < 60000) { let tap = false; if (ti < taps.length && taps[ti] === st.tick) { tap = true; ti++; } E.step(st, tap); if (st.tick % 3 === 0) pts.push(st.ball.x, st.ball.y); }
+    pts.push(st.ball.x, st.ball.y);
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), score = DU.score(st.outcomes), n = st.outcomes.length;
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const x1 = Math.max(st.ball.x, 400), L = 70, R = W - 70, T = 230, B = H - 70, sx = (x) => L + (x / x1) * (R - L), sy = (y) => T + (y / E.WORLD.FLOOR) * (B - T);
+    c.strokeStyle = 'rgba(153,69,255,0.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(L, B); c.lineTo(R, B); c.stroke();
+    for (let i = 0; i < st.hoops.length && st.hoops[i].x <= x1 + 1; i++) {
+      const h = st.hoops[i], o = st.outcomes[i], hw = Math.max(5, (h.w / x1) * (R - L) / 2);
+      c.strokeStyle = o === 'S' || o === 'F' || o === 'N' ? '#14f195' : o ? '#9945ff' : 'rgba(231,226,248,0.35)';
+      c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(sx(h.x) - hw, sy(h.y0)); c.lineTo(sx(h.x) + hw, sy(h.y0)); c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath();
+    for (let i = 0; i < pts.length; i += 2) i ? c.lineTo(sx(pts[i]), sy(pts[i + 1])) : c.moveTo(sx(pts[i]), sy(pts[i + 1]));
+    c.stroke();
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(sx(st.ball.x), sy(st.ball.y), 9, 0, Math.PI * 2); c.fill();
+    const F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F; c.fillText('Daily Dunk #' + k.n, L, 92);
+    c.fillStyle = '#ffffff'; c.font = '700 96px ' + F; c.fillText(String(score), L, 190);
+    const wN = c.measureText(String(score)).width; c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 34px ' + F; c.fillText((score === 1 ? 'point' : 'points') + ' · ' + ringsText(n), L + wN + 18, 190);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92);
+    const stk = k.counted ? dunk.streak : 0;
+    if (stk > 1) { c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 28px ' + F; c.fillText(stk + '-day streak', R, 190); }
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'daily-dunk-' + k.n + '.png', { type: 'image/png' }) : null), 'image/png'));
+  }
   function rivalsHtml() {
     const L = dunkRivals();
     if (!L.length) return '';
@@ -2075,7 +2124,7 @@
     const line = m ? `Today’s try: ${ringsText(m.rings)}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -2856,6 +2905,8 @@
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    ui.res.classList.toggle('noshare', !!(dk && run.dk.warm)); if (dk && run.dk.warm) run.share = '';
+    run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
