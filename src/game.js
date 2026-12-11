@@ -2027,6 +2027,8 @@
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
+  // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
+  const dunkLoad = (v) => { if (v && typeof v === 'object' && (v.days || 0) >= (dunk.days || 0)) Object.assign(dunk, v); };
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
   // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
   const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
@@ -2076,6 +2078,7 @@
   function startDunk(beat) {
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
+    dunkLoad(store.get('dunk', null));
     const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
     const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
@@ -2104,6 +2107,10 @@
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
     run.prog = null;
+    if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
+      dunkLoad(store.get('dunk', null));
+      if (dunk.day === k.day && dunk.mine) k.counted = false;
+    }
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
     if (warm) { setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
@@ -5700,8 +5707,13 @@
   const swap = (o, v) => { for (const k of Object.keys(o)) if (!(k in v)) delete o[k]; Object.assign(o, v); };
   let syncT = 0;
   window.addEventListener('storage', (e) => {
-    if (bank.real || !e.key || e.key.indexOf('soldunk.') !== 0) return;
+    if (!e.key || e.key.indexOf('soldunk.') !== 0) return;
     const k = e.key.slice(8), v = store.get(k, null);
+    if (k === 'dunk') { // free and kept on this device in both modes: another tab flew today's counted Daily Dunk
+      if (v && typeof v === 'object' && !Array.isArray(v)) { dunkLoad(v); if (phase === 'lobby' && nav.tab === 'challenges') renderChallenges(true); }
+      return;
+    }
+    if (bank.real) return;
     if (k === 'balance') { if (typeof v === 'number' && v >= 0) wallet.balance = v; }
     else if (k === 'nonce') { if (typeof v === 'number') wallet.nonce = Math.max(wallet.nonce, v); }
     else if (k === 'stats' || k === 'prefs' || k === 'settings') { if (v && typeof v === 'object' && !Array.isArray(v)) swap(k === 'stats' ? stats : k === 'prefs' ? prefs : settings, v); }
