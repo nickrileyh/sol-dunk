@@ -5027,6 +5027,21 @@
   }
   $('resumeBtn').addEventListener('click', () => { if (phase === 'paused') resume(); });
 
+  // browsers without :has() (iOS before 15.4): which cards are up, as classes on the body, for the style rules that
+  // stand in for the :has() ones (the court dims behind a card, the phone HUD steps aside)
+  const HAS_OK = (() => { try { return CSS.supports('selector(:has(a))'); } catch (e) { return false; } })();
+  if (!HAS_OK && window.MutationObserver) {
+    const up = { 'res-up': $('result'), 'cp-up': $('checkpoint'), 'pause-up': $('pauseCard'), 'lobby-up': $('lobby') };
+    const cards = Array.from(document.querySelectorAll('.card'));
+    const sync = () => {
+      for (const k in up) if (up[k]) document.body.classList.toggle(k, !up[k].classList.contains('hide'));
+      document.body.classList.toggle('card-up', cards.some((c) => !c.classList.contains('hide')));
+    };
+    const mo = new MutationObserver(sync);
+    for (const el of new Set(cards.concat(Object.values(up)))) if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+    sync();
+  }
+
   // ---------------------------------------------------------------- boot (keeps balance across a republish)
   function boot(snap) {
     if (snap && typeof snap.balance === 'number') {
