@@ -1575,6 +1575,11 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
   body:not(.desk):has(#checkpoint:not(.hide), #result:not(.hide), #pauseCard:not(.hide)) #hud { opacity: 0; pointer-events: none; }
   body:not(.desk).cp-up #hud, body:not(.desk).res-up #hud, body:not(.desk).pause-up #hud { opacity: 0; pointer-events: none; }
 }
+@media (max-height: 600px) { /* a short phone (320 x 568): the result card is taller than the room under the HUD, so the HUD steps back rather than peek out over its top */
+  body:not(.desk) #hud { transition: opacity 0.2s; }
+  body:not(.desk).res-up #hud { opacity: 0; pointer-events: none; }
+  body:not(.desk):has(#result:not(.hide)) #hud { opacity: 0; pointer-events: none; }
+}
 /* the result card: "Level up! You're level 5" pops as the meter refills */
 #xpLvl { display: inline-block; transform-origin: left center; }
 /* a desktop's reading column has room for the four records in a row */
@@ -1607,5 +1612,5 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
 .cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
 .dd-fell { display: block; margin: 10px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
-.dd-course { height: 84px; margin-top: 10px; border-radius: 10px; }
-.dd-cap { margin-top: 6px; padding: 0; }
+.dd-course { width: calc(100% - 34px); height: 84px; margin: 12px 16px 0 18px; border-radius: 10px; }
+.dd-cap { margin-top: 6px; padding: 0 16px 0 18px; }
