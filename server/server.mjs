@@ -126,20 +126,23 @@ export async function createServer(CFG, log) {
   }
 
   // ---------------------------------------------------------------- tokens
+  // address.expiry.version.id: the id lets one sign-in be ended (Sign out) without ending the player's others; the
+  // version ends them all (Sign out on every device, or an operator's revoke)
   function makeToken(u) {
-    const body = `${u.address}.${Date.now() + CFG.tokenDays * 86400_000}.${u.tv || 0}`;
+    const body = `${u.address}.${Date.now() + CFG.tokenDays * 86400_000}.${u.tv || 0}.${crypto.randomBytes(12).toString('base64url')}`;
     return Buffer.from(`${body}.${hmacHex(TOKEN_SECRET, body)}`).toString('base64url');
   }
   function readToken(tok) {
     try {
       const parts = Buffer.from(tok, 'base64url').toString().split('.');
-      if (parts.length !== 4) return null;
-      const [address, exp, ver, sig] = parts;
+      if (parts.length !== 4 && parts.length !== 5) return null; // 4: a token from before ids, good until it expires
+      const sig = parts.pop(), [address, exp, ver, id = ''] = parts;
       if (!address || !(+exp > Date.now())) return null;
-      if (!safeEqual(sig, hmacHex(TOKEN_SECRET, `${address}.${exp}.${ver}`))) return null;
-      return { address, ver: +ver };
+      if (!safeEqual(sig, hmacHex(TOKEN_SECRET, parts.join('.')))) return null;
+      return { address, exp: +exp, ver: +ver, id };
     } catch { return null; }
   }
+  const SIGNED_OUT_MAX = 50; // ended sign-ins remembered per player until they'd have expired anyway
   // the signed-in player, inside a transaction (locked unless lock: false)
   async function auth(t, req, { lock = true } = {}) {
     const h = req.get('authorization') || '';
@@ -147,6 +150,7 @@ export async function createServer(CFG, log) {
     if (!tk) throw new HttpError(401, 'Sign in with your wallet first');
     const u = await t.user(tk.address, { lock, create: false });
     if (!u || (u.tv || 0) !== tk.ver) throw new HttpError(401, 'Sign in with your wallet again');
+    if (tk.id && Array.isArray(u.out) && u.out.some((o) => o.j === tk.id)) throw new HttpError(401, 'Sign in with your wallet again');
     if (screen.has(u.address)) throw new HttpError(403, BLOCKED_TEXT);
     if (CFG.access === 'allowlist' && !(await t.allowed(u.address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
     return u;
@@ -272,6 +276,21 @@ export async function createServer(CFG, log) {
       return { token: makeToken(u), ...publicMe(u) };
     });
   }));
+  // Sign out: the page drops its token, and the server stops taking it too, so a copy of it (a shared computer, a
+  // browser extension, a proxy's log) can't be used for the rest of its days. everywhere: every sign-in of this wallet.
+  app.post('/api/auth/signout', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
+    const h = req.get('authorization') || '';
+    const tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null;
+    if (!tk) return { ok: true }; // nothing to end
+    const u = await t.user(tk.address, { create: false });
+    if (!u || (u.tv || 0) !== tk.ver) return { ok: true }; // already ended
+    const now = Date.now();
+    const out = (Array.isArray(u.out) ? u.out : []).filter((o) => o.e > now);
+    if (req.body && req.body.everywhere === true || !tk.id || out.length >= SIGNED_OUT_MAX) { u.tv = (u.tv || 0) + 1; u.out = []; return { ok: true, everywhere: true }; }
+    if (!out.some((o) => o.j === tk.id)) out.push({ j: tk.id, e: tk.exp });
+    u.out = out;
+    return { ok: true, everywhere: false };
+  })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
     return { ...publicMe(u),

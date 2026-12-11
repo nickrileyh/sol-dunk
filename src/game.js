@@ -1024,7 +1024,14 @@
       if (phase !== 'lobby' && phase !== 'over') { this.pendingOut = why; return; }
       this.signOut(why);
     },
-    signOut(why) {
+    // the server stops taking the token too (everywhere: every sign-in of this wallet), so a copy of it is no use;
+    // the page signs out whether or not the server hears
+    endToken(token, everywhere) {
+      return fetch(CFG.serverUrl.replace(/\/$/, '') + '/api/auth/signout', { method: 'POST', keepalive: true,
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ everywhere: !!everywhere }) }).catch(() => null);
+    },
+    signOut(why, everywhere) {
+      if (this.token) this.endToken(this.token, everywhere);
       this.pendingOut = null;
       if (this.unwatch) { this.unwatch(); this.unwatch = null; }
       this.token = null; this.address = null; this.w = null; this.me = null;
@@ -6008,7 +6015,8 @@
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
       <button class="btn btn-plain wl-out" id="wStatement">Download statement</button>
       <p class="vsub">Every change to your balance, with the date and what it was, as a spreadsheet file.</p>
-      <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
+      <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>
+      <button class="btn btn-plain wl-out" id="wSignOutAll">Sign out on every device</button>`;
   }
   // a run left open when the page was reloaded or closed: at a checkpoint it can be cashed out here; a level that was
   // in flight ends by itself as a miss. Until then nothing else can start, and a withdrawal waits, so it's shown here.
@@ -6226,6 +6234,7 @@
       catch (e) { if ($('tErr')) $('tErr').textContent = e.message; await ServerBank.refresh().catch(() => null); }
     });
     on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
+    on('wSignOutAll', () => { const w = ServerBank.w; ServerBank.signOut(null, true); if (w) w.disconnect(); });
     // the statement: the server sends every line of the player's ledger as a CSV file, saved under its own name
     on('wStatement', async () => {
       const b = $('wStatement'); if (!b || b.disabled) return;
