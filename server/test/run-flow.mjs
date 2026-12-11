@@ -132,7 +132,7 @@ function playTaps(seed, di, L, skill, salt) {
   const ra2 = await A.api('/api/pot/finish', { runId: a2.runId, taps: [0] });
   check(!ra2.improved && ra2.best.rings === fa1.rings && ra2.pot.attempts === 2 && ra2.pot.entrants === 1 && ra2.pot.poolLamports === Math.floor(2 * fee * (1 - POTS.RAKE)), 'pot: a worse attempt keeps the best, and every attempt adds to the pot ' + JSON.stringify([ra2.best, ra2.pot.poolLamports]));
   const b1 = await Bc.api('/api/pot/start', {});
-  check(b1.ghost && b1.ghost.name === 'Leader' && b1.ghost.rings === fa1.rings && JSON.stringify(b1.ghost.taps) === JSON.stringify(fa1.taps), 'pot: another player races the leader\'s ghost');
+  check(b1.ghost === null && b1.pot.leader && b1.pot.leader.rings === fa1.rings && !b1.pot.leader.taps, 'pot: another player sees the leader\'s rings and score but never their taps (they could copy them to tie for first)');
   const fb1 = flyPot(p0.seed, 'perfect', 'pb1'), rb1 = await Bc.api('/api/pot/finish', { runId: b1.runId, taps: fb1.taps });
   const bAhead = POTS.better(fb1, fa1);
   check(rb1.place === (bAhead ? 1 : 2) && rb1.pot.marks.length === 2 && POTS.cmp({ rings: rb1.pot.marks[0][0], score: rb1.pot.marks[0][1] }, { rings: rb1.pot.marks[1][0], score: rb1.pot.marks[1][1] }) <= 0 && rb1.pot.marks[0][1] >= rb1.pot.marks[1][1], 'pot: standings by score, then rings ' + JSON.stringify([fb1.score, fa1.score, rb1.place]));

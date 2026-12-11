@@ -1,0 +1,140 @@
+// Cheats that have been closed, kept as checks so they stay closed (server/SECURITY.md, "What an attacker wants"):
+// copying the pot leader's flight from the ghost to tie for first, dodging the per-player rate limits by signing in
+// more than once, playing a level in slow motion, and blocking someone else's wallet sign-in.
+import { createRequire } from 'node:module';
+import nacl from 'tweetnacl';
+import bs58 from 'bs58';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs');
+const B = require('../../src/bot.cjs');
+const POTS = require('../../src/pots.cjs');
+const DU = require('../../src/duel.cjs');
+
+const flyPot = (seed, skill, salt) => {
+  const st = E.createState(POTS.course(seed, 'doors')), bot = B.createBot(skill, E.makeRng(salt)), taps = [0];
+  let tap = true;
+  while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+  return { taps, rings: st.outcomes.length };
+};
+
+(async () => {
+  // ---- the daily pot: nobody gets another player's taps while the pot is open, so a flight can't be copied
+  const fee = 50_000_000;
+  const srv = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: String(fee) });
+  const A = apiClient(srv.url), X = apiClient(srv.url), Y = apiClient(srv.url), anon = apiClient(srv.url);
+  for (const c of [A, X, Y]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1e9 }); }
+  const p0 = await anon.api('/api/pot');
+  // an honest player flies the course well, a few times
+  let best = null;
+  for (let i = 0; i < 4; i++) {
+    const s = await A.api('/api/pot/start', {});
+    const f = flyPot(p0.seed, 'good', 'honest' + i);
+    const r = await A.api('/api/pot/finish', { runId: s.runId, taps: f.taps });
+    if (r.improved) best = f;
+  }
+  const seen = await anon.api('/api/pot');
+  check(seen.leader && seen.leader.rings === best.rings, 'pot: the board still shows the leader\'s rings and score');
+  check(seen.leader && !seen.leader.taps, 'pot: the leader\'s taps are not handed to anyone who asks for the pot');
+  const xs = await X.api('/api/pot/start', {});
+  check(!xs.ghost || xs.ghost.name !== 'Leader', 'pot: another player\'s attempt doesn\'t get the leader\'s flight as its ghost');
+  check(!xs.pot.leader.taps, 'pot: an attempt\'s view of the pot has no taps of another player');
+  // two accounts of one person try to copy whatever flight they were given, to tie the leader and share first place
+  const stolen = (seen.leader && seen.leader.taps) || (xs.ghost && xs.ghost.name === 'Leader' && xs.ghost.taps) || null;
+  check(!stolen, 'pot: there is no leader\'s flight to copy');
+  await X.api('/api/pot/finish', { runId: xs.runId, taps: stolen || [0] });
+  const ys = await Y.api('/api/pot/start', {});
+  await Y.api('/api/pot/finish', { runId: ys.runId, taps: stolen || [0] });
+  const before = await Promise.all([A, X, Y].map(async (c) => (await c.api('/api/me')).balance));
+  await A.api('/api/dev/pot/advance', {});
+  const after = await Promise.all([A, X, Y].map(async (c) => (await c.api('/api/me')).balance));
+  const won = after.map((b, i) => b - before[i]), pool = Math.floor(6 * fee * (1 - POTS.RAKE));
+  check(won[0] >= Math.floor(pool * 0.5), 'pot: the honest leader keeps first place\'s share ' + JSON.stringify({ won, pool }));
+  check(won[1] < won[0] && won[2] < won[0], 'pot: neither copying account ties the leader for first ' + JSON.stringify({ won, pool }));
+  // a player still races their own best
+  const a5 = await A.api('/api/pot/start', {});
+  check(a5.ghost === null || a5.ghost.name === 'Your best', 'pot: a player\'s ghost is their own best');
+  srv.kill();
+
+  // ---- rate limits count per wallet, however many sign-in tokens it holds
+  const rl = await bootServer({ RATE_LIMIT: '1' });
+  const P = apiClient(rl.url), kp = (await P.signIn()).r && P.kp;
+  const t1 = P.token;
+  const Q = apiClient(rl.url); await Q.signIn(kp);
+  const t2 = Q.token;
+  check(t1 && t2 && t1 !== t2, 'two sign-ins give two tokens for one wallet');
+  let refused = 0;
+  for (let i = 0; i < 40; i++) {
+    P.setToken(i % 2 ? t1 : t2);
+    const r = await P.api('/api/rakeback/claim', {});
+    if (r.status === 429) refused++;
+  }
+  check(refused >= 10, 'rate limits: one wallet\'s calls are counted together across its tokens (' + refused + ' of 40 refused, limit 30 a minute)');
+  rl.kill();
+
+  // ---- slow motion: a level handed in far later than it takes to fly is void (the real-money page has no pause)
+  const sm = await bootServer({ MIN_REALTIME: '0.9', MAX_LATE_MS: '1000', LATE_RATIO: '0' });
+  const S = apiClient(sm.url); await S.signIn(); await S.api('/api/dev/faucet', { lamports: 1e9 });
+  const flyLevel = (seed) => {
+    const st = E.createState(E.generateLevel(seed, 0, 1)), bot = B.createBot('good', E.makeRng('slow')), taps = [0];
+    let tap = true;
+    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+    return { taps, ms: st.tick * E.DT * 1000 };
+  };
+  const ok1 = await S.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'ontime1' }), f1 = flyLevel(ok1.levelSeed);
+  await new Promise((r) => setTimeout(r, f1.ms));
+  const r1 = await S.api('/api/run/level', { runId: ok1.runId, level: 1, taps: f1.taps });
+  check(r1.outcomes && !r1.error, 'slow motion: a level handed in on time counts ' + JSON.stringify([r1.status, r1.error]));
+  if (r1.status === 'checkpoint') await S.api('/api/run/cashout', { runId: ok1.runId });
+  const sl = await S.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'slowmo1' }), f2 = flyLevel(sl.levelSeed);
+  const bal0 = (await S.api('/api/me')).balance;
+  await new Promise((r) => setTimeout(r, f2.ms * 1.5 + 1500));
+  const r2 = await S.api('/api/run/level', { runId: sl.runId, level: 1, taps: f2.taps });
+  check(r2.status === 400 && /too late/.test(r2.error), 'slow motion: a level handed in 1.5x slower than it flies is voided ' + JSON.stringify([r2.status, r2.error]));
+  check((await S.api('/api/me')).balance === bal0 && (await S.api('/api/run/' + sl.runId)).status === 'void', 'slow motion: the voided run pays nothing');
+  // ---- sign-in: anyone can ask for any wallet's sign-in message, but can't replace it or use it up
+  const vk = nacl.sign.keyPair(), victim = bs58.encode(vk.publicKey), G = apiClient(sm.url);
+  const m1 = (await G.api('/api/auth/nonce', { address: victim })).message;
+  const m2 = (await G.api('/api/auth/nonce', { address: victim })).message;
+  check(m1 && m1 === m2, 'sign-in: asking again hands out the same message, not a new one');
+  const junk = bs58.encode(nacl.sign.detached(new TextEncoder().encode(m1), nacl.sign.keyPair().secretKey));
+  const bad = await G.api('/api/auth/verify', { address: victim, signature: junk });
+  check(bad.status === 401, 'sign-in: a wrong signature is refused ' + JSON.stringify([bad.status, bad.error]));
+  const good = bs58.encode(nacl.sign.detached(new TextEncoder().encode(m1), vk.secretKey));
+  const v1 = await G.api('/api/auth/verify', { address: victim, signature: good });
+  check(v1.token && v1.address === victim, 'sign-in: the owner still signs in after someone tried to spoil it ' + JSON.stringify([v1.status, v1.error]));
+  const v2 = await G.api('/api/auth/verify', { address: victim, signature: good });
+  check(!v2.token && v2.status === 400, 'sign-in: a signed message works once ' + JSON.stringify([v2.status, v2.error]));
+  sm.kill();
+
+  // ---- a held account can't pass its balance to a partner by losing duels on purpose or by entering the pot
+  const ADM = 'hold-test-admin-token-0123456789';
+  const sh = await bootServer({ ADMIN_TOKEN: ADM });
+  const H = apiClient(sh.url), T = apiClient(sh.url), AH = admin(sh.url, ADM);
+  const hme = await H.signIn(); await T.signIn();
+  await H.api('/api/dev/faucet', { lamports: 1e9 }); await T.api('/api/dev/faucet', { lamports: 1e9 });
+  await AH(`/users/${hme.address}/hold`, { reason: 'test' });
+  check((await H.api('/api/me')).hold === true, 'held: the account is on hold');
+  const hd = await H.api('/api/duel/start', { clientSeed: 'heldmark1' });
+  if (hd.runId) { // the hole, before the fix: a mark that crashes at once, for the partner to take
+    await H.api('/api/duel/finish', { runId: hd.runId, taps: [0] });
+    const td = await T.api('/api/duel/start', { clientSeed: 'partner1' });
+    const st = E.createState(DU.generate(td.seed)), bot = B.createBot('perfect', E.makeRng('pt')), tt = [0];
+    let tap = true;
+    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tt.push(st.tick); }
+    const tr = await T.api('/api/duel/finish', { runId: td.runId, taps: tt });
+    console.log('  held account lost a duel on purpose; partner', tr.status, 'paid', tr.payoutLamports);
+  }
+  check(hd.status === 400, 'held: no duels while the account waits for review ' + JSON.stringify([hd.status, hd.error]));
+  const hp = await H.api('/api/pot/start', {});
+  check(hp.status === 400, 'held: no pot entries while the account waits for review ' + JSON.stringify([hp.status, hp.error]));
+  await AH(`/users/${hme.address}/release`, {});
+  const hd2 = await H.api('/api/duel/start', { clientSeed: 'heldmark2' });
+  check(hd2.status === 200 && hd2.runId, 'released: duels open again ' + JSON.stringify([hd2.status, hd2.error]));
+  sh.kill();
+
+  await stopAll();
+  if (failed()) { console.log(`cheats: ${failed()} check(s) failed`); process.exit(1); }
+  console.log('cheats: all checks passed');
+})().catch(async (e) => { console.error(e); await stopAll(); process.exit(1); });
