@@ -207,9 +207,22 @@ test('a clear raises the level by up(prize), a miss lowers it by down(prize)', (
   let R = SP.blank();
   const d0 = SP.levelOf(R, 2);
   R = SP.addSpecial(R, 2, true, 10);
-  assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5))) < 1e-4);
+  assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5, 0))) < 1e-4);
   R = SP.addSpecial(R, 2, false, 3);
-  assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5) - SP.down(5))) < 1e-4);
+  assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5, 0) - SP.down(5, 1))) < 1e-4);
+});
+
+test('the first tries at 5x take full steps, then half steps', () => {
+  let R = SP.blank();
+  for (let i = 0; i < SP.FAST_TRIES; i++) R = SP.addSpecial(R, 2, false, 1);
+  const a = SP.levelAt(R, 2);
+  R = SP.addSpecial(R, 2, false, 1);
+  assert.equal(SP.down(5, 0), SP.DOWN, 'full step at first');
+  assert.ok(Math.abs(SP.levelAt(R, 2) - Math.max(SP.D_MIN, a - SP.DOWN5)) < 1e-4, 'half step after FAST_TRIES');
+  // a level saved before tries were counted is treated as settled
+  const old = SP.blank(); old.d[2] = 3; delete old.n;
+  const b = SP.addSpecial(old, 2, false, 1);
+  assert.ok(Math.abs(SP.levelAt(b, 2) - (3 - SP.DOWN5)) < 1e-4);
 });
 
 test("each day has five specials a prize, no twist twice, the same for everyone", () => {
