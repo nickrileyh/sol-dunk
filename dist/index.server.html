@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="boot">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -113,7 +113,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .cap.icon { width: 40px; height: 40px; border-radius: 20px; padding: 0; justify-content: center; color: rgba(255, 255, 255, 0.86); }
 .cap svg { width: 18px; height: 18px; }
 .cap .num { font-weight: 700; font-size: 15px; }
-.cap .tag { margin-left: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); font-size: 11px; font-weight: 600; color: var(--label-2); }
+.cap .tag { margin-left: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 600; color: var(--label-2); }
 .hud-lobby #balBtn { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } /* on the black page, a panel */
 
 /* ---------- HUD ---------- */
@@ -374,7 +374,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .list li + li { box-shadow: inset 0 1px 0 var(--line); }
 .list li span:first-child { color: var(--label-2); }
 .pos { color: var(--green) !important; } .neg { color: var(--label-2) !important; }
-.mono { display: block; margin: 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--label); word-break: break-all; }
+.mono { display: block; margin: 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--label); word-break: break-all; }
 .switch { position: relative; width: 51px; height: 31px; border-radius: 16px; background: rgba(120, 120, 128, 0.32); transition: background 0.2s; flex: none; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); transition: transform 0.25s cubic-bezier(.3, 1.3, .5, 1); }
 .switch[aria-checked="true"] { background: var(--green); }
@@ -643,8 +643,8 @@ button.gain { font: inherit; font-size: 12px; font-weight: 600; color: var(--lab
 .bests div { padding: 0 4px; text-align: center; }
 .bests div + div { box-shadow: inset 1px 0 0 var(--line); }
 .bests b { display: block; font-family: var(--font-round); font-size: 20px; font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
-.bests span { display: block; margin-top: 1px; font-size: 11px; font-weight: 600; color: var(--label-2); }
-.bests em { display: block; font-style: normal; font-size: 11px; color: var(--label-2); margin-top: 1px; }
+.bests span { display: block; margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--label-2); }
+.bests em { display: block; font-style: normal; font-size: 12px; color: var(--label-2); margin-top: 1px; }
 
 /* ---------- navigation: a tab bar docked to the bottom edge; the selected tab lights a segment over its icon ---------- */
 #tabbar {
@@ -726,7 +726,8 @@ button.gain { font: inherit; font-size: 12px; font-weight: 600; color: var(--lab
 .sec-h span { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 400; color: var(--label-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sec-h span svg { width: 14px; height: 14px; }
 .vscroll .tiles { margin: 0; text-align: center; }
-#pgBody[data-kind="special"] .tiles, #pgBody[data-kind="pot"] .tiles { margin-top: 12px; }
+#pgBody[data-kind="special"] .tiles, #pgBody[data-kind="pot"] .tiles, #pgBody[data-kind="duel"] .tiles { margin-top: 12px; }
+.vscroll .odds-tiles { margin: 12px 0; } /* the two odds tiles stand clear of the table under them */
 #pgBody[data-kind="pot"] .pot-me { margin-top: 16px; }
 .panel .tiles { text-align: center; }
 .vscroll .group + .group { margin-top: 10px; }
@@ -811,12 +812,13 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
   -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
 }
 .lk-grid .item { aspect-ratio: 0.84; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 4px 7px; transition: background 0.2s, box-shadow 0.2s, transform 0.12s; }
-.lk-grid .item canvas { width: 74%; height: auto; aspect-ratio: 1; }
-.lk-grid .item .nm { max-width: 100%; font-size: 11px; font-weight: 600; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lk-grid .item canvas { width: 74%; min-height: 0; height: auto; aspect-ratio: 1; flex: 0 1 auto; }
+.lk-grid .item .nm { max-width: 100%; font-size: 12px; font-weight: 600; line-height: 1.15; color: var(--label-2); text-align: center; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* a long name or unlock ("3-day Daily Dunk streak") takes two lines rather than an ellipsis */
 .lk-grid .item.eq .nm { color: var(--label); }
 .lk-grid .item.sel:not(.eq) { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.4); }
 .lk-grid .item.locked .nm { color: var(--label-3); }
 .lk-grid .item .lock { z-index: 1; }
+@media (max-width: 359px) { .lk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lk-grid .item { aspect-ratio: auto; padding: 8px 4px 9px; } .lk-grid .item canvas { width: 48px; } } /* the smallest phones: three to a row, so a one-word name like "Supernova" fits whole */
 
 /* ---------- Profile ---------- */
 .pcard { display: grid; grid-template-columns: 68px minmax(0, 1fr) 14px; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 14px 16px 16px; border-radius: 22px; text-align: left; width: 100%;
@@ -844,7 +846,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .tro .ti svg { width: 21px; height: 21px; }
 .tro.got .ti { background: var(--green); color: var(--green-ink); }
 .tro b { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.2; color: var(--label); }
-.tro span { display: block; margin-top: 3px; font-size: 11px; line-height: 1.3; color: var(--label-3); }
+.tro span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; color: var(--label-3); }
 .tro:not(.got) b { color: var(--label-2); }
 .vscroll .list { border-radius: 18px; background: var(--surface); }
 .menu-list { border-radius: 18px; background: var(--surface); overflow: hidden; }
@@ -959,7 +961,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
   .hud-lobby .cap { padding: 0 12px; }
   .hud-lobby .cap .tag { display: none; }
   .tiers { gap: 6px; }
-  .tiers .tn { font-size: 11.5px; }
+  .tiers .tn { font-size: 12px; }
   .tiers .tx { font-size: 17px; }
 }
 @media (max-height: 600px) {
@@ -1053,7 +1055,7 @@ body.desk .panel.hide { transform: translate(-50%, -47%) scale(0.97); }
 body.desk .panel::before { display: none; }
 /* with a keyboard: what the keys do, at the foot of the sidebar (and of the screen in a run), and on the buttons */
 kbd { font-family: var(--font); }
-#keys kbd, .kc { min-width: 24px; height: 21px; padding: 0 6px; border-radius: 6px; place-items: center; font-size: 11px; font-weight: 650; line-height: 1; }
+#keys kbd, .kc { min-width: 24px; height: 21px; padding: 0 6px; border-radius: 6px; place-items: center; font-size: 12px; font-weight: 650; line-height: 1; }
 body.desk.kb #keys { position: fixed; left: 26px; bottom: 24px; z-index: 12; display: grid; gap: 8px; pointer-events: none; font-size: 12.5px; color: var(--label-3); transition: opacity 0.3s; }
 #keys > div { display: flex; align-items: center; gap: 10px; }
 #keys kbd { display: inline-grid; min-width: 46px; background: var(--surface-2); color: var(--label-2); box-shadow: 0 2px 0 var(--key-edge); }
@@ -1193,7 +1195,7 @@ body.lobby-up #tabbar::after { display: none; }
 .tro { display: flex; flex-direction: column; align-items: center; padding: 16px 8px 11px; }
 .tro .ti { width: 44px; height: 44px; margin: 0 0 9px; border-radius: 22px; color: var(--label-2); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
 .tro .ti svg { width: 22px; height: 22px; }
-.tro .tx { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 9px; font-style: normal; font-family: var(--font-round); font-size: 11px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.tro .tx { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 9px; font-style: normal; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .tro .tx svg { width: 11px; height: 11px; }
 .tro.got { border-color: rgba(20, 241, 149, 0.16); background: linear-gradient(180deg, rgba(20, 241, 149, 0.025), rgba(20, 241, 149, 0) 62%), var(--surface); } /* quiet: a full case mustn't turn the page green */
 .tro.got .ti { background: linear-gradient(180deg, #4df8b1, #14f195); color: var(--green-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 18px rgba(20, 241, 149, 0.26); }
@@ -1221,7 +1223,7 @@ body.lobby-up #tabbar::after { display: none; }
    round opens. Six only fit a phone as their numbers, centred, with the open one named in full. */
 .rounds { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; padding: 12px 14px 0; }
 .rd { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 9px; border-radius: 8px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
-.rd span { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
+.rd span { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
 .rd span svg { width: 11px; height: 11px; flex: none; }
 .rd span i { font-style: normal; }
 .rd b { font-family: var(--font-round); font-size: 13px; font-weight: 700; color: var(--label); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1279,6 +1281,8 @@ body.lobby-up #tabbar::after { display: none; }
 @media (max-height: 560px) { .res-rings span { display: none; } }
 .res-prac { display: block; margin: 6px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 .res-prac[hidden] { display: none; }
+.res-pracs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
+.res-pracs .res-prac { margin: 6px 0 0; }
 @media (max-height: 560px) { .res-prac { margin-top: 2px; } }
 @media (max-height: 560px) { .res-tip { display: none; } }
 .res-next { margin: 0 0 14px; padding: 9px 12px 10px; border-radius: 10px; background: var(--surface-2); text-align: left; }
@@ -1344,10 +1348,10 @@ body.lobby-up #tabbar::after { display: none; }
 .tro .tx { padding-top: 0; }
 .tro .tx.wait, .tro .tx.two { flex-direction: column; gap: 1px; font-family: var(--font); font-weight: 500; }
 .tro .tx.wait { color: var(--label-2); }
-.tro .tx.two b { display: block; font-family: var(--font-round); font-size: 11px; font-weight: 700; color: var(--label-3); }
+.tro .tx.two b { display: block; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label-3); }
 .menu-list .mv .dot.gap { margin-right: 8px; }
 .tro-sol span + span { white-space: nowrap; }
-.tro .tx.wait b { display: block; font-family: var(--font-round); font-size: 11px; font-weight: 700; color: var(--label); }
+.tro .tx.wait b { display: block; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label); }
 .tro .tx.paid { color: var(--green); }
 .tro.got .tx:not(.wait):not(.paid) { color: var(--green); }
 @media (hover: hover) and (pointer: fine) { .tro-claim:hover { filter: brightness(1.08); } }
@@ -1358,7 +1362,7 @@ body.lobby-up #tabbar::after { display: none; }
    Challenges cards; on a desktop the control goes and the three stand side by side. */
 .ms-seg { margin-top: 14px; padding: 4px; border-radius: 15px; box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .ms-seg button { height: 42px; gap: 7px; border-radius: 11px; font-family: var(--font-title); font-size: 14px; font-weight: 700; }
-.ms-seg button i { font-style: normal; font-family: var(--font-round); font-size: 11.5px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.ms-seg button i { font-style: normal; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .ms-seg button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hair), 0 3px 0 var(--key-edge); }
 .ms-seg button[aria-pressed="true"] i { color: var(--green); }
 .ms-panels { margin-top: 14px; }
@@ -1380,7 +1384,7 @@ body.desk .ms-panels .msp { display: block; }
 @media (max-width: 359px) { /* small phones: the three segments and a round's reward fit their boxes (the open round as its number) */
   .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
   .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
-  .ms-seg button i { font-size: 10.5px; }
+  .ms-seg button i { font-size: 12px; }
   .rounds { gap: 4px; padding: 12px 8px 0; }
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
@@ -1656,6 +1660,12 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-month + .recs { margin-top: 10px; }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
+
+/* Until game.js has run (about 4 s on a slow 3G connection, about 1 s on 4G), the lobby is painted but nothing answers a
+   tap: say it is loading and dim the buttons, so a tap on Play doesn't look ignored. game.js takes the class off. */
+html.boot button, html.boot #tabbar { pointer-events: none; }
+html.boot #lobby button, html.boot #tabbar { opacity: 0.45; }
+html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right: 0; top: 26%; text-align: center; color: rgba(255, 255, 255, 0.6); font: 600 14px/1 system-ui, sans-serif; letter-spacing: 0.04em; pointer-events: none; }
 </style>
 </head>
 <body class="hud-lobby">
@@ -1778,7 +1788,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   <div class="res-rings" id="resRings" role="img"></div>
   <div class="res-tip" id="resTip"></div>
   <button class="link res-prac" id="pracBtn" hidden>Practice this level free</button>
-  <button class="link res-prac" id="guideBtn" hidden>Retry with a guide ball</button>
+  <div class="res-pracs"><button class="link res-prac" id="guideBtn" hidden>Retry with a guide ball</button><button class="link res-prac" id="slowBtn" hidden>Retry slowed down</button></div>
   <div class="tiles" id="resStats"></div>
   <div class="res-hl" id="resHl"></div>
   <div class="xp" id="resXp">
@@ -4483,6 +4493,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   ];
   const RARITY = ['Common', 'Rare', 'Epic', 'Legendary'];
   const UNLOCK_BY = Object.fromEntries(UNLOCKS.map((u) => [u.t + ':' + u.id, u]));
+  // an equipped id the game doesn't have (a hand-edited or damaged save) falls back to the default: the locker reads its name
+  for (const [t, d] of [['ball', 'classic'], ['wing', 'angel'], ['trail', 'classic']]) if (!Object.prototype.hasOwnProperty.call(COS[t], profile.eq[t])) profile.eq[t] = d;
   const itemName = (u) => COS[u.t][u.id].name + ' ' + TNAME[u.t].toLowerCase();
   const isOwned = (t, id) => profile.owned.includes(t + ':' + id);
   // what the game draws: the equipped item, or the one being tried on in the locker (nav.try)
@@ -5727,7 +5739,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -7137,6 +7149,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // as a pale ghost (the same course, so its taps fly the same path). Free practice only: nothing is at stake.
   const LVL_KEYS = ['level', 'total', 'streak', 'best', 'hoops', 'swishes', 'rims', 'score', 'cleared', 'perfect', 'greens', 'rattles', 'centers', 'shaves', 'mov', 'tilt', 'fires', 'novas', 'levelSeed'];
   const canRetry = () => practicing() && run.lost && !!run.lvlSnap && !!run.lastTry;
+  // Practice slowed down: the clock runs at 3/4 speed, so a player can learn a level's timing and then build up to it.
+  // The engine, its ticks and the taps are the same (the ball covers the same path, only more slowly); practice only.
+  const SLOW_K = 0.75;
   function retryPractice(guide) {
     if (run.busy || phase !== 'over' || !canRetry()) return;
     Sound.unlock();
@@ -7255,6 +7270,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+    if (practicing() && run.slow) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
   }
 
   // The first level with a kind of ring the player hasn't met yet (moving rings: Easy from level 2, Hard from 1; tilted
@@ -7857,6 +7873,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
     const fell = dk && !run.dk.beat && !run.dk.warm && run.dk.day === ddDay() && (run.dk.counted || run.dk.from) && run.lost ? dunkFellAt() : null; // a Daily Dunk miss: fly again from where today's try went out
     $('pracBtn').hidden = !canPracticeLost() && !fell; $('pracBtn').textContent = fell ? 'Practice ring ' + (fell.ring + 1) + ', where you fell' : 'Practice level ' + run.level + ' free';
+    $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
     $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
@@ -8030,18 +8047,36 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // Walls (special courses): a slab standing on the court, drawn at exactly its collision size. A dark purple body
   // with its near side catching the light, a bright cap, and a soft light over its top so it reads against the dark
   // hall; the one the ball hit flashes white.
+  // A wall is a lit panel of the hall, drawn at exactly its collision size: a purple cap on top with a bright edge,
+  // a body that darkens toward the floor in faint panel seams, light down its near edge, shade down the far one, and a
+  // soft contact shadow and the cap's light on the boards at its foot. Touched, the cap goes white and flares.
+  const WALL_G = { body: null, edge: null };
   function drawWalls(c, st, left, width) {
+    if (!WALL_G.body) { // unit gradients, top (0) to the floor (1), stretched to each wall's height
+      WALL_G.body = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.body.addColorStop(0, '#3b2b6e'); WALL_G.body.addColorStop(0.35, '#2a1d50'); WALL_G.body.addColorStop(1, '#130c27');
+      WALL_G.edge = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.edge.addColorStop(0, '#7a5fd0'); WALL_G.edge.addColorStop(1, '#2c2052');
+    }
+    const F = W.FLOOR;
     for (const w of st.walls) {
-      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = W.FLOOR - w.y0;
+      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = F - w.y0;
       if (x + wd < left - 60 || x > left + width + 60) continue;
+      softGlow(c, x + wd / 2, F + 3, wd * 0.9 + 10, 5, '0,0,0', 0.5, 0); // where it stands on the boards
       c.globalCompositeOperation = 'lighter';
       softGlow(c, x + wd / 2, w.y0, 44, 30, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.5 : 0.15, 0.3);
-      c.globalCompositeOperation = 'source-over';
-      c.fillStyle = '#31245a'; c.fillRect(x, w.y0, wd, hgt);
-      c.fillStyle = '#5a45a0'; c.fillRect(x, w.y0, 3, hgt);
+      softGlow(c, x + wd / 2, F + 4, wd * 0.8 + 8, 4, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.3 : 0.1, 0); // the cap's light on the floor
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+      c.save(); c.translate(x, w.y0); c.scale(1, hgt);
+      c.fillStyle = WALL_G.body; c.fillRect(0, 0, wd, 1);
+      c.fillStyle = WALL_G.edge; c.fillRect(0, 0, 3, 1);
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,0.035)'; // panel seams
+      for (let y = w.y0 + 30; y < F - 8; y += 30) c.fillRect(x + 3, y, wd - 7, 1);
       c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(x + wd - 4, w.y0, 4, hgt);
       c.fillStyle = w.hit ? '#ffffff' : '#9945ff'; c.fillRect(x, w.y0, wd, 5);
       c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(x, w.y0, wd, 1.2);
+      if (!w.hit) { c.fillStyle = 'rgba(214,196,255,0.22)'; c.fillRect(x, w.y0 + 5, wd, 1); } // the cap's lit underside
     }
   }
   function drawGuide(c, bx, by) {
@@ -8390,7 +8425,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
 
     if (phase === 'play') {
-      acc += dt;
+      acc += run.slow && practicing() ? dt * SLOW_K : dt; // practice slowed down: the same course and ticks, at 3/4 speed
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; physicsTick(); if (phase !== 'play') { acc = 0; break; } }
     } else if (phase === 'lobby') attractStep(dt);
@@ -8972,6 +9007,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
+    if (ball.fire > 0.02 && !ball.hidden) {
+      // a streak lights the hall: the haze over the crowd takes the flame's colour, purple when the ball catches
+      // fire, turning green at supernova, and goes out with the flame
+      const a = 0.12 * ball.fire, nv = ball.nova, cy = top - HAZE_H * 0.32;
+      if (nv < 0.99) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '153,69,255', a * (1 - nv));
+      if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * nv);
+    }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
     if (e > 0.01) {
@@ -9874,6 +9916,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     clearTimeout(cursorTimer); cursorTimer = setTimeout(hideCursor, 1800);
   }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
+  // On a computer, switching to another window often leaves the tab visible (no visibilitychange), so the ball kept
+  // falling behind the other window. Losing focus pauses too (pause() still refuses real SOL runs).
+  window.addEventListener('blur', () => { if (phase === 'play') pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
@@ -9903,6 +9948,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, !!run.dk.from, run.dk.pace, run.dk.sw); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else practiceLost(); });
+  $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
@@ -10770,6 +10816,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     equip: (t, id) => { if (COS[t] && COS[t][id]) profile.eq[t] = id; }, // test hook: try a ball, wings or trail without unlocking it
     thumb: (el, t, id) => drawThumb(el, t, id) // test hook: draw a locker picture into a canvas
   };
+  document.documentElement.classList.remove('boot'); // the page can take taps now (see html.boot in style.css)
 })();
 </script>
 </body>
