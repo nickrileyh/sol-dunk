@@ -9064,7 +9064,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     if (typeof wallet.balance !== 'number' || !(wallet.balance >= 0)) wallet.balance = CFG.demoStart; // a saved NaN comes back as null, which passes >= 0
     if (snap && typeof snap.balance === 'number') { store.set('run', null); store.set('live', null); } // the snapshot already refunded the run in progress
-    const left = LocalBank.recover();
+    const beat = store.get('beat', null), elsewhere = beat && beat.id !== TAB && Date.now() - beat.t < 2500; // another tab is flying it now
+    const left = elsewhere ? null : LocalBank.recover();
     if (left) {
       stats.returned = round9(stats.returned + left.payout); stats.deepest = Math.max(stats.deepest, left.level);
       if (left.payout > 0) stats.best = Math.max(stats.best, left.total);
@@ -9074,7 +9075,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
     }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
-    LocalBank.recoverLive().then((g) => {
+    (elsewhere ? Promise.resolve(null) : LocalBank.recoverLive()).then((g) => {
       if (!g) return;
       const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
       stats.returned = round9(stats.returned + g.payout);
@@ -9093,6 +9094,30 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (!prefs.tourSeen && stats.runs === 0 && !/notour/.test(location.search)) setTimeout(() => { if (phase === 'lobby' && !nav.page) showTour(0); }, 700);
     requestAnimationFrame((t) => { last = t; frame(t); });
   }
+  // ---------------------------------------------------------------- two tabs on one demo wallet
+  // Every change is saved as it's made, so another tab's save is taken in here at once: without this, a second tab
+  // saved its own stale balance and stats over the first one's. A tab in flight beats, so a tab opened meanwhile
+  // leaves that run alone instead of settling it as abandoned.
+  const TAB = randomHex(8), flying = () => phase === 'ready' || phase === 'play' || phase === 'clearing' || phase === 'checkpoint' || phase === 'paused';
+  const swap = (o, v) => { for (const k of Object.keys(o)) if (!(k in v)) delete o[k]; Object.assign(o, v); };
+  let syncT = 0;
+  window.addEventListener('storage', (e) => {
+    if (bank.real || !e.key || e.key.indexOf('soldunk.') !== 0) return;
+    const k = e.key.slice(8), v = store.get(k, null);
+    if (k === 'balance') { if (typeof v === 'number' && v >= 0) wallet.balance = v; }
+    else if (k === 'nonce') { if (typeof v === 'number') wallet.nonce = Math.max(wallet.nonce, v); }
+    else if (k === 'stats' || k === 'prefs' || k === 'settings') { if (v && typeof v === 'object' && !Array.isArray(v)) swap(k === 'stats' ? stats : k === 'prefs' ? prefs : settings, v); }
+    else if (k === 'profile') { if (v && typeof v === 'object' && !Array.isArray(v)) fixProfile(Object.assign(profile, v)); }
+    else if (k === 'pot' || k === 'potLast') DemoPot.s = null;
+    else return;
+    clearTimeout(syncT);
+    syncT = setTimeout(() => {
+      setBalance();
+      if (phase === 'lobby') { syncSettings(); refreshLobby(true); refreshPot(); refreshSpecial(); refreshDuel(); }
+    }, 50);
+  });
+  setInterval(() => { if (!bank.real && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000);
+  window.addEventListener('pagehide', () => { const b = store.get('beat', null); if (b && b.id === TAB) store.set('beat', null); });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
     hot.snapshot(() => {
