@@ -6155,6 +6155,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
     dunkLoad(store.get('dunk', null));
+    const bt = store.get('beat', null);
+    if (!(bt && bt.id !== TAB && Date.now() - bt.t < 2500)) { const dk = dunkRecover(); if (dk) { toast('Your last Daily Dunk #' + dk.n + ' try counts: ' + pointsText(dk.score)); renderChallenges(true); return; } } // a try cut off when no other tab was flying
     const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
     const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
@@ -6169,13 +6171,53 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   function dunkLive() {
     const g = run.ghostOf;
+    if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     if (m && run.told.medal !== m) { run.told.medal = m; const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
   }
+  // today's counted try, kept: the streak (with its saver), the best, and the flight itself for the ghost
+  function dunkCount(k, you, f) {
+    const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
+    if (skip) dunk.saved = k.day;
+    dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
+    dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
+    k.newBest = dunk.days > 0 && you.score > dunk.best;
+    dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
+    dunk.hist[k.day] = you.score;
+    const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
+    if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
+    dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
+    dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
+    for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.mh[d];
+    for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
+    dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
+    dunkSave();
+    const got = grantUnlocks();
+    if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
+  }
+  // A counted try that has reached a ring is kept as it flies, so closing the page can't take it back for a fresh
+  // one: the next boot counts it as flown so far, the way an abandoned duel or pot counts as flown.
+  function dunkRecover() {
+    const f = store.get('dunkFly', null);
+    store.set('dunkFly', null);
+    try {
+      if (!f || typeof f.seed !== 'string' || !Array.isArray(f.taps)) return null;
+      const m = DD_RE.exec(f.seed);
+      if (!m || m[1] !== f.day || (dunk.day === f.day && dunk.mine)) return null; // already counted
+      const def = DU.generate(f.seed), taps = [];
+      for (const x of f.taps) { if (!Number.isInteger(x) || x < 0 || x > def.maxTicks || (taps.length && x <= taps[taps.length - 1])) return null; taps.push(x); }
+      const you = DU.fly(def, taps);
+      if (!(you.rings >= 1)) return null; // a warm-up: nothing counted yet
+      const k = { day: f.day, n: ddNum(f.day) };
+      dunkCount(k, you, { swishes: f.swishes, best: f.best, taps });
+      return { n: k.n, score: you.score, streak: dunk.streak };
+    } catch (e) { return null; }
+  }
   function dunkFinish(how, kind) {
     phase = 'over';
+    store.set('dunkFly', null);
     clearCallouts(); clearNotices();
     if (how === 'clear') {
       hideStreak();
@@ -6192,24 +6234,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
     if (warm) { k.warm = true; setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
-    if (k.counted) {
-      const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
-      if (skip) dunk.saved = k.day;
-      dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
-      dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
-      k.newBest = dunk.days > 0 && you.score > dunk.best;
-      dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
-      dunk.hist[k.day] = you.score;
-      const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
-      if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
-      dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
-      for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.mh[d];
-      for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
-      dunk.mine = { score: you.score, rings: you.rings, swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') };
-      dunkSave();
-      const got = grantUnlocks();
-      if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
-    }
+    if (k.counted) dunkCount(k, you, { swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') });
     let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
       if (k.beat) dunkRival(g.name, g.score, you.score, k.day);
@@ -9866,6 +9891,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
     }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
+    const dk = elsewhere ? null : dunkRecover();
+    if (dk) setTimeout(() => toast('Your Daily Dunk #' + dk.n + ' try ended when the page closed and counts: ' + pointsText(dk.score)), 400);
     (elsewhere ? Promise.resolve(null) : LocalBank.recoverLive()).then((g) => {
       if (!g) return;
       const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
@@ -9913,7 +9940,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       if (phase === 'lobby') { syncSettings(); refreshLobby(true); refreshPot(); refreshSpecial(); refreshDuel(); }
     }, 50);
   });
-  setInterval(() => { if (!bank.real && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000);
+  setInterval(() => { if ((!bank.real || run.mode === 'dunk') && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000); // the Daily Dunk is kept on the device in both modes
   window.addEventListener('pagehide', () => { const b = store.get('beat', null); if (b && b.id === TAB) store.set('beat', null); });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
