@@ -73,7 +73,7 @@
   // tighter, moving and tilted rims and bigger height changes, not through less time to react.
   // v14: two modes (the owner asked for only an easy and a hard mode). Easy is v13's Pro (the classic feel: static
   // rings on level 1, moving ones from level 2, tilts from level 4) and Hard is v13's Legend (faster, tighter, moving
-  // from level 1 and tilted from level 2, up to 1000x). Rookie and All-Star are gone.
+  // from level 1 and tilted from level 2, capped at 1000x; its best possible win is 394x since pros are capped at 99% there). Rookie and All-Star are gone.
   const DIFFS = [
     {
       id: 'easy', name: 'Easy', blurb: 'Wide rings, steady pace',

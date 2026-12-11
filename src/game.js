@@ -560,6 +560,7 @@
       const ready = DemoMissions.play(this.fee);
       s.me.attempts++;
       this.cur = { key: s.key, seed: s.seed, theme: s.theme };
+      store.set('live', { kind: 'pot', cur: this.cur });
       this.save(); saveAll();
       const L = v.leader, ghost = L && !L.me ? { name: 'Leader', taps: L.taps, rings: L.rings, score: L.score } : v.me.best ? { name: 'Your best', taps: v.me.best.taps, rings: v.me.best.rings, score: v.me.best.score } : null;
       return { seed: s.seed, theme: s.theme, fee: this.fee, ghost, missions: { ready }, pot: await this.view() };
@@ -568,7 +569,7 @@
     async finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No attempt in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       await this.roll();
       const s = this.load(), f = DU.fly(POTS.course(c.seed, c.theme), taps), late = s.key !== c.key, improved = !late && POTS.better(f, s.me.best);
       if (improved) s.me.best = { rings: f.rings, score: f.score, taps: taps.slice(), at: Date.now() };
@@ -708,13 +709,14 @@
       const t = this.tally(); t.tries[slot]++; store.set('special', t);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       const c = this.cur = { serverSeed, clientSeed, nonce, slot, recipe: sp.recipe.id, g: tier.course.grade, n: tier.course.rings, fee: st, prize: tier.prize, day: v.day, seed: deriveLevelSeed(serverSeed, clientSeed, nonce, 'special') };
+      store.set('live', { kind: 'special', cur: c }); // a reload mid-flight is finished at boot, as the server does
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed: c.seed, slot, recipe: c.recipe, grade: c.g, rings: c.n, chance: tier.course.chance, x: sp.x, fee: st, prize: c.prize, missions: { ready }, special: this.view() };
     },
     finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No special level in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const r = E.replay(SP.generate(c.seed, c.recipe, c.g, c.n), taps), won = r.result === 'clear';
       if (won) {
         wallet.balance = round9(wallet.balance + c.prize);
@@ -760,13 +762,14 @@
       while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
       const f = DU.flight(st);
       this.cur = { serverSeed, clientSeed, nonce, seed, fee: v.fee, rival: { name: 'Rival', taps, rings: f.rings, score: f.score, cleared: f.cleared } };
+      store.set('live', { kind: 'duel', cur: this.cur });
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed, fee: v.fee, prize: v.prize, rival: this.cur.rival, missions: { ready }, duel: this.view() };
     },
     finish(taps, stop) {
       const c = this.cur;
       if (!c) throw new Error('No duel in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const you = DU.fly(DU.generate(c.seed), taps, stop), cmp = DU.compare(you, c.rival);
       const payout = DU.payouts(Math.round(c.fee * 1e9), cmp).a / 1e9;
       wallet.balance = round9(wallet.balance + payout);
@@ -792,7 +795,8 @@
       const ready = DemoMissions.play(bet);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       saveAll();
-      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [] };
+      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly' };
+      this.keep();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready } };
     },
     // Re-verifies the level by replaying the taps, exactly as the server does.
@@ -809,10 +813,38 @@
       let payout = 0, missions = null;
       if (status === 'maxwin' || status === 'final') payout = this._pay();
       if (status !== 'checkpoint') { missions = DemoMissions.run(c.levels); saveAll(); } // the run is over
+      c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
-    async next() { const c = this.cur; c.level++; return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    async next() { const c = this.cur; c.level++; c.at = 'fly'; this.keep(); return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
+    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    // the run in progress is kept in storage, so a reload can settle it the way the server settles an abandoned run
+    keep(on) { store.set('run', on === false ? null : this.cur); },
+    // after a reload: a run waiting at a checkpoint is cashed out for the player, a level left mid-flight is lost
+    recover() {
+      const c = store.get('run', null);
+      store.set('run', null);
+      if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
+      this.cur = c;
+      const cp = c.at === 'cp', payout = cp ? this._pay() : 0;
+      DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
+      this.cur = null;
+      return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
+    },
+    // a special, duel or pot flight cut off by a reload: the server finishes an abandoned one as a flight of no rings
+    // (a special as a miss), so the demo does the same here, at boot, and says so
+    async recoverLive() {
+      const L = store.get('live', null);
+      store.set('live', null);
+      const c = L && L.cur;
+      if (!c || typeof c !== 'object') return null;
+      try {
+        if (L.kind === 'special' && c.seed && c.recipe != null) { DemoSpecial.cur = c; const r = DemoSpecial.finish([]); return { kind: 'special', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'duel' && c.seed && c.rival) { DemoDuel.cur = c; const r = DemoDuel.finish([], 0); return { kind: 'duel', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'pot' && c.seed && c.key) { DemoPot.cur = c; const r = await DemoPot.finish([]); return { kind: 'pot', c, payout: 0, status: 'done', place: r.place, fee: DemoPot.fee }; }
+      } catch (e) { DemoSpecial.cur = DemoDuel.cur = DemoPot.cur = null; }
+      return null;
+    },
     _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
     pot: {
       async state() { return DemoPot.view(); },
@@ -1670,6 +1702,9 @@
   async function shareRun() {
     if (!run.share || !armed(ui.res)) return;
     Sound.click();
+    if (navigator.share && run.mode === 'dunk' && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
+      try { await navigator.share({ text: run.share, files: [run.pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
     if (navigator.share) { try { await navigator.share({ text: run.share }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     toast((await copyText(run.share)) ? 'Run copied. Paste it anywhere to share.' : 'Sharing isn\'t available here.');
   }
@@ -1818,7 +1853,7 @@
   // the board: the best ten (and you, if you're further down)
   function potBoard(p, n) {
     const rows = p.board.slice(0, n), mine = p.me && p.me.best && !rows.some((b) => b.me) ? { who: 'You', rings: p.me.best.rings, score: p.me.best.score, place: p.me.place, me: true } : null;
-    const li = (b) => `<li class="${b.me ? 'me' : ''}${b.place <= 3 ? ' top' : ''}"><span class="pl">${ordinal(b.place)}</span><span class="who">${b.me ? 'You' : b.who}</span><span class="sc">${ringsText(b.rings)}</span><b class="num">${b.score}</b></li>`;
+    const li = (b) => `<li class="${b.me ? 'me' : ''}${b.place <= 3 ? ' top' : ''}"><span class="pl">${ordinal(b.place)}</span><span class="who">${b.me ? 'You' : esc(b.who)}</span><span class="sc">${ringsText(b.rings)}</span><b class="num">${b.score}</b></li>`;
     return rows.length ? `<ol class="pboard">${rows.map(li).join('')}${mine ? '<li class="gap" aria-hidden="true">···</li>' + li(mine) : ''}</ol>` : '';
   }
   function potHtml() {
@@ -1831,7 +1866,7 @@
       : `<button class="btn btn-primary" id="potPlay">${me.attempts ? 'Fly again' : 'Fly'} for ${fmtBet(p.fee)} SOL</button><div class="err" id="potErr" role="alert"></div>`;
     const mine = me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' : 'Get into the top three to win a share.'}</span></div></div>` : '';
     const L = p.last;
-    const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + L.theme : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + r.who + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
+    const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + esc(L.theme) : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + esc(r.who) + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
     return `<div class="pot-goal"><span class="pot-ic">${ICON.trophy}</span><div><b>${T ? T.name : 'Today’s course'}</b><span>${T ? T.blurb : ''} · ${p.rings} rings</span></div></div>
       <div class="sp-card"><canvas class="sp-course" id="potCourse" aria-hidden="true"></canvas><div class="sp-cap">The first 16 rings of today’s course. It’s the same for everyone, all day.</div></div>
       <div class="sp-prize pot"><span class="k">In the pot</span><div class="big"><span class="num">${fmtAmt(p.pool)}</span><span class="unit">SOL</span></div></div>
@@ -1852,7 +1887,7 @@
   }
   // a pot attempt: the entry goes into the pot, and the leader's best flight (or your own, if you lead) flies beside you
   async function startPot() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -1933,8 +1968,15 @@
   const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
   const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
+  if (!dunk.hist) { // the days played, by score: filled in from the streak for saves made before it was kept
+    dunk.hist = {};
+    if (dunk.last) { let d = dunk.last; for (let i = 0; i < Math.min(dunk.streak, 14); i++) { dunk.hist[d] = 0; d = ddPrev(d); } }
+    if (dunk.day && dunk.mine) dunk.hist[dunk.day] = dunk.mine.score;
+  }
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
+  // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
+  const dunkLoad = (v) => { if (v && typeof v === 'object' && (v.days || 0) >= (dunk.days || 0)) Object.assign(dunk, v); };
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
   // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
   const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
@@ -1984,6 +2026,7 @@
   function startDunk(beat) {
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
+    dunkLoad(store.get('dunk', null));
     const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
     const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
@@ -2012,15 +2055,22 @@
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
     run.prog = null;
+    if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
+      dunkLoad(store.get('dunk', null));
+      if (dunk.day === k.day && dunk.mine) k.counted = false;
+    }
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
-    if (warm) { setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
+    if (warm) { k.warm = true; setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
     if (k.counted) {
       const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
       if (skip) dunk.saved = k.day;
       dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
       dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
+      k.newBest = dunk.days > 0 && you.score > dunk.best;
       dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
+      dunk.hist[k.day] = you.score;
+      for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
       dunk.mine = { score: you.score, rings: you.rings, swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') };
       dunkSave();
       const got = grantUnlocks();
@@ -2033,7 +2083,8 @@
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.counted) sub += ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · share it to challenge a friend';
+    const pc = dunkPct(k.day, you.score);
+    if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? pctText(pc) : 'share it to challenge a friend');
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
     setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
   }
@@ -2053,6 +2104,77 @@
     if (r) { r.score = Math.max(r.score, theirs); r.mine = Math.max(r.mine, mine); } else L.push({ name, score: theirs, mine });
     if (L.length > 8) L.splice(0, L.length - 8);
     dunkSave();
+  }
+  // the last seven days, oldest first: a lit segment for each day with a counted try
+  // The day's field: the autopilot flies today's course 40 times, at the mix of skills the pot's field uses, so a
+  // score means something before any friend has flown it. Same for everyone on the day, worked out once, in steps.
+  let ddField = null;
+  function dunkField(day) {
+    if (ddField && ddField.day === day) return ddField.p;
+    const p = (async () => {
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      for (let i = 0; i < 40; i++) {
+        let u = r(), k = 0;
+        while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
+        const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
+        let tap = true;
+        while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
+        out.push(DU.score(st.outcomes));
+        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
+      }
+      ddField.list = out;
+      if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
+      return out;
+    })();
+    ddField = { day, p, list: null };
+    return p;
+  }
+  // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
+  function dunkPct(day, score) {
+    const f = ddField && ddField.day === day ? ddField.list : null;
+    if (!f) { dunkField(day); return null; }
+    let n = 0;
+    for (const x of f) n += x < score ? 1 : x === score ? 0.5 : 0;
+    return Math.round((100 * n) / f.length);
+  }
+  const pctText = (p) => 'better than ' + p + '% of the autopilot’s flights';
+  function dunkWeekHtml() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const n = days.filter((x) => x in dunk.hist).length;
+    if (!n) return '';
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+  }
+  // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
+  // ball's path through them and the score. Drawn once, off screen, when the result card opens.
+  function dunkPicture() {
+    const k = run.dk, def = DU.generate(run.levelSeed), st = E.createState(def), taps = run.taps, pts = [];
+    let ti = 0;
+    while (!st.done && st.tick < 60000) { let tap = false; if (ti < taps.length && taps[ti] === st.tick) { tap = true; ti++; } E.step(st, tap); if (st.tick % 3 === 0) pts.push(st.ball.x, st.ball.y); }
+    pts.push(st.ball.x, st.ball.y);
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), score = DU.score(st.outcomes), n = st.outcomes.length;
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const x1 = Math.max(st.ball.x, 400), L = 70, R = W - 70, T = 230, B = H - 70, sx = (x) => L + (x / x1) * (R - L), sy = (y) => T + (y / E.WORLD.FLOOR) * (B - T);
+    c.strokeStyle = 'rgba(153,69,255,0.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(L, B); c.lineTo(R, B); c.stroke();
+    for (let i = 0; i < st.hoops.length && st.hoops[i].x <= x1 + 1; i++) {
+      const h = st.hoops[i], o = st.outcomes[i], hw = Math.max(5, (h.w / x1) * (R - L) / 2);
+      c.strokeStyle = o === 'S' || o === 'F' || o === 'N' ? '#14f195' : o ? '#9945ff' : 'rgba(231,226,248,0.35)';
+      c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(sx(h.x) - hw, sy(h.y0)); c.lineTo(sx(h.x) + hw, sy(h.y0)); c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath();
+    for (let i = 0; i < pts.length; i += 2) i ? c.lineTo(sx(pts[i]), sy(pts[i + 1])) : c.moveTo(sx(pts[i]), sy(pts[i + 1]));
+    c.stroke();
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(sx(st.ball.x), sy(st.ball.y), 9, 0, Math.PI * 2); c.fill();
+    const F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F; c.fillText('Daily Dunk #' + k.n, L, 92);
+    c.fillStyle = '#ffffff'; c.font = '700 96px ' + F; c.fillText(String(score), L, 190);
+    const wN = c.measureText(String(score)).width; c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 34px ' + F; c.fillText((score === 1 ? 'point' : 'points') + ' · ' + ringsText(n), L + wN + 18, 190);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92);
+    const stk = k.counted ? dunk.streak : 0;
+    if (stk > 1) { c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 28px ' + F; c.fillText(stk + '-day streak', R, 190); }
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'daily-dunk-' + k.n + '.png', { type: 'image/png' }) : null), 'image/png'));
   }
   function rivalsHtml() {
     const L = dunkRivals();
@@ -2075,10 +2197,11 @@
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
     const nr = dunkNextReward(), sv = saverReady(t.day);
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
-    const line = m ? `Today’s try: ${ringsText(m.rings)}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + pctText(pc) : ''}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -2312,8 +2435,12 @@
   }
 
   // ---------------------------------------------------------------- run flow
+  // a new run, special, duel, pot attempt or practice starts only from the lobby, or from the last run's result card once
+  // it's up: while a run that just ended settles (phase 'over', no card yet) nothing starts behind it
+  let resultUp = false;
+  const canStart = () => !run.busy && (phase === 'lobby' || (phase === 'over' && resultUp));
   async function startRun() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const bet = prefs.bet;
     run.busy = true;
@@ -2334,7 +2461,7 @@
   }
   // a special level attempt: the entry up front, one long level, the prize for clearing every ring
   async function startSpecial(slot) {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2356,7 +2483,7 @@
   }
   // a duel: the entry up front, one course that gets harder ring by ring, and the rival's flight on it as a ghost
   async function startDuel() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2378,7 +2505,7 @@
   }
   // a free practice run on the picked mode: the bet is only there to show what a real run would have paid
   async function startPractice() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const r = await PracticeBank.start(prefs.di);
     Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
@@ -2387,6 +2514,10 @@
     enterRun(null);
   }
   function enterRun(missions) {
+    resultUp = false;
+    // the button that started the run keeps the keyboard's focus otherwise: Space and Enter would press it again (a
+    // second bet, behind the first run's result card) instead of flying, and C and Enter wouldn't reach the checkpoint
+    const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur();
     closePage(true); endTry(); show(ui.res, false); show(ui.cp, false);
     // on a desktop a run from the Play tab plays in its window, with the sidebar and the bet left in place (quiet);
     // specials and duels, and a window too small for the cards, take the screen
@@ -2853,6 +2984,7 @@
 
   function showResult(title, amount, cls, sub, rollTo) {
     const pr = run.prog, nb = !!(pr && pr.newBest && run.score > 0);
+    resultUp = true;
     $('resTitle').textContent = title;
     if (rollTo != null) countUp($('resNum'), 0, rollTo, (x) => '+' + fmtAmt(x), 800); else { $('resNum')._cu = ($('resNum')._cu || 0) + 1; $('resNum').textContent = amount; }
     $('resAmount').className = 'big ' + cls;
@@ -2861,6 +2993,8 @@
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    ui.res.classList.toggle('noshare', !!(dk && run.dk.warm)); if (dk && run.dk.warm) run.share = '';
+    run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
@@ -3900,7 +4034,7 @@
     const lf = !back && next && h.cp ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives
       c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(255,255,255,0.92)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
@@ -4587,7 +4721,8 @@
 
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
-  const again = () => { show(ui.res, false); if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat); else if (practicing()) startPractice(); else startRun(); };
+  const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat); else if (practicing()) startPractice(); else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
   $('shareBtn').addEventListener('click', shareRun);
@@ -5305,14 +5440,68 @@
       wallet.balance = snap.balance; Object.assign(stats, snap.stats || {}); Object.assign(prefs, snap.prefs || {}); Object.assign(settings, snap.settings || {});
       if (snap.profile) fixProfile(Object.assign(profile, snap.profile));
     }
-    if (!(wallet.balance >= 0)) wallet.balance = CFG.demoStart;
+    if (typeof wallet.balance !== 'number' || !(wallet.balance >= 0)) wallet.balance = CFG.demoStart; // a saved NaN comes back as null, which passes >= 0
+    if (snap && typeof snap.balance === 'number') { store.set('run', null); store.set('live', null); } // the snapshot already refunded the run in progress
+    const beat = store.get('beat', null), elsewhere = beat && beat.id !== TAB && Date.now() - beat.t < 2500; // another tab is flying it now
+    const left = elsewhere ? null : LocalBank.recover();
+    if (left) {
+      stats.returned = round9(stats.returned + left.payout); stats.deepest = Math.max(stats.deepest, left.level);
+      if (left.payout > 0) stats.best = Math.max(stats.best, left.total);
+      stats.history.unshift({ t: Date.now(), di: left.di, bet: left.bet, payout: left.payout, level: left.level, mult: left.payout > 0 ? left.total : 0, result: left.cashed ? 'cashout' : 'bust', seedHash: left.seedHash, serverSeed: left.serverSeed, clientSeed: left.clientSeed, nonce: left.nonce });
+      stats.history.length = Math.min(stats.history.length, 30);
+      saveAll();
+      setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
+    }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
+    (elsewhere ? Promise.resolve(null) : LocalBank.recoverLive()).then((g) => {
+      if (!g) return;
+      const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
+      stats.returned = round9(stats.returned + g.payout);
+      const base = { t: Date.now(), kind: g.kind, di: 0, bet, payout: g.payout, level: 1, mult: bet > 0 ? g.payout / bet : 0, rings: 0, seedHash: sh, serverSeed: c.serverSeed || c.seed || '', clientSeed: c.clientSeed || '', nonce: c.nonce || 0 };
+      if (g.kind === 'special') Object.assign(base, { slot: c.slot, recipe: c.recipe, g: c.g, n: c.n, mult: 0, result: 'lost' });
+      else if (g.kind === 'duel') base.result = g.status;
+      else Object.assign(base, { theme: c.theme, score: 0, place: g.place, result: 'done' });
+      stats.history.unshift(base); stats.history.length = Math.min(stats.history.length, 30);
+      saveAll(); setBalance(); refreshPot(); refreshSpecial(); refreshDuel();
+      const what = { special: 'special level', duel: 'duel', pot: 'pot attempt' }[g.kind];
+      const tail = g.kind === 'special' ? 'counts as a miss' : g.kind === 'pot' ? 'counts as a flight of no rings' : 'counts as a flight of no rings: ' + (g.status === 'won' ? 'you still won' : g.status === 'draw' ? 'a draw' : 'a loss') + (g.payout > 0 ? ', ' + fmtAmt(g.payout) + ' SOL back' : '');
+      setTimeout(() => toast('Your last ' + what + ' ended when the page closed and ' + tail), left ? 2600 : 400);
+    }).catch(() => {});
     setInterval(() => { if (phase === 'lobby' && !document.hidden) { refreshPot(); if (nav.tab === 'challenges') { refreshSpecial(); refreshDuel(); } if (nav.tab === 'missions' && !nav.page) renderMissions(true); } }, 30000); // entrants, pot and time left move on
     attract.wait = 0;
     dunkFromHash(); window.addEventListener('hashchange', dunkFromHash);
     if (!dunkBeat && !prefs.tourSeen && stats.runs === 0 && !/notour/.test(location.search)) setTimeout(() => { if (phase === 'lobby' && !nav.page) showTour(0); }, 700);
     requestAnimationFrame((t) => { last = t; frame(t); });
   }
+  // ---------------------------------------------------------------- two tabs on one demo wallet
+  // Every change is saved as it's made, so another tab's save is taken in here at once: without this, a second tab
+  // saved its own stale balance and stats over the first one's. A tab in flight beats, so a tab opened meanwhile
+  // leaves that run alone instead of settling it as abandoned.
+  const TAB = randomHex(8), flying = () => phase === 'ready' || phase === 'play' || phase === 'clearing' || phase === 'checkpoint' || phase === 'paused';
+  const swap = (o, v) => { for (const k of Object.keys(o)) if (!(k in v)) delete o[k]; Object.assign(o, v); };
+  let syncT = 0;
+  window.addEventListener('storage', (e) => {
+    if (!e.key || e.key.indexOf('soldunk.') !== 0) return;
+    const k = e.key.slice(8), v = store.get(k, null);
+    if (k === 'dunk') { // free and kept on this device in both modes: another tab flew today's counted Daily Dunk
+      if (v && typeof v === 'object' && !Array.isArray(v)) { dunkLoad(v); if (phase === 'lobby' && nav.tab === 'challenges') renderChallenges(true); }
+      return;
+    }
+    if (bank.real) return;
+    if (k === 'balance') { if (typeof v === 'number' && v >= 0) wallet.balance = v; }
+    else if (k === 'nonce') { if (typeof v === 'number') wallet.nonce = Math.max(wallet.nonce, v); }
+    else if (k === 'stats' || k === 'prefs' || k === 'settings') { if (v && typeof v === 'object' && !Array.isArray(v)) swap(k === 'stats' ? stats : k === 'prefs' ? prefs : settings, v); }
+    else if (k === 'profile') { if (v && typeof v === 'object' && !Array.isArray(v)) fixProfile(Object.assign(profile, v)); }
+    else if (k === 'pot' || k === 'potLast') DemoPot.s = null;
+    else return;
+    clearTimeout(syncT);
+    syncT = setTimeout(() => {
+      setBalance();
+      if (phase === 'lobby') { syncSettings(); refreshLobby(true); refreshPot(); refreshSpecial(); refreshDuel(); }
+    }, 50);
+  });
+  setInterval(() => { if (!bank.real && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000);
+  window.addEventListener('pagehide', () => { const b = store.get('beat', null); if (b && b.id === TAB) store.set('beat', null); });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
     hot.snapshot(() => {
