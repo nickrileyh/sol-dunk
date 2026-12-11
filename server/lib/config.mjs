@@ -95,6 +95,8 @@ export function loadConfig(env = process.env) {
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier
     bigWinXMin: num('BIG_WIN_X_MIN_LAMPORTS', sol(0.5)),       // ... when it pays at least this
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
+    newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
+                                                               // this beyond what it put in waits for review (0 = off)
 
     // access
     access: env.ACCESS || 'open',                              // open | allowlist (closed beta)

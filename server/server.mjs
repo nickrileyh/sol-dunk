@@ -285,6 +285,12 @@ export async function createServer(CFG, log) {
       if (lamports >= CFG.withdrawReview) reasons.push('large withdrawal');
       if (u.flagged) reasons.push('limited account: ' + u.flagged.reason);
       if (u.hold) reasons.push('hold: ' + u.hold.reason);
+      // the tap check needs ~80 rings before it can judge a player, so until then a new account that would take out
+      // more than CFG.newWinReview beyond what it put in waits for a person to look (a bot cashing out early)
+      if (CFG.newWinReview && botScore(u.bot).score == null) {
+        const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
+        if (ahead > CFG.newWinReview) reasons.push('new account ahead');
+      }
       const day = utcDayStart();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {
