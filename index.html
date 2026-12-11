@@ -3075,6 +3075,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const DOWN = 0.3;                       // a miss lowers that special's level by this much; a clear raises it by up(x)
   const DOWN5 = 0.15;                     // the 5× steps are half size: with full steps a pro who'd settled got back 101% there
   const SLOT_MARGIN = 0.5;                // a new special starts at most this far below the player's level in another
+  const FAST_TRIES = 10;                  // a player's first tries at a prize and stake use full steps, so a new player's level
+                                          // gets near their skill as fast as before; half steps alone gave strong new players 124%
   const PEAK_MARGIN = 0.5;                // a new stake starts at most this far below the highest level played at that prize
   const UNLOCK = 10;                      // the specials open once a player has bet this many entries in regular runs
   // Stakes (the owner asked for the challenges to be multipliers of a stake the player picks): the prize is the stake
@@ -3613,9 +3615,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const clamp = (d) => Math.max(D_MIN, Math.min(D_MAX, d));
   const levelName = (d) => LEVEL_NAMES[Math.max(0, Math.min(LEVEL_NAMES.length - 1, Math.round(d)))];
   // a miss lowers a special's level by down(x), a clear raises it by up(x): up / down = (1 - p) / p, so the level
-  // settles where p = TARGET / x. At 5× the steps are half size, so the level sits closer to where it settles.
-  const down = (x) => (x >= 5 ? DOWN5 : DOWN);
-  const up = (x) => { const p = TARGET / x; return down(x) * (1 - p) / p; };
+  // settles where p = TARGET / x. At 5× the steps are half size, so the level sits closer to where it settles, except
+  // for the first FAST_TRIES attempts at a stake (n is how many came before; leave it out for a settled player).
+  const down = (x, n) => (x >= 5 && !(n != null && n < FAST_TRIES) ? DOWN5 : DOWN);
+  const up = (x, n) => { const p = TARGET / x; return down(x, n) * (1 - p) / p; };
 
   // A player's record: rings passed and missed on each regular level (r, 'tier|level': [passed, missed]), their level
   // in each special (d, by slot; null until they first play it), and for show how many rings and attempts.
@@ -3681,7 +3684,11 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function addSpecial(Rt, slot, won, rings, stake) {
     const d = levelOf(Rt, slot, stake), key = skey(stake);
     Rt = norm(Rt);
-    const v = Math.round(clamp(d + (won ? up(SLOTS[slot]) : -down(SLOTS[slot]))) * 1e4) / 1e4;
+    // attempts so far at this prize and stake (n); a level from before n was kept counts as past the first tries
+    if (!Array.isArray(Rt.n)) Rt.n = SLOTS.map(() => ({}));
+    const nk = key == null ? 'e' : key, na = Rt.n[slot][nk] != null ? Rt.n[slot][nk] : levelAt(Rt, slot, stake) != null ? FAST_TRIES : 0;
+    Rt.n[slot][nk] = na + 1;
+    const v = Math.round(clamp(d + (won ? up(SLOTS[slot], na) : -down(SLOTS[slot], na))) * 1e4) / 1e4;
     if (key == null) Rt.d[slot] = v; else Rt.k[slot][key] = v;
     if (!Array.isArray(Rt.p)) Rt.p = SLOTS.map(() => null);
     Rt.p[slot] = Math.max(Rt.p[slot] == null ? d : Rt.p[slot], d, v); // the highest level played at this prize, at any stake
@@ -3732,7 +3739,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
   return {
     ENTRY, DAY_MS, START_Y, SLOTS, TARGET, N_MIN, N_MAX, N_IDEAL, GRADES, RECIPES, BY, ANCHORS, LEVEL_NAMES, GRID,
-    D_MIN, D_MAX, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
+    D_MIN, D_MAX, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
     config, generate, gradeText, dayKey, dayStart, closesAt, specialsFor, queuesFor, CYCLE, PER_DAY, PER_SLOT, W_MIN, PLAIN, OBST, FX, LAY, LAYS, WALLS, WALL_W, GATE_W, PULSE, walls,
     blank, addLevel, regular, startFor, levelOf, addSpecial, up, down, levelName, rating, courseFor, todayFor, missReg, clearP
   };
