@@ -372,6 +372,8 @@ export async function createServer(CFG, log) {
             await t.credit(u, won, 'pot_win', p.day);
             u.returned += won; u.potWon = (u.potWon || 0) + won; sharpPvp(u, 0, won);
             rakePay(u, 'pot', won); // a win nets against the pot attempts' losses
+            // the day's course is public, so a bot can plan its flight all day: a big pot win waits for a person, as a big run or duel win does
+            await bigWin(t, u, { id: 'pot:' + p.day, total: won / (p.fee * Math.max(1, raw.attempts || 1)), bet: p.fee * Math.max(1, raw.attempts || 1) }, won);
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
