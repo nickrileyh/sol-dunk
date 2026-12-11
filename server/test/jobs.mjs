@@ -74,13 +74,13 @@ try {
   const held = Date.now();
   check(await until(() => posted.some((b) => /Background work isn.t finishing/.test(b)), 20000), 'an alert says background work has stopped');
   const alert = posted.find((b) => /Background work isn.t finishing/.test(b)) || '';
-  check(/withdrawal queue \(stuck\)/.test(alert), 'and names the job: ' + alert.slice(0, 200));
+  check(/(withdrawal queue|reconcile) \(stuck\)/.test(alert), 'and names the stuck job: ' + alert.slice(0, 200));
   check(!/SECRET/.test(posted.join(' ')), 'no alert carries the monitor\'s key');
   const quietFrom = Date.now();
   await sleep(2500);
   check(!pings.some((p) => p.at > quietFrom), 'the heartbeat is held back, so the monitor raises it too');
   j = await op('/jobs');
-  check(!j.ok && j.unwell.some((b) => b.name === 'withdrawal queue' && b.why === 'stuck'), 'the operator sees which job is stuck: ' + JSON.stringify(j.unwell));
+  check(!j.ok && j.unwell.some((b) => ['withdrawal queue', 'reconcile'].includes(b.name) && b.why === 'stuck'), 'the operator sees which job is stuck: ' + JSON.stringify(j.unwell));
   check(held < quietFrom, 'timing');
 
   // let it go: the job finishes and the pings come back

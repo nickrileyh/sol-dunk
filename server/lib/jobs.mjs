@@ -30,7 +30,7 @@ export function createJobs(log, { failAlertAfter = 5, stuckMs = 300_000, now = (
         log.error(name + ' failed', { err: e });
         if (j.fails >= failAlertAfter && !j.alerted) {
           j.alerted = true;
-          log.alert('job-failing-' + name, `The background job "${name}" has failed ${j.fails} times in a row: ${j.lastErr}. Look at the server's logs; until it works, what it does (${name}) isn't happening.`, { level: 'error', everyMs: 60 * 60 * 1000 });
+          log.alert('job-failing-' + name, `The background job "${name}" has failed ${j.fails} times in a row: ${j.lastErr}. Look at the server's logs: until it works, this job's work isn't being done.`, { level: 'error', everyMs: 60 * 60 * 1000 });
         }
       } finally { j.busySince = null; }
     };
