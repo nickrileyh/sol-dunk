@@ -1767,15 +1767,19 @@
 
   // big moments (streak tiers, perfect level, new best): one at a time, newest wins if they pile up
   const CALL = { el: $('callout'), t: $('callT'), s: $('callS'), q: [], busy: false };
-  function callout(t, s, cls) {
-    CALL.q.push({ t, s, cls });
-    if (CALL.q.length > 2) CALL.q.splice(0, CALL.q.length - 2);
+  const GOT_PENDING = {}; // FIRST_GOT callouts queued but not yet shown
+  // keep: a once-ever moment (FIRST_GOT), a function run when it is actually shown; a pile-up must not drop it, so the
+  // oldest other one goes instead. One cleared away unseen by a miss (clearCallouts) stays unspent for next time.
+  function callout(t, s, cls, keep) {
+    CALL.q.push({ t, s, cls, keep });
+    while (CALL.q.length > 2) { const i = CALL.q.findIndex((c) => !c.keep); CALL.q.splice(i < 0 ? 0 : i, 1); }
     if (!CALL.busy) nextCallout();
   }
   function nextCallout() {
     const c = CALL.q.shift();
     if (!c) { CALL.busy = false; return; }
     CALL.busy = true;
+    if (c.keep) c.keep();
     CALL.t.textContent = c.t; CALL.s.textContent = c.s || '';
     CALL.el.className = c.cls || '';
     const e = EASE_OUT;
@@ -1786,7 +1790,7 @@
         { opacity: 0, transform: 'translateY(-16px) scale(0.98)' }], { duration: 1300 });
     setTimeout(nextCallout, 800);
   }
-  function clearCallouts() { CALL.q.length = 0; }
+  function clearCallouts() { CALL.q.length = 0; for (const k in GOT_PENDING) delete GOT_PENDING[k]; }
 
   // Goals reached during a run (missions, achievements) get a small notice at the bottom the moment
   // they happen. They are awarded when the run ends, whatever happens next, as before.
@@ -1851,17 +1855,34 @@
     if (!run.told || phase === 'lobby' || run.mode !== 'run') return; // specials and practice runs don't count toward goals
     const r = runFacts(0);
     const mv = mview(), met = { daily: mv.played.day >= mv.need.day - 1e-9, weekly: mv.played.week >= mv.need.week - 1e-9 };
+    const done = [];
     for (const m of openMissions(r)) {
       if (run.told[m.id]) continue;
       if (m.p < m.n) { // nearly done, and this run moved it: one nudge per mission
         if (m.sol && !run.told['~' + m.id] && m.p > m.p0 && nearDone(m)) { run.told['~' + m.id] = 1; notice('n-near', ICON.target, 'Almost there', m.text + ' · ' + m.p + '/' + m.n + ' · ' + fmtBet(m.sol) + ' SOL'); }
         continue;
       }
-      run.told[m.id] = 1; notice('n-' + m.kind, m.kind === 'career' ? ICON.flag : ICON.check, KIND_NAME[m.kind] + ' done', m.text + ' · +' + m.xp + ' XP' + (m.sol && met[m.kind] ? ' · +' + fmtBet(m.sol) + ' SOL' : ''));
+      run.told[m.id] = 1; done.push(m);
     }
+    // Goals finished by the same ring share one notice: a daily and a career mission often ask for the same thing
+    // ("Swish a moving ring"), an achievement can too ("Moving target"), and a stack of popups mid-flight pulls the eye
+    // off the next ring (each one stays up 1.5 to 2.2 s). Same goals, same rewards; only how many popups say so.
+    const solOf = (ms) => ms.reduce((t, m) => t + (m.sol && met[m.kind] ? m.sol : 0), 0);
+    const tail = (xp, sol) => ' · +' + xp + ' XP' + (sol > 0 ? ' · +' + fmtBet(sol) + ' SOL' : '');
     for (const a of ACH) {
       if (profile.ach[a.id] || run.told[a.id] || a.id === 'double' || a.id === 'swish100' || !a.test(r)) continue;
-      run.told[a.id] = 1; notice('n-ach', troIcon(a.id), a.name, a.desc + ' · +' + a.xp + ' XP');
+      run.told[a.id] = 1;
+      const same = done.filter((m) => m.text === a.desc); // the missions that asked for exactly this ride along
+      for (const m of same) done.splice(done.indexOf(m), 1);
+      notice('n-ach', troIcon(a.id), a.name, a.desc + tail(a.xp + same.reduce((t, m) => t + m.xp, 0), solOf(same)));
+    }
+    if (done.length === 1) {
+      const m = done[0];
+      notice('n-' + m.kind, m.kind === 'career' ? ICON.flag : ICON.check, KIND_NAME[m.kind] + ' done', m.text + tail(m.xp, solOf(done)));
+    } else if (done.length > 1) {
+      const lead = done.find((m) => m.kind !== 'career') || done[0];
+      notice('n-' + lead.kind, lead.kind === 'career' ? ICON.flag : ICON.check, done.length + ' missions done',
+        [...new Set(done.map((m) => m.text))].join(', ') + tail(done.reduce((t, m) => t + m.xp, 0), solOf(done)));
     }
     // passing the longest swish streak on record (Stats lists it); not on a first run, which has no record to pass
     if (!run.told.rec && profile.tot.streak > 0 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
@@ -2826,7 +2847,7 @@
   let potCountAt = 0; // when the pot card's count-up started
   function potCount(fresh) {
     const n = document.querySelector('#cBody .cc-big .num[data-count]');
-    if (!n || REDUCED) return;
+    if (!n || REDUCED || document.hidden) return; // a hidden tab draws no frames: a count started there would sit at 0.00
     const to = +n.dataset.count, now = performance.now();
     if (fresh) potCountAt = now;
     const k = (now - potCountAt) / 800;
@@ -3230,9 +3251,9 @@
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
-    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && has(h)) {
-      got[k] = 1; saveAll();
-      callout(t, s, 'gold'); Sound.cheer(0.3); buzz([8, 30, 8]);
+    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
+      GOT_PENDING[k] = 1; // spent once it is on screen, not when queued
+      callout(t, s, 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
       return;
     }
   }
@@ -3372,7 +3393,7 @@
       run.serverSeed = r.serverSeed || '';
       run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
       record(0, 'bust', r.missions);
-      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), bustWait());
+      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', run.total > 1 + 1e-9 ? `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}` : `You lost your ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); // before the pot grows it's only the bet
     }).catch(netFail);
   }
 
