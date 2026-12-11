@@ -176,9 +176,18 @@ export async function createServer(CFG, log) {
   const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.'); };
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // readiness for a load balancer. It asks the database and the RPC node, and it's open to anyone, so one answer serves
+  // every request for 2 s (a flood of probes would otherwise spend the house's RPC quota), and the reason a check
+  // failed goes to the log, not to whoever asked (a database error can name internal hosts)
+  const ready = { at: 0, p: null };
   app.get('/readyz', wrap(async (req, res) => {
-    try { await db.pool.query('select 1'); await chain.health(); return { ok: true }; }
-    catch (e) { res.status(503); return { ok: false, error: String(e.message) }; }
+    if (!ready.p || Date.now() - ready.at > 2000) {
+      ready.at = Date.now();
+      ready.p = (async () => { await db.pool.query('select 1'); await chain.health(); })().then(() => null, (e) => { log.warn('readyz: not ready', { err: e }); return 'not ready'; });
+    }
+    const err = await ready.p;
+    if (err) { res.status(503); return { ok: false, error: err }; }
+    return { ok: true };
   }));
 
   app.get('/api/config', wrap(async () => {
