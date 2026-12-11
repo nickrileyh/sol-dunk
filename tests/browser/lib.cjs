@@ -15,8 +15,9 @@ let browser;
 async function launch() { if (!skip) browser = await chromium.launch({ headless: !process.env.HEADED }); }
 async function close() { if (browser) await browser.close(); }
 
-async function open(opts) {
+async function open(opts, init) {
   const ctx = await browser.newContext(opts);
+  if (init) await ctx.addInitScript(init); // runs before the game's own scripts, on every load
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
