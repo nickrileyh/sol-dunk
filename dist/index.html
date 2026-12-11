@@ -6009,10 +6009,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // every unfinished mission with where it would stand if the run ended now: daily first, then weekly, then career
   function openMissions(r) {
     const out = [];
-    for (const c of dailySet()) if (!c.done) out.push({ id: 'd:' + c.round + c.k, kind: 'daily', text: dailyText(c), p: dailyNow(c, r), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
-    for (const c of weeklySet()) if (!c.done) out.push({ id: 'w:' + c.round + c.k, kind: 'weekly', text: weeklyText(c), p: sumNow(c.p, c.n, r[c.k] || 0, c.sum), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
+    for (const c of dailySet()) if (!c.done) out.push({ id: 'd:' + c.round + c.k, k: c.k, kind: 'daily', text: dailyText(c), p: dailyNow(c, r), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
+    for (const c of weeklySet()) if (!c.done) out.push({ id: 'w:' + c.round + c.k, k: c.k, kind: 'weekly', text: weeklyText(c), p: sumNow(c.p, c.n, r[c.k] || 0, c.sum), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
     const cs = careerState(), C = CAREER[cs.ch];
-    if (C) C.m.forEach((m, i) => { if (!cs.done[i]) out.push({ id: 'c:' + cs.ch + ':' + i, kind: 'career', text: careerText(m), p: sumNow(cs.p[i], m[1], r[m[0]] || 0, m[3]), p0: cs.p[i], n: m[1], xp: m[2] }); });
+    if (C) C.m.forEach((m, i) => { if (!cs.done[i]) out.push({ id: 'c:' + cs.ch + ':' + i, k: m[0], kind: 'career', text: careerText(m), p: sumNow(cs.p[i], m[1], r[m[0]] || 0, m[3]), p0: cs.p[i], n: m[1], xp: m[2] }); });
     return out;
   }
   // the mission to chase: of those still open, the one nearest done; a daily or weekly one (they pay SOL) before a career one
@@ -6035,8 +6035,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const done = [];
     for (const m of openMissions(r)) {
       if (run.told[m.id]) continue;
-      if (m.p < m.n) { // nearly done, and this run moved it: one nudge per mission
-        if (m.sol && !run.told['~' + m.id] && m.p > m.p0 && nearDone(m)) { run.told['~' + m.id] = 1; notice('n-near', ICON.target, 'Almost there', m.text + ' · ' + m.p + '/' + m.n + ' · ' + fmtBet(m.sol) + ' SOL'); }
+      if (m.p < m.n) { // nearly done, and this run moved it: one nudge per mission (not "Play N runs": nothing in the
+        // flight can move it further, and the result card shows it)
+        if (m.sol && m.k !== 'runs' && !run.told['~' + m.id] && m.p > m.p0 && nearDone(m)) { run.told['~' + m.id] = 1; notice('n-near', ICON.target, 'Almost there', m.text + ' · ' + m.p + '/' + m.n + ' · ' + fmtBet(m.sol) + ' SOL'); }
         continue;
       }
       run.told[m.id] = 1; done.push(m);
