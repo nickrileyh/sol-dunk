@@ -795,7 +795,7 @@ export async function createServer(CFG, log) {
       list: SP.specialsFor(day, wins).map(({ slot, x, recipe, at, of, done, next }) => {
         const R = forced || recipe, d = SP.levelOf(u && u.skill, slot, stake / LAMPORTS), c = SP.courseFor(d, R.id, x);
         const tiers = SP.tiersFor(u && u.skill, slot, R.id, x, CFG.specialStakes.map((st) => st / LAMPORTS)).map((c2, i) => ({ ...c2, stake: CFG.specialStakes[i], prize: Math.floor(CFG.specialStakes[i] * x) }));
-        return { slot, x, recipe: R, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, prize: Math.floor(stake * x), tiers, at, of, done, next: done ? null : forced && next ? forced : next };
+        return { slot, x, recipe: R, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, levelName: SP.levelName(d), prize: Math.floor(stake * x), tiers, at, of, done, next: done ? null : forced && next ? forced : next };
       })
     };
   }
@@ -812,7 +812,7 @@ export async function createServer(CFG, log) {
       specials: list.map((s) => ({
         slot: s.slot, x: s.x, prizeLamports: s.prize, recipe: { id: s.recipe.id, name: s.recipe.name, blurb: s.recipe.blurb },
         at: s.at, of: s.of, done: s.done, next: s.next ? { id: s.next.id, name: s.next.name } : null,
-        course: { grade: s.g, rings: s.n, chance: s.chance, level: s.level, levelName: SP.levelName(s.level) }, me: tl ? { tries: tl.tries[s.slot] || 0, wins: tl.wins[s.slot] || 0 } : { tries: 0, wins: 0 },
+        course: { grade: s.g, rings: s.n, chance: s.chance, level: s.level, levelName: s.levelName } /* named from the unrounded level, as each stake's course is: 4.4996 is Pro there and must not read Elite here */, me: tl ? { tries: tl.tries[s.slot] || 0, wins: tl.wins[s.slot] || 0 } : { tries: 0, wins: 0 },
         tiers: s.tiers.map((c) => ({ stakeLamports: c.stake, prizeLamports: c.prize, course: { grade: c.g, rings: c.n, chance: c.chance, level: c.level, levelName: c.levelName } }))
       }))
     };
