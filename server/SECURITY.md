@@ -26,6 +26,7 @@ been done yet; it is a launch requirement (`docs/LAUNCH.md`).
 | Run script in a player's page | The page is one file with a content security policy that allows only its own scripts by hash, no framing, and connections only to its own server. | `security`: headers; `tools/server_flow.py` plays the page under the policy |
 | Play from a blocked country | Run starts, pot and special entries and new deposits are refused by country (the CDN's header). `ORIGIN_SECRET` or a tunnel keeps that header from being faked. Withdrawals and balances stay open everywhere. | `security`: geo |
 | Flood the server | Per-address and per-player rate limits, a 64 KB body limit, one open run per player (a unique index). | `security`: rate limit |
+| Rotate IPv6 addresses to dodge per-address limits | Everything counted per address (rate limits, the share of house cover one network may hold) counts a whole IPv6 /64 as one, and an IPv4 address written as IPv6 as that IPv4 address. Expired sign-in messages are cleared as new ones are made, so asking for messages for random wallets can't grow the table. | `security`: IPv6 /64 |
 | Start a real-money server unsafely | On `mainnet-beta` the server refuses to start with the mock chain, dev endpoints, no database, no token or admin secrets, no house key, no cold address, no HTTPS address, a weak real-time check or no country list. | `security`: config |
 
 ## The hot wallet

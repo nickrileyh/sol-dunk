@@ -369,7 +369,9 @@ export class Tx {
   }
 
   // ---- sign-in nonces
-  putNonce(address, message, exp) {
+  async putNonce(address, message, exp) {
+    // anyone can ask for a message for any address, so expired ones are cleared as new ones go in (they'd pile up)
+    await this.q(`delete from nonces where exp < $1`, [Date.now() - 60_000]);
     return this.q(`insert into nonces (address, message, exp) values ($1, $2, $3) on conflict (address) do update set message = excluded.message, exp = excluded.exp`, [address, message, exp]);
   }
   async peekNonce(address) {
