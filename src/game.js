@@ -1440,6 +1440,7 @@
   let potShown = 0, potUpTimer = 0;
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
+    ui.mult.classList.toggle('lost', !!run.lost); ui.potCap.classList.toggle('lost', !!run.lost); // a lost run's numbers go grey
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot');
     ui.potCap.classList.toggle('rank', run.mode === 'pot'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
@@ -2055,7 +2056,7 @@
     const s = specState;
     if (!s || !s.specials) return '';
     const left = s.closesAt - Date.now(), blocked = s.me && s.me.blocked, locked = !blocked && s.me && s.me.locked, st = spStake();
-    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? '<span class="pill off">Locked</span>' : c.done ? '<span class="pill ok">Cleared</span>'
+    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? `<span class="pill off">${ICON.lock}Locked</span>` : c.done ? `<span class="pill ok">${ICON.check}Cleared</span>`
       : `<button class="pill go" data-slot="${c.slot}" id="chSpPlay${c.slot}" aria-label="Play ${c.recipe.name} for ${fmtBet(st)} SOL">Play ${fmtBet(st)}</button>`);
     const rows = s.specials.map((c) => { const k = spTier(c, st); return `<div class="spr"><button class="spr-open" data-page="special" data-slot="${c.slot}" aria-label="${c.recipe.name}, win ${fmtAmt(k.prize)} SOL, ${c.done ? c.of : c.at} of ${c.of} cleared today. Details"><span class="spr-k"><span class="spr-x">${c.x}×</span><span class="spr-dots" aria-hidden="true">${Array.from({ length: c.of || 0 }, (x, i) => `<i${i < (c.done ? c.of : c.at) ? ' class="on"' : ''}></i>`).join('')}</span></span><span class="spr-t"><b>${c.recipe.name}</b><span>${k.course.rings} rings · ${c.recipe.blurb}</span></span></button>
       <div class="spr-act"><span class="spr-win">${c.done ? `All ${c.of} cleared today` : `Win <b class="num">${fmtAmt(k.prize)}</b> SOL`}</span>${act(c)}</div></div>`; }).join('');
@@ -2369,6 +2370,7 @@
   function onBust(kind, h) {
     phase = 'over';
     run.lost = true; setHeat(0); // the flame goes out with the run
+    ui.mult.classList.add('lost'); ui.potCap.classList.add('lost');
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
     if (run.streak > 1) setStreakHud('broke');

@@ -141,6 +141,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 }
 .score.hot { color: rgb(var(--heat-text)); }
 .score.nova { color: rgb(var(--nova-text)); }
+.score.lost, #potCap.lost, #potCap.lost .unit { color: var(--label-3); text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45); }
 /* the multiplier's bump, the streak meter's pump, the pot's +gain and the callouts are played from game.js with the
    Web Animations API (hudAnim), so restarting one never forces a layout mid-frame */
 #potCap { margin-top: 5px; font-family: var(--font-round); font-weight: 700; font-size: 14px; color: rgba(255, 255, 255, 0.82); font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7); white-space: nowrap; }
@@ -473,6 +474,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .pill.go:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--accent-edge); transition-duration: 0.06s; }
 .pill[disabled] { opacity: 0.5; }
 .pill.in, .pill.ok, .pill.off { font-weight: 600; color: var(--label-2); background: rgba(255, 255, 255, 0.06); }
+.pill.off svg, .pill.ok svg { width: 13px; height: 13px; margin-right: 6px; flex: none; }
+.pill.off svg { opacity: 0.7; }
+.pill.ok svg { color: var(--green); }
+@media (max-width: 359px) { .spr .pill.off svg, .spr .pill.ok svg { display: none; } } /* the smallest phones keep the special's name whole */
 .pill.ok { color: var(--green); }
 /* today's specials: one card, a row for each with its prize multiple, twist and length, its prize and Play; a row opens its page */
 .spr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-left: 16px; padding: 12px 16px 12px 0; }
@@ -5436,6 +5441,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   let potShown = 0, potUpTimer = 0;
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
+    ui.mult.classList.toggle('lost', !!run.lost); ui.potCap.classList.toggle('lost', !!run.lost); // a lost run's numbers go grey
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot');
     ui.potCap.classList.toggle('rank', run.mode === 'pot'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
@@ -6051,7 +6057,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const s = specState;
     if (!s || !s.specials) return '';
     const left = s.closesAt - Date.now(), blocked = s.me && s.me.blocked, locked = !blocked && s.me && s.me.locked, st = spStake();
-    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? '<span class="pill off">Locked</span>' : c.done ? '<span class="pill ok">Cleared</span>'
+    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? `<span class="pill off">${ICON.lock}Locked</span>` : c.done ? `<span class="pill ok">${ICON.check}Cleared</span>`
       : `<button class="pill go" data-slot="${c.slot}" id="chSpPlay${c.slot}" aria-label="Play ${c.recipe.name} for ${fmtBet(st)} SOL">Play ${fmtBet(st)}</button>`);
     const rows = s.specials.map((c) => { const k = spTier(c, st); return `<div class="spr"><button class="spr-open" data-page="special" data-slot="${c.slot}" aria-label="${c.recipe.name}, win ${fmtAmt(k.prize)} SOL, ${c.done ? c.of : c.at} of ${c.of} cleared today. Details"><span class="spr-k"><span class="spr-x">${c.x}×</span><span class="spr-dots" aria-hidden="true">${Array.from({ length: c.of || 0 }, (x, i) => `<i${i < (c.done ? c.of : c.at) ? ' class="on"' : ''}></i>`).join('')}</span></span><span class="spr-t"><b>${c.recipe.name}</b><span>${k.course.rings} rings · ${c.recipe.blurb}</span></span></button>
       <div class="spr-act"><span class="spr-win">${c.done ? `All ${c.of} cleared today` : `Win <b class="num">${fmtAmt(k.prize)}</b> SOL`}</span>${act(c)}</div></div>`; }).join('');
@@ -6365,6 +6371,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function onBust(kind, h) {
     phase = 'over';
     run.lost = true; setHeat(0); // the flame goes out with the run
+    ui.mult.classList.add('lost'); ui.potCap.classList.add('lost');
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
     if (run.streak > 1) setStreakHud('broke');
