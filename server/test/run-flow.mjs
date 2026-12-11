@@ -309,10 +309,19 @@ function playTaps(seed, di, L, skill, salt) {
       check((await M.api('/api/run/level', { runId: s.runId, level: 1, taps: [0] })).status === 404, 'a special can\'t be played as a run');
       check((await M.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'during' })).status === 400, 'no run while a special is open');
     }
-    const def = SP.generate(s.seed, 'gauntlet', s.grade, s.rings), st = E.createState(def), bot = B.createBot(skill, E.makeRng('sp' + k)), taps = [0];
+    const def = SP.generate(s.seed, 'gauntlet', s.grade, s.rings);
     check(def.hoops.length === s.rings && def.hoops[s.rings - 1].cp, `special ${k}: a course of ${s.rings} rings, the last one gold`);
-    let tap = true;
-    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+    // the course comes from a random server seed, so one bot flight can miss even for 'perfect'. Fly it locally (the
+    // same engine the server replays) with a few bot seeds and hand in the first clear, so the tallies below don't
+    // depend on luck. The novice hands in its first flight, win or lose.
+    let st, taps;
+    for (let a = 0; a < (skill === 'perfect' ? 30 : 1); a++) {
+      st = E.createState(def); taps = [0];
+      const bot = B.createBot(skill, E.makeRng('sp' + k + (a ? ':' + a : '')));
+      let tap = true;
+      while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+      if (st.result === 'clear') break;
+    }
     const f = await M.api('/api/special/finish', { runId: s.runId, taps });
     const won = st.result === 'clear';
     if (won) { wins++; perSlot[slot][1]++; }

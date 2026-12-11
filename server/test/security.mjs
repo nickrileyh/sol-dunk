@@ -128,7 +128,9 @@ function runConfig(env) {
   const A4 = adminClient(s4.url, ADMIN);
   await A4(`/users/${me4.address}/release`, {});
   const wb2 = await c4.api('/api/withdraw', { lamports: 0.05 * SOL });
-  check(wb2.status === 'sent', 'released: withdrawals go out again: ' + wb2.status);
+  // this check failed once on GitHub (Dec 11) and never here; if it fails again, the reasons say which rule held it
+  const why2 = wb2.status === 'sent' ? '' : ' ' + JSON.stringify((await A4('/reviews')).reviews.filter((r) => r.kind === 'withdrawal').map((r) => r.details && r.details.reasons));
+  check(wb2.status === 'sent', 'released: withdrawals go out again: ' + wb2.status + why2);
   s4.kill();
 
   // ---- bot-like precision holds withdrawals; a strong human-like player doesn't
@@ -165,6 +167,25 @@ function runConfig(env) {
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
 
+  // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
+  {
+    const s7 = await bootServer({ MOCK_RESERVE_LAMPORTS: String(50 * SOL), TRUST_PROXY: '1' });
+    const ATT = { 'x-forwarded-for': '198.51.100.7' }, HON = { 'x-forwarded-for': '203.0.113.9' };
+    let opened = 0, last = null;
+    for (let i = 0; i < 40; i++) {
+      const c = apiClient(s7.url); await c.signIn();
+      await c.api('/api/dev/faucet', { lamports: 0.01 * SOL });
+      last = await c.api('/api/run/start', { difficulty: 1, lamports: 0.001 * SOL, clientSeed: 'hogx' + i }, ATT);
+      if (last.status !== 200) break;
+      opened++;
+    }
+    check(opened > 0 && opened < 15 && /from your network/.test(last.error || ''), `one network can't hold most of the cover with tiny Hard bets (opened ${opened}: ${last && last.error})`);
+    const h = apiClient(s7.url); await h.signIn();
+    await h.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const cf = await h.api('/api/config');
+    check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
+    check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
