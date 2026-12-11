@@ -4718,8 +4718,8 @@
       for (const o of rings) {
         const h = o.h;
         if (h.st === 2) continue;
-        const pop = h.st === 1 ? hoopVis(h).pop || 0 : 0, cp = h.cp && h.st === 0 ? 0.075 : 0;
-        const a = Math.max(cp, 0.3 * pop);
+        const pop = h.st === 1 ? hoopVis(h).pop || 0 : 0, cp = h.cp && h.st === 0 ? 0.12 : 0;
+        const a = Math.max(cp, 0.36 * pop, 0.36); // TEMP
         if (a < 0.01) continue;
         const y = E.hoopY(h, o.t), d = clamp((F - y) / 700, 0, 1), rx = (h.v ? h.w / 2 * RING_RY : E.hoopW(h, o.t) / 2) * (0.9 - 0.25 * d);
         softGlow(c, o.off + h.x, F + 5, rx, rx * 0.17, h.cp ? RING_GLOW.cp : RING_GLOW.ring, a * (1 - 0.45 * d), 0);
