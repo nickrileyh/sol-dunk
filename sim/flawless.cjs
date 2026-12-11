@@ -3,7 +3,7 @@
 // starting at the top of the scale, on the course set for that level, and this prints what it gets back of everything
 // staked. The level staircase brings any player's return to TARGET (90%) as long as the course at the top level is
 // harder than they can clear TARGET / prize of the time; a twist whose hardest course is too easy for the flawless bot
-// at a prize (HARDEST × prize over TARGET) isn't dealt to that prize (queuesFor), and those rows print "not dealt".
+// at a prize (HARDEST × prize over SP.DEALT_MAX, 80%) isn't dealt to that prize (queuesFor), and those rows print "not dealt".
 //
 //   START_D=5 node sim/flawless.cjs [attempts per row = 300] [--all]
 // START_D: the level it starts at (by default D_MAX); --all plays the pairs that aren't dealt too. Round 17, 2000
