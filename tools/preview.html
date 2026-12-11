@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- A look at a build in play without a test browser: open tools/preview.html from the same folder as dist/ (a local
+     server, or a file host that serves the repo at one commit). It frames dist/index.html at a phone's size and lets
+     the pro autopilot fly free practice runs, starting a new one when a run ends, so a screenshot at any moment shows
+     a run in play. Query: w, h (the frame's size), skill (novice, average, good, pro), mode (easy or hard),
+     src (another page to frame). Nothing is bet: practice only. -->
+<html><head><meta charset="utf-8"><title>Sol Dunk preview</title></head>
+<body style="margin:0;background:#222">
+<script>
+const q = new URLSearchParams(location.search), f = document.createElement('iframe');
+f.style.cssText = 'border:0;display:block;width:' + (q.get('w') || 390) + 'px;height:' + (q.get('h') || 844) + 'px';
+f.src = q.get('src') || '../dist/index.html?notour';
+document.body.appendChild(f);
+f.onload = () => setTimeout(() => {
+  const w = f.contentWindow, d = w.document, SD = w.__solDunk, skill = q.get('skill') || 'pro';
+  if (q.get('mode') === 'hard') { const r = d.querySelector('[role=radio]:nth-child(2)'); r && r.click(); }
+  const go = () => { d.getElementById('practiceBtn').click(); setTimeout(() => { SD.autoplay(skill); SD.tap(); }, 400); };
+  go();
+  let busy = 0;
+  setInterval(() => {
+    const ph = SD.phase();
+    if (Date.now() < busy) return;
+    if (ph === 'checkpoint') { const b = d.getElementById('goBtn'); b && b.click(); setTimeout(() => SD.tap(), 300); }
+    else if (ph === 'over') { busy = Date.now() + 2000; setTimeout(() => { const b = d.getElementById('againBtn'); if (b) b.click(); setTimeout(() => { SD.autoplay(skill); SD.tap(); }, 400); }, 900); }
+    else if (ph === 'ready') SD.tap();
+    else if (ph === 'lobby') { busy = Date.now() + 1500; go(); }
+  }, 700);
+}, 1200);
+</script>
+</body></html>
