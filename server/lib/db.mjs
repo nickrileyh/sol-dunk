@@ -3,6 +3,9 @@
 // only one open run (a unique index), a deposit's signature is credited once (a primary key), and every balance change
 // is written to the ledger with the balance after it.
 import pg from 'pg';
+import { createRequire } from 'module';
+
+const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
 
 pg.types.setTypeParser(20, (v) => { // int8 as a JS number; refuse anything a double can't hold exactly
   const n = Number(v);
@@ -135,30 +138,40 @@ const MIGRATIONS = [
   create index runs_held on runs(status) where status in ('waiting', 'matched');
   create index runs_duel_marks on runs(created_at) where kind = 'duel' and status = 'waiting';
   `,
-  // 3: what the house owes its players, kept as a running total. Every bet checks the house can cover it under one lock,
+  // 3: the slot a withdrawal or transfer landed in: owed(slot) counts a withdrawal that landed after a reserves reading
+  `
+  alter table withdrawals add column landed_slot bigint;
+  alter table transfers add column landed_slot bigint;
+  create index withdrawals_landed on withdrawals(landed_slot) where status = 'sent';
+  `,
+  // 4: what the house owes its players, kept as a running total. Every bet checks the house can cover it under one lock,
   // and adding up every account there cost about 1 ms per 1,000 accounts on every bet. A trigger writes each change to a
-  // player's balance, rakeback or mission SOL as a row of owed_deltas (append-only, so writers never wait on each other);
+  // player's balance, rakeback, mission SOL or trophy SOL as a row of owed_deltas (append-only, so writers never wait on each other);
   // owed() reads owed_base plus the deltas in one statement, and compactOwed() folds the deltas into the base now and then.
   // The parts are numeric, so the sums are exact and ceil() rounds the same total a full scan would.
   `
-  create table owed_base (id int primary key check (id = 1), balances numeric not null, rakeback numeric not null, missions numeric not null);
-  create table owed_deltas (id bigserial primary key, balances numeric not null, rakeback numeric not null, missions numeric not null);
+  -- Trophy SOL counts as owed only as far as TR.RATE of the player's bets covers it, so owed_tr() carries the rate. This
+  -- migration makes it 0; syncOwedRate() below writes the real rate and counts that part of the base afresh at every
+  -- start where the rate has changed (and so on the first start after this migration).
+  create table owed_base (id int primary key check (id = 1), balances numeric not null, rakeback numeric not null, missions numeric not null, trophies numeric not null default 0);
+  create table owed_deltas (id bigserial primary key, balances numeric not null, rakeback numeric not null, missions numeric not null, trophies numeric not null default 0);
   create function owed_rb(d jsonb) returns numeric language sql immutable as
     $$ select coalesce((d->'rb'->>'acc')::numeric, 0) + coalesce((d->'rb'->>'ready')::numeric, 0) $$;
   create function owed_ms(d jsonb) returns numeric language sql immutable as
     $$ select coalesce((d->'ms'->>'ready')::numeric, 0) $$;
+  create function owed_tr(d jsonb) returns numeric language sql immutable as $$ select 0::numeric $$;
   create function owed_track() returns trigger language plpgsql as $$
-  declare b numeric := 0; r numeric := 0; m numeric := 0;
+  declare b numeric := 0; r numeric := 0; m numeric := 0; tr numeric := 0;
   begin
-    if tg_op in ('UPDATE', 'DELETE') then b := b - old.balance; r := r - owed_rb(old.doc); m := m - owed_ms(old.doc); end if;
-    if tg_op in ('UPDATE', 'INSERT') then b := b + new.balance; r := r + owed_rb(new.doc); m := m + owed_ms(new.doc); end if;
-    if b <> 0 or r <> 0 or m <> 0 then insert into owed_deltas (balances, rakeback, missions) values (b, r, m); end if;
+    if tg_op in ('UPDATE', 'DELETE') then b := b - old.balance; r := r - owed_rb(old.doc); m := m - owed_ms(old.doc); tr := tr - owed_tr(old.doc); end if;
+    if tg_op in ('UPDATE', 'INSERT') then b := b + new.balance; r := r + owed_rb(new.doc); m := m + owed_ms(new.doc); tr := tr + owed_tr(new.doc); end if;
+    if b <> 0 or r <> 0 or m <> 0 or tr <> 0 then insert into owed_deltas (balances, rakeback, missions, trophies) values (b, r, m, tr); end if;
     return null;
   end $$;
   create trigger users_owed after insert or update or delete on users for each row execute function owed_track();
-  insert into owed_base select 1, coalesce(sum(balance), 0), coalesce(sum(owed_rb(doc)), 0), coalesce(sum(owed_ms(doc)), 0) from users;
+  insert into owed_base select 1, coalesce(sum(balance), 0), coalesce(sum(owed_rb(doc)), 0), coalesce(sum(owed_ms(doc)), 0), 0 from users;
   `,
-  // 4: a withdrawal request carries the key the page made for it, so sending it again (a double tap, or a retry after
+  // 5: a withdrawal request carries the key the page made for it, so sending it again (a double tap, or a retry after
   // a dropped answer) finds the first one instead of making a second
   `
   alter table withdrawals add column client_key text;
@@ -375,30 +388,36 @@ export class Tx {
   // ---- the house's obligations: every balance, every open run at its biggest possible payout, open pots, withdrawals
   // not yet sent (already taken off balances, but the SOL is still in the house wallet), rakeback set aside and mission
   // SOL waiting to be claimed
-  async owed() {
-    // the players' part from the running total (migration 3): it runs under the bankroll lock on every bet
-    const r = await this.q(`with d as (select coalesce(sum(balances), 0) as b, coalesce(sum(rakeback), 0) as r, coalesce(sum(missions), 0) as m from owed_deltas),
-      p as (select (o.balances + d.b)::bigint as balances, ceil(o.rakeback + d.r)::bigint as rakeback, ceil(o.missions + d.m)::bigint as missions from owed_base o, d)
-      select p.balances, p.rakeback, p.missions,
+  // slot: the chain slot of the reserves reading this is compared with (chain.reserves().slot). A withdrawal that
+  // landed after it has left what's owed but may still be in that reading, so it stays owed here (sentLately).
+  async owed(slot = null) {
+    // the players' part from the running total (migration 4): it runs under the bankroll lock on every bet
+    const r = await this.q(`with d as (select coalesce(sum(balances), 0) as b, coalesce(sum(rakeback), 0) as r, coalesce(sum(missions), 0) as m, coalesce(sum(trophies), 0) as tr from owed_deltas),
+      p as (select (o.balances + d.b)::bigint as balances, ceil(o.rakeback + d.r)::bigint as rakeback, ceil(o.missions + d.m)::bigint as missions,
+        ceil(o.trophies + d.tr)::bigint as trophies from owed_base o, d)
+      select p.balances, p.rakeback, p.missions, p.trophies,
       (select coalesce(sum(exposure), 0) from runs where status in ('playing', 'checkpoint', 'waiting', 'matched'))::bigint as runs,
       (select coalesce(sum(coalesce((doc->>'carryIn')::bigint, 0) + coalesce((doc->>'paidIn')::bigint, 0)), 0) from pots where not settled)::bigint as pots,
-      (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals
-      from p`);
+      (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
+      (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $1::bigint)::bigint as "sentLately"
+      from p`, [Number.isSafeInteger(slot) ? slot : null]);
     const o = r.rows[0];
-    // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed
-    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions };
+    // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed; trophies:
+    // trophy SOL earned and not yet claimed, as far as TR.RATE of the player's bets already covers it (trOpen, kept by
+    // the server whenever trophies are earned or claimed)
+    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions + o.trophies + o.sentLately };
   }
   // the same players' part added up from every account: what the running total must equal (checked by ledger-check)
   async owedScan() {
     const r = await this.q(`select coalesce(sum(balance), 0)::bigint as balances, ceil(coalesce(sum(owed_rb(doc)), 0))::bigint as rakeback,
-      ceil(coalesce(sum(owed_ms(doc)), 0))::bigint as missions from users`);
+      ceil(coalesce(sum(owed_ms(doc)), 0))::bigint as missions, ceil(coalesce(sum(owed_tr(doc)), 0))::bigint as trophies from users`);
     return r.rows[0];
   }
   // fold the deltas into the base: one statement, so a reader sees the total before or after, never half of it
   compactOwed() {
-    return this.q(`with d as (delete from owed_deltas returning balances, rakeback, missions)
+    return this.q(`with d as (delete from owed_deltas returning balances, rakeback, missions, trophies)
       update owed_base set balances = balances + coalesce((select sum(balances) from d), 0), rakeback = rakeback + coalesce((select sum(rakeback) from d), 0),
-        missions = missions + coalesce((select sum(missions) from d), 0) where id = 1`);
+        missions = missions + coalesce((select sum(missions) from d), 0), trophies = trophies + coalesce((select sum(trophies) from d), 0) where id = 1`);
   }
   // one transaction at a time past this point (run starts: the cover check must see every other start)
   bankrollLock() { return this.q(`select pg_advisory_xact_lock(7311001)`); }
@@ -452,6 +471,30 @@ export class Tx {
   }
 }
 
+// owed_tr() (migration 4) carries TR.RATE as a number. When the rate the server runs with isn't the one it was written
+// with, write it again and count the trophy part of the base afresh, with players' rows locked so no change slips in
+// between the count and the new function. Runs under the migration lock, at every start.
+export async function syncOwedRate(c, log, rate = Number(TR.RATE)) {
+  if (!(rate >= 0 && rate < 1)) throw new Error('TR.RATE must be a fraction: ' + rate);
+  const cur = (await c.query(`select value from settings where key = 'owed_tr_rate'`)).rows[0];
+  if (cur && Number(cur.value) === rate) return false;
+  await c.query('begin');
+  try {
+    await c.query('lock table users in share mode');
+    await c.query(`create or replace function owed_tr(d jsonb) returns numeric language sql immutable as
+      $$ select least(coalesce((d->>'trOpen')::numeric, 0), greatest(0, ${rate.toString()}::numeric * coalesce((d->>'wagered')::numeric, 0) - coalesce((d->>'trophyPaid')::numeric, 0))) $$`);
+    // fold what's waiting into the base, then count the trophy part again from every account
+    await c.query(`with d as (delete from owed_deltas returning balances, rakeback, missions)
+      update owed_base set balances = balances + coalesce((select sum(balances) from d), 0), rakeback = rakeback + coalesce((select sum(rakeback) from d), 0),
+        missions = missions + coalesce((select sum(missions) from d), 0) where id = 1`);
+    await c.query(`update owed_base set trophies = (select coalesce(sum(owed_tr(doc)), 0) from users) where id = 1`);
+    await c.query(`insert into settings (key, value) values ('owed_tr_rate', to_jsonb($1::numeric)) on conflict (key) do update set value = excluded.value`, [rate]);
+    await c.query('commit');
+  } catch (e) { await c.query('rollback'); throw e; }
+  log.info('owed trophy rate set', { rate, was: cur ? Number(cur.value) : null });
+  return true;
+}
+
 export async function openDb(url, log) {
   // connectionTimeoutMillis: when every connection is busy, a request gives up after this long instead of waiting forever,
   // so a burst can slow the server down but never freeze it (its transaction rolls back and frees its connection)
@@ -470,6 +513,7 @@ export async function openDb(url, log) {
       catch (e) { await c.query('rollback'); throw e; }
       log.info('migrated', { v: i + 1 });
     }
+    await syncOwedRate(c, log);
   } finally {
     await c.query('select pg_advisory_unlock(7311000)').catch(() => {});
     c.release();

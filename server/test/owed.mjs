@@ -1,11 +1,15 @@
-// The running total of what the house owes its players (db.mjs migration 3) must always equal a full count of every
-// account: after inserts, updates and deletes, with fractional rakeback and mission SOL, while the deltas are folded
+// The running total of what the house owes its players (db.mjs migration 4) must always equal a full count of every
+// account: after inserts, updates and deletes, with fractional rakeback, mission SOL and trophy SOL, while the deltas are folded
 // into the base at the same time as players change, and when the server reads it under the bankroll lock.
 import pg from 'pg';
 import { bootServer, stopAll, check, failed } from './lib/harness.mjs';
-import { Tx } from '../lib/db.mjs';
+import { createRequire } from 'module';
+import { Tx, syncOwedRate } from '../lib/db.mjs';
 
-const same = (a, b) => a.balances === b.balances && a.rakeback === b.rakeback && a.missions === b.missions;
+const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
+const quiet = { info() {}, warn() {}, error() {} };
+
+const same = (a, b) => ['balances', 'rakeback', 'missions', 'trophies'].every((k) => a[k] === b[k]);
 try {
   const s = await bootServer();
   const pool = new pg.Pool({ connectionString: s.dbUrl, max: 12 }); pool.on('error', () => {});
@@ -14,11 +18,17 @@ try {
   let [a, b] = await both();
   check(same(a, b), 'empty: tracked equals counted ' + JSON.stringify([a, b]));
 
-  const doc = (i) => JSON.stringify({ rb: { acc: (i % 7) * 0.3333, ready: i % 3 ? 0.125 * i : 0 }, ms: { ready: (i % 5) * 1.0000001 }, nonce: 0 });
-  await pool.query(`insert into users (address, balance, doc) select 'o' || g, g * 1000 + 7, ('{"rb":{"acc":' || (g % 7) * 0.3333 || ',"ready":' || (case when g % 3 > 0 then 0.125 * g else 0 end) || '},"ms":{"ready":' || (g % 5) * 1.0000001 || '}}')::jsonb from generate_series(1, 3000) g`);
+  // trophy SOL: trOpen earned and unclaimed, owed only as far as TR.RATE of wagered, less what was already paid, covers it
+  const doc = (i) => JSON.stringify({ rb: { acc: (i % 7) * 0.3333, ready: i % 3 ? 0.125 * i : 0 }, ms: { ready: (i % 5) * 1.0000001 }, trOpen: (i % 4) * 2500000, wagered: i * 333333, trophyPaid: (i % 6) * 1000, nonce: 0 });
+  await pool.query(`insert into users (address, balance, doc) select 'o' || g, g * 1000 + 7, ('{"rb":{"acc":' || (g % 7) * 0.3333 || ',"ready":' || (case when g % 3 > 0 then 0.125 * g else 0 end) || '},"ms":{"ready":' || (g % 5) * 1.0000001 || '},"trOpen":' || (g % 4) * 2500000 || ',"wagered":' || g * 333333 || ',"trophyPaid":' || (g % 6) * 1000 || '}')::jsonb from generate_series(1, 3000) g`);
   [a, b] = await both();
   check(same(a, b), '3,000 new accounts with fractional rakeback: ' + JSON.stringify([a, b]));
   check(b.rakeback > 0 && b.missions > 0, 'the fractions are counted');
+  // trophy SOL by hand: each account's unclaimed trophy SOL, cut to what TR.RATE of its bets (less what was paid) covers
+  let want = 0;
+  for (let g = 1; g <= 3000; g++) want += Math.min((g % 4) * 2500000, Math.max(0, TR.RATE * g * 333333 - (g % 6) * 1000));
+  check(Math.abs(b.trophies - want) <= 1 && b.trophies > 0, `unclaimed trophy SOL is counted at TR.RATE of each account's bets (${b.trophies} against ${Math.round(want)})`);
+  check(a.total === a.balances + a.runs + a.pots + a.withdrawals + a.rakeback + a.missions + a.trophies + a.sentLately, 'the total includes trophy SOL');
 
   // many writers at once, with compaction running between them
   let stop = false;
@@ -43,6 +53,30 @@ try {
   check((await pool.query('select count(*)::int as n from owed_deltas')).rows[0].n === 0, 'compaction empties the deltas');
   [a, b] = await both();
   check(same(a, b), 'and the total is unchanged by it');
+  // the trophy rate changes between versions: the next start writes the new rate and counts that part again
+  check(await withTx(async (t) => syncOwedRate(t.c, quiet)) === false, 'the same rate at the next start changes nothing');
+  const c3 = await pool.connect();
+  try { check(await syncOwedRate(c3, quiet, TR.RATE / 2) === true, 'a new rate is written'); } finally { c3.release(); }
+  await withTx(async (t) => t.q(`update users set doc = jsonb_set(doc, '{wagered}', to_jsonb(coalesce((doc->>'wagered')::numeric, 0) + 1000)) where address in ('o5', 'o6', 'o7')`));
+  [a, b] = await both();
+  check(same(a, b), 'at half the rate, tracked still equals counted: ' + JSON.stringify([a.trophies, b.trophies]));
+  // count it by hand from the accounts as they stand now (the writers above changed many of them)
+  const byHand = async (rate) => (await pool.query(`select doc from users`)).rows.reduce((x, { doc: d }) =>
+    x + Math.min(Number(d.trOpen || 0), Math.max(0, rate * Number(d.wagered || 0) - Number(d.trophyPaid || 0))), 0);
+  const half = await byHand(TR.RATE / 2), full = await byHand(TR.RATE);
+  check(half < full && Math.abs(b.trophies - half) <= 1, `and the trophy part follows the new rate (${b.trophies} against ${Math.round(half)})`);
+  const c4 = await pool.connect();
+  try { await syncOwedRate(c4, quiet); } finally { c4.release(); }
+  [a, b] = await both();
+  check(same(a, b) && Math.abs(b.trophies - full) <= 1, 'back at the game\'s rate, both agree again');
+
+  // a withdrawal that landed after a reserves reading has left the balances but may still be in that reading
+  await pool.query(`insert into withdrawals (id, address, lamports, status, landed_slot) values (gen_random_uuid(), 'o9', 4000000, 'sent', 120), (gen_random_uuid(), 'o9', 3000000, 'sent', 90)`);
+  const at = (slot) => withTx((t) => t.owed(slot));
+  const [x100, xNone] = [await at(100), await at(null)];
+  check(x100.sentLately === 4000000 && x100.total === xNone.total + 4000000, 'owed(slot) still counts a withdrawal that landed after the reading: ' + x100.sentLately);
+  check((await at(130)).sentLately === 0, 'and not one the reading already shows');
+
   // the admin check reports the same
   const res = await fetch(s.url + '/api/admin/ledger-check').catch(() => null);
   check(!res || res.status === 404, 'ledger-check needs the admin token (off in this server)');
@@ -52,14 +86,15 @@ try {
   // a server from before the running total, with players in it: the migration starts the total from them
   const old = new pg.Client({ connectionString: s.dbUrl }); old.on('error', () => {}); await old.connect();
   await old.query(`drop trigger users_owed on users; drop function owed_track(); drop table owed_deltas; drop table owed_base;
-    drop function owed_rb(jsonb); drop function owed_ms(jsonb); delete from schema_migrations where v = 3`);
+    drop function owed_rb(jsonb); drop function owed_ms(jsonb); drop function owed_tr(jsonb); delete from schema_migrations where v = 4;
+    delete from settings where key = 'owed_tr_rate'`);
   await old.query(`update users set balance = balance + 1, doc = jsonb_set(doc, '{rb,acc}', '0.77'::jsonb) where address like 'o1%'`);
   await old.end();
   const s2 = await bootServer({ DATABASE_URL: s.dbUrl });
   const p2 = new pg.Pool({ connectionString: s.dbUrl, max: 2 }); p2.on('error', () => {});
   const c2 = await p2.connect();
   try { const t = new Tx(c2); [a, b] = [await t.owed(), await t.owedScan()]; } finally { c2.release(); await p2.end(); }
-  check(same(a, b) && b.balances > 0, 'upgrading a database with players starts the total from them: ' + JSON.stringify([a, b]));
+  check(same(a, b) && b.balances > 0 && b.trophies > 0, 'upgrading a database with players starts the total from them: ' + JSON.stringify([a, b]));
   s2.kill();
 } catch (e) { check(false, 'error: ' + (e.stack || e)); } finally {
   await stopAll();

@@ -1,5 +1,5 @@
 // Mission rounds: how many runs a casual, an average and a good player need to finish each round of daily missions,
-// and how far a week of play gets through the weekly rounds (rounds 4 and 5 want a lot of runs: try 150 runs a day). Also checks the rule the SOL rests on: at every moment
+// and how far a week of play gets through the weekly rounds (rounds 4 to 6 want a lot of runs: try 150 runs a day). Also checks the rule the SOL rests on: at every moment
 // a window has paid no more than its share of what was played in it.
 // Runs are on Easy, from level 1, and end at a miss or with a cash out after level STOP (default 3).
 //   node sim/missions.cjs [days per skill, default 60] [runs a day, default 40] [stop level, default 3]

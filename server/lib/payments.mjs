@@ -86,7 +86,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     } finally { inFlight.delete(table + id); }
   }
 
-  const markSent = (table, r) => db.tx((t) => t.q(`update ${table} set status = 'sent', sent_at = now(), updated_at = now(), error = null where id = $1 and status = 'sending' and signature = $2`, [r.id, r.signature]));
+  // slot: where it landed, so the cover check knows whether a reserves reading already shows it (db owed())
+  const markSent = (table, r, slot) => db.tx((t) => t.q(`update ${table} set status = 'sent', sent_at = now(), landed_slot = $3, updated_at = now(), error = null where id = $1 and status = 'sending' and signature = $2`, [r.id, r.signature, Number.isSafeInteger(slot) ? slot : null]));
   const requeue = (table, r, why) => db.tx(async (t) => {
     const u = await t.q(`update ${table} set status = 'queued', signature = null, last_valid = null, error = $3,
       history = history || jsonb_build_array(jsonb_build_object('signature', signature::text, 'error', $3::text, 'at', now())), updated_at = now()
@@ -104,7 +105,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       let fin = null;
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i], s = st[i];
-        if (landed(s)) { misses.delete(r.signature); await markSent(table, r); continue; }
+        if (landed(s)) { misses.delete(r.signature); await markSent(table, r, s.slot); continue; }
         if (s && s.err) { if (s.status === 'finalized') { misses.delete(r.signature); await requeue(table, r, 'Failed on chain: ' + JSON.stringify(s.err)); } continue; }
         if (s) { misses.delete(r.signature); continue; } // on chain, not settled yet: wait
         // Nothing on chain. Give it up only once it can never land: the finalized chain is past the blockhash's last
@@ -135,7 +136,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       const end = Date.now() + CFG.withdrawWaitMs;
       while (Date.now() < end) {
         const s = (await chain.statuses([sig]))[0];
-        if (landed(s)) { await markSent('withdrawals', { id, signature: sig }); break; }
+        if (landed(s)) { await markSent('withdrawals', { id, signature: sig }, s.slot); break; }
         await sleep(CFG.mock ? 0 : 1000);
       }
     }

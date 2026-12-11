@@ -36,6 +36,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
   const status = (rec) => (height - rec.slot >= finalizeAfter ? 'finalized' : 'confirmed');
 
   function land(raw, vtx, sig) {
+    height++; // it goes in a new block: a balance read before it landed was read at an earlier slot, as on a real chain
     const msg = vtx.message;
     const keys = msg.staticAccountKeys.map((k) => k.toBase58());
     const pre = keys.map((k) => Number(svm.getBalance(new PublicKey(k)) || 0n));

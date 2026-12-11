@@ -142,9 +142,11 @@ export class RpcChain {
   async reserves({ fresh = false } = {}) {
     if (!fresh && this.cache && Date.now() - this.cache.at < 15_000) return this.cache;
     const addrs = this.CFG.reserveAddresses.filter((a) => a !== this.address);
-    const [hot, ...others] = await Promise.all([this.balance(this.address), ...addrs.map((a) => this.balance(a))]);
-    const cold = addrs.map((address, i) => ({ address, lamports: others[i] }));
-    this.cache = { at: Date.now(), hot, cold, total: hot + cold.reduce((a, c) => a + c.lamports, 0) };
+    // slot: the lowest slot any of these balances was read at. A withdrawal that landed after it may not show in them,
+    // so db owed(slot) still counts it.
+    const rs = await Promise.all([this.address, ...addrs].map((a) => this.conn.getBalanceAndContext(new PublicKey(a), 'confirmed')));
+    const hot = rs[0].value, cold = addrs.map((address, i) => ({ address, lamports: rs[i + 1].value }));
+    this.cache = { at: Date.now(), slot: Math.min(...rs.map((r) => r.context.slot)), hot, cold, total: hot + cold.reduce((a, c) => a + c.lamports, 0) };
     return this.cache;
   }
   invalidate() { this.cache = null; }
@@ -219,7 +221,7 @@ export class RpcChain {
     const out = [];
     for (let i = 0; i < signatures.length; i += 200) {
       const r = await this.conn.getSignatureStatuses(signatures.slice(i, i + 200), { searchTransactionHistory: true });
-      for (const s of r.value) out.push(s ? { status: s.confirmationStatus, err: s.err } : null);
+      for (const s of r.value) out.push(s ? { status: s.confirmationStatus, err: s.err, slot: s.slot } : null);
     }
     return out;
   }
@@ -230,7 +232,7 @@ export class RpcChain {
     for (let i = 0; i < signatures.length; i += 200) {
       const r = await this.conn.getSignatureStatuses(signatures.slice(i, i + 200), { searchTransactionHistory: true });
       contextSlot = Math.min(contextSlot, r.context.slot);
-      for (const s of r.value) value.push(s ? { status: s.confirmationStatus, err: s.err } : null);
+      for (const s of r.value) value.push(s ? { status: s.confirmationStatus, err: s.err, slot: s.slot } : null);
     }
     return { contextSlot, value };
   }
