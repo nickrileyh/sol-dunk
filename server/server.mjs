@@ -1041,6 +1041,7 @@ export async function createServer(CFG, log) {
       };
     });
   }));
+  if (CFG.devEndpoints) app.post('/api/dev/runs/sweep', wrap(async () => { await sweepRuns(); return { ok: true }; })); // tests: close abandoned runs now
   if (CFG.devEndpoints) app.post('/api/dev/duel/sweep', wrap(async () => { await sweepDuels(); return { ok: true }; })); // tests: refund old marks now
   // marks nobody took on: the entry goes back in full
   async function sweepDuels() {
@@ -1071,6 +1072,17 @@ export async function createServer(CFG, log) {
   mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
+  // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
+  // for the network. A special, pot or duel course runs up to 140 s, so on mainnet's widest timing settings a valid
+  // hand-in can come 240 s in, past PLAYING_TIMEOUT_MS: the sweep waits for the later of the two.
+  async function sweepDue(t, run) {
+    let ticks = E.MAX_TICKS;
+    if (run.kind === 'pot') ticks = potCourse(await t.pot(run.day)).maxTicks;
+    else if (run.kind === 'duel') ticks = duelDef(run).maxTicks;
+    else if (run.kind === 'special') ticks = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings).maxTicks;
+    const onTime = ticks * E.DT * 1000 * (1 + CFG.lateRatio) + CFG.maxLateMs + 30_000;
+    return Date.now() - run.levelStartedAt > Math.max(CFG.playingTimeoutMs, onTime);
+  }
   async function sweepRuns() {
     const now = Date.now();
     const r = await db.pool.query(`select id, address from runs where (status = 'checkpoint' and (doc->>'updatedAt')::bigint < $1) or (status = 'playing' and (doc->>'levelStartedAt')::bigint < $2) limit 200`,
@@ -1079,10 +1091,10 @@ export async function createServer(CFG, log) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
         if (!run) return;
-        if (run.kind === 'pot') { if (run.status === 'playing' && Date.now() - run.levelStartedAt > CFG.playingTimeoutMs) await potFinish(t, u, run, DU.fly(potCourse(await t.pot(run.day)), [], 0), []); return; } // never came back: no rings
-        if (run.kind === 'duel') { if (run.status === 'playing' && Date.now() - run.levelStartedAt > CFG.playingTimeoutMs) await duelFinish(t, u, run, DU.fly(duelDef(run), [], 0), []); return; } // never came back: a flight of no rings
+        if (run.kind === 'pot') { if (run.status === 'playing' && await sweepDue(t, run)) await potFinish(t, u, run, DU.fly(potCourse(await t.pot(run.day)), [], 0), []); return; } // never came back: no rings
+        if (run.kind === 'duel') { if (run.status === 'playing' && await sweepDue(t, run)) await duelFinish(t, u, run, DU.fly(duelDef(run), [], 0), []); return; } // never came back: a flight of no rings
         if (run.status === 'checkpoint' && Date.now() - run.updatedAt > CFG.checkpointTimeoutMs) await settle(t, u, run, 'cashout');
-        else if (run.status === 'playing' && Date.now() - run.levelStartedAt > CFG.playingTimeoutMs) await settle(t, u, run, 'abandoned');
+        else if (run.status === 'playing' && await sweepDue(t, run)) await settle(t, u, run, 'abandoned');
       }).catch((e) => log.error('abandoned run sweep failed', { err: e, run: row.id }));
     }
   }

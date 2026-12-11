@@ -238,6 +238,18 @@ function runConfig(env) {
     const last = (await A.api('/api/pot')).last;
     check(last && last.key === p0.key && last.me && last.me.place === 1, `the pot then closes with that attempt in it ${JSON.stringify(last && { key: last.key, me: last.me })}`);
   }
+  // ---- the abandoned-run sweep waits for a flight's own on-time deadline: a pot course runs up to 140 s, so on the
+  // widest timing settings a valid hand-in can come later than PLAYING_TIMEOUT_MS
+  {
+    const s11 = await bootServer({ POT_THEME: 'doors', PLAYING_TIMEOUT_MS: '1000', LATE_RATIO: '0.5', MAX_LATE_MS: '30000' });
+    const A = apiClient(s11.url);
+    await A.signIn(); await A.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const a = await A.api('/api/pot/start', {});
+    await new Promise((r) => setTimeout(r, 1500));
+    await A.api('/api/dev/runs/sweep', {});
+    const f = await A.api('/api/pot/finish', { runId: a.runId, taps: [0, 40, 80] });
+    check(f.status === 200 && f.improved === true, `a pot attempt past PLAYING_TIMEOUT_MS but still on time isn't swept away ${JSON.stringify({ status: f.status, error: f.error, improved: f.improved })}`);
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
