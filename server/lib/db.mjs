@@ -349,6 +349,12 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
     return r.rows[0].s;
   }
+  // a player's own ledger, newest first, a page at a time (before: the last id of the page before)
+  async ledgerPage(address, before, limit) {
+    const r = await this.q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 and ($2::bigint is null or id < $2) order by id desc limit $3`,
+      [address, before == null ? null : before, limit]);
+    return r.rows;
+  }
   async recentDeposits(address, limit = 10) {
     const r = await this.q(`select signature, lamports, created_at from deposits where address = $1 order by created_at desc limit $2`, [address, limit]);
     return r.rows;

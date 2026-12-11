@@ -5576,6 +5576,8 @@
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button>${cl ? '' : `<button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button>`}</div>
       <p class="err" id="wErr"></p>
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
+      <button class="btn btn-plain wl-out" id="wStatement">Download statement</button>
+      <p class="vsub">Every change to your balance, with the date and what it was, as a spreadsheet file.</p>
       <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
   }
   // a run left open when the page was reloaded or closed: at a checkpoint it can be cashed out here; a level that was
@@ -5791,6 +5793,21 @@
       catch (e) { if ($('tErr')) $('tErr').textContent = e.message; await ServerBank.refresh().catch(() => null); }
     });
     on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
+    // the statement: the server sends every line of the player's ledger as a CSV file, saved under its own name
+    on('wStatement', async () => {
+      const b = $('wStatement'); if (!b || b.disabled) return;
+      b.disabled = true;
+      try {
+        const res = await ServerBank.send('/api/statement.csv');
+        if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'Couldn’t get your statement. Try again.'); }
+        const name = (/filename="([\w.-]+)"/.exec(res.headers.get('content-disposition') || '') || [])[1] || 'sol-dunk-statement.csv';
+        const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
+        a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        toast('Statement saved');
+      } catch (e) { if ($('wErr')) $('wErr').textContent = e.message || 'Couldn’t get your statement. Try again.'; }
+      b.disabled = false;
+    });
     on('wOpenCash', async () => {
       const o = ServerBank.me && ServerBank.me.open, b = $('wOpenCash'); if (!o || !b || b.disabled) return;
       b.disabled = true;

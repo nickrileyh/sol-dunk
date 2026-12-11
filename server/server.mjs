@@ -256,6 +256,47 @@ export async function createServer(CFG, log) {
       open: openView(await t.openRunView(u.address)) };
   })));
 
+  // The player's statement: every change to their balance, newest first, in words, with the balance after it. A
+  // page at a time for the Wallet page, or all of it as a CSV file to keep. Nothing written by an operator is shown
+  // (an adjustment's note stays in the ledger); a deposit or withdrawal carries its transaction signature.
+  const LEDGER_WORDS = { deposit: 'Deposit', withdraw: 'Withdrawal', withdraw_refund: 'Withdrawal returned', bet: 'Run bet', payout: 'Run winnings',
+    special_entry: 'Special entry', special_prize: 'Special prize', duel_entry: 'Duel entry', duel_prize: 'Duel winnings', duel_refund: 'Duel entry returned',
+    pot_entry: 'Pot attempt', pot_win: 'Pot prize', pot_refund: 'Pot entry returned', mission: 'Mission SOL', rakeback: 'Rakeback', trophy: 'Trophy SOL',
+    adjust: 'Correction by support', faucet: 'Test SOL' };
+  const statementLine = async (t, l) => {
+    let signature = null;
+    if (l.kind === 'deposit') signature = l.ref;
+    else if (l.kind === 'withdraw' && /^[0-9a-f-]{36}$/i.test(l.ref || '')) signature = (await t.q(`select signature from withdrawals where id = $1`, [l.ref])).rows[0]?.signature || null;
+    return { id: l.id, at: l.created_at, kind: l.kind, what: LEDGER_WORDS[l.kind] || 'Other', lamports: l.delta, balance: l.balance_after, signature };
+  };
+  app.get('/api/statement', limit('statement', 60, 60_000, who), wrap(async (req) => tx(async (t) => {
+    const u = await auth(t, req, { lock: false });
+    const before = req.query.before == null ? null : Number(req.query.before);
+    if (before != null && !(Number.isSafeInteger(before) && before > 0)) throw bad('Invalid page');
+    const n = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const rows = await t.ledgerPage(u.address, before, n + 1), more = rows.length > n;
+    const lines = [];
+    for (const l of rows.slice(0, n)) lines.push(await statementLine(t, l));
+    return { lines, more, next: more ? lines[lines.length - 1].id : null };
+  })));
+  app.get('/api/statement.csv', limit('statement-csv', 6, 60_000, who), wrap(async (req, res) => {
+    const out = await tx(async (t) => {
+      const u = await auth(t, req, { lock: false }), lines = [];
+      for (let before = null; lines.length < 100_000;) {
+        const rows = await t.ledgerPage(u.address, before, 1000);
+        for (const l of rows) lines.push(await statementLine(t, l));
+        if (rows.length < 1000) break;
+        before = rows[rows.length - 1].id;
+      }
+      return { address: u.address, lines };
+    });
+    const sol = (l) => (l < 0 ? '-' : '') + (Math.abs(l) / 1e9).toFixed(9);
+    // every field is a date, a fixed word, a number or base58, so nothing needs quoting and nothing reads as a formula
+    const csv = ['date (UTC),what,amount (SOL),balance after (SOL),transaction']
+      .concat(out.lines.map((l) => [new Date(l.at).toISOString(), l.what, sol(l.lamports), sol(l.balance), l.signature || ''].join(','))).join('\r\n') + '\r\n';
+    res.set('content-disposition', `attachment; filename="sol-dunk-statement-${new Date().toISOString().slice(0, 10)}.csv"`).type('text/csv').send(csv);
+  }));
+
   // the player ticks both boxes themselves; the server records which version, when, and the age they confirmed
   app.post('/api/terms/accept', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req), b = req.body || {};
