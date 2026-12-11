@@ -7628,10 +7628,18 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     c.lineCap = 'butt';
   }
-  const ringCache = new Map();
+  // ring pictures, kept for the current screen size only and within a memory budget: on a sharp phone each pair
+  // takes up to half a megabyte, and Safari blanks canvases once a page holds too much canvas memory
+  const ringCache = new Map(), RING_BUDGET = 48 * 1048576;
+  let ringK = 0, ringBytes = 0;
+  function dropRings() {
+    for (const sp of ringCache.values()) { sp.back.width = sp.front.width = 0; } // frees the memory now, not at the next collection
+    ringCache.clear(); ringBytes = 0;
+  }
   function ringSprites(w, palKey) {
     const k = Math.max(1, Math.round(scale * dpr * 4) / 4);
-    const key = w + '|' + palKey + '|' + k;
+    if (k !== ringK) { dropRings(); ringK = k; } // a new size: the old pictures won't be drawn again
+    const key = w + '|' + palKey;
     let sp = ringCache.get(key);
     if (sp) return sp;
     const pal = RING_PAL[palKey] || RIMS[palKey].pal, lw = P.RP * 2, rx = w / 2, ry = rx * RING_RY, pad = lw + 6;
@@ -7645,7 +7653,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       return el;
     };
     sp = { back: make(false), front: make(true), w: Wd, h: Ht };
-    if (ringCache.size > 320) ringCache.clear(); // (breathing rings use one sprite per unit of width)
+    const bytes = (sp.back.width * sp.back.height + sp.front.width * sp.front.height) * 4;
+    if (ringBytes + bytes > RING_BUDGET) dropRings(); // (breathing rings use one picture per unit of width)
+    ringBytes += bytes;
     ringCache.set(key, sp);
     return sp;
   }
