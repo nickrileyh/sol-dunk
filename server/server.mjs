@@ -166,6 +166,7 @@ export async function createServer(CFG, log) {
     const v = termsView(u);
     if (v && !v.accepted) throw Object.assign(new HttpError(403, `Confirm you're ${v.minAge} or older and accept the terms first.`), { code: 'terms' });
   };
+  const OPEN_TEXT = 'Your last run is still open. Cash it out or see when it ends on the Wallet page.';
   const ME_KEYS = ['address', 'balance', 'flagged', 'hold', 'kyc', 'rakeback', 'terms']; // what publicMe sends
   const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u) });
 
@@ -243,7 +244,8 @@ export async function createServer(CFG, log) {
     const u = await auth(t, req, { lock: false });
     return { ...publicMe(u),
       withdrawals: (await t.recentWithdrawals(u.address, 5)).map((w) => ({ id: w.id, lamports: Number(w.lamports), status: w.status, signature: w.signature, at: w.created_at })),
-      deposits: (await t.recentDeposits(u.address, 5)).map((d) => ({ lamports: Number(d.lamports), signature: d.signature, at: d.created_at })) };
+      deposits: (await t.recentDeposits(u.address, 5)).map((d) => ({ lamports: Number(d.lamports), signature: d.signature, at: d.created_at })),
+      open: openView(await t.openRunView(u.address)) };
   })));
 
   // the player ticks both boxes themselves; the server records which version, when, and the age they confirmed
@@ -319,7 +321,7 @@ export async function createServer(CFG, log) {
         }
       }
       if (lamports > u.balance) throw bad('Amount is more than your balance');
-      if (await t.openRun(u.address)) throw bad('Finish your current run first');
+      if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (CFG.kycWithdraw && u.kyc !== 'verified' && (await t.withdrawnTotal(u.address)) + lamports > CFG.kycWithdraw) {
         throw new HttpError(403, `Withdrawing more than ${solText(CFG.kycWithdraw)} SOL in total needs a verified identity. Contact support to verify.`);
       }
@@ -471,7 +473,7 @@ export async function createServer(CFG, log) {
     return tx(async (t) => {
       const u = await auth(t, req);
       needTerms(u);
-      if (await t.openRun(u.address)) throw bad('Finish your current run first');
+      if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (u.flagged) throw bad('The pot isn’t available on this account');
       if (u.hold) throw bad('The pot isn’t available while your account is waiting for a quick review');
       const day = POTS.dayKey(potNow()), p = await potFor(t, day);
@@ -707,6 +709,15 @@ export async function createServer(CFG, log) {
     run.reply = out.__refuse ? { k: key, lv: run.level, refuse: out.__refuse } : { k: key, lv: run.level, body };
     return out;
   }
+  // a run left open (the page was reloaded or closed mid-run): what the Wallet page shows, and when it ends by itself.
+  // At a checkpoint it can be cashed out; a level in flight ends on its own (sweepRuns) once its time is up.
+  function openView(run) {
+    if (!run) return null;
+    const kind = run.kind || 'run', cp = run.status === 'checkpoint';
+    return { id: run.id, kind, status: run.status, level: run.level, total: run.total, betLamports: run.bet,
+      potLamports: kind === 'run' ? Math.floor(run.bet * run.total) : 0,
+      endsAt: cp ? run.updatedAt + CFG.checkpointTimeoutMs : run.levelStartedAt + CFG.playingTimeoutMs + 15_000 };
+  }
   async function getRun(t, u, runId) {
     const r = await t.run(String(runId || ''));
     if (!r || r.address !== u.address || (r.kind && r.kind !== 'run')) throw new HttpError(404, 'Run not found'); // specials and duels have their own routes
@@ -751,7 +762,7 @@ export async function createServer(CFG, log) {
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       needTerms(u);
-      if (await t.openRun(u.address)) throw bad('You already have a run in progress');
+      if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (bet > u.balance) throw bad('Not enough balance for that bet');
       await t.bankrollLock(); // one bet at a time from here: the cover check sees every other open bet
       const owed = await t.owed(), free = reserves.total - owed.total;
@@ -905,7 +916,7 @@ export async function createServer(CFG, log) {
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       needTerms(u);
-      if (await t.openRun(u.address)) throw bad('Finish your current run first');
+      if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (u.flagged) throw bad('The special levels aren’t available on this account');
       const played = await runPlayed(t, u);
       if (played < CFG.specialUnlock) throw bad(unlockText());
@@ -1049,7 +1060,7 @@ export async function createServer(CFG, log) {
     return tx(async (t) => {
       const u = await auth(t, req);
       needTerms(u);
-      if (await t.openRun(u.address)) throw bad('Finish your current run first');
+      if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (u.flagged) throw bad('Duels aren’t available on this account');
       // a hold keeps money in the account until a person has looked: losing a duel or a pot entry on purpose would
       // pass it to another player

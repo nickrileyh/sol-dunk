@@ -1189,6 +1189,9 @@ body.lobby-up #tabbar::after { display: none; }
 .wl-hist a:hover { color: var(--green); }
 .wl-terms .k a { color: var(--accent-hi); }
 .wl-out { margin-top: 16px; width: 100%; }
+.wl-open .row { padding-top: 12px; padding-bottom: 12px; }
+.wl-open .k { font-size: 15px; line-height: 1.35; text-wrap: pretty; }
+#wOpenCash { margin-top: 10px; width: 100%; }
 .tbl { padding: 0; }
 .tbl th { padding: 11px 4px 9px; background: var(--band); box-shadow: inset 0 -1px 0 var(--line); }
 .tbl th:first-child, .tbl td:first-child { padding-left: 16px; }

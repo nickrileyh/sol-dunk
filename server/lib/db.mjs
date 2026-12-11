@@ -222,6 +222,11 @@ export class Tx {
     if (lock) this.runs.set(id, run);
     return run;
   }
+  // the open run as it stands, read only (for /api/me: no lock, nothing written back)
+  async openRunView(address) {
+    const r = await this.q(`select doc from runs where address = $1 and status in ('playing', 'checkpoint') limit 1`, [address]);
+    return r.rows.length ? r.rows[0].doc : null;
+  }
   async openRun(address) {
     const r = await this.q(`select doc from runs where address = $1 and status in ('playing', 'checkpoint') for update`, [address]);
     if (!r.rows.length) return null;

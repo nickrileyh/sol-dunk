@@ -5419,12 +5419,26 @@
       <p class="vsub">Needed before your first deposit or bet. Withdrawals never wait on it.</p>
       <button class="btn btn-plain" id="wTermsOk" disabled>Continue</button><p class="err" id="tErr"></p>` : '';
     return `${terms}<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
+      ${openRunHtml(me.open)}
       <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>${ServerBank.w ? esc(ServerBank.w.name) : 'Wallet'}</span></div><div><b>${esc(net)}</b><span>Network</span></div></div>
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button></div>
       <p class="err" id="wErr"></p>
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
       <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
+  }
+  // a run left open when the page was reloaded or closed: at a checkpoint it can be cashed out here; a level that was
+  // in flight ends by itself as a miss. Until then nothing else can start, and a withdrawal waits, so it's shown here.
+  function openRunHtml(o) {
+    if (!o) return '';
+    const at = new Date(o.endsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const what = o.kind === 'special' ? 'special level' : o.kind === 'pot' ? 'pot attempt' : o.kind === 'duel' ? 'duel' : 'run';
+    const cp = o.kind === 'run' && o.status === 'checkpoint';
+    const line = cp ? `At checkpoint ${o.level}, worth ${fmtSol(o.potLamports / 1e9)} SOL. It’s cashed out for you at ${esc(at)} if you leave it.`
+      : `A level was in flight when the page closed. It ends by itself at ${esc(at)}, as a miss.`;
+    return `<div class="sec-h"><h3>Your last ${what} is still open</h3></div>
+      <div class="group wl-open"><div class="row"><span class="k">${line}</span></div></div>
+      ${cp ? `<button class="btn btn-green" id="wOpenCash">Cash out ${fmtSol(o.potLamports / 1e9)} SOL</button>` : ''}<p class="err" id="oErr"></p>`;
   }
   // the Wallet page's recent deposits and withdrawals, newest first
   const W_STATUS = { sent: 'Sent', sending: 'On its way', queued: 'Queued', review: 'In review', rejected: 'Returned to balance', failed: 'Returned to balance' };
@@ -5443,10 +5457,11 @@
     const ws = (ServerBank.me && ServerBank.me.withdrawals) || [];
     if (!wWatch.seen) wWatch.seen = new Map();
     for (const w of ws) if (!wWatch.seen.has(w.id)) wWatch.seen.set(w.id, w.status); // a new withdrawal starts from what it showed
-    const live = ws.filter((w) => w.status === 'queued' || w.status === 'sending' || w.status === 'review');
-    if (nav.page !== 'wallet' || !ServerBank.token || !live.length) { wWatch.seen = null; return; }
-    // a review waits for a person, so it's asked about less often
-    const wait = live.some((w) => w.status !== 'review') ? 4000 : 30000;
+    const live = ws.filter((w) => w.status === 'queued' || w.status === 'sending' || w.status === 'review'), open = ServerBank.me && ServerBank.me.open;
+    if (nav.page !== 'wallet' || !ServerBank.token || !(live.length || open)) { wWatch.seen = null; return; }
+    // a review waits for a person, so it's asked about less often; an open run, just after it ends by itself
+    let wait = live.some((w) => w.status !== 'review') ? 4000 : 30000;
+    if (open) wait = Math.min(wait, Math.max(4000, open.endsAt - Date.now() + 3000));
     wWatch.timer = setTimeout(async () => {
       wWatch.timer = 0;
       if (nav.page !== 'wallet' || !ServerBank.token) { wWatch.seen = null; return; }
@@ -5460,6 +5475,7 @@
         if (was && was !== w.status) { if (w.status === 'sent') sent += w.lamports; if (w.status === 'rejected' || w.status === 'failed') back += w.lamports; }
       }
       wWatch.seen = new Map(now.map((w) => [w.id, w.status]));
+      if (open && !(ServerBank.me && ServerBank.me.open)) { renderPage(true); return; } // the open run ended: show the page without it (this starts the watch again)
       const ul = $('wlHist'); if (ul) ul.innerHTML = walletRows().slice(0, 6).map((r) => r.html).join('');
       const num = document.querySelector('.wl-bal .num'); if (num) num.textContent = fmtBal(ServerBank.bal);
       setBalance();
@@ -5616,6 +5632,12 @@
       catch (e) { if ($('tErr')) $('tErr').textContent = e.message; await ServerBank.refresh().catch(() => null); }
     });
     on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
+    on('wOpenCash', async () => {
+      const o = ServerBank.me && ServerBank.me.open, b = $('wOpenCash'); if (!o || !b || b.disabled) return;
+      b.disabled = true;
+      try { const j = await ServerBank.api('/api/run/cashout', { runId: o.id }, true); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(`Cashed out ${fmtSol(j.payoutLamports / 1e9)} SOL`); }
+      catch (e) { b.disabled = false; if ($('oErr')) $('oErr').textContent = e.message; await ServerBank.refresh().catch(() => null); renderPage(true); }
+    });
     watchWithdrawals();
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
     // a key stays off while its request is out, so a double tap can't send two
@@ -5654,6 +5676,8 @@
     nav.page = kind;
     $('pgBackT').textContent = phase === 'lobby' ? TAB_NAME[nav.tab] : 'Back';
     renderPage();
+    // the Wallet page reads the server again as it opens: new deposits, withdrawals that have landed, a run left open
+    if (kind === 'wallet' && ServerBank.token) ServerBank.refresh().then(() => { if (nav.page === 'wallet') { setBalance(); renderPage(true); } }).catch(() => {});
     if (kind === 'trophies' && bank.real) bank.trophies.state().then(() => { if (nav.page === 'trophies') renderPage(true); }).catch(() => {}); // the server's word on what can be claimed
     $('pgBody').scrollTop = 0;
     show(vPg, true); document.body.classList.add('page-open');

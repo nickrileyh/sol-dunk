@@ -66,6 +66,32 @@ try {
   const d = apiClient(s2.url); await d.signIn();
   check((await d.api('/api/run/level', { runId: run.runId, level: 1, taps: p.taps })).status === 404, 'another account gets nothing from this run');
   s2.kill();
+  // a run left open (the page was reloaded): /api/me shows it, nothing else starts and a withdrawal waits, with words
+  // that say where to look; at a checkpoint it can be cashed out from there
+  {
+    const o = await bootServer();
+    const q = apiClient(o.url); await q.signIn(); await q.api('/api/dev/faucet', { lamports: 1 * SOL });
+    check((await q.api('/api/me')).open === null, 'nothing open: /api/me says so');
+    let r2, pp, kk = 0;
+    for (;;) {
+      r2 = await q.api('/api/run/start', { difficulty: 0, lamports: 0.1 * SOL, clientSeed: 'openseed' + kk++ });
+      const me0 = await q.api('/api/me');
+      if (kk === 1) check(me0.open && me0.open.id === r2.runId && me0.open.status === 'playing' && me0.open.kind === 'run' && me0.open.endsAt > Date.now() + 60_000, 'a level in flight shows as open, with when it ends by itself');
+      pp = taps(r2.levelSeed, 0, 1, 'perfect', 'o' + kk);
+      const lv = await q.api('/api/run/level', { runId: r2.runId, level: 1, taps: pp.taps });
+      if (lv.status === 'checkpoint' || kk > 20) break;
+    }
+    const me1 = await q.api('/api/me');
+    check(me1.open && me1.open.status === 'checkpoint' && me1.open.level === 1 && me1.open.potLamports === Math.floor(0.1 * SOL * me1.open.total), 'at a checkpoint it shows what it’s worth');
+    const st = await q.api('/api/run/start', { difficulty: 0, lamports: 0.1 * SOL, clientSeed: 'openseedz' });
+    check(st.status === 400 && /still open.*Wallet page/.test(st.error || ''), 'a new run is refused with words that say where to look: ' + st.error);
+    const wd = await q.api('/api/withdraw', { lamports: 0.1 * SOL });
+    check(/still open/.test(wd.error || ''), 'a withdrawal waits for it too');
+    const co = await q.api('/api/run/cashout', { runId: me1.open.id });
+    check(co.payoutLamports === me1.open.potLamports && (await q.api('/api/me')).open === null, 'cashed out from the Wallet page: the amount shown, and nothing open after');
+    o.kill();
+  }
+
   // a level in flight while the server was down gets the downtime on top of the late allowance, so it isn't voided
   for (const grace of ['120000', '0']) {
     const env = { MAX_LATE_MS: '1000', LATE_RATIO: '0', RESTART_GRACE_MS: grace };
