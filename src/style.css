@@ -104,7 +104,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .cap.icon { width: 40px; height: 40px; border-radius: 20px; padding: 0; justify-content: center; color: rgba(255, 255, 255, 0.86); }
 .cap svg { width: 18px; height: 18px; }
 .cap .num { font-weight: 700; font-size: 15px; }
-.cap .tag { margin-left: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); font-size: 11px; font-weight: 600; color: var(--label-2); }
+.cap .tag { margin-left: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 600; color: var(--label-2); }
 .hud-lobby #balBtn { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } /* on the black page, a panel */
 
 /* ---------- HUD ---------- */
@@ -365,7 +365,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .list li + li { box-shadow: inset 0 1px 0 var(--line); }
 .list li span:first-child { color: var(--label-2); }
 .pos { color: var(--green) !important; } .neg { color: var(--label-2) !important; }
-.mono { display: block; margin: 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--label); word-break: break-all; }
+.mono { display: block; margin: 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--label); word-break: break-all; }
 .switch { position: relative; width: 51px; height: 31px; border-radius: 16px; background: rgba(120, 120, 128, 0.32); transition: background 0.2s; flex: none; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); transition: transform 0.25s cubic-bezier(.3, 1.3, .5, 1); }
 .switch[aria-checked="true"] { background: var(--green); }
@@ -634,8 +634,8 @@ button.gain { font: inherit; font-size: 12px; font-weight: 600; color: var(--lab
 .bests div { padding: 0 4px; text-align: center; }
 .bests div + div { box-shadow: inset 1px 0 0 var(--line); }
 .bests b { display: block; font-family: var(--font-round); font-size: 20px; font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
-.bests span { display: block; margin-top: 1px; font-size: 11px; font-weight: 600; color: var(--label-2); }
-.bests em { display: block; font-style: normal; font-size: 11px; color: var(--label-2); margin-top: 1px; }
+.bests span { display: block; margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--label-2); }
+.bests em { display: block; font-style: normal; font-size: 12px; color: var(--label-2); margin-top: 1px; }
 
 /* ---------- navigation: a tab bar docked to the bottom edge; the selected tab lights a segment over its icon ---------- */
 #tabbar {
@@ -802,12 +802,13 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
   -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
 }
 .lk-grid .item { aspect-ratio: 0.84; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 4px 7px; transition: background 0.2s, box-shadow 0.2s, transform 0.12s; }
-.lk-grid .item canvas { width: 74%; height: auto; aspect-ratio: 1; }
-.lk-grid .item .nm { max-width: 100%; font-size: 11px; font-weight: 600; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lk-grid .item canvas { width: 74%; min-height: 0; height: auto; aspect-ratio: 1; flex: 0 1 auto; }
+.lk-grid .item .nm { max-width: 100%; font-size: 12px; font-weight: 600; line-height: 1.15; color: var(--label-2); text-align: center; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* a long name or unlock ("3-day Daily Dunk streak") takes two lines rather than an ellipsis */
 .lk-grid .item.eq .nm { color: var(--label); }
 .lk-grid .item.sel:not(.eq) { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.4); }
 .lk-grid .item.locked .nm { color: var(--label-3); }
 .lk-grid .item .lock { z-index: 1; }
+@media (max-width: 359px) { .lk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lk-grid .item { aspect-ratio: auto; padding: 8px 4px 9px; } .lk-grid .item canvas { width: 48px; } } /* the smallest phones: three to a row, so a one-word name like "Supernova" fits whole */
 
 /* ---------- Profile ---------- */
 .pcard { display: grid; grid-template-columns: 68px minmax(0, 1fr) 14px; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 14px 16px 16px; border-radius: 22px; text-align: left; width: 100%;
@@ -835,7 +836,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .tro .ti svg { width: 21px; height: 21px; }
 .tro.got .ti { background: var(--green); color: var(--green-ink); }
 .tro b { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.2; color: var(--label); }
-.tro span { display: block; margin-top: 3px; font-size: 11px; line-height: 1.3; color: var(--label-3); }
+.tro span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; color: var(--label-3); }
 .tro:not(.got) b { color: var(--label-2); }
 .vscroll .list { border-radius: 18px; background: var(--surface); }
 .menu-list { border-radius: 18px; background: var(--surface); overflow: hidden; }
@@ -950,7 +951,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
   .hud-lobby .cap { padding: 0 12px; }
   .hud-lobby .cap .tag { display: none; }
   .tiers { gap: 6px; }
-  .tiers .tn { font-size: 11.5px; }
+  .tiers .tn { font-size: 12px; }
   .tiers .tx { font-size: 17px; }
 }
 @media (max-height: 600px) {
@@ -1044,7 +1045,7 @@ body.desk .panel.hide { transform: translate(-50%, -47%) scale(0.97); }
 body.desk .panel::before { display: none; }
 /* with a keyboard: what the keys do, at the foot of the sidebar (and of the screen in a run), and on the buttons */
 kbd { font-family: var(--font); }
-#keys kbd, .kc { min-width: 24px; height: 21px; padding: 0 6px; border-radius: 6px; place-items: center; font-size: 11px; font-weight: 650; line-height: 1; }
+#keys kbd, .kc { min-width: 24px; height: 21px; padding: 0 6px; border-radius: 6px; place-items: center; font-size: 12px; font-weight: 650; line-height: 1; }
 body.desk.kb #keys { position: fixed; left: 26px; bottom: 24px; z-index: 12; display: grid; gap: 8px; pointer-events: none; font-size: 12.5px; color: var(--label-3); transition: opacity 0.3s; }
 #keys > div { display: flex; align-items: center; gap: 10px; }
 #keys kbd { display: inline-grid; min-width: 46px; background: var(--surface-2); color: var(--label-2); box-shadow: 0 2px 0 var(--key-edge); }
@@ -1184,7 +1185,7 @@ body.lobby-up #tabbar::after { display: none; }
 .tro { display: flex; flex-direction: column; align-items: center; padding: 16px 8px 11px; }
 .tro .ti { width: 44px; height: 44px; margin: 0 0 9px; border-radius: 22px; color: var(--label-2); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
 .tro .ti svg { width: 22px; height: 22px; }
-.tro .tx { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 9px; font-style: normal; font-family: var(--font-round); font-size: 11px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.tro .tx { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 9px; font-style: normal; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .tro .tx svg { width: 11px; height: 11px; }
 .tro.got { border-color: rgba(20, 241, 149, 0.16); background: linear-gradient(180deg, rgba(20, 241, 149, 0.025), rgba(20, 241, 149, 0) 62%), var(--surface); } /* quiet: a full case mustn't turn the page green */
 .tro.got .ti { background: linear-gradient(180deg, #4df8b1, #14f195); color: var(--green-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 18px rgba(20, 241, 149, 0.26); }
@@ -1224,7 +1225,7 @@ body.lobby-up #tabbar::after { display: none; }
    round opens. Six only fit a phone as their numbers, centred, with the open one named in full. */
 .rounds { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; padding: 12px 14px 0; }
 .rd { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 9px; border-radius: 8px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
-.rd span { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
+.rd span { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
 .rd span svg { width: 11px; height: 11px; flex: none; }
 .rd span i { font-style: normal; }
 .rd b { font-family: var(--font-round); font-size: 13px; font-weight: 700; color: var(--label); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1347,10 +1348,10 @@ body.lobby-up #tabbar::after { display: none; }
 .tro .tx { padding-top: 0; }
 .tro .tx.wait, .tro .tx.two { flex-direction: column; gap: 1px; font-family: var(--font); font-weight: 500; }
 .tro .tx.wait { color: var(--label-2); }
-.tro .tx.two b { display: block; font-family: var(--font-round); font-size: 11px; font-weight: 700; color: var(--label-3); }
+.tro .tx.two b { display: block; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label-3); }
 .menu-list .mv .dot.gap { margin-right: 8px; }
 .tro-sol span + span { white-space: nowrap; }
-.tro .tx.wait b { display: block; font-family: var(--font-round); font-size: 11px; font-weight: 700; color: var(--label); }
+.tro .tx.wait b { display: block; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label); }
 .tro .tx.paid { color: var(--green); }
 .tro.got .tx:not(.wait):not(.paid) { color: var(--green); }
 @media (hover: hover) and (pointer: fine) { .tro-claim:hover { filter: brightness(1.08); } }
@@ -1361,7 +1362,7 @@ body.lobby-up #tabbar::after { display: none; }
    Challenges cards; on a desktop the control goes and the three stand side by side. */
 .ms-seg { margin-top: 14px; padding: 4px; border-radius: 15px; box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .ms-seg button { height: 42px; gap: 7px; border-radius: 11px; font-family: var(--font-title); font-size: 14px; font-weight: 700; }
-.ms-seg button i { font-style: normal; font-family: var(--font-round); font-size: 11.5px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.ms-seg button i { font-style: normal; font-family: var(--font-round); font-size: 12px; font-weight: 700; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .ms-seg button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hair), 0 3px 0 var(--key-edge); }
 .ms-seg button[aria-pressed="true"] i { color: var(--green); }
 .ms-panels { margin-top: 14px; }
@@ -1383,7 +1384,7 @@ body.desk .ms-panels .msp { display: block; }
 @media (max-width: 359px) { /* small phones: the three segments and a round's reward fit their boxes (the open round as its number) */
   .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
   .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
-  .ms-seg button i { font-size: 10.5px; }
+  .ms-seg button i { font-size: 12px; }
   .rounds { gap: 4px; padding: 12px 8px 0; }
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
