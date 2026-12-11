@@ -4335,7 +4335,7 @@
     drawTexts(c, dt);
     // A miss: the lights go down around the ball while it carries on in slow motion, so the eye stays on what
     // happened and the moment lands (missLights). Nothing is in play by then.
-    const lit = phase === 'over' && run.lost ? 1 : 0;
+    const lit = (phase === 'over' && run.lost) || phase === 'lobby' ? 1 : 0; // TEMP lobby
     view.miss = (view.miss || 0) + (lit - (view.miss || 0)) * (1 - Math.exp(-dt * (lit ? 2.6 : 9)));
     if (view.miss > 0.01 && !ball.hidden) missLights(c, view.miss);
     if (view.flash > 0.004) {
