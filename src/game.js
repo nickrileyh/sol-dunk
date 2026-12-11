@@ -249,6 +249,8 @@
   ];
   const RARITY = ['Common', 'Rare', 'Epic', 'Legendary'];
   const UNLOCK_BY = Object.fromEntries(UNLOCKS.map((u) => [u.t + ':' + u.id, u]));
+  // an equipped id the game doesn't have (a hand-edited or damaged save) falls back to the default: the locker reads its name
+  for (const [t, d] of [['ball', 'classic'], ['wing', 'angel'], ['trail', 'classic']]) if (!Object.prototype.hasOwnProperty.call(COS[t], profile.eq[t])) profile.eq[t] = d;
   const itemName = (u) => COS[u.t][u.id].name + ' ' + TNAME[u.t].toLowerCase();
   const isOwned = (t, id) => profile.owned.includes(t + ':' + id);
   // what the game draws: the equipped item, or the one being tried on in the locker (nav.try)
@@ -1493,7 +1495,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1800,8 +1802,9 @@
       notice('n-' + lead.kind, lead.kind === 'career' ? ICON.flag : ICON.check, done.length + ' missions done',
         [...new Set(done.map((m) => m.text))].join(', ') + tail(done.reduce((t, m) => t + m.xp, 0), solOf(done)));
     }
-    // passing the longest swish streak on record (Stats lists it); not on a first run, which has no record to pass
-    if (!run.told.rec && profile.tot.streak > 0 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
+    // passing the longest swish streak on record (Stats lists it); not on a first run, which has no record to pass, nor
+    // past a record of 1, which every run passes; when a streak callout fires on that swish it says so instead
+    if (!run.told.rec && profile.tot.streak > 1 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
   }
   // the next goal, shown under each level's banner: the mission nearest done
   function goalLine() {
@@ -2901,6 +2904,9 @@
   // as a pale ghost (the same course, so its taps fly the same path). Free practice only: nothing is at stake.
   const LVL_KEYS = ['level', 'total', 'streak', 'best', 'hoops', 'swishes', 'rims', 'score', 'cleared', 'perfect', 'greens', 'rattles', 'centers', 'shaves', 'mov', 'tilt', 'fires', 'novas', 'levelSeed'];
   const canRetry = () => practicing() && run.lost && !!run.lvlSnap && !!run.lastTry;
+  // Practice slowed down: the clock runs at 3/4 speed, so a player can learn a level's timing and then build up to it.
+  // The engine, its ticks and the taps are the same (the ball covers the same path, only more slowly); practice only.
+  const SLOW_K = 0.75;
   function retryPractice(guide) {
     if (run.busy || phase !== 'over' || !canRetry()) return;
     Sound.unlock();
@@ -3019,6 +3025,7 @@
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+    if (practicing() && run.slow) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
   }
 
   // The first level with a kind of ring the player hasn't met yet (moving rings: Easy from level 2, Hard from 1; tilted
@@ -3119,9 +3126,13 @@
       setStreakHud('pump');
       const s = run.streak;
       if (s >= 3) pulseHeat(s === 3 || s === 5 || s % 5 === 0 ? 1 : 0.35);
-      if (s === 3) { callout('On fire', 'Swish streak ×3', 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { callout('Supernova', 'Max streak bonus', 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row', 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
+      // a streak record broken on the same swish as a streak callout rides on that callout, not on a second popup
+      const rec = (s === 3 || s === 5 || (s >= 10 && s % 5 === 0)) && run.mode === 'run' && run.told && !run.told.rec && profile.tot.streak > 1 && s > profile.tot.streak;
+      if (rec) run.told.rec = 1;
+      const nr = rec ? ' · new record' : '';
+      if (s === 3) { callout('On fire', 'Swish streak ×3' + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { callout('Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
     } else if (was > 1) setStreakHud('broke'); // a 2+ streak was burning: douse() plays the hiss
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
@@ -3221,8 +3232,20 @@
     const b = st.ball, dx = b.x - h.x, dy = b.y - E.hoopY(h, st.tick * DT);
     return Math.abs(-dx * h.s + dy * h.c) / E.PHYS.R;
   }
+  // The same kind of miss again and again is a habit, and worth naming even after the first TIP_RUNS runs, when tips
+  // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
+  // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
+  const MISS_RUN = { k: '', n: 0 };
+  const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
-    if (!(hair || practicing() || stats.runs <= TIP_RUNS)) return '';
+    const up = h && h.v, far = run.touch && run.touch.h === h ? run.touch.far : true;
+    const k = up ? '' : kind === 'rimout' ? (far ? 'long' : 'short') : kind === 'over' ? 'long' : kind === 'under' ? 'under' : '';
+    MISS_RUN.n = k && k === MISS_RUN.k ? MISS_RUN.n + 1 : k ? 1 : 0; MISS_RUN.k = k;
+    const tip = missTip(kind, h, hair, over);
+    if (MISS_RUN.n >= 3 && tip) return 'Your last ' + Math.min(MISS_RUN.n, 9) + ' misses all ' + MISS_HABIT[k] + '. ' + tip;
+    return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
+  }
+  function missTip(kind, h, hair, over) {
     const up = h && h.v; // an upright ring is a gate: over and under are about height
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
@@ -3605,6 +3628,7 @@
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
     const fell = dk && !run.dk.beat && !run.dk.warm && run.dk.day === ddDay() && (run.dk.counted || run.dk.from) && run.lost ? dunkFellAt() : null; // a Daily Dunk miss: fly again from where today's try went out
     $('pracBtn').hidden = !canPracticeLost() && !fell; $('pracBtn').textContent = fell ? 'Practice ring ' + (fell.ring + 1) + ', where you fell' : 'Practice level ' + run.level + ' free';
+    $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
     $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
@@ -3778,18 +3802,36 @@
   // Walls (special courses): a slab standing on the court, drawn at exactly its collision size. A dark purple body
   // with its near side catching the light, a bright cap, and a soft light over its top so it reads against the dark
   // hall; the one the ball hit flashes white.
+  // A wall is a lit panel of the hall, drawn at exactly its collision size: a purple cap on top with a bright edge,
+  // a body that darkens toward the floor in faint panel seams, light down its near edge, shade down the far one, and a
+  // soft contact shadow and the cap's light on the boards at its foot. Touched, the cap goes white and flares.
+  const WALL_G = { body: null, edge: null };
   function drawWalls(c, st, left, width) {
+    if (!WALL_G.body) { // unit gradients, top (0) to the floor (1), stretched to each wall's height
+      WALL_G.body = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.body.addColorStop(0, '#3b2b6e'); WALL_G.body.addColorStop(0.35, '#2a1d50'); WALL_G.body.addColorStop(1, '#130c27');
+      WALL_G.edge = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.edge.addColorStop(0, '#7a5fd0'); WALL_G.edge.addColorStop(1, '#2c2052');
+    }
+    const F = W.FLOOR;
     for (const w of st.walls) {
-      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = W.FLOOR - w.y0;
+      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = F - w.y0;
       if (x + wd < left - 60 || x > left + width + 60) continue;
+      softGlow(c, x + wd / 2, F + 3, wd * 0.9 + 10, 5, '0,0,0', 0.5, 0); // where it stands on the boards
       c.globalCompositeOperation = 'lighter';
       softGlow(c, x + wd / 2, w.y0, 44, 30, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.5 : 0.15, 0.3);
-      c.globalCompositeOperation = 'source-over';
-      c.fillStyle = '#31245a'; c.fillRect(x, w.y0, wd, hgt);
-      c.fillStyle = '#5a45a0'; c.fillRect(x, w.y0, 3, hgt);
+      softGlow(c, x + wd / 2, F + 4, wd * 0.8 + 8, 4, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.3 : 0.1, 0); // the cap's light on the floor
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+      c.save(); c.translate(x, w.y0); c.scale(1, hgt);
+      c.fillStyle = WALL_G.body; c.fillRect(0, 0, wd, 1);
+      c.fillStyle = WALL_G.edge; c.fillRect(0, 0, 3, 1);
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,0.035)'; // panel seams
+      for (let y = w.y0 + 30; y < F - 8; y += 30) c.fillRect(x + 3, y, wd - 7, 1);
       c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(x + wd - 4, w.y0, 4, hgt);
       c.fillStyle = w.hit ? '#ffffff' : '#9945ff'; c.fillRect(x, w.y0, wd, 5);
       c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(x, w.y0, wd, 1.2);
+      if (!w.hit) { c.fillStyle = 'rgba(214,196,255,0.22)'; c.fillRect(x, w.y0 + 5, wd, 1); } // the cap's lit underside
     }
   }
   function drawGuide(c, bx, by) {
@@ -4138,7 +4180,7 @@
     }
 
     if (phase === 'play') {
-      acc += dt;
+      acc += run.slow && practicing() ? dt * SLOW_K : dt; // practice slowed down: the same course and ticks, at 3/4 speed
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; physicsTick(); if (phase !== 'play') { acc = 0; break; } }
     } else if (phase === 'lobby') attractStep(dt);
@@ -4304,8 +4346,7 @@
     // zoom: in the lobby the live arena shows through the page's rounded window, so the view zooms to fit
     // a span of the world into it: on Play the demo ball's flight and the floor line (world y 130 to 676), in
     // the Locker the flight alone (130 to 560) so the ball you're dressing shows bigger, except for courts.
-    // In a run it pulls back a little on faster levels, whose rings are spaced farther apart, so the next
-    // ring comes into view as early as on level 1.
+    // In a run it pulls back a little on faster levels, whose rings are spaced farther apart (levelZoom).
     let zoomT = 1, centreY = null, centreW = 0;
     const lk = nav.tab === 'locker', sheet = lk ? vL : ui.lobby;
     if (phase === 'lobby' && !sheet.classList.contains('hide')) {
@@ -4352,8 +4393,12 @@
     return SIDE_G;
   }
 
-  // how far the view pulls back on a level: rings spread out 4% a level, the view widens 3.5%
-  const levelZoom = (L) => 1 / (1 + 0.035 * (L - 1));
+  // how far the view pulls back on a level: rings spread out 4% a level, the view widens 2.5% (the owner asked for less
+  // pull-back than 3.5%, so the ball doesn't look as small deep in a run): at level 8 the view is 85% of level 1's
+  // (it was 80%), and the next ring comes fully into view a little later: 1.15 s before the ball gets there on Hard
+  // level 8, against 1.19 s on level 1 (1.30 against 1.35 on Easy; it was 1.23 and 1.39). Specials, duels, pots and
+  // the Daily Dunk fly at level 1's view.
+  const levelZoom = (L) => 1 / (1 + 0.025 * (L - 1));
 
   // Dust in the spotlight: a few faint motes drifting down through the beam, slower and dimmer the further away,
   // and sliding a little as the court scrolls, so the empty hall above the rings has air in it. Screen space,
@@ -5661,6 +5706,7 @@
     if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, !!run.dk.from, run.dk.pace, run.dk.sw); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else practiceLost(); });
+  $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });

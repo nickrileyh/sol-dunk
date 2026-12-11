@@ -285,6 +285,19 @@ async function waitFor(fn, ms = 8000, step = 150) {
   check(q1.status === 'sent' && q2.status === 'review', 'daily limit: the first goes out, the second waits for review: ' + [q1.status, q2.status]);
   srv2.kill();
 
+  // ---- made-up deposit signatures can't flood the RPC node: each wallet waits on one deposit at a time, and one
+  // signature is looked up once however many ask (before: every request asked the node every 1.5 s for the full wait)
+  {
+    const fakes = await Promise.all([1, 2, 3].map(() => player(0.5 * SOL)));
+    const fake = () => bs58.encode(nacl.randomBytes(64)), same = fake();
+    const n0 = rpc.calls.getTransaction || 0, t0 = Date.now();
+    const rs = await Promise.all(fakes.flatMap((p) => [...Array.from({ length: 6 }, () => p.c.api('/api/deposit/confirm', { signature: fake() })), p.c.api('/api/deposit/confirm', { signature: same })]));
+    const n = (rpc.calls.getTransaction || 0) - n0;
+    check(rs.every((x) => x.status === 'pending') && n < 50, `21 confirmations of made-up deposits from 3 wallets: ${n} lookups in ${Date.now() - t0} ms (over 100 before)`);
+    const dd = await walletDeposit(fakes[0], 0.1 * SOL), cd = await fakes[0].c.api('/api/deposit/confirm', { signature: dd.signature });
+    check(cd.status === 'credited' && cd.credited === 0.1 * SOL, 'a real deposit afterwards is still credited: ' + JSON.stringify([cd.status, cd.error]));
+  }
+
   // ---- the ledger matches every balance, and the books balance
   const lc = await A('/ledger-check');
   check(lc.ok, 'every balance equals the sum of its ledger: ' + JSON.stringify(lc.mismatches));
