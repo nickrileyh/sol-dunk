@@ -430,16 +430,16 @@ function playTaps(seed, di, L, skill, salt) {
       const day = new Date(Date.UTC(2026, 10, 2) + d * 86400000).toISOString().slice(0, 10);
       const dr = MS.dailyRounds(day), wr = MS.weeklyRounds(MS.weekKey(Date.parse(day)));
       for (const [rounds, by] of [[dr, MS.DAILY_BY], [wr, MS.WEEKLY_BY]]) {
-        const ks = rounds.map((r) => r.map((m) => m.k).filter((k) => k !== 'days')), seen = {};
+        const ks = rounds.map((r, i) => r.filter((m) => !(by === MS.WEEKLY_BY && MS.WEEK_FIXED[i] && MS.WEEK_FIXED[i].slot === m.slot)).map((m) => m.k)), seen = {};
         ks.flat().forEach((k) => { seen[k] = (seen[k] || 0) + 1; });
         if (rounds.length !== MS.ROUNDS || rounds.some((r) => r.length !== 3) || ks.some((r) => new Set(r).size !== r.length) || ks.some((r, i) => i && r.some((k) => ks[i - 1].includes(k))) || Object.values(seen).some((n) => n > 3) || ks.flat().some((k) => !by[k])) { ok = false; why = day; }
         // rounds 1 to 3 never repeat a kind (they draw as they did with three rounds)
         if (new Set(ks.slice(0, 3).flat()).size !== ks.slice(0, 3).flat().length) { ok = false; why = day + ' first three'; }
       }
-      if (wr[0][1].k !== 'days' || wr[0][1].n !== 3 || wr[1][2].k !== 'days' || wr[1][2].n !== 5 || wr[4][2].k !== 'days' || wr[4][2].n !== 6) { ok = false; why = day + ' days'; }
-      if (dr.flat().some((m) => m.n < MS.DAILY_BY[m.k].n[m.slot][0]) || wr.flat().some((m) => m.k !== 'days' && m.n < MS.WEEKLY_BY[m.k].n[m.slot][0])) { ok = false; why = day + ' targets'; }
+      if (wr[0][1].k !== 'best' || wr[0][1].n !== 7 || wr[1][2].k !== 'best' || wr[1][2].n !== 9 || wr[4][2].k !== 'best' || wr[4][2].n !== 12 || wr.flat().some((m) => m.k === 'days')) { ok = false; why = day + ' fixed'; }
+      if (dr.flat().some((m) => m.n < MS.DAILY_BY[m.k].n[m.slot][0]) || wr.flat().some((m) => m.k !== 'best' && m.n < MS.WEEKLY_BY[m.k].n[m.slot][0])) { ok = false; why = day + ' targets'; }
     }
-    check(ok, 'missions: six rounds of three a day and a week, no kind twice in a round or in two rounds in a row or more than three times a window, a days mission in weekly rounds 1, 2 and 5 ' + why);
+    check(ok, 'missions: six rounds of three a day and a week, no kind twice in a round or in two rounds in a row or more than three times a window, a "swish 7, 9, 12 in a row" mission in weekly rounds 1, 2 and 5 and no days mission ' + why);
     const RS = MS.STEPS.map((x, r) => r);
     for (const win of ['day', 'week']) {
       const total = RS.reduce((a, r) => a + [0, 1, 2].reduce((b, s) => b + MS.reward(win, s, null, r), 0), 0);
@@ -469,7 +469,7 @@ function playTaps(seed, di, L, skill, salt) {
       maxDay = Math.max(maxDay, v.paid.day); days = v.days;
       if (v.round.day !== MS.ROUNDS - 1 || !v.daily.every((m) => m.done && m.paid) || v.next.day !== null || Math.abs(v.paid.day - v.max.day) > 1e-9) { ok = false; why = 'day ' + d + ' ' + JSON.stringify([v.round, v.paid, v.max]); }
       if (d === 0) check(v.round.day === MS.ROUNDS - 1 && v.daily.every((m) => m.done && m.paid) && v.next.day === null && Math.abs(v.paid.day - v.max.day) < 1e-9 && v.days === 1, 'missions: a strong day finishes all six daily rounds and collects the whole day ' + JSON.stringify([v.round, v.paid, v.max, v.days]));
-      if (d === 2) check(v.all.week[1].k === 'days' && v.all.week[1].done, 'missions: three days with a daily round finish the week\'s first days mission');
+      if (d === 0) check(v.all.week[1].k === 'best' && v.all.week[1].n === 7 && v.all.week[1].done, 'missions: a strong day swishes 7 in a row for the week\'s first fixed mission');
     }
     const topStep = MS.STEPS[MS.ROUNDS - 1];
     check(ok && opened === 8 * (MS.ROUNDS - 1) && days === 7 && Math.abs(maxDay - MS.NEED.day * MS.SHARES.day * topStep) < 1e-9, 'missions: rounds open one at a time, a strong player finishes every round, and no window pays more than its share of the play ' + why + ' ' + opened);
