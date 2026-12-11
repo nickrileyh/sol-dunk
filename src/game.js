@@ -560,6 +560,7 @@
       const ready = DemoMissions.play(this.fee);
       s.me.attempts++;
       this.cur = { key: s.key, seed: s.seed, theme: s.theme };
+      store.set('live', { kind: 'pot', cur: this.cur });
       this.save(); saveAll();
       const L = v.leader, ghost = L && !L.me ? { name: 'Leader', taps: L.taps, rings: L.rings, score: L.score } : v.me.best ? { name: 'Your best', taps: v.me.best.taps, rings: v.me.best.rings, score: v.me.best.score } : null;
       return { seed: s.seed, theme: s.theme, fee: this.fee, ghost, missions: { ready }, pot: await this.view() };
@@ -568,7 +569,7 @@
     async finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No attempt in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       await this.roll();
       const s = this.load(), f = DU.fly(POTS.course(c.seed, c.theme), taps), late = s.key !== c.key, improved = !late && POTS.better(f, s.me.best);
       if (improved) s.me.best = { rings: f.rings, score: f.score, taps: taps.slice(), at: Date.now() };
@@ -708,13 +709,14 @@
       const t = this.tally(); t.tries[slot]++; store.set('special', t);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       const c = this.cur = { serverSeed, clientSeed, nonce, slot, recipe: sp.recipe.id, g: tier.course.grade, n: tier.course.rings, fee: st, prize: tier.prize, day: v.day, seed: deriveLevelSeed(serverSeed, clientSeed, nonce, 'special') };
+      store.set('live', { kind: 'special', cur: c }); // a reload mid-flight is finished at boot, as the server does
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed: c.seed, slot, recipe: c.recipe, grade: c.g, rings: c.n, chance: tier.course.chance, x: sp.x, fee: st, prize: c.prize, missions: { ready }, special: this.view() };
     },
     finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No special level in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const r = E.replay(SP.generate(c.seed, c.recipe, c.g, c.n), taps), won = r.result === 'clear';
       if (won) {
         wallet.balance = round9(wallet.balance + c.prize);
@@ -760,13 +762,14 @@
       while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
       const f = DU.flight(st);
       this.cur = { serverSeed, clientSeed, nonce, seed, fee: v.fee, rival: { name: 'Rival', taps, rings: f.rings, score: f.score, cleared: f.cleared } };
+      store.set('live', { kind: 'duel', cur: this.cur });
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed, fee: v.fee, prize: v.prize, rival: this.cur.rival, missions: { ready }, duel: this.view() };
     },
     finish(taps, stop) {
       const c = this.cur;
       if (!c) throw new Error('No duel in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const you = DU.fly(DU.generate(c.seed), taps, stop), cmp = DU.compare(you, c.rival);
       const payout = DU.payouts(Math.round(c.fee * 1e9), cmp).a / 1e9;
       wallet.balance = round9(wallet.balance + payout);
@@ -792,7 +795,8 @@
       const ready = DemoMissions.play(bet);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       saveAll();
-      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [] };
+      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly' };
+      this.keep();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready } };
     },
     // Re-verifies the level by replaying the taps, exactly as the server does.
@@ -809,10 +813,38 @@
       let payout = 0, missions = null;
       if (status === 'maxwin' || status === 'final') payout = this._pay();
       if (status !== 'checkpoint') { missions = DemoMissions.run(c.levels); saveAll(); } // the run is over
+      c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
-    async next() { const c = this.cur; c.level++; return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    async next() { const c = this.cur; c.level++; c.at = 'fly'; this.keep(); return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
+    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    // the run in progress is kept in storage, so a reload can settle it the way the server settles an abandoned run
+    keep(on) { store.set('run', on === false ? null : this.cur); },
+    // after a reload: a run waiting at a checkpoint is cashed out for the player, a level left mid-flight is lost
+    recover() {
+      const c = store.get('run', null);
+      store.set('run', null);
+      if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
+      this.cur = c;
+      const cp = c.at === 'cp', payout = cp ? this._pay() : 0;
+      DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
+      this.cur = null;
+      return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
+    },
+    // a special, duel or pot flight cut off by a reload: the server finishes an abandoned one as a flight of no rings
+    // (a special as a miss), so the demo does the same here, at boot, and says so
+    async recoverLive() {
+      const L = store.get('live', null);
+      store.set('live', null);
+      const c = L && L.cur;
+      if (!c || typeof c !== 'object') return null;
+      try {
+        if (L.kind === 'special' && c.seed && c.recipe != null) { DemoSpecial.cur = c; const r = DemoSpecial.finish([]); return { kind: 'special', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'duel' && c.seed && c.rival) { DemoDuel.cur = c; const r = DemoDuel.finish([], 0); return { kind: 'duel', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'pot' && c.seed && c.key) { DemoPot.cur = c; const r = await DemoPot.finish([]); return { kind: 'pot', c, payout: 0, status: 'done', place: r.place, fee: DemoPot.fee }; }
+      } catch (e) { DemoSpecial.cur = DemoDuel.cur = DemoPot.cur = null; }
+      return null;
+    },
     _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
     pot: {
       async state() { return DemoPot.view(); },
@@ -1176,9 +1208,9 @@
   // shows up as a hitch right when something scores.
   const TXT = new Map();
   const newCanvas = (w, h) => { const el = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : document.createElement('canvas'); el.width = w; el.height = h; return el; };
-  function textSprite(text, weight, px, family, color) { // px: font size in device pixels
+  function textSprite(text, weight, px, family, color, halo) { // px: font size in device pixels; halo: a soft dark shadow behind it
     px = Math.max(4, Math.round(px));
-    const key = text + '|' + weight + '|' + px + '|' + color + '|' + family;
+    const key = text + '|' + weight + '|' + px + '|' + color + '|' + family + '|' + (halo || '');
     let t = TXT.get(key);
     if (t) return t;
     const font = weight + ' ' + px + 'px ' + family, pad = Math.ceil(px * 0.25) + 2;
@@ -1187,6 +1219,7 @@
     const tw = g.measureText(text).width, w = Math.ceil(tw) + pad * 2, h = Math.ceil(px * 1.3) + pad * 2;
     el.width = w; el.height = h; g = el.getContext('2d'); // resizing resets the context
     g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color;
+    if (halo) { g.shadowColor = halo; g.shadowBlur = px * 0.32; g.fillText(text, w / 2, h / 2); g.shadowBlur = 0; g.shadowColor = 'transparent'; }
     g.fillText(text, w / 2, h / 2);
     t = { el, w, h, tw, px };
     if (TXT.size > 96) TXT.delete(TXT.keys().next().value); // the oldest goes first
@@ -1446,6 +1479,8 @@
   let potShown = 0, potUpTimer = 0;
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
+    const lostRun = !!run.lost && (run.mode === 'run' || run.mode === 'practice'); // a lost run's numbers go grey (a pot or Dunk attempt's score still counts)
+    ui.mult.classList.toggle('lost', lostRun); ui.potCap.classList.toggle('lost', lostRun);
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
@@ -1849,7 +1884,7 @@
   }
   // a pot attempt: the entry goes into the pot, and the leader's best flight (or your own, if you lead) flies beside you
   async function startPot() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -1932,6 +1967,8 @@
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
+  // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
+  const dunkLoad = (v) => { if (v && typeof v === 'object' && (v.days || 0) >= (dunk.days || 0)) Object.assign(dunk, v); };
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
   // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
   const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
@@ -1981,6 +2018,7 @@
   function startDunk(beat) {
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
+    dunkLoad(store.get('dunk', null));
     const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
     const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
@@ -2009,6 +2047,10 @@
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
     run.prog = null;
+    if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
+      dunkLoad(store.get('dunk', null));
+      if (dunk.day === k.day && dunk.mine) k.counted = false;
+    }
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
     if (warm) { setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
@@ -2237,7 +2279,7 @@
     const s = specState;
     if (!s || !s.specials) return '';
     const left = s.closesAt - Date.now(), blocked = s.me && s.me.blocked, locked = !blocked && s.me && s.me.locked, st = spStake();
-    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? '<span class="pill off">Locked</span>' : c.done ? '<span class="pill ok">Cleared</span>'
+    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? `<span class="pill off">${ICON.lock}Locked</span>` : c.done ? `<span class="pill ok">${ICON.check}Cleared</span>`
       : `<button class="pill go" data-slot="${c.slot}" id="chSpPlay${c.slot}" aria-label="Play ${c.recipe.name} for ${fmtBet(st)} SOL">Play ${fmtBet(st)}</button>`);
     const rows = s.specials.map((c) => { const k = spTier(c, st); return `<div class="spr"><button class="spr-open" data-page="special" data-slot="${c.slot}" aria-label="${c.recipe.name}, win ${fmtAmt(k.prize)} SOL, ${c.done ? c.of : c.at} of ${c.of} cleared today. Details"><span class="spr-k"><span class="spr-x">${c.x}×</span><span class="spr-dots" aria-hidden="true">${Array.from({ length: c.of || 0 }, (x, i) => `<i${i < (c.done ? c.of : c.at) ? ' class="on"' : ''}></i>`).join('')}</span></span><span class="spr-t"><b>${c.recipe.name}</b><span>${k.course.rings} rings · ${c.recipe.blurb}</span></span></button>
       <div class="spr-act"><span class="spr-win">${c.done ? `All ${c.of} cleared today` : `Win <b class="num">${fmtAmt(k.prize)}</b> SOL`}</span>${act(c)}</div></div>`; }).join('');
@@ -2309,8 +2351,12 @@
   }
 
   // ---------------------------------------------------------------- run flow
+  // a new run, special, duel, pot attempt or practice starts only from the lobby, or from the last run's result card once
+  // it's up: while a run that just ended settles (phase 'over', no card yet) nothing starts behind it
+  let resultUp = false;
+  const canStart = () => !run.busy && (phase === 'lobby' || (phase === 'over' && resultUp));
   async function startRun() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const bet = prefs.bet;
     run.busy = true;
@@ -2331,7 +2377,7 @@
   }
   // a special level attempt: the entry up front, one long level, the prize for clearing every ring
   async function startSpecial(slot) {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2353,7 +2399,7 @@
   }
   // a duel: the entry up front, one course that gets harder ring by ring, and the rival's flight on it as a ghost
   async function startDuel() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2375,7 +2421,7 @@
   }
   // a free practice run on the picked mode: the bet is only there to show what a real run would have paid
   async function startPractice() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const r = await PracticeBank.start(prefs.di);
     Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
@@ -2384,6 +2430,10 @@
     enterRun(null);
   }
   function enterRun(missions) {
+    resultUp = false;
+    // the button that started the run keeps the keyboard's focus otherwise: Space and Enter would press it again (a
+    // second bet, behind the first run's result card) instead of flying, and C and Enter wouldn't reach the checkpoint
+    const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur();
     closePage(true); endTry(); show(ui.res, false); show(ui.cp, false);
     // on a desktop a run from the Play tab plays in its window, with the sidebar and the bet left in place (quiet);
     // specials and duels, and a window too small for the cards, take the screen
@@ -2515,7 +2565,7 @@
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best', 'Beat your best of ' + b, 'gold'); Sound.best(); Sound.cheer(0.4); buzz([8, 30, 8]);
+      callout('New best', 'Beat your best of ' + b, 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
@@ -2534,12 +2584,13 @@
       spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
     }
     confetti(ball.x, ball.y - 30, 56);
+    cheer(0.75);
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.lvlSw === NH) {
       run.perfect++;
       callout('Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1;
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10);
     }
     if (run.level < NL) liveGoals();
     ball.glide = null;
@@ -2556,6 +2607,7 @@
   function onBust(kind, h) {
     phase = 'over';
     run.lost = true; setHeat(0); // the flame goes out with the run
+    if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
     if (run.streak > 1) setStreakHud('broke');
@@ -2848,6 +2900,7 @@
 
   function showResult(title, amount, cls, sub, rollTo) {
     const pr = run.prog, nb = !!(pr && pr.newBest && run.score > 0);
+    resultUp = true;
     $('resTitle').textContent = title;
     if (rollTo != null) countUp($('resNum'), 0, rollTo, (x) => '+' + fmtAmt(x), 800); else { $('resNum')._cu = ($('resNum')._cu || 0) + 1; $('resNum').textContent = amount; }
     $('resAmount').className = 'big ' + cls;
@@ -3087,6 +3140,7 @@
         if (h.v) spawn({ x: hx + 30, y: hy, kind: 13, life: 0.5, max: 0.5, size: 26, grow: 46 + 6 * Math.min(streak, 5), ry: 0.45, a: 0.24 + 0.035 * Math.min(streak, 5), color: lc });
         else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
       }
+      cheer(streak >= 10 ? 1 : streak >= 5 ? 0.85 : streak >= 3 ? 0.6 : 0.18 * streak, streak >= 3 ? null : 0);
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
@@ -3246,6 +3300,7 @@
     Sound.cash(); buzz([10, 30, 10, 30, 60]);
     const big = clamp(Math.log(Math.max(1, run.total)) / Math.log(20), 0, 1); // 1× murmur, 20×+ a roar
     Sound.applause(Math.max(0.25, big, (k || 1) - 1)); if (big > 0.3 || k > 1) Sound.cheer(Math.max(big, 0.5));
+    cheer(Math.max(0.45, big, (k || 1) - 1), Math.round(4 + 10 * big));
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -3469,6 +3524,7 @@
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
     view.pulse *= Math.exp(-dt * 3.5);
+    crowdTick(dt);
     view.flash *= Math.exp(-dt * 6);
     // zoom: in the lobby the live arena shows through the page's rounded window, so the view zooms to fit
     // a span of the world into it: on Play the demo ball's flight and the floor line (world y 130 to 676), in
@@ -3524,6 +3580,24 @@
   // how far the view pulls back on a level: rings spread out 4% a level, the view widens 3.5%
   const levelZoom = (L) => 1 / (1 + 0.035 * (L - 1));
 
+  // Dust in the spotlight: a few faint motes drifting down through the beam, slower and dimmer the further away,
+  // and sliding a little as the court scrolls, so the empty hall above the rings has air in it. Screen space,
+  // about thirty tiny squares a frame. Reduced motion holds them still.
+  const MOTES = [];
+  function drawMotes(c, bgX) {
+    if (!MOTES.length) { const r = E.makeRng('motes'); for (let i = 0; i < 34; i++) MOTES.push({ x: r(), y: r(), z: 0.35 + r() * 0.65, ph: r() * 6.28, a: 0.16 + r() * 0.2 }); }
+    const W = Math.min(vw, VIEW_W * scale) * 0.7, H = vh * 0.82, x0 = vw / 2 + bgX - W / 2, t = REDUCED ? 0 : view.time;
+    const pan = REDUCED ? 0 : view.camX * scale * 0.06;
+    c.fillStyle = '#d9c8ff';
+    for (const m of MOTES) {
+      const px = (((m.x * W - pan * m.z + Math.sin(t * 0.21 + m.ph) * 9 * m.z) % W) + W) % W, py = (m.y * H + t * 7 * m.z) % H;
+      const edge = 1 - Math.abs(px / W * 2 - 1), a = m.a * m.z * edge * edge * (0.55 + 0.45 * Math.sin(t * 0.9 + m.ph)) * (1 - 0.4 * py / H);
+      if (a < 0.008) continue;
+      const sz = 0.7 + 1.1 * m.z;
+      c.globalAlpha = a; c.fillRect(x0 + px - sz / 2, py - sz / 2, sz, sz);
+    }
+    c.globalAlpha = 1;
+  }
   // ---------------------------------------------------------------- rendering
   function render(alpha, bx, by, dt) {
     const c = cx;
@@ -3533,6 +3607,7 @@
     const bgX = Math.abs(view.bgX || 0) < 0.5 ? 0 : view.bgX;
     if (bgX) { c.fillStyle = EDGE; c.fillRect(0, 0, vw, vh); }
     c.drawImage(backdrop(), bgX, 0, vw, vh);
+    drawMotes(c, bgX);
 
     // the score, huge and quiet, behind everything (Flappy Dunk style); the pot sits in the HUD
     const bannerOn = performance.now() < bannerUntil;
@@ -3687,6 +3762,24 @@
     return (standsEl = el);
   }
   const ARENA_G = { glow: null, bd: null };
+  // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
+  // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
+  // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
+  const CROWD = { e: 0, t: 0, fl: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  function cheer(a, flashes) {
+    if (REDUCED || !(a > 0)) return;
+    CROWD.e = Math.min(1, Math.max(CROWD.e, a));
+    const n = flashes != null ? flashes : Math.round(a * 7);
+    const shift = view.camX * 0.65, span = VIEW_W * 1.6;
+    for (let i = 0; i < n && CROWD.fl.length < 24; i++) {
+      // in the stands' own coordinates, so a flash drifts with the crowd; some wait a moment, like a crowd does
+      CROWD.fl.push({ u: view.camX - shift - 40 + Math.random() * span, y: -STANDS_H + 8 + Math.random() * (STANDS_H - 14), d: Math.random() * 0.7 * a, life: 0.16 + Math.random() * 0.14 });
+    }
+  }
+  function crowdTick(dt) {
+    if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
+    for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
+  }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
     if (!ARENA_G.glow) { // world-space gradients: made once, reused every frame
@@ -3697,15 +3790,45 @@
       ARENA_G.bd = c.createLinearGradient(0, top, 0, F);
       ARENA_G.bd.addColorStop(0, '#150b2b'); ARENA_G.bd.addColorStop(1, '#070413');
     }
+    const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
+    if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
-      c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
+    if (e > 0.01) {
+      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
+      const k = tile.width / STANDS_W, amp = 4.2 * e;
+      for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+        const j = Math.round(u / CHEER_COL), ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
+        const lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
+        c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
+      }
+    } else {
+      for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
+        c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
+      }
+    }
+    if (CROWD.fl.length) { // phone cameras going off in the stands
+      c.globalCompositeOperation = 'lighter';
+      for (const f of CROWD.fl) {
+        if (f.d > 0) continue;
+        const x = f.u + shift, y = top + f.y, a = Math.min(1, f.life * 8);
+        if (x < left - 10 || x > left + width + 10) continue;
+        softGlow(c, x, y, 9, 9, '214,196,255', 0.32 * a, 0);
+        softGlow(c, x, y, 1.6, 1.6, '255,255,255', 0.95 * a, 0.4);
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
     for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+    if (e > 0.01) { // the board flares with the crowd
+      c.globalAlpha = Math.min(1, e * 1.2);
+      c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
+      for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+      c.globalAlpha = 1;
+    }
   }
   function drawCourt(c, left, width, S, bx, by, rings) {
     const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
@@ -4027,6 +4150,9 @@
     }
     if (sk.rim) { c.strokeStyle = sk.rim; c.lineWidth = r * 0.07; c.beginPath(); c.arc(0, 0, r - r * 0.04, Math.PI * 0.62, Math.PI * 1.08); c.stroke(); }
     c.fillStyle = GR.hl; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+    // a faint violet bounce light along the underside, from the haze over the court
+    c.strokeStyle = 'rgba(170,110,255,0.38)'; c.lineWidth = r * 0.09;
+    c.beginPath(); c.arc(0, 0, r - r * 0.05, Math.PI * 0.12, Math.PI * 0.88); c.stroke();
   }
   // Wing outlines, all in the same span (s = the wing's size) so every shape stays short and close to the ball.
   function wingPath(c, s, shape) {
@@ -4378,7 +4504,7 @@
       // in: fade and settle from a touch larger, eased; out: fade over the last 40%
       const kin = clamp((1 - k) / 0.2, 0, 1), a = Math.min(kin * kin * (3 - 2 * kin), Math.min(1, k * 2.5));
       const s = 1 + 0.24 * Math.pow(1 - clamp((1 - k) / 0.15, 0, 1), 2);
-      const sp = t.sp || (t.sp = textSprite(t.text, 700, t.size * 1.25 * K, FONT_DISPLAY, t.color)); // 1.25: room for the pop
+      const sp = t.sp || (t.sp = textSprite(t.text, 700, t.size * 1.25 * K, FONT_DISPLAY, t.color, 'rgba(4,2,10,0.9)')); // 1.25: room for the pop; the halo keeps it readable over the beam and a ring's glow
       const half = sp.tw * s / (1.25 * K) / 2 + 8; // includes the pop, as when the label was measured in its font
       if (t.cx == null) t.x = clamp(t.x, wl + half, wr - half);
       else t.x += (view.camX - t.cx) * 0.75;
@@ -4509,7 +4635,8 @@
 
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
-  const again = () => { show(ui.res, false); if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat); else if (practicing()) startPractice(); else startRun(); };
+  const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat); else if (practicing()) startPractice(); else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
   $('shareBtn').addEventListener('click', shareRun);
@@ -5227,14 +5354,68 @@
       wallet.balance = snap.balance; Object.assign(stats, snap.stats || {}); Object.assign(prefs, snap.prefs || {}); Object.assign(settings, snap.settings || {});
       if (snap.profile) fixProfile(Object.assign(profile, snap.profile));
     }
-    if (!(wallet.balance >= 0)) wallet.balance = CFG.demoStart;
+    if (typeof wallet.balance !== 'number' || !(wallet.balance >= 0)) wallet.balance = CFG.demoStart; // a saved NaN comes back as null, which passes >= 0
+    if (snap && typeof snap.balance === 'number') { store.set('run', null); store.set('live', null); } // the snapshot already refunded the run in progress
+    const beat = store.get('beat', null), elsewhere = beat && beat.id !== TAB && Date.now() - beat.t < 2500; // another tab is flying it now
+    const left = elsewhere ? null : LocalBank.recover();
+    if (left) {
+      stats.returned = round9(stats.returned + left.payout); stats.deepest = Math.max(stats.deepest, left.level);
+      if (left.payout > 0) stats.best = Math.max(stats.best, left.total);
+      stats.history.unshift({ t: Date.now(), di: left.di, bet: left.bet, payout: left.payout, level: left.level, mult: left.payout > 0 ? left.total : 0, result: left.cashed ? 'cashout' : 'bust', seedHash: left.seedHash, serverSeed: left.serverSeed, clientSeed: left.clientSeed, nonce: left.nonce });
+      stats.history.length = Math.min(stats.history.length, 30);
+      saveAll();
+      setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
+    }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
+    (elsewhere ? Promise.resolve(null) : LocalBank.recoverLive()).then((g) => {
+      if (!g) return;
+      const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
+      stats.returned = round9(stats.returned + g.payout);
+      const base = { t: Date.now(), kind: g.kind, di: 0, bet, payout: g.payout, level: 1, mult: bet > 0 ? g.payout / bet : 0, rings: 0, seedHash: sh, serverSeed: c.serverSeed || c.seed || '', clientSeed: c.clientSeed || '', nonce: c.nonce || 0 };
+      if (g.kind === 'special') Object.assign(base, { slot: c.slot, recipe: c.recipe, g: c.g, n: c.n, mult: 0, result: 'lost' });
+      else if (g.kind === 'duel') base.result = g.status;
+      else Object.assign(base, { theme: c.theme, score: 0, place: g.place, result: 'done' });
+      stats.history.unshift(base); stats.history.length = Math.min(stats.history.length, 30);
+      saveAll(); setBalance(); refreshPot(); refreshSpecial(); refreshDuel();
+      const what = { special: 'special level', duel: 'duel', pot: 'pot attempt' }[g.kind];
+      const tail = g.kind === 'special' ? 'counts as a miss' : g.kind === 'pot' ? 'counts as a flight of no rings' : 'counts as a flight of no rings: ' + (g.status === 'won' ? 'you still won' : g.status === 'draw' ? 'a draw' : 'a loss') + (g.payout > 0 ? ', ' + fmtAmt(g.payout) + ' SOL back' : '');
+      setTimeout(() => toast('Your last ' + what + ' ended when the page closed and ' + tail), left ? 2600 : 400);
+    }).catch(() => {});
     setInterval(() => { if (phase === 'lobby' && !document.hidden) { refreshPot(); if (nav.tab === 'challenges') { refreshSpecial(); refreshDuel(); } if (nav.tab === 'missions' && !nav.page) renderMissions(true); } }, 30000); // entrants, pot and time left move on
     attract.wait = 0;
     dunkFromHash(); window.addEventListener('hashchange', dunkFromHash);
     if (!dunkBeat && !prefs.tourSeen && stats.runs === 0 && !/notour/.test(location.search)) setTimeout(() => { if (phase === 'lobby' && !nav.page) showTour(0); }, 700);
     requestAnimationFrame((t) => { last = t; frame(t); });
   }
+  // ---------------------------------------------------------------- two tabs on one demo wallet
+  // Every change is saved as it's made, so another tab's save is taken in here at once: without this, a second tab
+  // saved its own stale balance and stats over the first one's. A tab in flight beats, so a tab opened meanwhile
+  // leaves that run alone instead of settling it as abandoned.
+  const TAB = randomHex(8), flying = () => phase === 'ready' || phase === 'play' || phase === 'clearing' || phase === 'checkpoint' || phase === 'paused';
+  const swap = (o, v) => { for (const k of Object.keys(o)) if (!(k in v)) delete o[k]; Object.assign(o, v); };
+  let syncT = 0;
+  window.addEventListener('storage', (e) => {
+    if (!e.key || e.key.indexOf('soldunk.') !== 0) return;
+    const k = e.key.slice(8), v = store.get(k, null);
+    if (k === 'dunk') { // free and kept on this device in both modes: another tab flew today's counted Daily Dunk
+      if (v && typeof v === 'object' && !Array.isArray(v)) { dunkLoad(v); if (phase === 'lobby' && nav.tab === 'challenges') renderChallenges(true); }
+      return;
+    }
+    if (bank.real) return;
+    if (k === 'balance') { if (typeof v === 'number' && v >= 0) wallet.balance = v; }
+    else if (k === 'nonce') { if (typeof v === 'number') wallet.nonce = Math.max(wallet.nonce, v); }
+    else if (k === 'stats' || k === 'prefs' || k === 'settings') { if (v && typeof v === 'object' && !Array.isArray(v)) swap(k === 'stats' ? stats : k === 'prefs' ? prefs : settings, v); }
+    else if (k === 'profile') { if (v && typeof v === 'object' && !Array.isArray(v)) fixProfile(Object.assign(profile, v)); }
+    else if (k === 'pot' || k === 'potLast') DemoPot.s = null;
+    else return;
+    clearTimeout(syncT);
+    syncT = setTimeout(() => {
+      setBalance();
+      if (phase === 'lobby') { syncSettings(); refreshLobby(true); refreshPot(); refreshSpecial(); refreshDuel(); }
+    }, 50);
+  });
+  setInterval(() => { if (!bank.real && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000);
+  window.addEventListener('pagehide', () => { const b = store.get('beat', null); if (b && b.id === TAB) store.set('beat', null); });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
     hot.snapshot(() => {
