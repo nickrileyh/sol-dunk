@@ -373,6 +373,15 @@ export async function createServer(CFG, log) {
         const today = await t.depositedSince(u.address, utcDayStart());
         if (today + lamports > CFG.depositDayLimit) throw bad(`Deposits are limited to ${solText(CFG.depositDayLimit)} SOL a day${today ? ` (${solText(today)} so far today)` : ''}`);
       }
+      // the launch ceilings: how much one balance, and all the players' money together, may grow by deposits while the
+      // game is new. Winnings can still take a balance past BALANCE_MAX; only new SOL is turned away
+      if (CFG.balanceMax && u.balance + lamports > CFG.balanceMax) {
+        const room = Math.max(0, CFG.balanceMax - u.balance);
+        throw bad(room >= CFG.minDeposit
+          ? `For now a balance can be topped up to ${solText(CFG.balanceMax)} SOL, so you can deposit up to ${solText(room)} SOL`
+          : `For now a balance can be topped up to ${solText(CFG.balanceMax)} SOL, and yours is ${solText(u.balance)} SOL, so deposits are off until it is lower`);
+      }
+      if (CFG.fundsMax && (await t.owed()).total + lamports > CFG.fundsMax) throw bad('Deposits are full for now while SOL DUNK is new. Try again later.');
       return u;
     });
     return { message: await chain.depositMessage(u.address, lamports), house: chain.address };

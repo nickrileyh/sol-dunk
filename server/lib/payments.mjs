@@ -179,6 +179,15 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         if (set && set.status === 'refunded') return { from, lamports, credited: false, refunded: true };
         if (!(await t.insertDeposit({ signature, address: from, lamports, slot, source }))) return { from, lamports, credited: false, duplicate: true };
         await t.credit(u, lamports, 'deposit', signature);
+        // past a launch ceiling (sent straight from the wallet, or two deposits prepared at once): the SOL is the
+        // player's, so it is credited, and the operator hears it
+        if (CFG.balanceMax && u.balance > CFG.balanceMax) {
+          t.afterCommit(() => log.alert('over-balance-' + from, `A deposit took ${from}'s balance to ${(u.balance / 1e9).toFixed(4)} SOL, over BALANCE_MAX_LAMPORTS (${(CFG.balanceMax / 1e9).toFixed(4)} SOL). It is credited; it came straight from the wallet or from deposits prepared together (${signature}).`, { level: 'warn', everyMs: 60 * 60 * 1000 }));
+        }
+        // the running total takes the deposit in at commit, so it is read after
+        if (CFG.fundsMax) t.afterCommit(() => db.tx((t2) => t2.owed()).then(({ total }) => {
+          if (total > CFG.fundsMax) log.alert('over-funds', `Everything owed to players is ${(total / 1e9).toFixed(4)} SOL, over PLAYER_FUNDS_MAX_LAMPORTS (${(CFG.fundsMax / 1e9).toFixed(4)} SOL), after a deposit that came straight from a wallet or was prepared alongside others (${signature}). It is credited; new deposits stay off until the total is back under.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
+        }).catch((e) => log.warn('over-funds check failed', { error: e.message })));
         // if it was set aside before this wallet signed in, it's settled now
         const um = await t.q(`update unmatched_deposits set status = 'credited', note = 'credited once the wallet signed in' where signature = $1 and from_address = $2 and status = 'open'`, [signature, from]);
         if (um.rowCount) await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = 'system', note = 'credited' where kind = 'unmatched_deposit' and ref = $1 and address = $2 and status = 'open'`, [signature, from]);
