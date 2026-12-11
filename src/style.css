@@ -1270,6 +1270,8 @@ body.lobby-up #tabbar::after { display: none; }
 @media (max-height: 560px) { .res-rings span { display: none; } }
 .res-prac { display: block; margin: 6px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 .res-prac[hidden] { display: none; }
+.res-pracs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
+.res-pracs .res-prac { margin: 6px 0 0; }
 @media (max-height: 560px) { .res-prac { margin-top: 2px; } }
 @media (max-height: 560px) { .res-tip { display: none; } }
 .res-next { margin: 0 0 14px; padding: 9px 12px 10px; border-radius: 10px; background: var(--surface-2); text-align: left; }
