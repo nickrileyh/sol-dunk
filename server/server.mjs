@@ -19,6 +19,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
+import { sharpAdd, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
@@ -594,7 +595,7 @@ export async function createServer(CFG, log) {
   async function review(t, u) {
     // limit accounts that keep beating the house (skilled players and bots)
     let why = null;
-    if (!u.flagged && u.runs >= CFG.sharpMinRuns && u.wagered > 0 && u.returned / u.wagered > CFG.sharpRtp) why = 'high return';
+    if (!u.flagged) why = sharpWhy(u, CFG); // server/lib/sharp.mjs
     if (!u.flagged && u.hoops >= 120 && u.swishes / u.hoops > 0.97) why = 'superhuman swish rate';
     if (why) {
       u.flagged = { reason: why, at: Date.now() };
@@ -655,6 +656,7 @@ export async function createServer(CFG, log) {
     if (OVER.includes(status)) { payout = Math.floor(run.bet * run.total); await t.credit(u, payout, 'payout', run.id); }
     run.payout = payout;
     u.returned += payout; u.runs++;
+    sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
     // rakeback nets the payout against the bet; a voided run is no loss to pay back (its bet is treated as returned)
     rakePay(u, run.kind === 'special' ? 'special' : 'run', status === 'void' ? run.bet : payout);
     // missions move on from the levels the server verified (a voided run doesn't count)
@@ -896,6 +898,7 @@ export async function createServer(CFG, log) {
       run.payout = payout;
       if (payout) { await t.credit(u, payout, 'special_prize', run.id); }
       u.returned += payout; u.runs++;
+      sharpAdd(u, run.bet, payout, false, CFG);
       rakePay(u, 'special', payout);
       if (won && u.special && u.special.day === run.day && Array.isArray(u.special.wins)) u.special.wins[run.slot]++;
       xpAdd(u, LV.specialXp(MS.facts([{ outcomes: r.outcomes.join(''), clear: false }]).points, won));
@@ -937,6 +940,7 @@ export async function createServer(CFG, log) {
       run.status = c > 0 ? 'won' : c < 0 ? 'lost' : 'draw'; run.exposure = 0; run.payout = amount; run.total = amount / run.bet; run.settledAt = Date.now(); run.rival = other.id;
       if (amount) await t.credit(u, amount, 'duel_prize', run.id);
       u.returned += amount; u.wagered += run.bet;
+      sharpAdd(u, run.bet, amount, false, CFG);
       if (!run.flag) { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
       missionPlay(t, u, run.bet); // may release mission SOL, which waits for the player's claim
       if (run.flag !== 'too fast') xpAdd(u, LV.specialXp(run.flight.score, false)); // the flight's XP, once the duel settles
