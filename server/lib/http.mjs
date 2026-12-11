@@ -49,10 +49,27 @@ export function securityHeaders(CFG) {
 
 // fixed-window counters in memory. One server: enough. Several behind a balancer: each counts its own share, which
 // still caps abuse; the per-player database rules (one open run, row locks) hold regardless.
+// The network a request comes from, for everything counted per network (the rate limits, the cover share). An IPv6
+// line gets a whole /64 (billions of addresses), so counting each address alone would let one person look like
+// billions; an IPv4 address written as IPv6 (::ffff:a.b.c.d) is that IPv4 address.
+export function netKey(ip) {
+  let a = String(ip || '').trim().toLowerCase();
+  const m = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  if (m) return m[1];
+  if (!a.includes(':')) return a;
+  a = a.replace(/%.*$/, '');
+  const [head, tail = null] = a.split('::');
+  const hs = head ? head.split(':') : [], ts = tail ? tail.split(':') : [];
+  if (/\./.test(ts[ts.length - 1] || hs[hs.length - 1] || '')) return a; // an embedded IPv4 tail other than ::ffff: (rare): as is
+  const full = tail === null ? hs : [...hs, ...Array(Math.max(0, 8 - hs.length - ts.length)).fill('0'), ...ts];
+  if (full.length !== 8 || full.some((h) => !/^[0-9a-f]{1,4}$/.test(h))) return a;
+  return full.slice(0, 4).map((h) => parseInt(h, 16).toString(16)).join(':') + '::/64';
+}
+
 export function createLimiter(CFG) {
   const buckets = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, b] of buckets) if (b.reset < now) buckets.delete(k); }, 60_000).unref();
-  return (name, max, windowMs, keyOf = (req) => req.ip) => (req, res, next) => {
+  return (name, max, windowMs, keyOf = (req) => netKey(req.ip)) => (req, res, next) => {
     if (!CFG.rateLimit) return next();
     const key = name + ':' + keyOf(req), now = Date.now();
     let b = buckets.get(key);
