@@ -1769,17 +1769,34 @@
     if (!run.told || phase === 'lobby' || run.mode !== 'run') return; // specials and practice runs don't count toward goals
     const r = runFacts(0);
     const mv = mview(), met = { daily: mv.played.day >= mv.need.day - 1e-9, weekly: mv.played.week >= mv.need.week - 1e-9 };
+    const done = [];
     for (const m of openMissions(r)) {
       if (run.told[m.id]) continue;
       if (m.p < m.n) { // nearly done, and this run moved it: one nudge per mission
         if (m.sol && !run.told['~' + m.id] && m.p > m.p0 && nearDone(m)) { run.told['~' + m.id] = 1; notice('n-near', ICON.target, 'Almost there', m.text + ' · ' + m.p + '/' + m.n + ' · ' + fmtBet(m.sol) + ' SOL'); }
         continue;
       }
-      run.told[m.id] = 1; notice('n-' + m.kind, m.kind === 'career' ? ICON.flag : ICON.check, KIND_NAME[m.kind] + ' done', m.text + ' · +' + m.xp + ' XP' + (m.sol && met[m.kind] ? ' · +' + fmtBet(m.sol) + ' SOL' : ''));
+      run.told[m.id] = 1; done.push(m);
     }
+    // Goals finished by the same ring share one notice: a daily and a career mission often ask for the same thing
+    // ("Swish a moving ring"), an achievement can too ("Moving target"), and a stack of popups mid-flight pulls the eye
+    // off the next ring (each one stays up 1.5 to 2.2 s). Same goals, same rewards; only how many popups say so.
+    const solOf = (ms) => ms.reduce((t, m) => t + (m.sol && met[m.kind] ? m.sol : 0), 0);
+    const tail = (xp, sol) => ' · +' + xp + ' XP' + (sol > 0 ? ' · +' + fmtBet(sol) + ' SOL' : '');
     for (const a of ACH) {
       if (profile.ach[a.id] || run.told[a.id] || a.id === 'double' || a.id === 'swish100' || !a.test(r)) continue;
-      run.told[a.id] = 1; notice('n-ach', troIcon(a.id), a.name, a.desc + ' · +' + a.xp + ' XP');
+      run.told[a.id] = 1;
+      const same = done.filter((m) => m.text === a.desc); // the missions that asked for exactly this ride along
+      for (const m of same) done.splice(done.indexOf(m), 1);
+      notice('n-ach', troIcon(a.id), a.name, a.desc + tail(a.xp + same.reduce((t, m) => t + m.xp, 0), solOf(same)));
+    }
+    if (done.length === 1) {
+      const m = done[0];
+      notice('n-' + m.kind, m.kind === 'career' ? ICON.flag : ICON.check, KIND_NAME[m.kind] + ' done', m.text + tail(m.xp, solOf(done)));
+    } else if (done.length > 1) {
+      const lead = done.find((m) => m.kind !== 'career') || done[0];
+      notice('n-' + lead.kind, lead.kind === 'career' ? ICON.flag : ICON.check, done.length + ' missions done',
+        [...new Set(done.map((m) => m.text))].join(', ') + tail(done.reduce((t, m) => t + m.xp, 0), solOf(done)));
     }
     // passing the longest swish streak on record (Stats lists it); not on a first run, which has no record to pass
     if (!run.told.rec && profile.tot.streak > 0 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
