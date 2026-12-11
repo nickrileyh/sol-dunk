@@ -1190,6 +1190,7 @@ body.lobby-up #tabbar::after { display: none; }
 .wl-terms .k a { color: var(--accent-hi); }
 .wl-out { margin-top: 16px; width: 100%; }
 #wStatement + .vsub { margin-top: 8px; }
+.wl-max { margin-left: 10px; }
 .wl-open .row { padding-top: 12px; padding-bottom: 12px; }
 .wl-open .k { font-size: 15px; line-height: 1.35; text-wrap: pretty; }
 #wOpenCash { margin-top: 10px; width: 100%; }

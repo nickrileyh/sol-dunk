@@ -354,10 +354,13 @@ export async function createServer(CFG, log) {
     sent: 'Withdrawal sent', sending: 'Withdrawal on its way', review: 'Your withdrawal is waiting for a quick review. It usually takes less than a day.',
     queued: 'Withdrawal queued. It will be sent shortly.', rejected: 'This withdrawal was returned to your balance.', failed: 'This withdrawal was returned to your balance.', paused: 'Withdrawals are paused for maintenance. Yours is queued and will be sent when they resume.'
   };
+  const DUST_FLOOR = 1_000_000; // 0.001 SOL: above the rent-exempt minimum of an empty wallet (890,880 lamports)
   app.post('/api/withdraw', limit('money', 20, 60_000, who), wrap(async (req) => {
     const lamports = Math.floor(Number((req.body || {}).lamports)), key = (req.body || {}).key;
     if (!Number.isSafeInteger(lamports) || lamports <= 0) throw bad('Enter an amount to withdraw');
-    if (lamports < CFG.minWithdraw) throw bad(`Minimum withdrawal is ${solText(CFG.minWithdraw)} SOL`);
+    // below the minimum only the whole balance goes, so nobody is left with SOL they can never take out; never below
+    // DUST_FLOOR, under which a transfer to an emptied wallet fails Solana's rent check
+    if (lamports < DUST_FLOOR) throw bad(`Minimum withdrawal is ${solText(CFG.minWithdraw)} SOL`);
     if (key != null && (typeof key !== 'string' || !/^[\w-]{8,64}$/.test(key))) throw bad('Invalid request key');
     const w = await tx(async (t) => {
       const u = await auth(t, req);
@@ -370,6 +373,9 @@ export async function createServer(CFG, log) {
         }
       }
       if (lamports > u.balance) throw bad('Amount is more than your balance');
+      if (lamports < CFG.minWithdraw && lamports !== u.balance) {
+        throw bad(`Minimum withdrawal is ${solText(CFG.minWithdraw)} SOL${u.balance < CFG.minWithdraw && u.balance >= DUST_FLOOR ? `, or your whole balance (${solText(u.balance)} SOL)` : ''}`);
+      }
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (CFG.kycWithdraw && u.kyc !== 'verified' && (await t.withdrawnTotal(u.address)) + lamports > CFG.kycWithdraw) {
         throw new HttpError(403, `Withdrawing more than ${solText(CFG.kycWithdraw)} SOL in total needs a verified identity. Contact support to verify.`);

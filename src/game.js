@@ -5572,7 +5572,7 @@
     return `${closed}${terms}<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
       ${openRunHtml(me.open)}
       <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>${ServerBank.w ? esc(ServerBank.w.name) : 'Wallet'}</span></div><div><b>${esc(net)}</b><span>Network</span></div></div>
-      <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
+      <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label>${ServerBank.bal > 0 ? '<button class="pill wl-max" id="wMax" type="button">Max</button>' : ''}</div></div>
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button>${cl ? '' : `<button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button>`}</div>
       <p class="err" id="wErr"></p>
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
@@ -5825,6 +5825,8 @@
       finally { if (b.isConnected) keys.forEach((k, i) => { k.disabled = was[i]; }); }
     };
     on('wDeposit', () => busy('wDeposit', async () => { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); }));
+    // the whole balance, to the last lamport: below the usual minimum it's the one amount the server still sends
+    on('wMax', () => { const a = $('wAmt'); if (a) { a.value = String(ServerBank.bal); a.focus(); } });
     on('wWithdraw', () => busy('wWithdraw', async () => { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); }));
   }
 
