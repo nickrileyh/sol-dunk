@@ -1,4 +1,5 @@
 // Shared helpers for the test suite (node:test, no dependencies).
+const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const src = (f) => require(path.join(ROOT, 'src', f));
@@ -23,4 +24,12 @@ function playBot(level, skill, salt) {
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(a), Math.abs(b));
 
-module.exports = { ROOT, src, E, B, playBot, close };
+// Tests for a fix still on another branch run as "todo" (their failures don't fail the suite) until the fix's own code
+// is on this branch, found by a piece of text it adds. From then on they count like any other test.
+function waitingFor(branch, file, text) {
+  let src = '';
+  try { src = fs.readFileSync(path.join(ROOT, file), 'utf8'); } catch { /* the file may not exist yet */ }
+  return src.includes(text) ? false : 'waiting for ' + branch + ' to merge';
+}
+
+module.exports = { waitingFor, ROOT, src, E, B, playBot, close };
