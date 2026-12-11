@@ -379,9 +379,26 @@
       } catch (e) { ac = null; }
       return ac;
     }
-    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); }
+    // a running context keeps the phone's audio hardware awake even in silence, so it naps after
+    // 30 s with no sound outside a run (and at once when the tab is hidden) and wakes on the next sound
+    let napped = false, napTimer = 0;
+    const NAP_OK = { lobby: 1, over: 1, paused: 1, checkpoint: 1 };
+    function nap(now) {
+      clearTimeout(napTimer);
+      if (!ac || ac.state !== 'running') return;
+      if (now || NAP_OK[phase]) { napped = true; ac.suspend().catch(() => {}); } else napTimer = setTimeout(nap, 30000);
+    }
+    function awake() { napped = false; clearTimeout(napTimer); napTimer = setTimeout(nap, 30000); }
+    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); if (c) awake(); }
     let rendering = false;
-    function on() { return rendering || (settings.sound && ctx() && ac.state === 'running'); }
+    function on() {
+      if (rendering) return true;
+      if (!settings.sound || !ctx()) return false;
+      if (ac.state === 'running') { awake(); return true; }
+      if (napped && ac.state === 'suspended') { ac.resume().catch(() => {}); awake(); return true; } // plays as it wakes
+      return false;
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) nap(true); });
     // tests: play one sound into an offline context and resolve to its samples (mono, 44.1 kHz)
     function render(name, args, secs) {
       const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, keep = [ac, master, noise];
@@ -1125,7 +1142,10 @@
   let inWin = false, stL = 0, stT = 0, stW = 0, stH = 0;
   // canvas sharpness: up to 2x, stepped down if a phone can't keep up during play (see frame)
   let dprCap = 2;
-  const perf = { avg: 1 / 60, slow: 0 };
+  // trial: steps down being tried (the cap and the frame time before the first, play time since the last); keep: going
+  // all the way down didn't help, so the frame rate is capped rather than the phone struggling (iOS Low Power Mode and Safari's throttled
+  // iframes run at 30 fps however little is drawn), and the canvas stays sharp
+  const perf = { avg: 1 / 60, slow: 0, trial: null, keep: false };
   let bgEl = null;      // cached backdrop, rebuilt on resize
   let sheetTopC = -1, heroT = 0, heroB = 0, heroL = 0, heroR = 0;   // the page's window onto the arena, in screen px (layout read only when it changes)
   // Desktop: a window at least 1024 x 600 gets the desktop layout (a sidebar, the arena beside the controls, pages
@@ -2088,6 +2108,8 @@
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
     dunkLoad(store.get('dunk', null));
+    const bt = store.get('beat', null);
+    if (!(bt && bt.id !== TAB && Date.now() - bt.t < 2500)) { const dk = dunkRecover(); if (dk) { toast('Your last Daily Dunk #' + dk.n + ' try counts: ' + pointsText(dk.score)); renderChallenges(true); return; } } // a try cut off when no other tab was flying
     const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
     const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
@@ -2102,13 +2124,51 @@
   }
   function dunkLive() {
     const g = run.ghostOf;
+    if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     if (m && run.told.medal !== m) { run.told.medal = m; const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
   }
+  // today's counted try, kept: the streak (with its saver), the best, and the flight itself for the ghost
+  function dunkCount(k, you, f) {
+    const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
+    if (skip) dunk.saved = k.day;
+    dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
+    dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
+    k.newBest = dunk.days > 0 && you.score > dunk.best;
+    dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
+    dunk.hist[k.day] = you.score;
+    const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
+    if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
+    dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
+    for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
+    dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
+    dunkSave();
+    const got = grantUnlocks();
+    if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
+  }
+  // A counted try that has reached a ring is kept as it flies, so closing the page can't take it back for a fresh
+  // one: the next boot counts it as flown so far, the way an abandoned duel or pot counts as flown.
+  function dunkRecover() {
+    const f = store.get('dunkFly', null);
+    store.set('dunkFly', null);
+    try {
+      if (!f || typeof f.seed !== 'string' || !Array.isArray(f.taps)) return null;
+      const m = DD_RE.exec(f.seed);
+      if (!m || m[1] !== f.day || (dunk.day === f.day && dunk.mine)) return null; // already counted
+      const def = DU.generate(f.seed), taps = [];
+      for (const x of f.taps) { if (!Number.isInteger(x) || x < 0 || x > def.maxTicks || (taps.length && x <= taps[taps.length - 1])) return null; taps.push(x); }
+      const you = DU.fly(def, taps);
+      if (!(you.rings >= 1)) return null; // a warm-up: nothing counted yet
+      const k = { day: f.day, n: ddNum(f.day) };
+      dunkCount(k, you, { swishes: f.swishes, best: f.best, taps });
+      return { n: k.n, score: you.score, streak: dunk.streak };
+    } catch (e) { return null; }
+  }
   function dunkFinish(how, kind) {
     phase = 'over';
+    store.set('dunkFly', null);
     clearCallouts(); clearNotices();
     if (how === 'clear') {
       hideStreak();
@@ -2125,23 +2185,7 @@
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
     if (warm) { k.warm = true; setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
-    if (k.counted) {
-      const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
-      if (skip) dunk.saved = k.day;
-      dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
-      dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
-      k.newBest = dunk.days > 0 && you.score > dunk.best;
-      dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
-      dunk.hist[k.day] = you.score;
-      const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
-      if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
-      dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
-      for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
-      dunk.mine = { score: you.score, rings: you.rings, swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') };
-      dunkSave();
-      const got = grantUnlocks();
-      if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
-    }
+    if (k.counted) dunkCount(k, you, { swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') });
     let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
       if (k.beat) dunkRival(g.name, g.score, you.score, k.day);
@@ -3779,9 +3823,16 @@
     // a phone that can't hold about 40 fps during play for 2 s draws at a lower resolution, so the game stays smooth
     if (!dbg.hold && dt > 0 && dt < 0.1) {
       perf.avg += (dt - perf.avg) * 0.05;
-      if (phase === 'play' && perf.avg > 0.025) {
+      if (phase === 'play' && perf.trial) { // 2 s of play after each step down: faster frames keep it; if none, even at 1x, undo it
+        if ((perf.trial.t += dt) > 2) {
+          if (perf.avg < perf.trial.avg * 0.88) perf.trial = null;
+          else if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); perf.trial.t = 0; resize(); }
+          else { dprCap = perf.trial.cap; perf.keep = true; perf.trial = null; resize(); }
+          perf.slow = 0;
+        }
+      } else if (phase === 'play' && perf.avg > 0.025 && !perf.keep) {
         perf.slow += dt;
-        if (perf.slow > 2 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { dprCap = Math.max(1, dprCap - 0.5); perf.slow = 0; resize(); }
+        if (perf.slow > 2 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { perf.trial = { cap: dprCap, avg: perf.avg, t: 0 }; dprCap = Math.max(1, dprCap - 0.5); perf.slow = 0; resize(); }
       } else perf.slow = 0;
     }
 
@@ -4334,10 +4385,18 @@
     }
     c.lineCap = 'butt';
   }
-  const ringCache = new Map();
+  // ring pictures, kept for the current screen size only and within a memory budget: on a sharp phone each pair
+  // takes up to half a megabyte, and Safari blanks canvases once a page holds too much canvas memory
+  const ringCache = new Map(), RING_BUDGET = 48 * 1048576;
+  let ringK = 0, ringBytes = 0;
+  function dropRings() {
+    for (const sp of ringCache.values()) { sp.back.width = sp.front.width = 0; } // frees the memory now, not at the next collection
+    ringCache.clear(); ringBytes = 0;
+  }
   function ringSprites(w, palKey) {
     const k = Math.max(1, Math.round(scale * dpr * 4) / 4);
-    const key = w + '|' + palKey + '|' + k;
+    if (k !== ringK) { dropRings(); ringK = k; } // a new size: the old pictures won't be drawn again
+    const key = w + '|' + palKey;
     let sp = ringCache.get(key);
     if (sp) return sp;
     const pal = RING_PAL[palKey] || RIMS[palKey].pal, lw = P.RP * 2, rx = w / 2, ry = rx * RING_RY, pad = lw + 6;
@@ -4351,7 +4410,9 @@
       return el;
     };
     sp = { back: make(false), front: make(true), w: Wd, h: Ht };
-    if (ringCache.size > 320) ringCache.clear(); // (breathing rings use one sprite per unit of width)
+    const bytes = (sp.back.width * sp.back.height + sp.front.width * sp.front.height) * 4;
+    if (ringBytes + bytes > RING_BUDGET) dropRings(); // (breathing rings use one picture per unit of width)
+    ringBytes += bytes;
     ringCache.set(key, sp);
     return sp;
   }
@@ -5774,6 +5835,21 @@
   }
   $('resumeBtn').addEventListener('click', () => { if (phase === 'paused') resume(); });
 
+  // browsers without :has() (iOS before 15.4): which cards are up, as classes on the body, for the style rules that
+  // stand in for the :has() ones (the court dims behind a card, the phone HUD steps aside)
+  const HAS_OK = (() => { try { return CSS.supports('selector(:has(a))'); } catch (e) { return false; } })();
+  if (!HAS_OK && window.MutationObserver) {
+    const up = { 'res-up': $('result'), 'cp-up': $('checkpoint'), 'pause-up': $('pauseCard'), 'lobby-up': $('lobby') };
+    const cards = Array.from(document.querySelectorAll('.card'));
+    const sync = () => {
+      for (const k in up) if (up[k]) document.body.classList.toggle(k, !up[k].classList.contains('hide'));
+      document.body.classList.toggle('card-up', cards.some((c) => !c.classList.contains('hide')));
+    };
+    const mo = new MutationObserver(sync);
+    for (const el of new Set(cards.concat(Object.values(up)))) if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+    sync();
+  }
+
   // ---------------------------------------------------------------- boot (keeps balance across a republish)
   function boot(snap) {
     if (snap && typeof snap.balance === 'number') {
@@ -5793,6 +5869,8 @@
       setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
     }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
+    const dk = elsewhere ? null : dunkRecover();
+    if (dk) setTimeout(() => toast('Your Daily Dunk #' + dk.n + ' try ended when the page closed and counts: ' + pointsText(dk.score)), 400);
     (elsewhere ? Promise.resolve(null) : LocalBank.recoverLive()).then((g) => {
       if (!g) return;
       const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
@@ -5840,7 +5918,7 @@
       if (phase === 'lobby') { syncSettings(); refreshLobby(true); refreshPot(); refreshSpecial(); refreshDuel(); }
     }, 50);
   });
-  setInterval(() => { if (!bank.real && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000);
+  setInterval(() => { if ((!bank.real || run.mode === 'dunk') && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000); // the Daily Dunk is kept on the device in both modes
   window.addEventListener('pagehide', () => { const b = store.get('beat', null); if (b && b.id === TAB) store.set('beat', null); });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
