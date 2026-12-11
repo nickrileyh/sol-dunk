@@ -64,6 +64,7 @@ export function loadConfig(env = process.env) {
     // bets and the bankroll
     minBet: num('MIN_BET_LAMPORTS', 1_000_000),
     maxBet: num('MAX_BET_LAMPORTS', 1_000_000_000),
+    easyMaxBet: num('EASY_MAX_BET_LAMPORTS', 500_000_000), // Easy's own top bet: a skilled Easy player's slow edge stays small per account before the winner flag catches it
     maxPayout: num('MAX_PAYOUT_LAMPORTS', 50_000_000_000),
     riskFraction: num('RISK_FRACTION', 0.05),
     netCoverShare: num('NET_COVER_SHARE', 0.2),    // open runs and specials from one network may hold at most this share of the cover others leave free (0: off)        // one bet's biggest possible win may use at most this share of the free bankroll
@@ -90,8 +91,11 @@ export function loadConfig(env = process.env) {
     minRealtime: num('MIN_REALTIME', 0.9),
     maxLateMs: num('MAX_LATE_MS', 10_000),                     // a level handed in later than its game time plus this is void (slow motion, pauses)
     lateRatio: num('LATE_RATIO', 0.1),                         // ... plus this share of its game time, for a phone that drops frames
-    sharpRtp: num('SHARP_RTP', 1.15),
+    sharpRtp: num('SHARP_RTP', 1.08),
     sharpMinRuns: num('SHARP_MIN_RUNS', 150),
+    sharpRunCap: num('SHARP_RUN_CAP', 2),                      // a regular run counts at most this x its bet toward SHARP_RTP
+    sharpZ: num('SHARP_Z', 4.5),                               // ... and an account this many standard errors ahead is flagged too
+    sharpZMinRuns: num('SHARP_Z_MIN_RUNS', 75),                // ... once it has this many results
     bigWin: num('BIG_WIN_LAMPORTS', 5 * LAMPORTS),             // a payout this big holds withdrawals until reviewed
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier
     bigWinXMin: num('BIG_WIN_X_MIN_LAMPORTS', sol(0.5)),       // ... when it pays at least this
@@ -141,6 +145,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.riskFraction > 0 && CFG.riskFraction <= 1)) errors.push('RISK_FRACTION must be between 0 and 1');
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
+  if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');

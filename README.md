@@ -36,7 +36,7 @@ What the server does for real money (`server/lib/`):
 - **Postgres** with a ledger line for every balance change, row locks, and constraints (no negative balance, one open run, a deposit credited once).
 - **Withdrawals that can't pay twice:** signed and recorded before they're broadcast, and re-sent only once the chain shows the old one can never land. Large ones, held or limited accounts and anything past the daily limits wait for review.
 - **Hot and cold wallets:** the server holds only the hot key; the excess is swept to a cold (multisig) address, and both count in the bankroll.
-- **Max bets tied to the bankroll:** a bet's biggest possible win must fit in the free bankroll and under a set share of it; the lobby shows the live limit per mode.
+- **Max bets tied to the bankroll:** a bet's biggest possible win must fit in the free bankroll and under a set share of it; Easy also stops at 0.5 SOL a bet (`EASY_MAX_BET_LAMPORTS`), a lower limit than Hard's 1 SOL, since a skilled Easy player can keep a small edge until the winner flag catches them; the lobby shows the live limit per mode.
 - **Reviews:** big wins and bot-like tap precision hold an account's withdrawals; an operator API and CLI (`npm run admin`) list, approve and reject.
 - **Hardening:** a start-up check that refuses unsafe mainnet settings, a content security policy, rate limits, country blocking, a closed-beta allowlist, pause switches, structured logs and alerts.
 
@@ -81,9 +81,9 @@ Return to player when cashing out after checkpoint 1 / 2 / 3 / 8, from the simul
 | Mode | Average | Good | Pro | Best possible win |
 |---|---|---|---|---|
 | Easy | 90 / 79 / 67 / 6% | 98 / 97 / 97 / 97% | 100 / 105 / 112 / 577% | 88× |
-| Hard | 82 / 60 / 40 / 1% | 99 / 97 / 97 / 97% | 107 / 125 / 161 / 3073% | 1000× (cap) |
+| Hard | 77 / 50 / 27 / 0% | 92 / 79 / 63 / 4% | 99 / 98 / 97 / 92% | 394× |
 
-Pros (the bot one step below perfect play) still beat the house deep into a run. `--cap-pro 0.99 --cap1-pro 1.01` keeps them behind at every checkpoint too, but because they clear the easy levels so reliably, the best possible win drops to about 4.5× on Easy and 210× on Hard (measured on engine v13's Pro and Legend, the same rings). Head-to-head play with a rake is the usual way to take an edge from everyone without that.
+Since Dec 11 pros are capped on Hard (at most 99% at every checkpoint, so rewards don't put them ahead; the owner's choice); on Easy pros (the bot one step below perfect play) still beat the house deep into a run. `--cap-pro 0.99 --cap1-pro 1.01` keeps them behind at every checkpoint too, but because they clear the easy levels so reliably, the best possible win drops to about 4.5× on Easy and 210× on Hard (measured on engine v13's Pro and Legend, the same rings). Head-to-head play with a rake is the usual way to take an edge from everyone without that.
 
 Full tables for all six skill levels, including pro and perfect bots, are in `sim/out/calibration_final.txt`.
 

@@ -19,11 +19,12 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
+import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { levelSignals, addSignals, botScore } from './lib/botcheck.mjs';
+import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
@@ -102,6 +103,7 @@ export async function createServer(CFG, log) {
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
     let m = Math.min(CFG.maxBet, Math.floor(payoutCap / E.DIFFS[di].maxWin));
+  if (E.DIFFS[di].id === 'easy') m = Math.min(m, CFG.easyMaxBet);
     if (u && u.flagged) m = Math.min(m, CFG.minBet * 10);
     return Math.max(0, m);
   }
@@ -368,8 +370,10 @@ export async function createServer(CFG, log) {
           if (won) {
             const u = await t.user(e.id);
             await t.credit(u, won, 'pot_win', p.day);
-            u.returned += won; u.potWon = (u.potWon || 0) + won;
+            u.returned += won; u.potWon = (u.potWon || 0) + won; sharpPvp(u, 0, won);
             rakePay(u, 'pot', won); // a win nets against the pot attempts' losses
+            // the day's course is public, so a bot can plan its flight all day: a big pot win waits for a person, as a big run or duel win does
+            await bigWin(t, u, { id: 'pot:' + p.day, total: won / (p.fee * Math.max(1, raw.attempts || 1)), bet: p.fee * Math.max(1, raw.attempts || 1) }, won);
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
@@ -437,7 +441,7 @@ export async function createServer(CFG, log) {
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
       const v0 = await potView(t, p, u);
       await t.credit(u, -p.fee, 'pot_entry', day);
-      u.wagered += p.fee;
+      u.wagered += p.fee; sharpPvp(u, p.fee, 0);
       rakeAdd(u, 'pot', p.fee);
       const ready = missionPlay(t, u, p.fee);
       await t.addToPot(day, 'paidIn', p.fee);
@@ -594,8 +598,8 @@ export async function createServer(CFG, log) {
   async function review(t, u) {
     // limit accounts that keep beating the house (skilled players and bots)
     let why = null;
-    if (!u.flagged && u.runs >= CFG.sharpMinRuns && u.wagered > 0 && u.returned / u.wagered > CFG.sharpRtp) why = 'high return';
-    if (!u.flagged && u.hoops >= 120 && u.swishes / u.hoops > 0.97) why = 'superhuman swish rate';
+    if (!u.flagged) why = sharpWhy(u, CFG); // server/lib/sharp.mjs
+    if (!u.flagged && swishWhy(u)) why = swishWhy(u); // server/lib/botcheck.mjs: rings since the last unflag
     if (why) {
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
@@ -655,6 +659,7 @@ export async function createServer(CFG, log) {
     if (OVER.includes(status)) { payout = Math.floor(run.bet * run.total); await t.credit(u, payout, 'payout', run.id); }
     run.payout = payout;
     u.returned += payout; u.runs++;
+    sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
     // rakeback nets the payout against the bet; a voided run is no loss to pay back (its bet is treated as returned)
     rakePay(u, run.kind === 'special' ? 'special' : 'run', status === 'void' ? run.bet : payout);
     // missions move on from the levels the server verified (a voided run doesn't count)
@@ -795,7 +800,7 @@ export async function createServer(CFG, log) {
       list: SP.specialsFor(day, wins).map(({ slot, x, recipe, at, of, done, next }) => {
         const R = forced || recipe, d = SP.levelOf(u && u.skill, slot, stake / LAMPORTS), c = SP.courseFor(d, R.id, x);
         const tiers = SP.tiersFor(u && u.skill, slot, R.id, x, CFG.specialStakes.map((st) => st / LAMPORTS)).map((c2, i) => ({ ...c2, stake: CFG.specialStakes[i], prize: Math.floor(CFG.specialStakes[i] * x) }));
-        return { slot, x, recipe: R, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, prize: Math.floor(stake * x), tiers, at, of, done, next: done ? null : forced && next ? forced : next };
+        return { slot, x, recipe: R, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, levelName: SP.levelName(d), prize: Math.floor(stake * x), tiers, at, of, done, next: done ? null : forced && next ? forced : next };
       })
     };
   }
@@ -812,7 +817,7 @@ export async function createServer(CFG, log) {
       specials: list.map((s) => ({
         slot: s.slot, x: s.x, prizeLamports: s.prize, recipe: { id: s.recipe.id, name: s.recipe.name, blurb: s.recipe.blurb },
         at: s.at, of: s.of, done: s.done, next: s.next ? { id: s.next.id, name: s.next.name } : null,
-        course: { grade: s.g, rings: s.n, chance: s.chance, level: s.level, levelName: SP.levelName(s.level) }, me: tl ? { tries: tl.tries[s.slot] || 0, wins: tl.wins[s.slot] || 0 } : { tries: 0, wins: 0 },
+        course: { grade: s.g, rings: s.n, chance: s.chance, level: s.level, levelName: s.levelName } /* named from the unrounded level, as each stake's course is: 4.4996 is Pro there and must not read Elite here */, me: tl ? { tries: tl.tries[s.slot] || 0, wins: tl.wins[s.slot] || 0 } : { tries: 0, wins: 0 },
         tiers: s.tiers.map((c) => ({ stakeLamports: c.stake, prizeLamports: c.prize, course: { grade: c.g, rings: c.n, chance: c.chance, level: c.level, levelName: c.levelName } }))
       }))
     };
@@ -896,6 +901,7 @@ export async function createServer(CFG, log) {
       run.payout = payout;
       if (payout) { await t.credit(u, payout, 'special_prize', run.id); }
       u.returned += payout; u.runs++;
+      sharpAdd(u, run.bet, payout, false, CFG);
       rakePay(u, 'special', payout);
       if (won && u.special && u.special.day === run.day && Array.isArray(u.special.wins)) u.special.wins[run.slot]++;
       xpAdd(u, LV.specialXp(MS.facts([{ outcomes: r.outcomes.join(''), clear: false }]).points, won));
@@ -937,8 +943,10 @@ export async function createServer(CFG, log) {
       run.status = c > 0 ? 'won' : c < 0 ? 'lost' : 'draw'; run.exposure = 0; run.payout = amount; run.total = amount / run.bet; run.settledAt = Date.now(); run.rival = other.id;
       if (amount) await t.credit(u, amount, 'duel_prize', run.id);
       u.returned += amount; u.wagered += run.bet;
+      sharpPvp(u, run.bet, amount); // player against player: not play against the house
       if (!run.flag) { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
       missionPlay(t, u, run.bet); // may release mission SOL, which waits for the player's claim
+      if (run.flag !== 'too fast') xpAdd(u, LV.specialXp(run.flight.score, false)); // the flight's XP, once the duel settles
       if (c > 0) xpAdd(u, LV.specialXp(0, true)); // the win bonus, as for a cleared special
       const d = duelDay(u); d[c > 0 ? 'w' : c < 0 ? 'l' : 'd']++;
       d.last = { status: run.status, you: { rings: run.flight.rings, score: run.flight.score }, rival: { rings: other.flight.rings, score: other.flight.score }, payoutLamports: amount, t: Date.now() };
@@ -1015,8 +1023,7 @@ export async function createServer(CFG, log) {
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
-        await botCheck(t, u, def, taps, run.id);
-        xpAdd(u, LV.specialXp(f.score, false));
+        await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
       }
       await duelFinish(t, u, run, f, taps);
       await t.flush(); // the view below reads the runs table

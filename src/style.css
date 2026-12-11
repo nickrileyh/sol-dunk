@@ -132,6 +132,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 }
 .score.hot { color: rgb(var(--heat-text)); }
 .score.nova { color: rgb(var(--nova-text)); }
+.score.lost, #potCap.lost, #potCap.lost .unit { color: var(--label-3); text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45); }
 /* the multiplier's bump, the streak meter's pump, the pot's +gain and the callouts are played from game.js with the
    Web Animations API (hudAnim), so restarting one never forces a layout mid-frame */
 #potCap { margin-top: 5px; font-family: var(--font-round); font-weight: 700; font-size: 14px; color: rgba(255, 255, 255, 0.82); font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7); white-space: nowrap; }
@@ -153,6 +154,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #prompt .ring { position: relative; width: 46px; height: 46px; margin: 0 auto 12px; }  /* a touch point that presses, with a ripple going out */
 #prompt .ring::before { content: ''; position: absolute; inset: 16px; border-radius: 50%; background: #fff; animation: tapDot 1.3s ease-in-out infinite; }
 #prompt .ring::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.85); animation: tapHint 1.3s ease-out infinite; }
+#prompt:not(.show) .ring::before, #prompt:not(.show) .ring::after { animation-play-state: paused; }  /* no ticking while hidden */
 @keyframes tapHint { 0% { transform: scale(0.36); opacity: 0.95; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes tapDot { 0%, 100% { transform: scale(1); } 9% { transform: scale(0.7); } 26% { transform: scale(1); } }
 #banner {
@@ -263,14 +265,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .btn-green { --k-edge: var(--green-edge); background: var(--green); color: var(--green-ink); }
 .btn-plain { background: var(--surface-2); color: var(--label); }
 .btn[disabled] { opacity: 0.4; pointer-events: none; }
+.btn[hidden] { display: none; } /* .btn sets display: flex, which beats the hidden attribute */
 .btn .num { font-weight: 700; }
 /* a free practice run, under the Play key: a quiet link, so Play stays the one button */
 .practice-link { display: block; margin: 2px auto 0; padding: 6px 14px; font-size: 14px; font-weight: 600; color: var(--accent-hi); }
 .practice-link:active { opacity: 0.55; }
+.practice-link[hidden] { display: none; }
+.practice-at { margin-top: 0; padding-top: 2px; font-size: 13px; font-weight: 500; color: var(--label-2); }
 /* practice: the cards show a multiplier, not SOL */
 #checkpoint.practice .big .unit, #result.practice .big .unit { display: none; }
 #result.practice #shareBtn { display: none; }
 #result.practice .pair { grid-template-columns: minmax(0, 1fr); }
+#result.practice.retry .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#newBtn[hidden] { display: none; }
 #potCap.practice .unit { display: none; }
 /* the quick tour: three short steps over the lobby, ending in a free practice run */
 #tour { z-index: 15; padding: 28px 20px 10px; }
@@ -464,6 +471,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .pill.go:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--accent-edge); transition-duration: 0.06s; }
 .pill[disabled] { opacity: 0.5; }
 .pill.in, .pill.ok, .pill.off { font-weight: 600; color: var(--label-2); background: rgba(255, 255, 255, 0.06); }
+.pill.off svg, .pill.ok svg { width: 13px; height: 13px; margin-right: 6px; flex: none; }
+.pill.off svg { opacity: 0.7; }
+.pill.ok svg { color: var(--green); }
+@media (max-width: 359px) { .spr .pill.off svg, .spr .pill.ok svg { display: none; } } /* the smallest phones keep the special's name whole */
 .pill.ok { color: var(--green); }
 /* today's specials: one card, a row for each with its prize multiple, twist and length, its prize and Play; a row opens its page */
 .spr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-left: 16px; padding: 12px 16px 12px 0; }
@@ -833,6 +844,8 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 /* ---------- pages: pushed over the current tab, a back button in the top bar and the large title under it ---------- */
 .view.page { z-index: 8; }
 .view.page.hide { transform: translateX(32px); }
+/* like iOS: the tab underneath steps back a little to the left as a page pushes in over it, and returns when it closes */
+body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .view.page .vscroll { padding-top: calc(var(--safe-t) + 54px); }
 .pg-head { position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; padding: calc(var(--safe-t) + 10px) max(8px, calc((100% - max(var(--col), 400px)) / 2 + 8px)) 0; }
 .pg-head .back { height: 40px; padding: 0 12px 0 2px; gap: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; font-size: 17px; font-weight: 400; color: var(--accent-hi); }
@@ -946,7 +959,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
   #notice { transition: opacity 0.2s; transform: translate(-50%, 0); }
   .streak.broke { opacity: 0; }
   .sheet, .card, .panel, .view, #tabbar { transition: opacity 0.15s; }
-  .view.page.hide { transform: none; }
+  .view.page.hide, body.page-open .view:not(.page):not(.hide) { transform: none; }
 }
 
 /* ---------- edges: every panel on the black page has a hairline, so its shape is crisp without a glow ---------- */
@@ -1048,7 +1061,9 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 #heatFrame.nova { opacity: 0.55; box-shadow: inset 0 0 110px 2px rgba(var(--nova), 0.4), inset 0 0 24px rgba(var(--nova), 0.3); }
 #heatPulse { box-shadow: inset 0 0 150px 14px rgba(var(--heat), 0.7); }
 #heatPulse.nova { box-shadow: inset 0 0 140px 8px rgba(var(--nova), 0.5); }
-.hud-lobby #heatFrame, .hud-lobby #heatPulse, body:has(#result:not(.hide)) #heatFrame { opacity: 0; }
+.hud-lobby #heatFrame, .hud-lobby #heatPulse { opacity: 0; }
+body:has(#result:not(.hide)) #heatFrame { opacity: 0; } /* on its own: a browser without :has() (iOS before 15.4) drops the whole rule it is in */
+body.res-up #heatFrame { opacity: 0; } /* the same without :has(): the game sets res-up, card-up, cp-up, pause-up and lobby-up only there */
 /* windows wider than the play column (tablets, desktops): the court fades out at the column's sides, so the frame does
    too, and only its top and bottom glow, instead of drawing a lit box round the column */
 @media (min-aspect-ratio: 11/20) {
@@ -1057,6 +1072,7 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 /* the court dims behind a card, so the card is the lit thing */
 #dim { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; background: radial-gradient(120% 78% at 50% 44%, rgba(3, 2, 8, 0.36), rgba(3, 2, 8, 0.82)); }
 body.hud-play:has(.card:not(.hide)) #dim { opacity: 1; }
+body.hud-play.card-up #dim { opacity: 1; }
 
 /* the HUD: capsules catch the light from above; lit segments and the multiplier glow */
 .hud-play .glass, .hud-play .streak { background: linear-gradient(180deg, rgba(36, 28, 58, 0.84), rgba(12, 8, 20, 0.82)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px var(--glass-line); }
@@ -1103,7 +1119,9 @@ body.hud-play:has(.card:not(.hide)) #dim { opacity: 1; }
 /* ---------- tidy-ups (the owner asked for a cleaner, more organized, sleeker UI) ---------- */
 /* a scrolling page fades out above the tab bar, as it does under the top bar, instead of being cut by it */
 #tabbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.92)); }
-body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: none; } /* not on the Play tab, which doesn't scroll */
+body.desk #tabbar::after { display: none; }
+body:has(#lobby:not(.hide)) #tabbar::after { display: none; } /* not on the Play tab, which doesn't scroll */
+body.lobby-up #tabbar::after { display: none; }
 /* the daily missions: a card under a band, like the specials and the pot above it */
 .ms-cc .mneed { box-shadow: inset 0 -1px 0 var(--sep); }
 .ms-cc .mneed + .mrow { box-shadow: none; }
@@ -1205,6 +1223,27 @@ body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: 
 .nx-g span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-g b { font-family: var(--font-round); font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
 .nx-g:empty { display: none; }
+/* after a miss, one quiet line on which way to adjust */
+.res-tip { margin: 8px auto 0; max-width: 300px; font-size: 14px; line-height: 1.35; color: var(--label-2); text-wrap: balance; }
+.res-tip:empty { display: none; }
+.res-hl { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: -4px auto 16px; max-width: 320px; }
+.res-hl:empty { display: none; }
+.res-hl span { font-size: 12.5px; line-height: 1; padding: 6px 10px; border-radius: 999px; color: var(--label); background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); }
+.res-rings { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 10px auto 0; }
+.res-rings:empty { display: none; }
+.res-rings i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--label-3); }
+.res-rings i.s { background: var(--accent); border-color: var(--accent); }
+.res-rings i.f { background: #ff8a3d; border-color: #ff8a3d; }
+.res-rings i.n { background: var(--green); border-color: var(--green); }
+.res-rings i.r { background: var(--label-2); border-color: transparent; }
+.res-rings i.x { border-color: var(--red); background: radial-gradient(circle, var(--red) 0 30%, transparent 32%); }
+.res-rings i.cp:not(.s):not(.r):not(.x) { border-color: var(--green-edge); }
+.res-rings span { flex-basis: 100%; text-align: center; font-size: 13px; font-weight: 600; color: var(--label-2); margin-top: 2px; }
+@media (max-height: 560px) { .res-rings span { display: none; } }
+.res-prac { display: block; margin: 6px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
+.res-prac[hidden] { display: none; }
+@media (max-height: 560px) { .res-prac { margin-top: 2px; } }
+@media (max-height: 560px) { .res-tip { display: none; } }
 .res-next { margin: 0 0 14px; padding: 9px 12px 10px; border-radius: 10px; background: var(--surface-2); text-align: left; }
 .res-next:empty { display: none; }
 .rn-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--label); }
@@ -1391,6 +1430,7 @@ input { caret-color: var(--accent-hi); }
 @media (max-height: 719px) {
   .hud-left .lvl, #potCap { transition: opacity 0.2s; }
   .hud-play:has(#result:not(.hide)) .hud-left .lvl, .hud-play:has(#result:not(.hide)) #potCap, .hud-play:has(#result:not(.hide)) #potDelta { opacity: 0; }
+  .hud-play.res-up .hud-left .lvl, .hud-play.res-up #potCap, .hud-play.res-up #potDelta { opacity: 0; }
 }
 /* the smallest phones (320 wide): a special's name and twist wrap in full instead of being cut off */
 @media (max-width: 359px) {
@@ -1530,6 +1570,7 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
 @media (max-height: 520px) {
   body:not(.desk) #hud { transition: opacity 0.2s; }
   body:not(.desk):has(#checkpoint:not(.hide), #result:not(.hide), #pauseCard:not(.hide)) #hud { opacity: 0; pointer-events: none; }
+  body:not(.desk).cp-up #hud, body:not(.desk).res-up #hud, body:not(.desk).pause-up #hud { opacity: 0; pointer-events: none; }
 }
 /* the result card: "Level up! You're level 5" pops as the meter refills */
 #xpLvl { display: inline-block; transform-origin: left center; }
@@ -1557,3 +1598,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cc.dunk .cc-v svg { width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; color: var(--accent); }
 .cc.beat { box-shadow: inset 0 0 0 1px rgba(153, 69, 255, 0.55), 0 0 24px rgba(153, 69, 255, 0.16); }
 .dd-x { display: grid; place-items: center; width: 28px; height: 28px; margin-right: -6px; border-radius: 14px; font-size: 20px; line-height: 1; color: var(--label-2); background: rgba(255, 255, 255, 0.06); }
+/* a Daily Dunk warm-up has nothing to share */
+#result.noshare #shareBtn { display: none; }
+#result.noshare .pair { grid-template-columns: minmax(0, 1fr); }
+/* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
+.cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
