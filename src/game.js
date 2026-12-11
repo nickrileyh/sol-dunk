@@ -406,8 +406,30 @@
       s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
     }
     const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 1568, 1760];
+    // The streak groove: a soft beat under play while a swish streak burns. 1 (3+ swishes): a kick and a bass line;
+    // 2 (5+): offbeat hats join. Scheduled a little ahead of the clock; it stops at the end of the bar it's in.
+    const GROOVE_BPM = 112, BASS = [110, 110, 130.81, 98];
+    const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0 };
+    function grooveTick() {
+      if (!ac || !on()) { gv.lvl = 0; return; }
+      const spb = 60 / GROOVE_BPM;
+      if (gv.lvl === 0) { if (!gv.want) return; gv.lvl = gv.want; gv.next = ac.currentTime + 0.05; gv.beat = 0; }
+      while (gv.next < ac.currentTime + 0.12) {
+        if (gv.beat % 4 === 0) { if (!gv.want) { gv.lvl = 0; return; } gv.lvl = gv.want; } // changes land on the bar
+        const t = gv.next, b = gv.beat % 4, k = gv.lvl === 2 ? 1 : 0.8;
+        tone(120, t, 0.16, 'sine', 0.085 * k, 44);
+        if (b === 0 || b === 2) tone(BASS[(gv.beat >> 2) % 4], t, spb * 1.6, 'triangle', 0.03 * k);
+        if (gv.lvl === 2) hiss(t + spb / 2, 0.05, 7000, 5200, 0.9, 0.028, 'bandpass');
+        gv.next += spb; gv.beat++;
+      }
+    }
     const api = {
       unlock, render,
+      groove(lvl) {
+        gv.want = lvl | 0;
+        if (gv.want && !gv.timer) gv.timer = setInterval(grooveTick, 30);
+        if (!gv.want && !gv.lvl && gv.timer) { clearInterval(gv.timer); gv.timer = 0; }
+      },
       flap(fire) {
         // a soft wing beat: a breath of air that falls in pitch, never quite the same twice, and no tone
         if (!on()) return; const t = ac.currentTime, v = rnd(0.85, 1.05), k = rnd(0.88, 1.12);
@@ -2781,6 +2803,7 @@
     $('resAmount').querySelector('.unit').textContent = run.mode === 'pot' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // a pot attempt's number is its score: the money comes at midnight
     $('resSub').textContent = sub;
     $('resTip').textContent = run.lost && run.tip ? run.tip : ''; // after a miss: which way to adjust (bustTip)
+    ringStrip();
     const sp = run.mode === 'special', du = run.mode === 'duel', pt = run.mode === 'pot', prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
@@ -2798,6 +2821,19 @@
     if (cls === 'win') setTimeout(() => celebrate(run.total >= 5 || sp ? 150 : 100, ui.res), 140);
     setTimeout(() => ui.res.focus({ preventScroll: true }), 60);
     refreshLobby();
+  }
+  // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
+  // thing reads as near ("one ring from the checkpoint").
+  function ringStrip() {
+    const el = $('resRings'), lv = run.log && run.log[run.log.length - 1], n = run.st ? run.st.hoops.length : 0;
+    if (!el) return;
+    if (!run.lost || course() || !lv || !n || lv[lv.length - 1] !== 'X') { el.innerHTML = ''; el.removeAttribute('aria-label'); return; }
+    const k = lv.length; // the ring missed, counted from 1
+    const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' };
+    const H = run.st.hoops, last = H[n - 1] && H[n - 1].cp; // a level ends on its green checkpoint ring
+    el.innerHTML = H.map((h, i) => `<i class="${i < k ? cls[lv[i]] || 'r' : 'o'}${h.cp ? ' cp' : ''}"></i>`).join('') +
+      `<span>${last && k === n ? 'Missed the checkpoint ring' : last && k === n - 1 ? 'One ring from the checkpoint' : 'Ring ' + k + ' of ' + n}</span>`;
+    el.setAttribute('aria-label', 'Missed ring ' + k + ' of ' + n + ' on level ' + run.level);
   }
   function gainChip(cls, icon, text, i) { return `<span class="gain ${cls}" style="animation-delay:${(0.35 + i * 0.09).toFixed(2)}s">${icon}<span>${text}</span></span>`; }
   // a new ball, wing or flame: its picture, and one tap to use it
@@ -3258,6 +3294,7 @@
       dbg.steps--; dt = dbg.stepDt || 1 / 60;
     }
     if (dt > 0.1) dt = 0.1;
+    Sound.groove(phase === 'play' && !run.lost && !document.hidden ? (run.streak >= 5 ? 2 : run.streak >= 3 ? 1 : 0) : 0); // the streak groove
     if (dt < 0) dt = 0;
     if (nav.cover && phase === 'lobby') { tickCounts(tNow); requestAnimationFrame(frame); return; } // a full page covers the arena
     readLayout();

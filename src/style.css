@@ -1210,6 +1210,17 @@ body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: 
 /* after a miss, one quiet line on which way to adjust */
 .res-tip { margin: 8px auto 0; max-width: 300px; font-size: 14px; line-height: 1.35; color: var(--label-2); text-wrap: balance; }
 .res-tip:empty { display: none; }
+.res-rings { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 10px auto 0; }
+.res-rings:empty { display: none; }
+.res-rings i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--label-3); }
+.res-rings i.s { background: var(--accent); border-color: var(--accent); }
+.res-rings i.f { background: #ff8a3d; border-color: #ff8a3d; }
+.res-rings i.n { background: var(--green); border-color: var(--green); }
+.res-rings i.r { background: var(--label-2); border-color: transparent; }
+.res-rings i.x { border-color: var(--red); background: radial-gradient(circle, var(--red) 0 30%, transparent 32%); }
+.res-rings i.cp:not(.s):not(.r):not(.x) { border-color: var(--green-edge); }
+.res-rings span { flex-basis: 100%; text-align: center; font-size: 13px; font-weight: 600; color: var(--label-2); margin-top: 2px; }
+@media (max-height: 560px) { .res-rings span { display: none; } }
 .res-prac { display: block; margin: 6px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 .res-prac[hidden] { display: none; }
 @media (max-height: 560px) { .res-prac { margin-top: 2px; } }
