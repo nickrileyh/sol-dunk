@@ -16,12 +16,13 @@
 // player closed the page. A deposit is keyed by (signature, sender), so it is credited once whichever path sees it.
 import crypto from 'node:crypto';
 import { TX_FEE_MARGIN, feeFor } from './chain.mjs';
+import { createJobs } from './jobs.mjs';
 
 const TABLES = new Set(['withdrawals', 'transfers']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOW = 'Waiting for the hot wallet to be topped up';
 
-export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false } }) {
+export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null }) {
   const house = chain.address;
   // transfers from these are the house's own money, not deposits (cold-to-hot top-ups)
   const notDeposits = new Set([house, CFG.coldAddress, ...CFG.reserveAddresses].filter(Boolean));
@@ -264,17 +265,10 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   }
 
   // ---- the loops
-  const timers = [];
-  function every(ms, name, fn, soon = true) {
-    let busy = false;
-    const tick = async () => {
-      if (busy) return;
-      busy = true;
-      try { await fn(); } catch (e) { log.error(name + ' failed', { err: e }); } finally { busy = false; }
-    };
-    const h = setInterval(tick, ms); h.unref(); timers.push(h);
-    if (soon) setTimeout(tick, 200).unref(); // right after a restart: pick up what was in flight
-  }
+  // the jobs runner (lib/jobs.mjs) alerts when a loop keeps failing or stops finishing; soon: run right after a restart,
+  // to pick up what was in flight
+  const own = jobs || createJobs(log);
+  const every = (ms, name, fn, soon = true) => own.every(ms, name, fn, { soon });
   function start() {
     every(CFG.mock ? 1000 : 5000, 'withdrawal queue', processQueue);
     every(CFG.mock ? 1000 : 10_000, 'reconcile', reconcile);
@@ -282,6 +276,6 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     if (!CFG.mock) every(60_000, 'sweep', sweep, false);
     if (!CFG.mock) every(60_000, 'health', watchHealth);
   }
-  const stop = () => timers.splice(0).forEach(clearInterval);
+  const stop = () => { if (!jobs) own.stop(); };
   return { send, kick, reconcile, processQueue, creditTransfers, watchDeposits, sweep, watchHealth, start, stop, notDeposits };
 }

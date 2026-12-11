@@ -28,6 +28,7 @@ import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
+import { createJobs, scrub } from './lib/jobs.mjs';
 import { signInTx, checkSignInTx } from './lib/signin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -97,7 +98,9 @@ export async function createServer(CFG, log) {
   }
   const isPaused = async (k) => !!(await pauses())[k];
   const screen = createScreen(CFG, log);
-  const payments = createPayments({ db, chain, CFG, log, isPaused, screen });
+  // every background job runs through jobs: it alerts when one keeps failing, and the heartbeat goes quiet when one stops
+  const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs });
+  const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs });
 
   // ---------------------------------------------------------------- the bankroll
   // free = reserves (hot + cold) - everything owed. One bet's biggest possible win may use at most RISK_FRACTION of
@@ -1221,7 +1224,7 @@ export async function createServer(CFG, log) {
   })));
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, jobs });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
@@ -1277,12 +1280,7 @@ export async function createServer(CFG, log) {
   });
 
   // ---------------------------------------------------------------- background work
-  const timers = [];
-  const every = (ms, name, fn) => {
-    let busy = false;
-    const h = setInterval(async () => { if (busy) return; busy = true; try { await fn(); } catch (e) { log.error(name + ' failed', { err: e }); } finally { busy = false; } }, ms);
-    h.unref(); timers.push(h);
-  };
+  const every = (ms, name, fn) => jobs.every(ms, name, fn);
   // ---- the books, watched. Alerts only: the operator decides what to do (top up, pause, look into it).
   // Reserves under what's owed means not every player could be paid at once: new bets are already refused (no free
   // bankroll), but withdrawals still go, first come first served.
@@ -1326,9 +1324,23 @@ export async function createServer(CFG, log) {
     every(10_000, 'owed total', () => tx((t) => t.compactOwed()));
     every(60_000, 'pot settlement', settlePots);
     payments.start();
+    if (CFG.heartbeatUrl) every(CFG.heartbeatMs, 'heartbeat', heartbeat);
+  }
+  // the heartbeat: tell the uptime monitor all is well, only when it is. Holding the ping back is the alarm: the monitor
+  // raises it when pings stop, which also covers a server that crashed or froze and so can't send an alert of its own.
+  async function heartbeat() {
+    const h = jobs.health();
+    const bad = h.bad.filter((b) => b.name !== 'heartbeat');
+    if (bad.length) {
+      log.alert('jobs-unwell', `Background work isn't finishing: ${bad.map((b) => b.name + ' (' + b.why + ')').join(', ')}. The heartbeat is held back, so your uptime monitor will raise it too. Look at the server's logs.`, { level: 'error', everyMs: 30 * 60 * 1000 });
+      return;
+    }
+    await db.pool.query('select 1');
+    const r = await fetch(CFG.heartbeatUrl, { method: 'GET', signal: AbortSignal.timeout(10_000) }).catch((e) => { throw new Error('heartbeat ping failed: ' + scrub(e.message)); });
+    if (!r.ok) throw new Error('heartbeat ping answered ' + r.status);
   }
   async function close() {
-    timers.splice(0).forEach(clearInterval);
+    jobs.stop();
     payments.stop();
     await db.close();
     if (devPg) await devPg.stop();

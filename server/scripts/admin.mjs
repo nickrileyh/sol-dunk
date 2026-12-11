@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Command-line client for the operator API (/api/admin). Needs ADMIN_URL (the server's address) and ADMIN_TOKEN.
 //
+//   node scripts/admin.mjs jobs                          the background jobs: when each last finished, failures in a row, last error
 //   node scripts/admin.mjs whoami                        the name this token signs the audit log with, and whether it can change anything
 //   node scripts/admin.mjs overview                      solvency, pause switches, queues
 //   node scripts/admin.mjs reviews                       everything waiting for a person
@@ -38,6 +39,12 @@ const show = (x) => console.log(JSON.stringify(x, null, 2));
 const sol = (l) => (Number(l) / 1e9).toFixed(4) + ' SOL';
 
 const cmds = {
+  async jobs() {
+    const j = await call('/jobs');
+    console.log(j.ok ? 'every background job is finishing' : 'unwell: ' + j.unwell.map((b) => `${b.name} (${b.why})`).join(', '));
+    if (!j.heartbeat) console.log('no HEARTBEAT_URL: an uptime monitor won\'t hear if the server stops');
+    for (const x of j.jobs) console.log(`${x.name.padEnd(18)} every ${String(x.everyMs / 1000).padStart(5)} s  last ok ${x.lastOkAgoMs == null ? 'never' : Math.round(x.lastOkAgoMs / 1000) + ' s ago'}${x.failsInARow ? `  failed ${x.failsInARow}x: ${x.lastError}` : ''}${x.busyMs != null && x.busyMs > x.everyMs ? `  running ${Math.round(x.busyMs / 1000)} s` : ''}`);
+  },
   async whoami() { const m = await call('/me'); console.log(`${m.name} (${m.role === 'admin' ? 'can change things' : 'support: can look, not change'})`); },
   async overview() {
     const o = await call('/overview');

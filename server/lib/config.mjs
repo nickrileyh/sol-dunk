@@ -136,6 +136,12 @@ export function loadConfig(env = process.env) {
 
     // monitoring
     alertWebhook: env.ALERT_WEBHOOK_URL || '',
+    // an uptime monitor's ping address (healthchecks.io, Better Stack, Cronitor...): pinged every HEARTBEAT_MS while every
+    // background job is finishing, so a server that crashes, freezes or loses its database goes quiet and the monitor tells you
+    heartbeatUrl: (env.HEARTBEAT_URL || '').trim(),
+    heartbeatMs: num('HEARTBEAT_MS', 60_000),
+    jobFailAlert: num('JOB_FAIL_ALERT', 5),               // alert once a background job has failed this many times in a row
+    jobStuckMs: num('JOB_STUCK_MS', 300_000),             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
     booksCheckMs: num('BOOKS_CHECK_MS', 60_000),          // reserves against what's owed, and the owed running total against a full count
     ledgerCheckMs: num('LEDGER_CHECK_MS', 3_600_000),     // every balance against its ledger (reads the whole ledger)
     sentryDsn: env.SENTRY_DSN || '',
@@ -181,6 +187,10 @@ export function loadConfig(env = process.env) {
   for (const a of CFG.blockedWallets) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`BLOCKED_WALLETS: ${a.slice(0, 50)} is not a Solana address`);
   if (CFG.blockedWalletsFile) { try { fs.accessSync(CFG.blockedWalletsFile, fs.constants.R_OK); } catch { errors.push('BLOCKED_WALLETS_FILE can\'t be read: ' + CFG.blockedWalletsFile); } }
   if (!(CFG.blockedWalletsReloadMs >= 1000)) errors.push('BLOCKED_WALLETS_RELOAD_MS must be at least 1000');
+  if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');
+  if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
+  if (!(CFG.jobFailAlert >= 1)) errors.push('JOB_FAIL_ALERT must be at least 1');
+  if (!(CFG.jobStuckMs >= 1000)) errors.push('JOB_STUCK_MS must be at least 1000');
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
@@ -223,6 +233,8 @@ export function loadConfig(env = process.env) {
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
+    if (!CFG.heartbeatUrl) warnings.push('HEARTBEAT_URL is not set: if the server crashes or freezes, nothing will tell you (alerts come from the server itself)');
+    else if (!CFG.heartbeatUrl.startsWith('https://')) errors.push('HEARTBEAT_URL must be https on mainnet');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
     if (!CFG.termsVersion) warnings.push('TERMS_VERSION is not set: players are never asked to confirm their age or accept the terms');
     else if (!/^https:\/\//.test(CFG.termsUrl)) warnings.push('TERMS_URL is not an https:// address: players can\'t read the terms they accept');
