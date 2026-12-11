@@ -2714,7 +2714,7 @@
   let potCountAt = 0; // when the pot card's count-up started
   function potCount(fresh) {
     const n = document.querySelector('#cBody .cc-big .num[data-count]');
-    if (!n || REDUCED) return;
+    if (!n || REDUCED || document.hidden) return; // a hidden tab draws no frames: a count started there would sit at 0.00
     const to = +n.dataset.count, now = performance.now();
     if (fresh) potCountAt = now;
     const k = (now - potCountAt) / 800;
@@ -3258,7 +3258,7 @@
       run.serverSeed = r.serverSeed || '';
       run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
       record(0, 'bust', r.missions);
-      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), bustWait());
+      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', run.total > 1 + 1e-9 ? `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}` : `You lost your ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); // before the pot grows it's only the bet
     }).catch(netFail);
   }
 
