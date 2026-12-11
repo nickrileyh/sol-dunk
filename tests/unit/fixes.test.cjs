@@ -8,7 +8,7 @@ const { ROOT, waitingFor } = require('../helpers.cjs');
 
 const loadConfig = async () => (await import(pathToFileURL(path.join(ROOT, 'server/lib/config.mjs')).href)).loadConfig;
 const MAINNET_OK = {
-  NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://u:p@db.example/sol', TOKEN_SECRET: 'x'.repeat(40), ADMIN_TOKEN: 'y'.repeat(40),
+  NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://u:p@db.example/sol?sslmode=verify-full', TOKEN_SECRET: 'x'.repeat(40), ADMIN_TOKEN: 'y'.repeat(40),
   HOUSE_KEY_FILE: '/keys/house.json', COLD_ADDRESS: '11111111111111111111111111111111', PUBLIC_URL: 'https://soldunk.example',
   BLOCKED_COUNTRIES: 'none', RPC_URL: 'https://rpc.example',
 };
