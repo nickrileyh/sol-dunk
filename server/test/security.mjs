@@ -61,6 +61,15 @@ function runConfig(env) {
     TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // the country block reads a header the player could send themselves: on mainnet it needs ORIGIN_SECRET or GEO_TRUSTED
+  const fullEnv = {
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
+    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+  };
+  check(loadConfig(fullEnv).errors.some((e) => /BLOCKED_COUNTRIES needs ORIGIN_SECRET/.test(e)), 'mainnet refuses a country block with nothing stopping a faked country header');
+  check(loadConfig({ ...fullEnv, GEO_TRUSTED: '1' }).errors.length === 0, 'mainnet takes GEO_TRUSTED=1 (a tunnel) in place of ORIGIN_SECRET');
+  check(!loadConfig({ ...fullEnv, BLOCKED_COUNTRIES: 'none' }).errors.some((e) => /ORIGIN_SECRET/.test(e)), 'with no country blocked, ORIGIN_SECRET is only a warning');
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
 
   // ---- rate limits, country blocking, the page's security headers

@@ -104,6 +104,7 @@ export function loadConfig(env = process.env) {
     blockedCountries: list('BLOCKED_COUNTRIES').map((c) => c.toUpperCase()),
     geoHeader: (env.GEO_HEADER || 'cf-ipcountry').toLowerCase(),
     geoRequired: env.GEO_REQUIRED === '1',
+    geoTrusted: env.GEO_TRUSTED === '1', // the country header can only come from your CDN (a Cloudflare Tunnel): no ORIGIN_SECRET needed
     rateLimit: env.RATE_LIMIT !== '0',
     csp: env.CSP || 'on',                                      // on | report-only | off
 
@@ -160,7 +161,9 @@ export function loadConfig(env = process.env) {
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
-    if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
+    const blocking = CFG.blockedCountries.length && !(CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE');
+    if (blocking && !CFG.originSecret && !CFG.geoTrusted) errors.push('BLOCKED_COUNTRIES needs ORIGIN_SECRET on mainnet: without it anyone can send their own ' + CFG.geoHeader + ' header and play from a blocked country. Set ORIGIN_SECRET (your CDN adds it to every request), or GEO_TRUSTED=1 if the server can only be reached through your CDN, as with a Cloudflare Tunnel');
+    else if (!CFG.originSecret && !CFG.geoTrusted) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
