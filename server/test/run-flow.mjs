@@ -181,7 +181,8 @@ function playTaps(seed, di, L, skill, salt) {
   const TRU = Math.round(TR.UNIT * 1e9);
   let tro = null, troSeen = 0;
   const NEED = { day: 50_000_000, week: 200_000_000 };
-  const srv4 = await boot(8802, { MISSION_DAY_LAMPORTS: String(NEED.day), MISSION_WEEK_LAMPORTS: String(NEED.week), SPECIAL_RECIPE: 'gauntlet', SPECIAL_ENTRY_LAMPORTS: '50000000' });
+  const srv4 = await boot(8802, { MISSION_DAY_LAMPORTS: String(NEED.day), MISSION_WEEK_LAMPORTS: String(NEED.week), SPECIAL_RECIPE: 'gauntlet', SPECIAL_ENTRY_LAMPORTS: '50000000', ADMIN_TOKEN: 'flow-test-admin-token-0123456789abc' });
+  const owedM = async () => (await (await fetch(servers.get(8802).url + '/api/admin/overview', { headers: { authorization: 'Bearer flow-test-admin-token-0123456789abc' } })).json()).bankroll.owed;
   const M = client_(8802); await M.signIn(); await M.api('/api/dev/faucet', { lamports: 3e9 });
   const m0 = await M.api('/api/missions');
   check(m0.daily.length === 3 && m0.weekly.length === 3 && m0.playedLamports.day === 0 && m0.needLamports.day === NEED.day, 'missions: three a day, three a week, nothing played');
@@ -361,6 +362,7 @@ function playTaps(seed, di, L, skill, salt) {
   // trophy SOL once the bets cover it: claimed once, credited, and never more than TR.RATE of what's been bet
   {
     const t1 = (await M.api('/api/trophies')).trophies, can = t1.list.filter((x) => x.can), b0 = (await M.api('/api/me')).balance;
+    const ow0 = await owedM();
     const again = TR.view({ e: Object.fromEntries(t1.list.filter((x) => x.earned).map((x) => [x.id, 1])), c: {} }, t1.playedLamports, TRU);
     check(can.length >= 1 && t1.open === can.length && t1.list.every((x, k) => x.can === again.list[k].can) && can.reduce((n, x) => n + x.rewardLamports, 0) <= TR.RATE * t1.playedLamports,
       'trophy SOL opens with the bets (regular runs and special entries), the smallest first: ' + JSON.stringify([t1.playedLamports, can.map((x) => x.id)]));
@@ -371,6 +373,8 @@ function playTaps(seed, di, L, skill, salt) {
       check(c.status === 200 && c.lamports === x.rewardLamports && c.balance === b0 + got && c.trophies.list.find((y) => y.id === x.id).claimedLamports === x.rewardLamports, 'claiming a trophy credits its SOL: ' + x.id);
     }
     const t2 = (await M.api('/api/trophies')).trophies;
+    const ow1 = await owedM();
+    check(ow0.trophies >= got && got > 0 && ow1.trophies === ow0.trophies - got && ow1.total === ow0.total, 'trophy SOL earned and covered by bets counts as owed until claimed, then as a balance: ' + JSON.stringify([ow0.trophies, ow1.trophies, got]));
     check(t2.claimedLamports === got && t2.open === 0 && got <= TR.RATE * t2.playedLamports, 'claims stay within their share of the bets: ' + JSON.stringify([got, t2.playedLamports]));
     const twice = await M.api('/api/trophies/claim', { id: can[0].id }), unknown = await M.api('/api/trophies/claim', { id: 'nope' }), locked = await M.api('/api/trophies/claim', { id: 'champion' });
     check(twice.status === 400 && /Already/.test(twice.error) && unknown.status === 404 && locked.status === 400 && /Earn/.test(locked.error) && (await M.api('/api/me')).balance === b0 + got, 'a second claim, an unknown trophy and an unearned one are refused');

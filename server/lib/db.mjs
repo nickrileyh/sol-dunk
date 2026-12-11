@@ -3,6 +3,9 @@
 // only one open run (a unique index), a deposit's signature is credited once (a primary key), and every balance change
 // is written to the ledger with the balance after it.
 import pg from 'pg';
+import { createRequire } from 'module';
+
+const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
 
 pg.types.setTypeParser(20, (v) => { // int8 as a JS number; refuse anything a double can't hold exactly
   const n = Number(v);
@@ -335,10 +338,13 @@ export class Tx {
       (select coalesce(sum(coalesce((doc->>'carryIn')::bigint, 0) + coalesce((doc->>'paidIn')::bigint, 0)), 0) from pots where not settled)::bigint as pots,
       (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
       (select coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0) from users)::bigint as rakeback,
-      (select coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0) from users)::bigint as missions`);
+      (select coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0) from users)::bigint as missions,
+      (select coalesce(ceil(sum(least(coalesce((doc->>'trOpen')::numeric, 0), greatest(0, $1::numeric * coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'trophyPaid')::numeric, 0))))), 0) from users)::bigint as trophies`, [TR.RATE]);
     const o = r.rows[0];
-    // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed
-    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions };
+    // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed; trophies:
+    // trophy SOL earned and not yet claimed, as far as TR.RATE of the player's bets already covers it (trOpen, kept by
+    // the server whenever trophies are earned or claimed)
+    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions + o.trophies };
   }
   // one transaction at a time past this point (run starts: the cover check must see every other start)
   bankrollLock() { return this.q(`select pg_advisory_xact_lock(7311001)`); }

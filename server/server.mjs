@@ -572,6 +572,8 @@ export async function createServer(CFG, log) {
   // SOL that the player claims. Claims never pass TR.RATE (0.2%) of everything the player has bet (u.wagered: run bets
   // and special entries), so trophy SOL stays inside the house's edge and a fresh account can't farm the easy ones.
   const TR_UNIT = Math.round(TR.UNIT * 1e9); // lamports per XP of a trophy
+  // trophy SOL earned and not yet claimed, in lamports: counted as owed (db owed()) as far as the player's bets cover it
+  const trOpen = (u) => TR.view(u.tro, u.wagered, TR_UNIT).list.filter((x) => x.earned && !x.claimed).reduce((a, x) => a + x.reward, 0);
   function trophyView(u) {
     const v = TR.view(u.tro, u.wagered, TR_UNIT);
     return { rate: v.rate, playedLamports: v.played, claimedLamports: v.claimed, open: v.open,
@@ -582,7 +584,7 @@ export async function createServer(CFG, log) {
     const u = await auth(t, req);
     const id = String((req.body || {}).id || '');
     const r = TR.claim(u.tro, id, u.wagered, TR_UNIT);
-    u.tro = r.s;
+    u.tro = r.s; u.trOpen = trOpen(u);
     if (r.error === 'unknown') throw new HttpError(404, 'Trophy not found');
     if (r.error === 'locked') throw bad('Earn this trophy first');
     if (r.error === 'claimed') throw bad('Already claimed');
@@ -669,7 +671,7 @@ export async function createServer(CFG, log) {
       xpAdd(u, LV.runXp(r.facts) + r.done.reduce((a, d) => a + d.xp, 0)); // the XP the server can vouch for; a level up releases rakeback
       // trophies are earned from the same verified levels; their SOL is claimed separately (/api/trophies/claim)
       const tr = TR.run(u.tro, verifiedLevels(run), { paid: payout > 0, total: run.total, hard: run.di === E.DIFFS.length - 1, nl: E.LEVELS }, Date.now());
-      u.tro = tr.s; run.trophies = tr.earned;
+      u.tro = tr.s; u.trOpen = trOpen(u); run.trophies = tr.earned;
     }
     await review(t, u);
     if (payout) await bigWin(t, u, run, payout);
