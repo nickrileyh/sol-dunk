@@ -3448,6 +3448,7 @@
     $('cpNextL').textContent = 'After level ' + nx + ', up to';
     $('cpUpTo').textContent = fmtMult(up);
     $('cpUpTo').setAttribute('title', 'If you swish all ' + NH + ' rings: ' + fmtSol(run.bet * up) + ' SOL');
+    $('cpRec').textContent = pr ? '' : clearRecord(di, nx);
     const sk = $('cpStreak');
     sk.className = 'nx-s' + (run.streak >= 5 ? ' nova' : '');
     sk.innerHTML = run.streak > 1 ? ICON.flame + `Your ${run.streak}-swish streak carries over` : '';
@@ -3460,6 +3461,14 @@
     setTimeout(() => ui.cp.focus({ preventScroll: true }), 60);
   }
 
+  // The player's own record on the next level, from their real runs on this difficulty (tries begun, clears), so the
+  // choice to cash out or keep going rests on how that level has gone for them, not only on what it could pay.
+  // Shown from the third try on; display only.
+  function clearRecord(di, L) {
+    const r = profile.lv && profile.lv[di] && profile.lv[di][L - 1];
+    if (!r || r[0] < 3) return '';
+    return r[1] > 0 ? 'You’ve cleared level ' + L + ' in ' + r[1] + ' of ' + r[0] + ' tries' : 'You haven’t cleared level ' + L + ' yet in ' + r[0] + ' tries';
+  }
   async function keepGoing() {
     if (phase !== 'checkpoint' || run.busy || !armed(ui.cp)) return;
     run.busy = true;
