@@ -1277,7 +1277,7 @@ body.lobby-up #tabbar::after { display: none; }
 .rk-i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-2); color: var(--label-2); }
 .rk-i svg { width: 18px; height: 18px; }
 .rk-t { min-width: 0; }
-.rk-t b { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; font-weight: 600; color: var(--label); }
+.rk-t b { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 10px; /* a narrow card with a Claim key: the amount drops under the name instead of under the key */ font-size: 15px; font-weight: 600; color: var(--label); }
 .rk-t b .num { font-family: var(--font-round); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rk-t small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--label-3); }
 .rake.ready { border-color: rgba(20, 241, 149, 0.35); }
