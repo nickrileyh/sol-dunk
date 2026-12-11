@@ -100,7 +100,7 @@ export function loadConfig(env = process.env) {
     sharpRunCap: num('SHARP_RUN_CAP', 2),                      // a regular run counts at most this x its bet toward SHARP_RTP
     sharpZ: num('SHARP_Z', 4.5),                               // ... and an account this many standard errors ahead is flagged too
     sharpZMinRuns: num('SHARP_Z_MIN_RUNS', 75),                // ... once it has this many results
-    bigWin: num('BIG_WIN_LAMPORTS', 5 * LAMPORTS),             // a payout this big holds withdrawals until reviewed
+    bigWin: num('BIG_WIN_LAMPORTS', 3 * LAMPORTS),             // a payout this big holds withdrawals until reviewed (3 SOL, the owner's choice: a deep Easy pro's best take per account falls from about 67 SOL at 5 to 42)
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier
     bigWinXMin: num('BIG_WIN_X_MIN_LAMPORTS', sol(0.5)),       // ... when it pays at least this
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review

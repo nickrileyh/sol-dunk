@@ -389,7 +389,13 @@
       if (now || NAP_OK[phase]) { napped = true; ac.suspend().catch(() => {}); } else napTimer = setTimeout(nap, 30000);
     }
     function awake() { napped = false; clearTimeout(napTimer); napTimer = setTimeout(nap, 30000); }
-    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); if (c) awake(); }
+    // a phone call, Siri or another app's audio stops the context from outside: Safari marks it 'interrupted' (or
+    // 'suspended' with no nap of ours) and often doesn't start it again, so the sound stayed off until the next run,
+    // or for good. A tap brings it back (Safari resumes a context inside a tap), without waking one of our naps.
+    const stopped = () => ac && (ac.state === 'interrupted' || (ac.state === 'suspended' && !napped));
+    function unlock() { const c = ctx(); if (c && (c.state === 'suspended' || c.state === 'interrupted')) c.resume().catch(() => {}); if (c) awake(); }
+    const revive = () => { if (settings.sound && stopped()) ac.resume().catch(() => {}); };
+    window.addEventListener('pointerdown', revive, { capture: true, passive: true }); window.addEventListener('keydown', revive, true);
     let rendering = false;
     function on() {
       if (rendering) return true;
@@ -2356,14 +2362,17 @@
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
       const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
+      // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
+      const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
       for (let i = 0; i < 40; i++) {
+        if (i % 2 === 0) await gap();
         let u = r(), k = 0;
         while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
         const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes));
-        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
       }
       ddField.list = out;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
@@ -2465,10 +2474,32 @@
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
     const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
     const md = pc != null ? medalOf(pc) : null;
-    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const sk = (() => { try { return dunkSketch(); } catch (e) { return null; } })();
+    const cap = sk ? `<canvas class="sp-course dd-course" id="ddCourse" aria-hidden="true"></canvas><div class="sp-cap dd-cap">${sk.out != null ? 'Your try went out at ring ' + (sk.out + 1) + ' of ' + sk.N : sk.n < sk.N ? 'The first ' + sk.n + ' of today’s ' + sk.N + ' rings' : 'Today’s ' + sk.N + ' rings'}</div>` : '';
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}${risk ? '' : dunkYesterday(t)}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where today’s try went out</button>` : ''}</div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${cap}${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where today’s try went out</button>` : ''}</div>`;
+  }
+  // the Daily Dunk card's sketch: today's first rings, or, once today's try is in, the rings up to a little past where it
+  // went out, with that ring marked (display only)
+  function dunkSketch() {
+    const t = dunkToday(), m = t.mine, full = DU.generate(ddSeed(t.day)), N = full.hoops.length;
+    const out = m && m.rings < N ? m.rings : null, n = Math.min(N, out != null ? Math.max(10, Math.min(24, out + 3)) : 12);
+    const hs = full.hoops.slice(0, n), end = hs[hs.length - 1].x;
+    return { def: Object.assign({}, full, { hoops: hs, walls: full.walls ? full.walls.filter((w) => w.x1 < end) : full.walls }), n, N, out };
+  }
+  function drawDunkSketch() {
+    const el = $('ddCourse');
+    if (!el) return;
+    try { const k = dunkSketch(); drawCourse(el, k.def, k.out); } catch (e) { el.remove(); }
+  }
+  // yesterday's counted try, for the card before today's is flown: its score and medal
+  function dunkYesterday(t) {
+    const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
+    if (sc == null) return '';
+    const md = dunk.mh ? dunk.mh[y] : null;
+    return `Yesterday: ${pointsText(sc)}${md ? ', ' + md + ' medal' : ''}. `;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -2587,7 +2618,7 @@
         ['mission', `They open once you’ve bet ${fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee)} SOL in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;
   }
   // a sketch of a course: the rings in order, how wide each is, how far it bobs, and the green finish
-  function drawCourse(el, def) {
+  function drawCourse(el, def, miss) {
     const k = Math.min(window.devicePixelRatio || 1, 2), w = el.clientWidth || 340, ht = el.clientHeight || 132;
     el.width = Math.round(w * k); el.height = Math.round(ht * k);
     const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, ht);
@@ -2620,6 +2651,11 @@
       g.beginPath(); g.ellipse(0, 0, half, ry, 0, 0, Math.PI * 2); g.stroke();
       if (h.pw) { g.shadowBlur = 0; g.globalAlpha = 0.45; g.setLineDash([2, 3]); g.lineWidth = 1.2; const k = 1 + h.pw / h.w * 1.6; g.beginPath(); g.ellipse(0, 0, half * k, ry * k, 0, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
       g.restore();
+    }
+    if (miss != null && hs[miss]) { // where a try went out: a small white cross on that ring
+      const cx = sx(hs[miss].x), cy = sy(hs[miss].y0) - 11;
+      g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(cx - 3.5, cy - 3.5); g.lineTo(cx + 3.5, cy + 3.5); g.moveTo(cx + 3.5, cy - 3.5); g.lineTo(cx - 3.5, cy + 3.5); g.stroke();
     }
     g.shadowColor = 'rgba(255,255,255,0.6)'; g.shadowBlur = 8;
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(sx(0), sy(def.startY), 4, 0, Math.PI * 2); g.fill();
@@ -2684,9 +2720,15 @@
   }
   function renderChallenges(keep) {
     const body = $('cBody'), y = body.scrollTop;
-    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    const html = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    // the special, the duel and the pot each answer after the tab opens and each redraws it: when an answer changes
+    // nothing on the page, keep the page as it is (rebuilding it cost 7 to 20 ms a time on a phone-sized screen, three
+    // or four times per open, and restarted the blocks' rise)
+    if (keep && body._html === html && body.firstElementChild) { if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); } return; }
+    body.innerHTML = body._html = html;
     if (keep) body.scrollTop = y;
     wireChallenges(); potCount(!keep); if (keep) riseIn($('vChallenges'), false);
+    requestAnimationFrame(drawDunkSketch);
     if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); }
   }
   function wireChallenges() {
@@ -3446,7 +3488,10 @@
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
     const nosh = !!(dk && (run.dk.warm || run.dk.from)); // a warm-up, or a try that started part way: nothing to challenge anyone with
     ui.res.classList.toggle('noshare', nosh); if (nosh) run.share = '';
-    run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
+    // the share picture replays the whole flight and draws a 1200x630 image (70 to 90 ms): build it once the card has
+    // settled and its buttons are live (armCard below), not in the middle of the card's fade-in, where it showed as a hitch
+    run.pic = null; clearTimeout(run.picT);
+    if (dk && run.share) { const want = run.taps; run.picT = setTimeout(() => { const go = () => { if (run.taps !== want || run.mode !== 'dunk' || run.pic) return; Promise.resolve().then(dunkPicture).then((f) => { if (run.taps === want && run.mode === 'dunk') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
@@ -5396,7 +5441,20 @@
   $('tourNext').addEventListener('click', () => { Sound.click(); if (tourAt < TOUR.length - 1) showTour(tourAt + 1); else { closeTour(); startPractice(); } });
   $('tourSkip').addEventListener('click', () => { Sound.click(); closeTour(); });
   // locker thumbnails, drawn with the same code as the game
+  // Locker pictures, drawn once each and copied after that: the Locker redraws its shelf on every tap (22 pictures,
+  // 10 to 25 ms on a phone-sized screen), and a picture only changes with its item (and a trail's with the ball worn)
+  const thumbs = new Map();
   function drawThumb(el, t, id) {
+    const s = el.width, key = t + '|' + id + '|' + s + '|' + (t === 'trail' ? wear('ball') : '');
+    let pic = thumbs.get(key);
+    if (!pic) {
+      pic = document.createElement('canvas'); pic.width = pic.height = s; paintThumb(pic, t, id);
+      if (thumbs.size > 120) thumbs.clear(); // a few dozen items in two sizes; a bound in case the ball worn keeps changing
+      thumbs.set(key, pic);
+    }
+    const g = el.getContext('2d'); g.clearRect(0, 0, s, el.height); g.drawImage(pic, 0, 0);
+  }
+  function paintThumb(el, t, id) {
     const g = el.getContext('2d'), s = el.width;
     g.clearRect(0, 0, s, s); g.save();
     g.translate(s / 2, s / 2);
