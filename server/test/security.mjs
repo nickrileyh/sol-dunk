@@ -128,7 +128,9 @@ function runConfig(env) {
   const A4 = adminClient(s4.url, ADMIN);
   await A4(`/users/${me4.address}/release`, {});
   const wb2 = await c4.api('/api/withdraw', { lamports: 0.05 * SOL });
-  check(wb2.status === 'sent', 'released: withdrawals go out again: ' + wb2.status);
+  // this check failed once on GitHub (Dec 11) and never here; if it fails again, the reasons say which rule held it
+  const why2 = wb2.status === 'sent' ? '' : ' ' + JSON.stringify((await A4('/reviews')).reviews.filter((r) => r.kind === 'withdrawal').map((r) => r.details && r.details.reasons));
+  check(wb2.status === 'sent', 'released: withdrawals go out again: ' + wb2.status + why2);
   s4.kill();
 
   // ---- bot-like precision holds withdrawals; a strong human-like player doesn't
