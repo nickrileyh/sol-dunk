@@ -51,5 +51,10 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
       - run: npm ci
         working-directory: server
+      # The runner has a postgres group but no postgres user, and embedded-postgres stops when its groupadd fails.
+      - name: Add a postgres user for embedded Postgres
+        run: |
+          SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
+          id -u postgres >/dev/null 2>&1 || { getent group postgres >/dev/null || $SUDO groupadd postgres; $SUDO useradd -g postgres postgres; }
       - run: npm test
         working-directory: server
