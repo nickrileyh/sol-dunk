@@ -263,6 +263,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .btn-green { --k-edge: var(--green-edge); background: var(--green); color: var(--green-ink); }
 .btn-plain { background: var(--surface-2); color: var(--label); }
 .btn[disabled] { opacity: 0.4; pointer-events: none; }
+.btn[hidden] { display: none; } /* .btn sets display: flex, which beats the hidden attribute */
 .btn .num { font-weight: 700; }
 /* a free practice run, under the Play key: a quiet link, so Play stays the one button */
 .practice-link { display: block; margin: 2px auto 0; padding: 6px 14px; font-size: 14px; font-weight: 600; color: var(--accent-hi); }
