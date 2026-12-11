@@ -1647,3 +1647,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-month + .recs { margin-top: 10px; }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
+
+/* Until game.js has run (about 4 s on a slow 3G connection, about 1 s on 4G), the lobby is painted but nothing answers a
+   tap: say it is loading and dim the buttons, so a tap on Play doesn't look ignored. game.js takes the class off. */
+html.boot button, html.boot #tabbar { pointer-events: none; }
+html.boot #lobby button, html.boot #tabbar { opacity: 0.45; }
+html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right: 0; top: 26%; text-align: center; color: rgba(255, 255, 255, 0.6); font: 600 14px/1 system-ui, sans-serif; letter-spacing: 0.04em; pointer-events: none; }
