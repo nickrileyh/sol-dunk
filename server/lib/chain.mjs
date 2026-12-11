@@ -51,11 +51,90 @@ export function loadHouseKey(CFG, log) {
 }
 
 
+// Is this error the provider not answering (down, overloaded, timed out, behind), rather than the cluster's answer?
+// Only these move a call to the next provider: a real answer, such as a failed simulation, is the same anywhere.
+const NO_ANSWER = /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|other side closed|aborted|timed? ?out|\b(?:429|50[0-4]) [A-Z]|-32005|Node is behind|unhealthy/i;
+export function noAnswer(e) {
+  if (!e) return false;
+  if (e.name === 'TypeError' || e.name === 'AbortError' || e.name === 'TimeoutError') return true;
+  return NO_ANSWER.test(String(e.message || e)) || (e.cause ? noAnswer(e.cause) : false);
+}
+// a provider named by its host alone: the path or query of an RPC address often holds an API key
+export function rpcHost(u) { try { return new URL(u).host; } catch { return 'an RPC provider'; } }
+
+// RPC_URL with RPC_URL_BACKUP behind it: each call goes to the provider in use and, if that one doesn't answer (see
+// noAnswer), to the next. After moving off RPC_URL the server tries it again every RPC_RETRY_PRIMARY_MS. Every call
+// is a read, or a send of a transaction already signed: sending one again through another provider can't pay twice,
+// since the signature is the same and the cluster takes it once. A call that takes over RPC_TIMEOUT_MS counts as no
+// answer. Payments only call a transfer expired when the node that reports its status has reached the finalized slot
+// it checks against (payments.mjs), so a backup that lags behind can't make a withdrawal be paid again.
+export class RpcFailover {
+  constructor(CFG, log, make = (url, opts) => new Connection(url, opts)) {
+    this.CFG = CFG; this.log = log;
+    this.urls = [CFG.rpc, ...(CFG.rpcBackup || [])];
+    const timeout = CFG.rpcTimeoutMs || 15_000;
+    const opts = {
+      commitment: 'confirmed',
+      // with a backup, a provider that is rate-limiting us is skipped rather than retried for seconds
+      disableRetryOnRateLimit: this.urls.length > 1,
+      fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(timeout) }),
+    };
+    this.conns = this.urls.map((u) => make(u, opts));
+    this.cur = 0; this.since = 0;
+  }
+  order() {
+    const n = this.conns.length, start = this.cur;
+    const retry = start !== 0 && Date.now() - this.since >= (this.CFG.rpcRetryPrimaryMs || 60_000);
+    const first = retry ? 0 : start;
+    const out = [first];
+    for (let k = 0; k < n; k++) { const i = (start + k) % n; if (!out.includes(i)) out.push(i); }
+    if (!out.includes(0)) out.push(0);
+    return { out, retry };
+  }
+  async call(name, args) {
+    if (this.conns.length === 1) return this.conns[0][name](...args);
+    const { out, retry } = this.order();
+    let last;
+    for (const i of out) {
+      try {
+        const r = await this.conns[i][name](...args);
+        this.use(i);
+        return r;
+      } catch (e) {
+        if (!noAnswer(e)) { this.use(i); throw e; }
+        last = e;
+        if (i === 0 && retry) this.since = Date.now(); // RPC_URL is still down: wait another RPC_RETRY_PRIMARY_MS
+        this.log.warn('rpc: no answer', { provider: rpcHost(this.urls[i]), call: name, err: String(e && e.message || e).slice(0, 200) });
+      }
+    }
+    this.log.alert('rpc-down', `No RPC provider is answering (${this.urls.map(rpcHost).join(', ')}). Deposits and withdrawals wait until one does.`, { level: 'error', everyMs: 15 * 60 * 1000 });
+    throw last;
+  }
+  use(i) {
+    if (i === this.cur) return;
+    const from = rpcHost(this.urls[this.cur]), to = rpcHost(this.urls[i]);
+    this.cur = i;
+    if (i === 0) {
+      this.log.alert('rpc-primary-back', `RPC_URL (${to}) is answering again; the server is back on it.`, { level: 'info', everyMs: 0 });
+    } else {
+      this.since = Date.now();
+      this.log.alert('rpc-failover', `${from} stopped answering; the server switched to ${to} (RPC_URL_BACKUP). It tries RPC_URL again every ${Math.round((this.CFG.rpcRetryPrimaryMs || 60_000) / 1000)} s.`, { everyMs: 15 * 60 * 1000 });
+    }
+  }
+  // which provider calls go to now (its host only)
+  get provider() { return rpcHost(this.urls[this.cur]); }
+  // a stand-in for a web3 Connection whose methods go through call()
+  proxy() {
+    return new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : (...args) => this.call(name, args)) });
+  }
+}
+
 export class RpcChain {
   constructor(CFG, house, log) {
     this.CFG = CFG; this.house = house; this.log = log;
     this.address = house.publicKey.toBase58();
-    this.conn = new Connection(CFG.rpc, { commitment: 'confirmed', disableRetryOnRateLimit: false });
+    this.rpc = new RpcFailover(CFG, log);
+    this.conn = this.rpc.proxy();
     this.cache = null;
   }
   async balance(address, commitment = 'confirmed') { return this.conn.getBalance(new PublicKey(address), commitment); }

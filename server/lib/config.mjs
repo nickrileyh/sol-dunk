@@ -40,6 +40,9 @@ export function loadConfig(env = process.env) {
     port: num('PORT', 8787),
     network, mainnet, mock,
     rpc: env.RPC_URL || (network === 'localnet' ? 'http://127.0.0.1:8899' : `https://api.${network}.solana.com`),
+    rpcBackup: list('RPC_URL_BACKUP'),                     // other providers to fall back on when RPC_URL stops answering
+    rpcTimeoutMs: num('RPC_TIMEOUT_MS', 15_000),           // a call that takes longer counts as no answer
+    rpcRetryPrimaryMs: num('RPC_RETRY_PRIMARY_MS', 60_000), // after falling back, try RPC_URL again this long after
     databaseUrl: env.DATABASE_URL || '',
     dataDir: env.DATA_DIR || path.join(here, '..', 'data'),
     publicUrl,
@@ -161,6 +164,9 @@ export function loadConfig(env = process.env) {
   if (!(Number.isInteger(CFG.minAge) && CFG.minAge >= 18 && CFG.minAge <= 21)) errors.push('MIN_AGE must be a whole number from 18 to 21');
   if (CFG.termsVersion && !/^[\w.-]{1,32}$/.test(CFG.termsVersion)) errors.push('TERMS_VERSION must be up to 32 letters, digits, dots, dashes or underscores');
   if (CFG.termsVersion && CFG.termsUrl && !/^https?:\/\//.test(CFG.termsUrl)) errors.push('TERMS_URL must be an http(s) address');
+  for (const u of CFG.rpcBackup) if (!/^https?:\/\/[^\s]+$/.test(u)) errors.push('RPC_URL_BACKUP must be http(s) addresses, separated by commas');
+  if (CFG.rpcBackup.includes(CFG.rpc)) errors.push('RPC_URL_BACKUP must not repeat RPC_URL');
+  if (!(CFG.rpcTimeoutMs >= 1000) || !(CFG.rpcRetryPrimaryMs >= 1000)) errors.push('RPC_TIMEOUT_MS and RPC_RETRY_PRIMARY_MS must be at least 1000');
   if (!(CFG.booksCheckMs >= 1000) || !(CFG.ledgerCheckMs >= 1000)) errors.push('BOOKS_CHECK_MS and LEDGER_CHECK_MS must be at least 1000');
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
@@ -183,6 +189,7 @@ export function loadConfig(env = process.env) {
     if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy, 2 with Cloudflare)');
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
+    if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back (add a second provider)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
