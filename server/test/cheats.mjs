@@ -164,8 +164,10 @@ const flyPot = (seed, skill, salt) => {
     check(r.rival && Array.isArray(r.rival.taps) && r.seed === ms, 'copy: the rival flies the mark\'s course and gets its flight for the ghost');
     const mf = DU.fly(DU.generate(r.seed), r.rival.taps);
     const tp = copy ? fly(r.seed, 'perfect', 'c' + k, r.rival.taps, Math.max(1, mf.ticks - 240)) : fly(r.seed, 'good', 'h' + k);
+    const mb0 = (await mk.api('/api/me')).balance;
     const out = await rv.api('/api/duel/finish', { runId: r.runId, taps: tp });
-    return { out, mf, mine: DU.fly(DU.generate(r.seed), tp), cp: DU.copied(r.rival.taps, tp) };
+    const mb1 = (await mk.api('/api/me')).balance;
+    return { out, mf, mine: DU.fly(DU.generate(r.seed), tp), cp: DU.copied(r.rival.taps, tp), markGot: mb1 - mb0 };
   };
   const sc_sweep = () => fetch(sc.url + '/api/dev/duel/sweep', { method: 'POST' }).catch(() => null);
   const MK = apiClient(sc.url), CP = apiClient(sc.url);
@@ -173,6 +175,7 @@ const flyPot = (seed, skill, salt) => {
   const cr = await duelOnce(MK, CP, 1, true);
   check(cr.cp.copy && DU.compare(cr.mine, cr.mf) >= 0, 'copy: the replayed flight would have won or drawn ' + JSON.stringify({ cp: cr.cp, mine: cr.mine.rings, mark: cr.mf.rings }));
   check(cr.out.status === 'lost' && cr.out.you.rings === 0 && !cr.out.payoutLamports, 'copy: the replayed flight counts for nothing and the mark wins ' + JSON.stringify([cr.out.status, cr.out.you, cr.out.payoutLamports]));
+  check(cr.markGot > 0, 'copy: the mark is paid as the winner ' + JSON.stringify({ markGot: cr.markGot }));
   const rv = await AC('/reviews');
   check((rv.reviews || []).some((x) => /copied/.test(JSON.stringify(x.details || x))), 'copy: the replayed flight goes to review');
   const hr = await duelOnce(MK, CP, 2, false);
