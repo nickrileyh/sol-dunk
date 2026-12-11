@@ -287,6 +287,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .tour-ic svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #tour .card-title { margin-bottom: 8px; font-size: 23px; text-wrap: balance; }
 .tour-tx { max-width: 30ch; min-height: 4.4em; margin: 0 auto; font-size: 16px; line-height: 1.45; color: var(--label-2); text-wrap: pretty; }
+.tour-stack { display: grid; } /* the live step over hidden copies of every step: the card is the tallest one's height */
+.tour-stack > * { grid-area: 1 / 1; }
+.tour-sz { visibility: hidden; }
 .tour-dots { display: flex; justify-content: center; gap: 4px; margin: 18px 0 20px; } /* a lit meter: how far through the tour */
 .tour-dots i { width: 22px; height: 6px; border-radius: 1px; background: var(--track); transition: background 0.25s; }
 .tour-dots i.on { background: var(--green); }
