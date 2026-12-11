@@ -1,7 +1,9 @@
 // Cheats that have been closed, kept as checks so they stay closed (server/SECURITY.md, "What an attacker wants"):
 // copying the pot leader's flight from the ghost to tie for first, dodging the per-player rate limits by signing in
-// more than once, and playing a level in slow motion.
+// more than once, playing a level in slow motion, and blocking someone else's wallet sign-in.
 import { createRequire } from 'node:module';
+import nacl from 'tweetnacl';
+import bs58 from 'bs58';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -90,6 +92,19 @@ const flyPot = (seed, skill, salt) => {
   const r2 = await S.api('/api/run/level', { runId: sl.runId, level: 1, taps: f2.taps });
   check(r2.status === 400 && /too late/.test(r2.error), 'slow motion: a level handed in 1.5x slower than it flies is voided ' + JSON.stringify([r2.status, r2.error]));
   check((await S.api('/api/me')).balance === bal0 && (await S.api('/api/run/' + sl.runId)).status === 'void', 'slow motion: the voided run pays nothing');
+  // ---- sign-in: anyone can ask for any wallet's sign-in message, but can't replace it or use it up
+  const vk = nacl.sign.keyPair(), victim = bs58.encode(vk.publicKey), G = apiClient(sm.url);
+  const m1 = (await G.api('/api/auth/nonce', { address: victim })).message;
+  const m2 = (await G.api('/api/auth/nonce', { address: victim })).message;
+  check(m1 && m1 === m2, 'sign-in: asking again hands out the same message, not a new one');
+  const junk = bs58.encode(nacl.sign.detached(new TextEncoder().encode(m1), nacl.sign.keyPair().secretKey));
+  const bad = await G.api('/api/auth/verify', { address: victim, signature: junk });
+  check(bad.status === 401, 'sign-in: a wrong signature is refused ' + JSON.stringify([bad.status, bad.error]));
+  const good = bs58.encode(nacl.sign.detached(new TextEncoder().encode(m1), vk.secretKey));
+  const v1 = await G.api('/api/auth/verify', { address: victim, signature: good });
+  check(v1.token && v1.address === victim, 'sign-in: the owner still signs in after someone tried to spoil it ' + JSON.stringify([v1.status, v1.error]));
+  const v2 = await G.api('/api/auth/verify', { address: victim, signature: good });
+  check(!v2.token && v2.status === 400, 'sign-in: a signed message works once ' + JSON.stringify([v2.status, v2.error]));
   sm.kill();
 
   await stopAll();

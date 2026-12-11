@@ -190,12 +190,17 @@ export async function createServer(CFG, log) {
   }));
 
   // ---------------------------------------------------------------- sign-in: sign a one-time message with the wallet
+  const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
   app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address } = req.body || {};
     if (!validAddress(address)) throw bad('Invalid wallet address');
     return tx(async (t) => {
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const now = Date.now(), exp = now + 5 * 60_000;
+      // A message still good for a while is handed out again instead of replaced: anyone can ask for any address's
+      // message, and replacing it would break that wallet's sign-in while its owner is signing.
+      const live = await t.peekNonce(address);
+      if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message };
       // Sign-In With Solana style, so wallets show which site is asking
       const message = `${CFG.domain} wants you to sign in with your Solana account:\n${address}\n\nSign in to SOL DUNK. This doesn't send a transaction or cost anything.\n\nURI: ${CFG.publicUrl || 'http://' + CFG.domain}\nVersion: 1\nChain ID: ${CFG.network}\nNonce: ${crypto.randomBytes(12).toString('hex')}\nIssued At: ${new Date(now).toISOString()}\nExpiration Time: ${new Date(exp).toISOString()}`;
       await t.putNonce(address, message, exp);
@@ -206,11 +211,12 @@ export async function createServer(CFG, log) {
     const { address, signature } = req.body || {};
     if (!validAddress(address) || typeof signature !== 'string') throw bad('Invalid sign-in');
     return tx(async (t) => {
-      const n = await t.takeNonce(address);
+      const n = await t.peekNonce(address);
       if (!n || n.exp < Date.now()) throw bad('Sign-in expired. Try again.');
       let ok = false;
       try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
-      if (!ok) throw new HttpError(401, 'Signature check failed');
+      if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
+      if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const u = await t.user(address);
       return { token: makeToken(u), ...publicMe(u) };
