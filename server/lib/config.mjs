@@ -64,7 +64,7 @@ export function loadConfig(env = process.env) {
     // bets and the bankroll
     minBet: num('MIN_BET_LAMPORTS', 1_000_000),
     maxBet: num('MAX_BET_LAMPORTS', 1_000_000_000),
-    easyMaxBet: num('EASY_MAX_BET_LAMPORTS', 100_000_000), // Easy's own top bet: a skilled Easy player's slow edge stays small per account before the winner flag catches it
+    easyMaxBet: num('EASY_MAX_BET_LAMPORTS', 500_000_000), // Easy's own top bet: a skilled Easy player's slow edge stays small per account before the winner flag catches it
     maxPayout: num('MAX_PAYOUT_LAMPORTS', 50_000_000_000),
     riskFraction: num('RISK_FRACTION', 0.05),
     netCoverShare: num('NET_COVER_SHARE', 0.2),    // open runs and specials from one network may hold at most this share of the cover others leave free (0: off)        // one bet's biggest possible win may use at most this share of the free bankroll
