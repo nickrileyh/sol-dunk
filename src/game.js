@@ -132,6 +132,13 @@
     if (tried(0, 2) || tried(1, 1) || pr[0] >= 2 || pr[1] >= 2) prefs.met.mov = 1;
     if (tried(0, 4) || tried(1, 2) || pr[0] >= 4 || pr[1] >= 2) prefs.met.tilt = 1;
   }
+  if (!prefs.got) { // a player who has already cleared levels with moving or tilted rings gets no first-ring callout (see FIRST_GOT)
+    const clearedFrom = (di, L) => !!(profile.lv[di] && profile.lv[di].some((r, k) => k >= L - 1 && r && r[1] > 0));
+    const pr = prefs.pracReach || [1, 1]; // practice reach N means level N-1 was cleared
+    prefs.got = {};
+    if (clearedFrom(0, 2) || clearedFrom(1, 1) || pr[0] >= 3 || pr[1] >= 2) prefs.got.mov = 1;
+    if (clearedFrom(0, 4) || clearedFrom(1, 2) || pr[0] >= 5 || pr[1] >= 3) prefs.got.tilt = 1;
+  }
   if (profile.xpv !== 2) { // levels take more XP now: saved XP moves to the new curve at the same level, the same way through it
     profile.xp = profile.xp > 0 ? LV.fromOld(profile.xp) : 0; profile.xpv = 2; store.set('profile', profile);
   }
@@ -2399,7 +2406,7 @@
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -2438,6 +2445,22 @@
     const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
     const rows = L.map((r) => ({ who: esc(r.name), score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
     return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc"></span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+  }
+  // the week as a row of squares to send: a medal for a medal day, purple for a day flown, black for a day missed
+  const WEEK_EM = { gold: '🥇', silver: '🥈', bronze: '🥉' };
+  function dunkWeekText() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const hist = dunk.hist || {}, mh = dunk.mh || {}, n = days.filter((x) => x in hist).length;
+    const best = Math.max(0, ...days.map((x) => hist[x] || 0)), st = dunkStreak();
+    return ['SOL DUNK · my Daily Dunk week', days.map((x) => WEEK_EM[mh[x]] || (x in hist ? '🟪' : '⬛')).join(''),
+      n + ' of 7 days' + (st > 1 ? ' · ' + st + '-day streak' : '') + (best ? ' · best ' + pointsText(best) : ''), 'Fly today’s course: ' + shareBase()].join('\n');
+  }
+  async function dunkShareWeek() {
+    Sound.click();
+    const text = dunkWeekText();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your week. Paste it anywhere.' : 'Sharing isn’t available here.');
   }
   async function dunkShareMine() {
     const t = dunkToday(), m = t.mine;
@@ -2478,6 +2501,16 @@
   }
   // yesterday's counted try, for the card before today's is flown: its score and medal
   function dunkYesterday(t) {
+    if (new Date(t.day + 'T00:00:00Z').getUTCDay() === 1) { // a Monday: last week, Monday to Sunday
+      const hist = dunk.hist || {}, mh = dunk.mh || {}, days = []; let d = ddPrev(t.day);
+      for (let i = 0; i < 7; i++) { days.push(d); d = ddPrev(d); }
+      const n = days.filter((x) => x in hist).length;
+      if (n) {
+        const best = Math.max(0, ...days.map((x) => hist[x] || 0)), mc = {}; for (const x of days) if (mh[x]) mc[mh[x]] = (mc[mh[x]] || 0) + 1;
+        const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
+        return `Last week: ${n} of 7 days${best ? ', best ' + pointsText(best) : ''}${ml ? ', ' + ml : ''}. `;
+      }
+    }
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
     if (!sc) return ''; // a counted try scores at least 1; 0 marks a day filled in from an old save, score unknown
     const md = dunk.mh ? dunk.mh[y] : null;
@@ -2724,6 +2757,7 @@
     on('chDunkPace', () => startDunk(null, false, true));
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
     on('chDunkShare', () => dunkShareMine());
+    on('chDunkWeek', () => dunkShareWeek());
     wireStakes($('cBody'), () => renderChallenges(true));
   }
 
@@ -3067,11 +3101,27 @@
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
     }
+    firstGot(h);
     // one ring left in the level: the green ring pings once as it comes into view, with a soft rising two-note cue,
     // so the finish is felt coming (display and sound only)
     if (st.hoops.length >= 3 && st.hoops.length - st.outcomes.length === 1) run.lastPing = st.hoops[st.outcomes.length];
     liveGoals();
     return false;
+  }
+  // The first moving ring and the first tilted rim a player ever gets through are called out once each, closing the
+  // loop on the first-meeting line (NEW_KINDS): those rings end far more tries than still ones (casual bot: 15% and 22%
+  // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
+  const FIRST_GOT = [
+    ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
+    ['tilt', (h) => !!h.tilt, 'Over the high side', 'Your first tilted rim']
+  ];
+  function firstGot(h) {
+    const got = prefs.got || (prefs.got = {});
+    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && has(h)) {
+      got[k] = 1; saveAll();
+      callout(t, s, 'gold'); Sound.cheer(0.3); buzz([8, 30, 8]);
+      return;
+    }
   }
   function addPoints(n) {
     run.score += n;
@@ -4348,6 +4398,11 @@
     for (const o of vis) drawRing(c, o, false);
     drawParts(c, false);
     drawTexts(c, dt);
+    // A miss: the lights go down around the ball while it carries on in slow motion, so the eye stays on what
+    // happened and the moment lands (missLights). Nothing is in play by then.
+    const lit = phase === 'over' && run.lost ? 1 : 0;
+    view.miss = (view.miss || 0) + (lit - (view.miss || 0)) * (1 - Math.exp(-dt * (lit ? 2.6 : 9)));
+    if (view.miss > 0.01 && !ball.hidden) missLights(c, view.miss);
     if (view.flash > 0.004) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       c.globalCompositeOperation = 'lighter';
@@ -4751,6 +4806,20 @@
   // a breathing ring's sprites, one per unit of width, made when its level begins rather than in a frame
   function warmRings(def) {
     for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
+  }
+  // the lights going down after a miss: dark at the edges of the screen, clear round the ball. One gradient, made once
+  let missG = null;
+  function missLights(c, k) {
+    if (!missG) {
+      missG = c.createRadialGradient(0, 0, 0.16, 0, 0, 1);
+      missG.addColorStop(0, 'rgba(3,1,10,0)'); missG.addColorStop(0.45, 'rgba(3,1,10,0.55)'); missG.addColorStop(1, 'rgba(3,1,10,1)');
+    }
+    const x = view.bsx, y = view.bsy, R = Math.hypot(Math.max(x - stL, stL + stW - x), Math.max(y - stT, stT + stH - y)) * 1.05;
+    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.beginPath(); c.rect(stL, stT, stW, stH); c.clip(); // the stage: the screen, or the Play tab's window
+    c.translate(x, y); c.scale(R, R);
+    c.globalAlpha = 0.5 * Math.min(1, k); c.fillStyle = missG; c.fillRect(-1, -1, 2, 2);
+    c.restore();
   }
   // The rings light the ball: as it nears a ring, that ring's own glow falls on the side of the ball facing it, a
   // ring it flies through washes all of it, and the flare of a ring it just went through lights it up for a moment
@@ -5588,6 +5657,11 @@
     tourAt = i;
     $('tourIc').innerHTML = `<svg viewBox="0 0 24 24">${HOW_ICON[T.ic]}</svg>`;
     $('tourTitle').textContent = T.t; $('tourText').textContent = T.x;
+    // every step's words stand hidden in the same spot, so the card keeps the tallest step's height and its keys
+    // stay under the thumb from step to step (a title that wraps to two lines used to move them down)
+    const st = $('tour').querySelector('.tour-stack');
+    if (st.children.length === 1) st.insertAdjacentHTML('beforeend', TOUR.map(S =>
+      `<div class="tour-sz" aria-hidden="true"><div class="card-title">${esc(S.t)}</div><p class="tour-tx">${esc(S.x)}</p></div>`).join(''));
     document.querySelectorAll('#tour .tour-dots i').forEach((d, k) => d.classList.toggle('on', k <= i));
     nb.textContent = last ? 'Practice for free' : 'Next'; nb.className = 'btn ' + (last ? 'btn-primary' : 'btn-plain');
     $('tourSkip').textContent = last ? 'Not now' : 'Skip';

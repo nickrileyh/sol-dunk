@@ -1,6 +1,7 @@
 // Cheats that have been closed, kept as checks so they stay closed (server/SECURITY.md, "What an attacker wants"):
 // copying the pot leader's flight from the ghost to tie for first, dodging the per-player rate limits by signing in
-// more than once, playing a level in slow motion, and blocking someone else's wallet sign-in.
+// more than once, playing a level in slow motion, blocking someone else's wallet sign-in, and replaying a duel mark's
+// flight from the ghost.
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
@@ -133,6 +134,50 @@ const flyPot = (seed, skill, salt) => {
   const hd2 = await H.api('/api/duel/start', { clientSeed: 'heldmark2' });
   check(hd2.status === 200 && hd2.runId, 'released: duels open again ' + JSON.stringify([hd2.status, hd2.error]));
   sh.kill();
+
+  // ---- a duel rival gets the mark's taps for the ghost: replaying them and taking over just before the mark went out
+  // can't lose. A flight that repeats the mark's taps counts for nothing and goes to review; an honest one counts.
+  const ADC = 'copy-test-admin-token-0123456789';
+  const sc = await bootServer({ ADMIN_TOKEN: ADC, MIN_REALTIME: '0' });
+  const AC = admin(sc.url, ADC);
+  const fly = (seed, skill, salt, prefix, upto) => {
+    const st = E.createState(DU.generate(seed)), bot = B.createBot(skill, E.makeRng(salt)), out = [0];
+    let tap = true, pi = 1;
+    while (!st.done) {
+      E.step(st, tap);
+      if (prefix && st.tick < upto) { tap = pi < prefix.length && prefix[pi] === st.tick; if (tap) { out.push(st.tick); pi++; } continue; }
+      tap = B.decide(bot, st); if (tap && !st.done) out.push(st.tick);
+    }
+    return out;
+  };
+  const duelOnce = async (mk, rv, k, copy) => {
+    // the mark: a good player's flight, long enough to be worth copying
+    let m = null, ms = null;
+    for (let i = 0; i < 20; i++) {
+      const d = await mk.api('/api/duel/start', { clientSeed: 'mark' + k + 'x' + i });
+      const tp = fly(d.seed, 'good', 'm' + k + i);
+      if (tp.length >= 30 || i === 19) { await mk.api('/api/duel/finish', { runId: d.runId, taps: tp }); m = tp; ms = d.seed; break; }
+      await mk.api('/api/duel/finish', { runId: d.runId, taps: tp }); // a short mark: refunded by the sweep or taken later; fly another
+      await sc_sweep();
+    }
+    const r = await rv.api('/api/duel/start', { clientSeed: 'rival' + k });
+    check(r.rival && Array.isArray(r.rival.taps) && r.seed === ms, 'copy: the rival flies the mark\'s course and gets its flight for the ghost');
+    const mf = DU.fly(DU.generate(r.seed), r.rival.taps);
+    const tp = copy ? fly(r.seed, 'perfect', 'c' + k, r.rival.taps, Math.max(1, mf.ticks - 240)) : fly(r.seed, 'good', 'h' + k);
+    const out = await rv.api('/api/duel/finish', { runId: r.runId, taps: tp });
+    return { out, mf, mine: DU.fly(DU.generate(r.seed), tp), cp: DU.copied(r.rival.taps, tp) };
+  };
+  const sc_sweep = () => fetch(sc.url + '/api/dev/duel/sweep', { method: 'POST' }).catch(() => null);
+  const MK = apiClient(sc.url), CP = apiClient(sc.url);
+  for (const c of [MK, CP]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2e9 }); }
+  const cr = await duelOnce(MK, CP, 1, true);
+  check(cr.cp.copy && DU.compare(cr.mine, cr.mf) >= 0, 'copy: the replayed flight would have won or drawn ' + JSON.stringify({ cp: cr.cp, mine: cr.mine.rings, mark: cr.mf.rings }));
+  check(cr.out.status === 'lost' && cr.out.you.rings === 0 && !cr.out.payoutLamports, 'copy: the replayed flight counts for nothing and the mark wins ' + JSON.stringify([cr.out.status, cr.out.you, cr.out.payoutLamports]));
+  const rv = await AC('/reviews');
+  check((rv.reviews || []).some((x) => /copied/.test(JSON.stringify(x.details || x))), 'copy: the replayed flight goes to review');
+  const hr = await duelOnce(MK, CP, 2, false);
+  check(!hr.cp.copy && hr.out.you && hr.out.you.rings === hr.mine.rings, 'copy: an honest rival flight on the same course counts as flown ' + JSON.stringify({ cp: hr.cp, you: hr.out.you, mine: hr.mine.rings }));
+  sc.kill();
 
   await stopAll();
   if (failed()) { console.log(`cheats: ${failed()} check(s) failed`); process.exit(1); }
