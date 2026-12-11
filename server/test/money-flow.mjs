@@ -285,6 +285,14 @@ async function waitFor(fn, ms = 8000, step = 150) {
   check(q1.status === 'sent' && q2.status === 'review', 'daily limit: the first goes out, the second waits for review: ' + [q1.status, q2.status]);
   srv2.kill();
 
+  // ---- the readiness probe is open to anyone, so a flood of probes can't each ask the RPC node
+  {
+    const h0 = rpc.calls.getBlockHeight || 0;
+    const rz = await Promise.all(Array.from({ length: 200 }, () => fetch(srv.url + '/readyz').then((r) => r.status)));
+    const h = (rpc.calls.getBlockHeight || 0) - h0;
+    check(rz.every((x) => x === 200) && h <= 3, `200 readiness probes at once asked the RPC node ${h} times (each probe asked it before)`);
+  }
+
   // ---- made-up deposit signatures can't flood the RPC node: each wallet waits on one deposit at a time, and one
   // signature is looked up once however many ask (before: every request asked the node every 1.5 s for the full wait)
   {

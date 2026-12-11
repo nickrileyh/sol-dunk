@@ -1664,3 +1664,6 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   body .view.page .vscroll { padding-top: calc(var(--safe-t) + 10px); }
   body .view.page .vtitle { position: sticky; top: 0; z-index: 3; height: 40px; margin: 0 0 8px; padding: 0 108px; font-family: var(--font-title); font-size: 16px; line-height: 40px; text-align: center; white-space: nowrap; text-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 }
+
+/* a number not set yet (no runs, no best) reads as a quiet dash, not as a value */
+.tiles b.nil, .bests b.nil, .rec-t b.nil { font-weight: 500; color: var(--label-3); text-shadow: none; }
