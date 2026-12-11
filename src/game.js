@@ -554,6 +554,7 @@
       const ready = DemoMissions.play(this.fee);
       s.me.attempts++;
       this.cur = { key: s.key, seed: s.seed, theme: s.theme };
+      store.set('live', { kind: 'pot', cur: this.cur });
       this.save(); saveAll();
       const L = v.leader, ghost = L && !L.me ? { name: 'Leader', taps: L.taps, rings: L.rings, score: L.score } : v.me.best ? { name: 'Your best', taps: v.me.best.taps, rings: v.me.best.rings, score: v.me.best.score } : null;
       return { seed: s.seed, theme: s.theme, fee: this.fee, ghost, missions: { ready }, pot: await this.view() };
@@ -562,7 +563,7 @@
     async finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No attempt in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       await this.roll();
       const s = this.load(), f = DU.fly(POTS.course(c.seed, c.theme), taps), late = s.key !== c.key, improved = !late && POTS.better(f, s.me.best);
       if (improved) s.me.best = { rings: f.rings, score: f.score, taps: taps.slice(), at: Date.now() };
@@ -702,13 +703,14 @@
       const t = this.tally(); t.tries[slot]++; store.set('special', t);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       const c = this.cur = { serverSeed, clientSeed, nonce, slot, recipe: sp.recipe.id, g: tier.course.grade, n: tier.course.rings, fee: st, prize: tier.prize, day: v.day, seed: deriveLevelSeed(serverSeed, clientSeed, nonce, 'special') };
+      store.set('live', { kind: 'special', cur: c }); // a reload mid-flight is finished at boot, as the server does
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed: c.seed, slot, recipe: c.recipe, grade: c.g, rings: c.n, chance: tier.course.chance, x: sp.x, fee: st, prize: c.prize, missions: { ready }, special: this.view() };
     },
     finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No special level in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const r = E.replay(SP.generate(c.seed, c.recipe, c.g, c.n), taps), won = r.result === 'clear';
       if (won) {
         wallet.balance = round9(wallet.balance + c.prize);
@@ -754,13 +756,14 @@
       while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
       const f = DU.flight(st);
       this.cur = { serverSeed, clientSeed, nonce, seed, fee: v.fee, rival: { name: 'Rival', taps, rings: f.rings, score: f.score, cleared: f.cleared } };
+      store.set('live', { kind: 'duel', cur: this.cur });
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed, fee: v.fee, prize: v.prize, rival: this.cur.rival, missions: { ready }, duel: this.view() };
     },
     finish(taps, stop) {
       const c = this.cur;
       if (!c) throw new Error('No duel in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const you = DU.fly(DU.generate(c.seed), taps, stop), cmp = DU.compare(you, c.rival);
       const payout = DU.payouts(Math.round(c.fee * 1e9), cmp).a / 1e9;
       wallet.balance = round9(wallet.balance + payout);
@@ -821,6 +824,20 @@
       DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
       this.cur = null;
       return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
+    },
+    // a special, duel or pot flight cut off by a reload: the server finishes an abandoned one as a flight of no rings
+    // (a special as a miss), so the demo does the same here, at boot, and says so
+    async recoverLive() {
+      const L = store.get('live', null);
+      store.set('live', null);
+      const c = L && L.cur;
+      if (!c || typeof c !== 'object') return null;
+      try {
+        if (L.kind === 'special' && c.seed && c.recipe != null) { DemoSpecial.cur = c; const r = DemoSpecial.finish([]); return { kind: 'special', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'duel' && c.seed && c.rival) { DemoDuel.cur = c; const r = DemoDuel.finish([], 0); return { kind: 'duel', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'pot' && c.seed && c.key) { DemoPot.cur = c; const r = await DemoPot.finish([]); return { kind: 'pot', c, payout: 0, status: 'done', place: r.place, fee: DemoPot.fee }; }
+      } catch (e) { DemoSpecial.cur = DemoDuel.cur = DemoPot.cur = null; }
+      return null;
     },
     _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
     pot: {
@@ -5049,7 +5066,7 @@
       if (snap.profile) fixProfile(Object.assign(profile, snap.profile));
     }
     if (typeof wallet.balance !== 'number' || !(wallet.balance >= 0)) wallet.balance = CFG.demoStart; // a saved NaN comes back as null, which passes >= 0
-    if (snap && typeof snap.balance === 'number') store.set('run', null); // the snapshot already refunded the run in progress
+    if (snap && typeof snap.balance === 'number') { store.set('run', null); store.set('live', null); } // the snapshot already refunded the run in progress
     const left = LocalBank.recover();
     if (left) {
       stats.returned = round9(stats.returned + left.payout); stats.deepest = Math.max(stats.deepest, left.level);
@@ -5060,6 +5077,20 @@
       setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
     }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
+    LocalBank.recoverLive().then((g) => {
+      if (!g) return;
+      const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
+      stats.returned = round9(stats.returned + g.payout);
+      const base = { t: Date.now(), kind: g.kind, di: 0, bet, payout: g.payout, level: 1, mult: bet > 0 ? g.payout / bet : 0, rings: 0, seedHash: sh, serverSeed: c.serverSeed || c.seed || '', clientSeed: c.clientSeed || '', nonce: c.nonce || 0 };
+      if (g.kind === 'special') Object.assign(base, { slot: c.slot, recipe: c.recipe, g: c.g, n: c.n, mult: 0, result: 'lost' });
+      else if (g.kind === 'duel') base.result = g.status;
+      else Object.assign(base, { theme: c.theme, score: 0, place: g.place, result: 'done' });
+      stats.history.unshift(base); stats.history.length = Math.min(stats.history.length, 30);
+      saveAll(); setBalance(); refreshPot(); refreshSpecial(); refreshDuel();
+      const what = { special: 'special level', duel: 'duel', pot: 'pot attempt' }[g.kind];
+      const tail = g.kind === 'special' ? 'counts as a miss' : g.kind === 'pot' ? 'counts as a flight of no rings' : 'counts as a flight of no rings: ' + (g.status === 'won' ? 'you still won' : g.status === 'draw' ? 'a draw' : 'a loss') + (g.payout > 0 ? ', ' + fmtAmt(g.payout) + ' SOL back' : '');
+      setTimeout(() => toast('Your last ' + what + ' ended when the page closed and ' + tail), left ? 2600 : 400);
+    }).catch(() => {});
     setInterval(() => { if (phase === 'lobby' && !document.hidden) { refreshPot(); if (nav.tab === 'challenges') { refreshSpecial(); refreshDuel(); } if (nav.tab === 'missions' && !nav.page) renderMissions(true); } }, 30000); // entrants, pot and time left move on
     attract.wait = 0;
     if (!prefs.tourSeen && stats.runs === 0 && !/notour/.test(location.search)) setTimeout(() => { if (phase === 'lobby' && !nav.page) showTour(0); }, 700);
