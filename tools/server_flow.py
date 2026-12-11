@@ -102,7 +102,16 @@ async def main():
             if ready:
                 if not await page.query_selector('#msChip'): fails.append('no Claim ticket for mission SOL on the result card')
                 else:
-                    await page.wait_for_timeout(700); await page.click('#msChip'); await page.wait_for_timeout(1500)
+                    # the first claim is turned away as busy (nothing changed): the page asks again by itself
+                    claims = []
+                    async def busy_once(route):
+                        claims.append(1)
+                        if len(claims) == 1: await route.fulfill(status=503, content_type='application/json', headers={'retry-after': '2'}, body=json.dumps({'error': 'The server is busy. Nothing was changed; try again in a moment.', 'code': 'busy'}))
+                        else: await route.continue_()
+                    await page.route('**/api/missions/claim', busy_once)
+                    await page.wait_for_timeout(700); await page.click('#msChip'); await page.wait_for_timeout(3500)
+                    await page.unroute('**/api/missions/claim')
+                    if len(claims) != 2: fails.append(f'a claim turned away as busy should be asked again once by the page, not {len(claims)} times')
                     me1, m1 = call(base, '/api/me', None, token), call(base, '/api/missions', None, token)
                     if me1['balance'] != me['balance'] + ready or m1['readyLamports'] != 0: fails.append(f"claiming mission SOL should pay {ready} lamports once: {me['balance']} -> {me1['balance']}, ready {m1['readyLamports']}")
                     if abs(await bal() - me1['balance'] / 1e9) > 1e-9: fails.append("the page's balance after the claim is not the server's")
@@ -111,7 +120,16 @@ async def main():
             await page.wait_for_timeout(700); await page.click('#lobbyBtn'); await page.wait_for_timeout(700)
             await page.click('#tabProfile'); await page.wait_for_timeout(400)
             await page.click('#pBody [data-page="wallet"]'); await page.wait_for_timeout(500)
-            await page.fill('#wAmt', '0.5'); await page.click('#wWithdraw'); await page.wait_for_timeout(1800)
+            # the first answer is lost as busy: the page asks again with the same key, so one withdrawal goes out
+            wkeys = []
+            async def busy_withdraw(route):
+                wkeys.append(json.loads(route.request.post_data or '{}').get('key'))
+                if len(wkeys) == 1: await route.fulfill(status=503, content_type='application/json', headers={'retry-after': '2'}, body=json.dumps({'error': 'The server is busy. Nothing was changed; try again in a moment.', 'code': 'busy'}))
+                else: await route.continue_()
+            await page.route('**/api/withdraw', busy_withdraw)
+            await page.fill('#wAmt', '0.5'); await page.click('#wWithdraw'); await page.wait_for_timeout(2500)
+            await page.unroute('**/api/withdraw')
+            if len(wkeys) != 2 or not wkeys[0] or wkeys[0] != wkeys[1]: fails.append('after a busy answer the page should ask again once with the same key: ' + json.dumps(wkeys))
             await page.screenshot(path=OUT + 'withdraw.png')
             me2 = call(base, '/api/me', None, token)
             w = me2.get('withdrawals') or []

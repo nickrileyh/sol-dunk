@@ -5346,14 +5346,23 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         headers: Object.assign({ 'content-type': 'application/json' }, this.token ? { authorization: 'Bearer ' + this.token } : {}),
         body: body ? JSON.stringify(body) : undefined
       });
-      if (!retry) return go();
+      // "busy" (503, code busy) means the server changed nothing and asks again in a moment: every request is asked
+      // again a few times then, whether or not it was marked as safe to repeat
+      const busy = async (res) => res.status === 503 && (await res.clone().json().catch(() => ({}))).code === 'busy';
+      if (!retry) {
+        for (let n = 0; ; n++) {
+          const res = await go();
+          if (n >= 3 || !(await busy(res))) return res;
+          await new Promise((r) => setTimeout(r, 1500 * (n + 1)));
+        }
+      }
       const t0 = Date.now();
       for (let n = 0; ; n++) {
         let res = null, err = null;
         try { res = await go(); } catch (e) { err = e; }
         const down = err ? err instanceof TypeError : res.status === 502 || res.status === 503 || res.status === 504;
         if (!down || Date.now() - t0 > 30000) { if (err) throw new Error('Couldn’t reach the server. Check your connection and try again.'); return res; }
-        if (n === 0) toast('Connection lost. Trying again…');
+        if (n === 0) toast(res && (await busy(res)) ? 'The server is busy. Trying again…' : 'Connection lost. Trying again…');
         await new Promise((r) => setTimeout(r, Math.min(4000, 500 * 2 ** n)));
       }
     },
@@ -5418,7 +5427,11 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       try { signature = await this.w.signAndSend(DunkWallet.b58decode(message), DunkWallet.chainId(CFG.network)); }
       catch (e) { throw new Error(DunkWallet.friendly(e)); }
       // the SOL has left the wallet now: if the confirm call fails, the server's watcher still credits it
-      try { return Object.assign(await this.api('/api/deposit/confirm', { signature }), { signature }); }
+      try {
+        const j = await this.api('/api/deposit/confirm', { signature });
+        if (typeof j.balance !== 'number') this.pollBalance(); // credited, but the server was too busy to say the new balance
+        return Object.assign(j, { signature });
+      }
       catch (e) {
         if (/minimum|failed on chain|No transfer/i.test(e.message)) throw e;
         this.pollBalance();
@@ -5438,9 +5451,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     // one key per tap: if the answer is lost on the way back, asking again with it finds the first withdrawal, never a second
     async withdraw(sol) {
       const body = { lamports: Math.round(sol * 1e9), key: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)) };
-      let j;
-      try { j = await this.api('/api/withdraw', body); }
-      catch (e) { if (!(e instanceof TypeError)) throw e; await new Promise((r) => setTimeout(r, 1200)); j = await this.api('/api/withdraw', body); }
+      // asked with retry: a dropped connection or a server restarting asks again with the same key for up to half a
+      // minute, so the answer it finally gets is about this withdrawal, and never makes a second one
+      const j = await this.api('/api/withdraw', body, true);
       await this.refresh().catch(() => null); return j;
     },
     async start(di, bet) {

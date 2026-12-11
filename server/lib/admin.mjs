@@ -280,11 +280,11 @@ export function mountAdmin(app, ctx) {
 
   // ---- money checks and manual triggers
   r.get('/ledger-check', wrap(async () => {
-    const rows = (await db.pool.query(`select u.address, u.balance, coalesce(l.sum, 0)::bigint as ledger from users u
+    const rows = (await db.slowQuery(`select u.address, u.balance, coalesce(l.sum, 0)::bigint as ledger from users u
       left join (select address, sum(delta) as sum from ledger group by address) l on l.address = u.address
       where u.balance <> coalesce(l.sum, 0)`)).rows;
     // and the running total of what's owed (db.mjs migration 4) against a full count
-    const o = await tx(async (t) => { const [a, b] = [await t.owed(), await t.owedScan()]; return { tracked: { balances: a.balances, rakeback: a.rakeback, missions: a.missions, trophies: a.trophies }, counted: b }; });
+    const o = await tx(async (t) => { const [a, b] = [await t.owed(), await t.owedScan()]; return { tracked: { balances: a.balances, rakeback: a.rakeback, missions: a.missions, trophies: a.trophies }, counted: b }; }, { slow: true });
     const owedOk = ['balances', 'rakeback', 'missions', 'trophies'].every((k) => o.tracked[k] === o.counted[k]);
     return { ok: rows.length === 0 && owedOk, mismatches: rows, owed: { ok: owedOk, ...o } };
   }));

@@ -512,7 +512,7 @@ export function busyError(e) {
 }
 
 export async function openDb(url, log, limits = {}) {
-  const { statementMs = 30_000, lockMs = 10_000, idleTxMs = 60_000 } = limits;
+  const { statementMs = 30_000, lockMs = 10_000, idleTxMs = 60_000, slowMs = 600_000 } = limits;
   // connectionTimeoutMillis: when every connection is busy, a request gives up after this long instead of waiting forever,
   // so a burst can slow the server down but never freeze it (its transaction rolls back and frees its connection)
   // statement_timeout, lock_timeout and idle_in_transaction_session_timeout are set on every connection: a hung query is
@@ -543,13 +543,17 @@ export async function openDb(url, log, limits = {}) {
     c.release();
   }
 
-  // run fn in a transaction, retrying on a deadlock or serialization failure
-  async function tx(fn) {
+  // run fn in a transaction, retrying on a deadlock or serialization failure. { slow: true } is for the few jobs that
+  // read or settle everything at once (the midnight pot payout, a full count of what's owed): their queries may run up
+  // to slowMs instead of the request limit, which on a big database would cancel them every time. Lock waits keep their
+  // short limit, so a long job never holds up a player for long: it ends as busy and runs again on its next round.
+  async function tx(fn, { slow = false } = {}) {
     for (let attempt = 0; ; attempt++) {
       const client = await pool.connect();
       const t = new Tx(client);
       try {
         await client.query('begin');
+        if (slow) await client.query(`set local statement_timeout = ${Math.floor(slowMs)}`);
         const out = await fn(t);
         await t.flush();
         await client.query('commit');
@@ -564,5 +568,7 @@ export async function openDb(url, log, limits = {}) {
       }
     }
   }
-  return { pool, tx, close: () => pool.end() };
+  // one long read outside a transaction of the server's own (the ledger checks), under the same longer limit
+  const slowQuery = (sql, args) => tx((t) => t.q(sql, args), { slow: true });
+  return { pool, tx, slowQuery, close: () => pool.end() };
 }

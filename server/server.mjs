@@ -62,7 +62,7 @@ export async function createServer(CFG, log) {
     dbUrl = await devPg.createDb('soldunk');
     log.info('using a local Postgres (set DATABASE_URL for a real one)', { port: devPg.port });
   }
-  const db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs });
+  const db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs });
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
   for (const a of CFG.allowlist) if (validAddress(a)) await db.pool.query(`insert into allowlist (address, note) values ($1, 'ALLOWLIST') on conflict do nothing`, [a]);
@@ -365,7 +365,9 @@ export async function createServer(CFG, log) {
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
     if (!r) throw bad('No transfer from your wallet to the house wallet in that transaction');
-    const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false })));
+    // the deposit is credited by now: a busy database here mustn't answer "busy, nothing was changed". The answer then
+    // leaves the balance out, and the page reads it again in a moment
+    const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false }))).catch((e) => { if (!busyError(e)) throw e; log.warn('deposit: balance re-read busy; answered without it', { signature }); return {}; });
     return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : r.refunded ? 'That deposit was sent back to your wallet, so it isn’t credited here' : 'That deposit is already credited', ...me };
   }));
 
@@ -510,7 +512,7 @@ export async function createServer(CFG, log) {
         await t.incSetting('houseRake', r.rake);
         if (r.carry) { const next = POTS.dayKey(POTS.closesAt(p.day)); await potFor(t, next); await t.addToPot(next, 'carryIn', r.carry); }
         return true;
-      });
+      }, { slow: true }); // a day's pot reads and pays every entry at once: it may take longer than a request
       if (!did) break;
     }
   }
@@ -1327,14 +1329,14 @@ export async function createServer(CFG, log) {
       log.alert('solvency', `Reserves (${solText(b.reserves.total)} SOL) are below what players are owed (${solText(b.owed.total)} SOL): short by ${solText(-b.free)} SOL. New bets are refused. Top up the cold wallet, or pause withdrawals while you look into it.`, { level: 'error', everyMs: 30 * 60 * 1000 });
     }
     // the running total of what's owed (updated by a trigger on every account change) must equal a full count
-    const [a, c] = await tx(async (t) => [await t.owed(), await t.owedScan()]);
+    const [a, c] = await tx(async (t) => [await t.owed(), await t.owedScan()], { slow: true });
     if (['balances', 'rakeback', 'missions', 'trophies'].some((k) => a[k] !== c[k])) {
       log.alert('owed-drift', `The running total of what's owed (${solText(a.balances)} SOL in balances) doesn't match a full count (${solText(c.balances)} SOL). Bets are sized from it: pause play and run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
     }
   }
   // every balance against the sum of its ledger lines: a mismatch means a balance changed without a ledger line
   async function watchLedger() {
-    const r = (await db.pool.query(`select u.address from users u left join (select address, sum(delta) as sum from ledger group by address) l on l.address = u.address
+    const r = (await db.slowQuery(`select u.address from users u left join (select address, sum(delta) as sum from ledger group by address) l on l.address = u.address
       where u.balance <> coalesce(l.sum, 0) limit 5`)).rows;
     if (r.length) log.alert('ledger-mismatch', `${r.length === 5 ? '5 or more balances' : r.length + ' balance(s)'} don't match their ledger (${r.map((x) => x.address).join(', ')}). Pause play and withdrawals, then run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
   }
