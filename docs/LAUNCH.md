@@ -73,7 +73,8 @@ Before real money:
 - **Back up the hot key** (`deploy/secrets/house.json`) offline. If the server's disk is lost, so is whatever the hot
   wallet holds; that's why it stays small.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
-  services). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
+  services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
+  certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
   hours and keeps 14; set `BACKUP_COPY_CMD` to copy each one off the server (a backup on the same disk dies with it).
   Run the restore drill once before launch: `docker compose exec backup sh /restore-check.sh /backups/<file>.dump`
   With `BACKUP_STATUS_FILE=/backups/status.json` (in `.env.example`) the app alerts when no good backup has been written

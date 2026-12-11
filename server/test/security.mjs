@@ -62,6 +62,24 @@ function runConfig(env) {
     TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // the links the money rides on: a database or RPC across a network must be encrypted on mainnet
+  const fullEnv = { ...Object.fromEntries(Object.entries({
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), ADMIN_TOKENS: 'sam=' + 'b'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
+    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
+    TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms' })) };
+  const link = (env) => { const r = loadConfig({ ...fullEnv, ...env }); return [r.errors.join(' | '), r.warnings.join(' | ')]; };
+  check(link({ DATABASE_URL: 'postgres://soldunk:pw@db:5432/soldunk' }).join('') === '', 'the bundled database on the deployment\'s own network needs no encryption');
+  check(link({ DATABASE_URL: 'postgres://u@/soldunk?host=/var/run/postgresql' }).join('') === '' && link({ DATABASE_URL: 'postgres://u:pw@127.0.0.1/soldunk' }).join('') === '', 'nor one on the same machine');
+  check(/DATABASE_URL reaches db\.example\.com without encryption/.test(link({ DATABASE_URL: 'postgres://u:pw@db.example.com:5432/soldunk' })[0]), 'mainnet refuses a managed database reached in plain text');
+  check(/DATABASE_URL reaches db\.example\.com without encryption/.test(link({ DATABASE_URL: 'postgres://u:pw@db.example.com/soldunk?sslmode=disable' })[0]) && /10\.0\.0\.5 without/.test(link({ DATABASE_URL: 'postgres://u:pw@10.0.0.5/soldunk' })[0]), 'with sslmode=disable too, and over a private network address');
+  check(link({ DATABASE_URL: 'postgres://u:pw@db.example.com/soldunk?sslmode=verify-full' }).join('') === '', 'and takes it with sslmode=verify-full');
+  const nv = link({ DATABASE_URL: 'postgres://u:pw@db.example.com/soldunk?sslmode=no-verify' });
+  check(nv[0] === '' && /sslmode=no-verify/.test(nv[1]), 'an encrypted link whose certificate isn\'t checked starts, with a warning');
+  check(/RPC_URL must be an https:\/\/ address on mainnet/.test(link({ RPC_URL: 'http://rpc.example.com' })[0]) && /RPC_URL_BACKUP must be an https/.test(link({ RPC_URL_BACKUP: 'http://rpc2.example.com' })[0]), 'mainnet refuses an RPC provider reached in plain text (a fake answer could credit a deposit)');
+  check(!/RPC_URL/.test(link({ RPC_URL: 'http://127.0.0.1:8899' })[0]), 'but takes a node on the same machine');
+  check(/ALERT_WEBHOOK_URL is plain http/.test(link({ ALERT_WEBHOOK_URL: 'http://hooks.example.com/x' })[1]), 'a plain-http alert webhook is warned about');
+  check(loadConfig({ NETWORK: 'devnet', DATABASE_URL: 'postgres://u:pw@db.example.com/x', RPC_URL: 'http://rpc.example.com' }).errors.length === 0, 'devnet keeps its freedom');
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
 
   // ---- rate limits, country blocking, the page's security headers

@@ -7,6 +7,37 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
+// the parser pg itself uses for DATABASE_URL, so the check below sees the connection exactly as pg will make it
+const { parse: parsePgUrl } = require('pg-connection-string');
+
+// A host on this machine, or a service on the deployment's own private network (docker-compose's "db"): a name with no
+// dot. Anything else is reached over a network someone else runs, where an unencrypted connection can be read or changed.
+export const nearHost = (h) => !h || h.startsWith('/') || h === 'localhost' || /^127\./.test(h) || h === '::1' || h === '[::1]' || !/[.:]/.test(h);
+// What a mainnet server can't use: a database or RPC across a network in plain text. A database link in the clear
+// gives away the database password and every balance, and lets someone in between change them; an RPC link in the
+// clear lets someone in between answer "this deposit arrived" for one that never did.
+export function linkChecks(CFG) {
+  const errors = [], warnings = [];
+  if (CFG.databaseUrl) {
+    let p = null;
+    try { p = parsePgUrl(CFG.databaseUrl); } catch { errors.push('DATABASE_URL is not a valid postgres:// address'); }
+    if (p && !nearHost(p.host)) {
+      if (!p.ssl) errors.push(`DATABASE_URL reaches ${p.host} without encryption: add ?sslmode=verify-full (with sslrootcert=<your provider's CA file> if its certificate isn't a public one)`);
+      else if (p.ssl.rejectUnauthorized === false) warnings.push(`DATABASE_URL uses sslmode=no-verify: the link to ${p.host} is encrypted but its certificate isn't checked, so a server pretending to be the database would be believed. Use sslmode=verify-full`);
+    }
+  }
+  for (const [k, list] of [['RPC_URL', [CFG.rpc]], ['RPC_URL_BACKUP', CFG.rpcBackup]]) {
+    for (const u of list) {
+      let host = '';
+      try { const x = new URL(u); if (x.protocol === 'https:') continue; host = x.hostname; } catch { continue; } // the format checks report it
+      if (!nearHost(host)) errors.push(`${k} must be an https:// address on mainnet (${host} is reached over a network in plain text, where a fake answer could credit a deposit that never came)`);
+    }
+  }
+  if (CFG.alertWebhook && /^http:\/\//.test(CFG.alertWebhook) && !nearHost((() => { try { return new URL(CFG.alertWebhook).hostname; } catch { return ''; } })())) {
+    warnings.push('ALERT_WEBHOOK_URL is plain http: alerts (wallet addresses, amounts) cross the network unencrypted. Use https');
+  }
+  return { errors, warnings };
+}
 const POTS = require('../../src/pots.cjs');
 const MS = require('../../src/missions.cjs');
 const SP = require('../../src/special.cjs');
@@ -255,6 +286,7 @@ export function loadConfig(env = process.env) {
     if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy, 2 with Cloudflare)');
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
+    { const l = linkChecks(CFG); errors.push(...l.errors); warnings.push(...l.warnings); }
     if (!CFG.blockedWalletsFile && !CFG.blockedWallets.length) warnings.push('BLOCKED_WALLETS_FILE is not set: no wallet is screened against a sanctions list (put the sanctioned Solana addresses, from OFAC\'s SDN list or a screening provider, one per line in a file)');
     if (!CFG.watchDeposits) warnings.push('WATCH_DEPOSITS=0: deposits a player\'s page never confirmed aren\'t credited, and a transaction someone else signs with the hot wallet key goes unnoticed');
     if (!CFG.pauseOnUnknownSend) warnings.push('PAUSE_ON_UNKNOWN_SEND=0: withdrawals keep going after the hot wallet signs a transaction the server didn\'t make');
