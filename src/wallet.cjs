@@ -105,19 +105,19 @@
   }
 
   // ---- adapters
-  const SIGN_MSG = 'solana:signMessage', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
+  const SIGN_MSG = 'solana:signMessage', SIGN_TX = 'solana:signTransaction', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
   const asBytes = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
 
   // a Wallet Standard wallet that can sign in and send a Solana transaction
   function usableStandard(w) {
-    return !!(w && w.features && w.features[CONNECT] && w.features[SIGN_MSG] && (w.chains || []).some((c) => /^solana:/.test(c)));
+    return !!(w && w.features && w.features[CONNECT] && (w.features[SIGN_MSG] || w.features[SIGN_TX]) && (w.chains || []).some((c) => /^solana:/.test(c)));
   }
   function fromStandard(w) {
     let account = null;
     const pick = (accounts) => (accounts || []).find((a) => (a.chains || w.chains || []).some((c) => /^solana:/.test(c))) || (accounts || [])[0] || null;
     const a = {
       id: 'std:' + w.name, name: w.name, icon: w.icon || '', standard: true,
-      canSend: !!w.features[SEND_TX],
+      canSend: !!w.features[SEND_TX], canSignTx: !!w.features[SIGN_TX],
       get address() { return account ? account.address : null; },
       async connect() {
         const r = await w.features[CONNECT].connect();
@@ -126,9 +126,17 @@
         return account.address;
       },
       async signMessage(bytes) {
+        if (!w.features[SIGN_MSG]) throw Object.assign(new Error(w.name + ' can’t sign a message'), { noSignMessage: true });
         const out = await w.features[SIGN_MSG].signMessage({ account, message: asBytes(bytes) });
         const r = Array.isArray(out) ? out[0] : out;
         return asBytes(r.signature);
+      },
+      // sign (never send) a transaction: the sign-in for wallets that can't sign a message, like a Ledger. Returns the
+      // signed transaction's bytes
+      async signTx(msg, chain) {
+        const out = await w.features[SIGN_TX].signTransaction({ account, chain, transaction: wireTx(msg) });
+        const r = Array.isArray(out) ? out[0] : out;
+        return asBytes(r.signedTransaction);
       },
       async signAndSend(msg, chain) {
         if (!w.features[SEND_TX]) throw new Error(w.name + ' can’t send transactions from this page. Try Phantom or Solflare.');

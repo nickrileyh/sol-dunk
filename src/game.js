@@ -968,9 +968,16 @@
       if (!w) throw new Error(all.length ? 'Pick a wallet' : 'No Solana wallet found in this browser.');
       try {
         const address = await w.connect();
-        const { message } = await this.api('/api/auth/nonce', { address });
-        const sig = await w.signMessage(utf8(message));
-        const j = await this.api('/api/auth/verify', { address, signature: DunkWallet.b58encode(sig) });
+        const { message, txMessage } = await this.api('/api/auth/nonce', { address });
+        let proof;
+        try { proof = { signature: DunkWallet.b58encode(await w.signMessage(utf8(message))) }; }
+        catch (e) {
+          // a wallet that can't sign a message (a Ledger behind Phantom or Solflare) signs a transaction that's never
+          // sent instead; a player who said no in the wallet isn't asked twice
+          if (!w.canSignTx || !txMessage || DunkWallet.friendly(e) === 'You cancelled in your wallet.') throw e;
+          proof = { signedTx: DunkWallet.b58encode(await w.signTx(DunkWallet.b58decode(txMessage), DunkWallet.chainId(CFG.network))) };
+        }
+        const j = await this.api('/api/auth/verify', { address, ...proof });
         this.w = w; this.address = address; this.token = j.token;
       } catch (e) { throw new Error(DunkWallet.friendly(e)); }
       if (this.unwatch) this.unwatch();

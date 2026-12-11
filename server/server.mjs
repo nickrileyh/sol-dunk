@@ -27,6 +27,7 @@ import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
+import { signInTx, checkSignInTx } from './lib/signin.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -223,21 +224,23 @@ export async function createServer(CFG, log) {
       // A message still good for a while is handed out again instead of replaced: anyone can ask for any address's
       // message, and replacing it would break that wallet's sign-in while its owner is signing.
       const live = await t.peekNonce(address);
-      if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message };
+      // txMessage: the same sign-in as a transaction that's never sent, for wallets that can't sign a message (a Ledger)
+      if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message, txMessage: signInTx(address, live.message) };
       // Sign-In With Solana style, so wallets show which site is asking
       const message = `${CFG.domain} wants you to sign in with your Solana account:\n${address}\n\nSign in to SOL DUNK. This doesn't send a transaction or cost anything.\n\nURI: ${CFG.publicUrl || 'http://' + CFG.domain}\nVersion: 1\nChain ID: ${CFG.network}\nNonce: ${crypto.randomBytes(12).toString('hex')}\nIssued At: ${new Date(now).toISOString()}\nExpiration Time: ${new Date(exp).toISOString()}`;
       await t.putNonce(address, message, exp);
-      return { message };
+      return { message, txMessage: signInTx(address, message) };
     });
   }));
   app.post('/api/auth/verify', limit('auth', 30, 60_000), wrap(async (req) => {
-    const { address, signature } = req.body || {};
-    if (!validAddress(address) || typeof signature !== 'string') throw bad('Invalid sign-in');
+    const { address, signature, signedTx } = req.body || {};
+    if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000)) throw bad('Invalid sign-in');
     return tx(async (t) => {
       const n = await t.peekNonce(address);
       if (!n || n.exp < Date.now()) throw bad('Sign-in expired. Try again.');
       let ok = false;
-      try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
+      if (typeof signedTx === 'string') ok = checkSignInTx(address, n.message, signedTx);
+      else try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
       if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');

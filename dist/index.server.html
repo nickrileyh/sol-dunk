@@ -4190,19 +4190,19 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
 
   // ---- adapters
-  const SIGN_MSG = 'solana:signMessage', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
+  const SIGN_MSG = 'solana:signMessage', SIGN_TX = 'solana:signTransaction', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
   const asBytes = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
 
   // a Wallet Standard wallet that can sign in and send a Solana transaction
   function usableStandard(w) {
-    return !!(w && w.features && w.features[CONNECT] && w.features[SIGN_MSG] && (w.chains || []).some((c) => /^solana:/.test(c)));
+    return !!(w && w.features && w.features[CONNECT] && (w.features[SIGN_MSG] || w.features[SIGN_TX]) && (w.chains || []).some((c) => /^solana:/.test(c)));
   }
   function fromStandard(w) {
     let account = null;
     const pick = (accounts) => (accounts || []).find((a) => (a.chains || w.chains || []).some((c) => /^solana:/.test(c))) || (accounts || [])[0] || null;
     const a = {
       id: 'std:' + w.name, name: w.name, icon: w.icon || '', standard: true,
-      canSend: !!w.features[SEND_TX],
+      canSend: !!w.features[SEND_TX], canSignTx: !!w.features[SIGN_TX],
       get address() { return account ? account.address : null; },
       async connect() {
         const r = await w.features[CONNECT].connect();
@@ -4211,9 +4211,17 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         return account.address;
       },
       async signMessage(bytes) {
+        if (!w.features[SIGN_MSG]) throw Object.assign(new Error(w.name + ' can’t sign a message'), { noSignMessage: true });
         const out = await w.features[SIGN_MSG].signMessage({ account, message: asBytes(bytes) });
         const r = Array.isArray(out) ? out[0] : out;
         return asBytes(r.signature);
+      },
+      // sign (never send) a transaction: the sign-in for wallets that can't sign a message, like a Ledger. Returns the
+      // signed transaction's bytes
+      async signTx(msg, chain) {
+        const out = await w.features[SIGN_TX].signTransaction({ account, chain, transaction: wireTx(msg) });
+        const r = Array.isArray(out) ? out[0] : out;
+        return asBytes(r.signedTransaction);
       },
       async signAndSend(msg, chain) {
         if (!w.features[SEND_TX]) throw new Error(w.name + ' can’t send transactions from this page. Try Phantom or Solflare.');
@@ -5273,9 +5281,16 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       if (!w) throw new Error(all.length ? 'Pick a wallet' : 'No Solana wallet found in this browser.');
       try {
         const address = await w.connect();
-        const { message } = await this.api('/api/auth/nonce', { address });
-        const sig = await w.signMessage(utf8(message));
-        const j = await this.api('/api/auth/verify', { address, signature: DunkWallet.b58encode(sig) });
+        const { message, txMessage } = await this.api('/api/auth/nonce', { address });
+        let proof;
+        try { proof = { signature: DunkWallet.b58encode(await w.signMessage(utf8(message))) }; }
+        catch (e) {
+          // a wallet that can't sign a message (a Ledger behind Phantom or Solflare) signs a transaction that's never
+          // sent instead; a player who said no in the wallet isn't asked twice
+          if (!w.canSignTx || !txMessage || DunkWallet.friendly(e) === 'You cancelled in your wallet.') throw e;
+          proof = { signedTx: DunkWallet.b58encode(await w.signTx(DunkWallet.b58decode(txMessage), DunkWallet.chainId(CFG.network))) };
+        }
+        const j = await this.api('/api/auth/verify', { address, ...proof });
         this.w = w; this.address = address; this.token = j.token;
       } catch (e) { throw new Error(DunkWallet.friendly(e)); }
       if (this.unwatch) this.unwatch();

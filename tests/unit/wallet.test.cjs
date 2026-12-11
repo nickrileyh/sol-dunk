@@ -87,6 +87,21 @@ test('finds Wallet Standard wallets registered before and after the page, skips 
   assert.equal(sig, W.b58encode([0, 1]));
 });
 
+test('a wallet that can only sign transactions (a Ledger) is listed, says it can\'t sign a message, and signs a transaction without sending it', async () => {
+  const opts = { features: { 'solana:signMessage': undefined, 'solana:signTransaction': { signTransaction: async (input) => { opts.gotTx = input; return [{ signedTransaction: Uint8Array.from([1, 9, 9]) }]; } } } };
+  const win = new EventTarget();
+  win.addEventListener('wallet-standard:app-ready', (ev) => ev.detail.register(stdWallet('LedgerOnly', opts), stdWallet('Neither', { features: { 'solana:signMessage': undefined } })));
+  const reg = W.createRegistry(win);
+  assert.deepEqual(reg.list().map((w) => w.id), ['std:LedgerOnly']);
+  const w = reg.list()[0];
+  assert.equal(w.canSignTx, true);
+  await w.connect();
+  await assert.rejects(w.signMessage(new Uint8Array([1])), (e) => e.noSignMessage === true);
+  assert.deepEqual(Array.from(await w.signTx(Uint8Array.from([1, 0, 1, 1, 5]), 'solana:devnet')), [1, 9, 9]);
+  assert.equal(opts.gotTx.chain, 'solana:devnet');
+  assert.equal(opts.gotTx.transaction[0], 1); // one empty signature slot in front of the message
+});
+
 test('a wallet without a send feature can sign in but says plainly that it can\'t deposit', async () => {
   const w = W.fromStandard(stdWallet('NoSend', { features: { 'solana:signAndSendTransaction': undefined } }));
   assert.equal(w.canSend, false);
