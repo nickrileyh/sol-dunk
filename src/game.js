@@ -85,7 +85,13 @@
   // ---------------------------------------------------------------- settings / stats / wallet
   const settings = Object.assign({ sound: true, haptics: true }, store.get('settings', {}));
   const stats = Object.assign({ runs: 0, wagered: 0, returned: 0, best: 0, hoops: 0, swishes: 0, deepest: 0, history: [] }, store.get('stats', {}));
-  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0; // bets on regular runs (the specials open at SP.UNLOCK entries)
+  // a damaged field (a hand-edited save, or one cut off by a bug) mustn't stop the game from opening: the history is read
+  // at boot, so a non-list there threw before the lobby drew, on every load after
+  if (!Array.isArray(stats.history)) stats.history = [];
+  stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
+  if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
   const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
   function saveAll() {
@@ -149,6 +155,7 @@
     store.set('modes', 2); saveAll();
   }
   if (!(prefs.di >= 0 && prefs.di < NT)) prefs.di = 0;
+  stats.history = stats.history.filter((h) => E.DIFFS[h.di]); // after the old four tiers have become the two modes
 
   // Flappy-Dunk-style points: rim +1, swish +2, every swish in a row +1 more (up to +6). Perfect level +10.
   const ringPoints = (o, streak) => (o === 'S' ? 1 + Math.min(streak, 5) : 1);
@@ -1893,8 +1900,9 @@
       notice('n-' + lead.kind, lead.kind === 'career' ? ICON.flag : ICON.check, done.length + ' missions done',
         [...new Set(done.map((m) => m.text))].join(', ') + tail(done.reduce((t, m) => t + m.xp, 0), solOf(done)));
     }
-    // passing the longest swish streak on record (Stats lists it); not on a first run, which has no record to pass
-    if (!run.told.rec && profile.tot.streak > 0 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
+    // passing the longest swish streak on record (Stats lists it); not on a first run, which has no record to pass, nor
+    // past a record of 1, which every run passes; when a streak callout fires on that swish it says so instead
+    if (!run.told.rec && profile.tot.streak > 1 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
   }
   // the next goal, shown under each level's banner: the mission nearest done
   function goalLine() {
@@ -3226,9 +3234,13 @@
       setStreakHud('pump');
       const s = run.streak;
       if (s >= 3) pulseHeat(s === 3 || s === 5 || s % 5 === 0 ? 1 : 0.35);
-      if (s === 3) { callout('On fire', 'Swish streak ×3', 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { callout('Supernova', 'Max streak bonus', 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row', 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
+      // a streak record broken on the same swish as a streak callout rides on that callout, not on a second popup
+      const rec = (s === 3 || s === 5 || (s >= 10 && s % 5 === 0)) && run.mode === 'run' && run.told && !run.told.rec && profile.tot.streak > 1 && s > profile.tot.streak;
+      if (rec) run.told.rec = 1;
+      const nr = rec ? ' · new record' : '';
+      if (s === 3) { callout('On fire', 'Swish streak ×3' + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { callout('Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
     } else if (was > 1) setStreakHud('broke'); // a 2+ streak was burning: douse() plays the hiss
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
@@ -3328,8 +3340,20 @@
     const b = st.ball, dx = b.x - h.x, dy = b.y - E.hoopY(h, st.tick * DT);
     return Math.abs(-dx * h.s + dy * h.c) / E.PHYS.R;
   }
+  // The same kind of miss again and again is a habit, and worth naming even after the first TIP_RUNS runs, when tips
+  // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
+  // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
+  const MISS_RUN = { k: '', n: 0 };
+  const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
-    if (!(hair || practicing() || stats.runs <= TIP_RUNS)) return '';
+    const up = h && h.v, far = run.touch && run.touch.h === h ? run.touch.far : true;
+    const k = up ? '' : kind === 'rimout' ? (far ? 'long' : 'short') : kind === 'over' ? 'long' : kind === 'under' ? 'under' : '';
+    MISS_RUN.n = k && k === MISS_RUN.k ? MISS_RUN.n + 1 : k ? 1 : 0; MISS_RUN.k = k;
+    const tip = missTip(kind, h, hair, over);
+    if (MISS_RUN.n >= 3 && tip) return 'Your last ' + Math.min(MISS_RUN.n, 9) + ' misses all ' + MISS_HABIT[k] + '. ' + tip;
+    return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
+  }
+  function missTip(kind, h, hair, over) {
     const up = h && h.v; // an upright ring is a gate: over and under are about height
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
@@ -4430,8 +4454,7 @@
     // zoom: in the lobby the live arena shows through the page's rounded window, so the view zooms to fit
     // a span of the world into it: on Play the demo ball's flight and the floor line (world y 130 to 676), in
     // the Locker the flight alone (130 to 560) so the ball you're dressing shows bigger, except for courts.
-    // In a run it pulls back a little on faster levels, whose rings are spaced farther apart, so the next
-    // ring comes into view as early as on level 1.
+    // In a run it pulls back a little on faster levels, whose rings are spaced farther apart (levelZoom).
     let zoomT = 1, centreY = null, centreW = 0;
     const lk = nav.tab === 'locker', sheet = lk ? vL : ui.lobby;
     if (phase === 'lobby' && !sheet.classList.contains('hide')) {
@@ -4478,8 +4501,12 @@
     return SIDE_G;
   }
 
-  // how far the view pulls back on a level: rings spread out 4% a level, the view widens 3.5%
-  const levelZoom = (L) => 1 / (1 + 0.035 * (L - 1));
+  // how far the view pulls back on a level: rings spread out 4% a level, the view widens 2.5% (the owner asked for less
+  // pull-back than 3.5%, so the ball doesn't look as small deep in a run): at level 8 the view is 85% of level 1's
+  // (it was 80%), and the next ring comes fully into view a little later: 1.15 s before the ball gets there on Hard
+  // level 8, against 1.19 s on level 1 (1.30 against 1.35 on Easy; it was 1.23 and 1.39). Specials, duels, pots and
+  // the Daily Dunk fly at level 1's view.
+  const levelZoom = (L) => 1 / (1 + 0.025 * (L - 1));
 
   // Dust in the spotlight: a few faint motes drifting down through the beam, slower and dimmer the further away,
   // and sliding a little as the court scrolls, so the empty hall above the rings has air in it. Screen space,

@@ -170,16 +170,22 @@ function runConfig(env) {
 
   // ---- a new account taking out more than it put in, before the tap check can judge it, waits for review
   const s6 = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_REVIEW_LAMPORTS: String(0.01 * SOL), BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
-  const nw = apiClient(s6.url), loser = apiClient(s6.url);
-  await nw.signIn(); await loser.signIn();
-  await nw.api('/api/dev/faucet', { lamports: 0.2 * SOL }); await loser.api('/api/dev/faucet', { lamports: 0.2 * SOL });
-  let bal = 0;
-  for (let i = 0; i < 8 && bal < 0.24 * SOL; i++) { await playRun(nw, 0, 0.01 * SOL, 'perfect', 'nw' + i); bal = (await nw.api('/api/me')).balance; }
+  // A perfect bot wins most runs (up to 48 rings each) but busts about 1 run in 16. An account that kept playing
+  // through busts could reach 120 rings, nearly all swishes, and be limited for its swish rate, which also sends a
+  // withdrawal to review. So each account plays at most two runs (96 rings), and a fresh one tries if both bust.
+  const loser = apiClient(s6.url);
+  await loser.signIn(); await loser.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+  let nw = null, bal = 0;
+  for (let a = 0; a < 4 && bal < 0.24 * SOL; a++) {
+    nw = apiClient(s6.url); await nw.signIn(); await nw.api('/api/dev/faucet', { lamports: 0.2 * SOL }); bal = 0;
+    for (let i = 0; i < 2 && bal < 0.24 * SOL; i++) { await playRun(nw, 0, 0.01 * SOL, 'perfect', 'nw' + a + 'x' + i); bal = (await nw.api('/api/me')).balance; }
+  }
   check(bal >= 0.24 * SOL, 'the new account is ahead: ' + bal);
   const n1 = await nw.api('/api/withdraw', { lamports: 0.2 * SOL });
-  check(n1.status === 'sent', 'taking out what it put in goes out: ' + n1.status);
-  const n2 = await nw.api('/api/withdraw', { lamports: 0.02 * SOL });
   const A6 = adminClient(s6.url, ADMIN);
+  const why1 = n1.status === 'sent' ? '' : ' ' + JSON.stringify((await A6('/reviews')).reviews.filter((r) => r.kind === 'withdrawal').map((r) => r.details && r.details.reasons));
+  check(n1.status === 'sent', 'taking out what it put in goes out: ' + n1.status + why1);
+  const n2 = await nw.api('/api/withdraw', { lamports: 0.02 * SOL });
   const nr = (await A6('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === n2.id);
   check(n2.status === 'review' && nr && nr.details.reasons.includes('new account ahead'), 'taking out winnings past the limit waits for review: ' + JSON.stringify([n2.status, nr && nr.details.reasons]));
   const l1 = await loser.api('/api/withdraw', { lamports: 0.1 * SOL });
