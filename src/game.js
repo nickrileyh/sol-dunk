@@ -4350,7 +4350,13 @@
     };
     if (view.st) view.st.hoops.forEach(springs);
     const lp = run.lastPing;
-    if (lp && phase === 'play' && view.wr != null && view.offset + lp.x < view.wr - 30) { run.lastPing = null; hoopVis(lp).flash = 1; Sound.lastRing(); }
+    if (lp && phase === 'play' && view.wr != null && view.offset + lp.x < view.wr - 30) {
+      run.lastPing = null; hoopVis(lp).flash = 1; Sound.lastRing();
+      // every ring of the level so far a swish: the green one decides the perfect level, so say so as it comes in
+      // (casual players get here on about 1 level in 60, good ones on 1 in 7; about half make it). Display only.
+      if ((run.mode === 'run' || practicing()) && run.st && run.st.hoops.length === NH && run.lvlSw === NH - 1)
+        callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
+    }
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
     view.pulse *= Math.exp(-dt * 3.5);
