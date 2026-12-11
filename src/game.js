@@ -4440,7 +4440,6 @@
     drawFar(c, worldLeft, worldW);
     drawCourt(c, worldLeft, worldW, S, bx, by, vis);
     if (st && st.walls && st.walls.length) drawWalls(c, st, worldLeft, worldW);
-    if (st && !(st.walls && st.walls.length) && st.hoops[st.next]) { const h = st.hoops[st.next]; drawWalls(c, { walls: [{ x0: h.x - 150, x1: h.x - 128, y0: 470 }] }, worldLeft, worldW); } // TEMP preview
     if (ball.fire > 0.05 && !ball.hidden && !REDUCED) fireLight(c, bx, by);
     if (ball.fire > 0.25 && !REDUCED && phase !== 'lobby') drawStreaks(c, worldLeft, worldW);
     view.nextRing = st && phase !== 'over' && phase !== 'clearing' ? st.hoops[st.next] || null : null;
