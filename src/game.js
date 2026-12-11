@@ -5252,7 +5252,20 @@
   $('tourNext').addEventListener('click', () => { Sound.click(); if (tourAt < TOUR.length - 1) showTour(tourAt + 1); else { closeTour(); startPractice(); } });
   $('tourSkip').addEventListener('click', () => { Sound.click(); closeTour(); });
   // locker thumbnails, drawn with the same code as the game
+  // Locker pictures, drawn once each and copied after that: the Locker redraws its shelf on every tap (22 pictures,
+  // 10 to 25 ms on a phone-sized screen), and a picture only changes with its item (and a trail's with the ball worn)
+  const thumbs = new Map();
   function drawThumb(el, t, id) {
+    const s = el.width, key = t + '|' + id + '|' + s + '|' + (t === 'trail' ? wear('ball') : '');
+    let pic = thumbs.get(key);
+    if (!pic) {
+      pic = document.createElement('canvas'); pic.width = pic.height = s; paintThumb(pic, t, id);
+      if (thumbs.size > 120) thumbs.clear(); // a few dozen items in two sizes; a bound in case the ball worn keeps changing
+      thumbs.set(key, pic);
+    }
+    const g = el.getContext('2d'); g.clearRect(0, 0, s, el.height); g.drawImage(pic, 0, 0);
+  }
+  function paintThumb(el, t, id) {
     const g = el.getContext('2d'), s = el.width;
     g.clearRect(0, 0, s, s); g.save();
     g.translate(s / 2, s / 2);
