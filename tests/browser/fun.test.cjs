@@ -1,0 +1,99 @@
+// Free practice features from the fun branch, played in the browser with the game's autopilot: the retry ghost, the
+// guided retry, practice from your furthest level and the practice record. Practice only: nothing here bets.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PAGE, skip, PHONE } = require('./lib.cjs');
+
+let chromium, browser;
+try { ({ chromium } = require('playwright')); } catch { /* not installed: lib's skip says so */ }
+test.before(async () => { if (!skip) browser = await chromium.launch({ headless: !process.env.HEADED }); });
+test.after(async () => { if (browser) await browser.close(); });
+
+// a page whose saved prefs are seeded before the game boots (prefs is merged over the game's defaults)
+async function open(prefs) {
+  const ctx = await browser.newContext(PHONE);
+  if (prefs) await ctx.addInitScript((p) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify(p)); } catch { /* storage off */ } }, prefs);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  await page.goto(PAGE);
+  await page.waitForFunction(() => window.__solDunk && window.__solDunk.phase() === 'lobby', null, { timeout: 15000 });
+  return { ctx, page, errors };
+}
+// fly the practice run in progress with a bot, keeping going at every checkpoint, until it ends
+async function fly(page, skill) {
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate((s) => { __solDunk.autoplay(s); __solDunk.tap(); }, skill);
+  for (let i = 0; i < 2400; i++) {
+    const ph = await page.evaluate(() => __solDunk.phase());
+    if (ph === 'checkpoint') { await page.waitForTimeout(700); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+    else if (ph === 'over') break;
+    await page.waitForTimeout(100);
+  }
+  await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 15000 });
+  await page.evaluate(() => __solDunk.autoplay(null));
+  await page.waitForTimeout(900); // the result card arms its buttons
+}
+const OPTS = { skip, timeout: 240000 };
+
+test('fun: a practice miss can be retried against a ghost of the last try, on the same course', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 1, pracClears: 5 });
+  await page.click('#practiceBtn');
+  await fly(page, 'novice');
+  const missed = await page.evaluate(() => ({ level: __solDunk.run.level, lost: __solDunk.run.lost }));
+  assert.ok(missed.lost, 'a novice on Hard misses');
+  await page.click('#againBtn'); // "Retry level N"
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  const r = await page.evaluate(() => ({ level: __solDunk.run.level, ghost: __solDunk.ghost() }));
+  assert.equal(r.level, missed.level, 'the retry flies the level that was missed');
+  assert.equal(r.ghost && r.ghost.label, 'Last try');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: after a practice miss, "Retry with a guide ball" flies the level with the guide', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 1, pracClears: 5 });
+  await page.click('#practiceBtn');
+  await fly(page, 'novice');
+  const level = await page.evaluate(() => __solDunk.run.level);
+  assert.equal(await page.isVisible('#guideBtn'), true, 'the link shows once the new-player guide is done');
+  await page.click('#guideBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  const r = await page.evaluate(() => ({ level: __solDunk.run.level, ghost: __solDunk.ghost(), sub: document.getElementById('promptSub').textContent }));
+  assert.equal(r.level, level);
+  assert.equal(r.ghost && r.ghost.label, 'Guide');
+  assert.match(r.sub, /pale ball/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: the lobby offers free practice from the furthest level reached', OPTS, async () => {
+  const fresh = await open({ di: 0, pracClears: 5 });
+  assert.equal(await fresh.page.isVisible('#practiceAtBtn'), false, 'a new player has no furthest level to offer');
+  await fresh.ctx.close();
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5, pracReach: [4, 1] });
+  assert.equal(await page.textContent('#practiceAtBtn'), 'Practice level 4, your furthest');
+  await page.click('#practiceAtBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  const r = await page.evaluate(() => ({ mode: __solDunk.mode(), level: __solDunk.run.level, sub: document.getElementById('promptSub').textContent }));
+  assert.equal(r.mode, 'practice');
+  assert.equal(r.level, 4);
+  assert.equal(r.sub, 'Free practice from level 4: nothing is at stake');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: passing the practice record calls it out and leads the result card', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5, pracBest: [3, 0] });
+  await page.click('#practiceBtn');
+  await fly(page, 'pro');
+  const r = await page.evaluate(() => ({ newBest: __solDunk.run.newPracBest, rings: __solDunk.run.hoops, chip: (document.querySelector('#resHl > *') || {}).textContent || '' }));
+  assert.ok(r.rings > 3, 'a pro passes 3 rings');
+  assert.equal(r.newBest, true);
+  assert.match(r.chip, /^New practice best: \d+ rings/);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('soldunk.prefs')).pracBest[0]);
+  assert.equal(stored, r.rings);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
