@@ -2982,7 +2982,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // claim one trophy's SOL: { amount } or { error: 'unknown' | 'locked' | 'claimed' | 'more', more }
   function claim(s, id, played, unit) {
     s = norm(s);
-    if (!BY[id]) return { s, error: 'unknown' };
+    if (!Object.prototype.hasOwnProperty.call(BY, id)) return { s, error: 'unknown' };
     if (!s.e[id]) return { s, error: 'locked' };
     if (s.c[id]) return { s, error: 'claimed' };
     const x = view(s, played, unit).list.find((y) => y.id === id);

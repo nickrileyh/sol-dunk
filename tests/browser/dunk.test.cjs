@@ -155,3 +155,57 @@ test('daily dunk: a missed day the saver covers still nudges, and a one-day or b
     } finally { await ctx.close(); }
   }
 });
+
+// Round 8 (the speed work on claude/project-thread-9309no): the Daily Dunk's share picture is drawn once the result card
+// has settled, not during its fade-in, and the Challenges tab skips redraws that change nothing. Waits until it merges.
+const SPEED8 = (text) => ({ skip, todo: waitingFor('claude/project-thread-9309no', 'src/game.js', text), timeout: 180000 });
+
+test('daily dunk: the share picture is ready a moment after a counted flight, and a quick second flight never gets it', SPEED8('run.picT'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'perfect');
+    assert.ok(r.mine && r.mine.rings > 0, 'a counted flight');
+    await page.waitForFunction(() => !!__solDunk.run.pic, null, { timeout: 8000 });
+    const pic = await page.evaluate(() => { const f = __solDunk.run.pic; return { name: f.name, type: f.type, size: f.size }; });
+    assert.match(pic.name, /^daily-dunk-\d+\.png$/);
+    assert.equal(pic.type, 'image/png');
+    assert.ok(pic.size > 2000, 'a real picture, ' + pic.size + ' bytes');
+    // fly again the moment the card's buttons go live, before the picture's timer is due, and hold the new flight at
+    // its start: the first flight's picture must not land on it
+    await page.evaluate(() => { __solDunk.run.pic = null; });
+    await page.click('#againBtn').catch(() => {}); // the counted card: Fly again (free)
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.tap(); }); // one flap, then a fall: a free try with no share
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 30000 });
+    await page.evaluate(() => new Promise((res) => {
+      const el = document.getElementById('result');
+      const go = () => { if (!el.classList.contains('hide') && !el.classList.contains('arming')) { mo.disconnect(); document.getElementById('againBtn').click(); res(); } };
+      const mo = new MutationObserver(go); mo.observe(el, { attributes: true, attributeFilter: ['class'] }); go();
+    }));
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => __solDunk.run.pic), null, 'no picture on a flight that has not flown');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('challenges: after every answer is in, the tab still works and shows today\'s try once it is flown', SPEED8('body._html === html'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    await page.waitForTimeout(2500); // the special, duel and pot answer and redraw (or now skip the redraw)
+    assert.equal(await page.evaluate(() => document.getElementById('badgeC').classList.contains('on')), false, 'today\'s special marked seen');
+    await toTab(page, 'tabPlay');
+    await toChallenges(page);
+    await page.waitForTimeout(800);
+    const r = await fly(page, 'perfect'); // the Fly button on a kept page still starts a flight
+    assert.ok(r.mine && r.mine.rings > 0);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForFunction(() => /Today’s try/.test((document.querySelector('.cc.dunk') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.ok(await page.$('#chDunkShare'), 'the Share button is on the card');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
