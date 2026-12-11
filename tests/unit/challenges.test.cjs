@@ -282,3 +282,37 @@ test("past the hardest special course, the chance shown is never above a flawles
   const rush = SP.courseFor(SP.D_MAX, 'rush', 2);
   assert.ok(rush.capped && rush.chance <= 0.25, 'rush at the top level: ' + JSON.stringify(rush));
 });
+
+test('past the fitted scale the courses keep getting harder, to the hardest at D_TOP and above (sim/flawless.cjs)', () => {
+  assert.ok(SP.D_FIT < SP.D_TOP && SP.D_TOP < SP.D_MAX);
+  const G = SP.GRADES.length - 1;
+  for (const R of SP.RECIPES) for (const x of SP.SLOTS) {
+    let last = 0;
+    for (let d = SP.D_FIT + 0.05; d <= SP.D_MAX + 1e-9; d += 0.05) {
+      const c = SP.courseFor(d, R.id, x);
+      assert.ok(c.g === G && c.n >= last, `${R.id} ${x}x at ${d.toFixed(2)}: ${JSON.stringify(c)} after ${last} rings`);
+      assert.ok(c.chance <= SP.TARGET / x + 1e-9, `${R.id} ${x}x at ${d.toFixed(2)} reads ${c.chance}`);
+      if (d >= SP.D_TOP - 1e-9) assert.equal(c.n, SP.N_MAX, `${R.id} ${x}x: the hardest course from D_TOP`);
+      last = c.n;
+    }
+  }
+});
+
+test("a twist only comes up at a prize where a flawless player can't beat its hardest course", () => {
+  for (const R of SP.RECIPES) for (const x of SP.SLOTS) assert.equal(SP.dealt(R.id, x), SP.HARDEST[R.id] * x <= SP.DEALT_MAX + 1e-9, R.id + ' ' + x);
+  assert.ok(!SP.SLOTS.some((x) => SP.dealt('needle', x)), "Needle's hardest course is too easy for a flawless player at any prize");
+  let prev = [];
+  for (let d = 0; d < 400; d++) {
+    const day = POTS.dayKey(Date.UTC(2026, 11, 1) + d * SP.DAY_MS), q = SP.queuesFor(day);
+    q.forEach((slot, k) => {
+      assert.equal(slot.length, SP.PER_SLOT, day);
+      for (const R of slot) assert.ok(SP.dealt(R.id, SP.SLOTS[k]), `${day}: ${R.id} at ${SP.SLOTS[k]}x`);
+    });
+    const ids = [].concat(...q).map((r) => r.id), firsts = q.map((s) => s[0]);
+    assert.equal(new Set(ids).size, ids.length, day + ': no twist twice');
+    assert.ok(['ob', 'fx', 'lay'].every((f) => firsts.filter((r) => r[f]).length === 1), day + ': one opener of each kind');
+    assert.ok(!firsts.some((r) => prev.includes(r.id)), day + ': no opener two days running');
+    assert.ok(q.every((s) => !s[1].ob && !s[1].fx && !s[1].lay), day + ': the ring twists come second');
+    prev = firsts.map((r) => r.id);
+  }
+});

@@ -521,7 +521,7 @@ function playTaps(seed, di, L, skill, salt) {
     // each prize's specials for a day: PER_SLOT of them in order, every twist somewhere, no twist under two prizes;
     // one prize a day opens with a course with walls, the next with new rings and the last with a new layout, each
     // with the day's ring twist next in line, and no opener comes back the next day
-    let prev = [], bad = 0, walled = 0, fxed = 0, laid = 0; const seen = {}, wallSlots = new Set(), fxSlots = new Set(), laySlots = new Set(), inQ = new Set();
+    let prev = [], bad = 0, undealt = 0, walled = 0, fxed = 0, laid = 0; const seen = {}, wallSlots = new Set(), fxSlots = new Set(), laySlots = new Set(), inQ = new Set();
     for (let d = 0; d < 120; d++) {
       const day = new Date(Date.UTC(2026, 10, 1) + d * 86400000).toISOString().slice(0, 10), q = SP.queuesFor(day), all = [].concat(...q).map((R) => R.id);
       const ids = SP.specialsFor(day).map((x) => x.recipe.id);
@@ -534,10 +534,12 @@ function playTaps(seed, di, L, skill, salt) {
       const ly = q.map((x, k) => (x[0].lay ? k : -1)).filter((k) => k >= 0);
       if (ly.length === 1 && ly[0] !== w[0] && ly[0] !== fx[0]) { laid++; laySlots.add(ly[0]); }
       if (q.some((x) => x[1].ob || x[1].fx || x[1].lay)) bad++; // the day's ring twists come next
+      q.forEach((x, k) => x.forEach((R) => { if (!SP.dealt(R.id, SP.SLOTS[k])) undealt++; }));
       ids.forEach((id) => { seen[id] = (seen[id] || 0) + 1; }); all.forEach((id) => inQ.add(id)); prev = ids;
     }
-    check(SP.RECIPES.length === 23 && SP.PLAIN.length === 12 && SP.OBST.length === 3 && SP.FX.length === 3 && SP.LAY.length === 5 && bad === 0 && inQ.size === 23, 'specials: twenty-three twists, fifteen different ones in a day\'s three queues of five, the day\'s ring twists second, and no opener two days running ' + JSON.stringify([bad, inQ.size]));
-    check(laid === 120 && laySlots.size === 3 && SP.LAY.every((R) => seen[R.id] === 24), 'specials: the last prize a day opens with a new layout, in turn');
+    // round 17 of payouts: a twist only comes up at a prize where the flawless bot can't beat its hardest course (Needle never)
+    check(SP.RECIPES.length === 23 && SP.PLAIN.length === 12 && SP.OBST.length === 3 && SP.FX.length === 3 && SP.LAY.length === 5 && bad === 0 && inQ.size === 22 && !inQ.has('needle') && undealt === 0, 'specials: twenty-three twists, twenty-two dealt, fifteen different ones in a day\'s three queues of five, each at a prize it can be dealt to, the day\'s ring twists second, and no opener two days running ' + JSON.stringify([bad, inQ.size, undealt]));
+    check(laid === 120 && laySlots.size === 3 && SP.LAY.every((R) => seen[R.id] >= 12) && SP.LAY.reduce((n, R) => n + seen[R.id], 0) === 120, 'specials: a prize a day opens with a new layout, in turn ' + JSON.stringify(SP.LAY.map((R) => seen[R.id])));
     check(fxed === 120 && fxSlots.size === 3 && SP.FX.every((R) => seen[R.id] === 40), 'specials: another prize a day opens with a new-ring course (sideways or breathing rings), in turn');
     check(walled === 120 && wallSlots.size === 3 && SP.OBST.every((R) => seen[R.id] === 40), 'specials: one prize a day opens with a wall course, the prizes and the three courses taking turns');
     const dq = SP.queuesFor('2026-11-20'), w2 = SP.specialsFor('2026-11-20', [2, 0, SP.PER_SLOT + 3]);
