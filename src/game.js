@@ -2438,7 +2438,7 @@
   // yesterday's counted try, for the card before today's is flown: its score and medal
   function dunkYesterday(t) {
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
-    if (sc == null) return '';
+    if (!sc) return ''; // a counted try scores at least 1; 0 marks a day filled in from an old save, score unknown
     const md = dunk.mh ? dunk.mh[y] : null;
     return `Yesterday: ${pointsText(sc)}${md ? ', ' + md + ' medal' : ''}. `;
   }
