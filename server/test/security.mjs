@@ -58,7 +58,8 @@ function runConfig(env) {
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
-    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
+    TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');

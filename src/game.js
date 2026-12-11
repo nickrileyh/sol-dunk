@@ -837,7 +837,11 @@
         body: body ? JSON.stringify(body) : undefined
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || ('Server error ' + res.status));
+      if (!res.ok) {
+        // the server asks for the age and terms tick first: it lives on the Wallet page
+        if (j.code === 'terms') { if (this.me && this.me.terms) this.me.terms.accepted = false; throw Object.assign(new Error('Confirm your age and accept the terms on the Wallet page first.'), { code: 'terms' }); }
+        throw new Error(j.error || ('Server error ' + res.status));
+      }
       if (typeof j.balance === 'number') this.bal = j.balance / 1e9;
       if (j.rakeback) { const k = j.rakeback; this.rb = { acc: k.accLamports / 1e9, ready: k.readyLamports / 1e9, paid: k.paidLamports / 1e9, loss: (k.lossLamports || 0) / 1e9, bet: (k.betLamports || 0) / 1e9, share: k.share == null ? LV.LOSS : k.share }; }
       if (j.trophies && j.trophies.list) this.tv = this.tconv(j.trophies); // the server's word on trophy SOL, whenever it sends it
@@ -4583,10 +4587,17 @@
     const WS = { sent: 'Sent', sending: 'On its way', queued: 'Queued', review: 'In review', rejected: 'Returned to balance', failed: 'Returned to balance' };
     for (const w of (me.withdrawals || [])) rows.push({ at: w.at, html: `<li><span>Withdrawal · ${esc(WS[w.status] || w.status)}</span><span>${w.signature ? `<a href="${esc(DunkWallet.explorerTx(w.signature, net))}" target="_blank" rel="noopener">−${fmtSol(w.lamports / 1e9)} SOL</a>` : `−${fmtSol(w.lamports / 1e9)} SOL`}</span></li>` });
     rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    return `<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
+    // the age and terms tick (TERMS_VERSION on the server): the player ticks both themselves, before a deposit or a bet
+    const tm = me.terms, ask = !!(tm && !tm.accepted);
+    const terms = ask ? `<div class="sec-h"><h3>Before you play</h3></div>
+      <div class="group wl-terms"><div class="row"><span class="k" id="tAgeL">I’m ${Number(tm.minAge) || 18} or older</span><button class="switch" role="switch" aria-checked="false" data-tick="age" aria-labelledby="tAgeL"></button></div>
+      <div class="row"><span class="k" id="tAccL">I accept the ${tm.url && /^https?:\/\//.test(tm.url) ? `<a href="${esc(tm.url)}" target="_blank" rel="noopener">terms</a>` : 'terms'}</span><button class="switch" role="switch" aria-checked="false" data-tick="accept" aria-labelledby="tAccL"></button></div></div>
+      <p class="vsub">Needed before your first deposit or bet. Withdrawals never wait on it.</p>
+      <button class="btn btn-plain" id="wTermsOk" disabled>Continue</button><p class="err" id="tErr"></p>` : '';
+    return `${terms}<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
       <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>${ServerBank.w ? esc(ServerBank.w.name) : 'Wallet'}</span></div><div><b>${esc(net)}</b><span>Network</span></div></div>
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
-      <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit">Deposit</button></div>
+      <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button></div>
       <p class="err" id="wErr"></p>
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
       <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
@@ -4728,6 +4739,16 @@
       try { ServerBank.signedOutWhy = null; await ServerBank.connect(b.dataset.wallet); bank = ServerBank; await bank.missions.state().catch(() => null); await bank.trophies.state().catch(() => null); await bank.betLimits().catch(() => null); setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true); }
       catch (e) { busy.forEach((x) => { x.disabled = false; }); if ($('wErr')) $('wErr').textContent = e.message; }
     }));
+    const ticks = document.querySelectorAll('[data-tick]');
+    ticks.forEach((b) => b.addEventListener('click', () => {
+      b.setAttribute('aria-checked', String(b.getAttribute('aria-checked') !== 'true'));
+      if ($('wTermsOk')) $('wTermsOk').disabled = ![...ticks].every((x) => x.getAttribute('aria-checked') === 'true');
+    }));
+    on('wTermsOk', async () => {
+      const tm = ServerBank.me && ServerBank.me.terms; if (!tm) return;
+      try { await ServerBank.api('/api/terms/accept', { version: tm.version, age: true, accept: true }); await ServerBank.refresh(); renderPage(true); toast('You’re all set'); }
+      catch (e) { if ($('tErr')) $('tErr').textContent = e.message; await ServerBank.refresh().catch(() => null); }
+    });
     on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
     on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });

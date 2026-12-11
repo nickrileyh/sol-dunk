@@ -106,6 +106,11 @@ export function loadConfig(env = process.env) {
     geoHeader: (env.GEO_HEADER || 'cf-ipcountry').toLowerCase(),
     geoRequired: env.GEO_REQUIRED === '1',
     rateLimit: env.RATE_LIMIT !== '0',
+    // terms and age: when TERMS_VERSION is set, a player ticks that they're old enough and accept the terms before their
+    // first deposit or paid play (and again whenever the version changes). Withdrawals never wait on it.
+    termsVersion: (env.TERMS_VERSION || '').trim(),
+    termsUrl: (env.TERMS_URL || '').trim(),
+    minAge: num('MIN_AGE', 18),
     csp: env.CSP || 'on',                                      // on | report-only | off
 
     // monitoring
@@ -142,6 +147,9 @@ export function loadConfig(env = process.env) {
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
+  if (!(Number.isInteger(CFG.minAge) && CFG.minAge >= 18 && CFG.minAge <= 21)) errors.push('MIN_AGE must be a whole number from 18 to 21');
+  if (CFG.termsVersion && !/^[\w.-]{1,32}$/.test(CFG.termsVersion)) errors.push('TERMS_VERSION must be up to 32 letters, digits, dots, dashes or underscores');
+  if (CFG.termsVersion && CFG.termsUrl && !/^https?:\/\//.test(CFG.termsUrl)) errors.push('TERMS_URL must be an http(s) address');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (mainnet) {
@@ -163,6 +171,8 @@ export function loadConfig(env = process.env) {
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
+    if (!CFG.termsVersion) warnings.push('TERMS_VERSION is not set: players are never asked to confirm their age or accept the terms');
+    else if (!/^https:\/\//.test(CFG.termsUrl)) warnings.push('TERMS_URL is not an https:// address: players can\'t read the terms they accept');
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];

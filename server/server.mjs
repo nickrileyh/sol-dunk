@@ -150,7 +150,14 @@ export async function createServer(CFG, log) {
     u.xp = (u.xp || 0) + Math.max(0, Math.floor(xp));
     if (LV.stepsOf(u.xp) > before) { u.rb = LV.fix(u.rb); LV.release(u.rb, true); }
   }
-  const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u) });
+  // terms and age (TERMS_VERSION): what the player has to accept, or null when nothing is asked
+  const termsView = (u) => CFG.termsVersion ? { version: CFG.termsVersion, url: CFG.termsUrl, minAge: CFG.minAge, accepted: !!(u.terms && u.terms.v === CFG.termsVersion) } : null;
+  // before a deposit or paid play: never before a withdrawal, so nobody's money waits on it
+  const needTerms = (u) => {
+    const v = termsView(u);
+    if (v && !v.accepted) throw Object.assign(new HttpError(403, `Confirm you're ${v.minAge} or older and accept the terms first.`), { code: 'terms' });
+  };
+  const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u) });
 
   // ---------------------------------------------------------------- app
   const app = express();
@@ -169,7 +176,7 @@ export async function createServer(CFG, log) {
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     const status = e.status || 500;
     if (status >= 500) log.error('request failed', { err: e, p: req.path });
-    if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'Server error' : e.message });
+    if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'Server error' : e.message, ...(e.code && status < 500 ? { code: e.code } : {}) });
   });
   const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.'); };
 
@@ -229,6 +236,19 @@ export async function createServer(CFG, log) {
       deposits: (await t.recentDeposits(u.address, 5)).map((d) => ({ lamports: Number(d.lamports), signature: d.signature, at: d.created_at })) };
   })));
 
+  // the player ticks both boxes themselves; the server records which version, when, and the age they confirmed
+  app.post('/api/terms/accept', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
+    const u = await auth(t, req), b = req.body || {};
+    if (!CFG.termsVersion) return { terms: null };
+    if (b.version !== CFG.termsVersion) throw Object.assign(bad('The terms have changed. Read them again.'), { code: 'terms' });
+    if (b.age !== true || b.accept !== true) throw bad(`Tick both boxes: that you're ${CFG.minAge} or older and that you accept the terms.`);
+    if (!(u.terms && u.terms.v === CFG.termsVersion)) {
+      u.terms = { v: CFG.termsVersion, at: Date.now(), age: CFG.minAge };
+      await t.audit(u.address, 'terms.accept', u.address, { version: CFG.termsVersion, minAge: CFG.minAge });
+    }
+    return { terms: termsView(u) };
+  })));
+
   // ---------------------------------------------------------------- deposits
   // the server builds the transfer, the wallet signs and sends it, and the server credits it once it sees it on chain
   app.post('/api/deposit/prepare', geo, limit('money', 20, 60_000, who), wrap(async (req) => {
@@ -238,6 +258,7 @@ export async function createServer(CFG, log) {
     if (!Number.isSafeInteger(lamports)) throw bad('Invalid amount');
     const u = await tx(async (t) => {
       const u = await auth(t, req, { lock: false });
+      needTerms(u);
       if (CFG.depositDayLimit) {
         const today = await t.depositedSince(u.address, utcDayStart());
         if (today + lamports > CFG.depositDayLimit) throw bad(`Deposits are limited to ${solText(CFG.depositDayLimit)} SOL a day${today ? ` (${solText(today)} so far today)` : ''}`);
@@ -430,6 +451,7 @@ export async function createServer(CFG, log) {
     await settlePots();
     return tx(async (t) => {
       const u = await auth(t, req);
+      needTerms(u);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('The pot isn’t available on this account');
       if (u.hold) throw bad('The pot isn’t available while your account is waiting for a quick review');
@@ -688,6 +710,7 @@ export async function createServer(CFG, log) {
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
+      needTerms(u);
       if (await t.openRun(u.address)) throw bad('You already have a run in progress');
       if (bet > u.balance) throw bad('Not enough balance for that bet');
       await t.bankrollLock(); // one bet at a time from here: the cover check sees every other open bet
@@ -832,6 +855,7 @@ export async function createServer(CFG, log) {
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
+      needTerms(u);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('The special levels aren’t available on this account');
       const played = await runPlayed(t, u);
@@ -968,6 +992,7 @@ export async function createServer(CFG, log) {
     await pausedPlay();
     return tx(async (t) => {
       const u = await auth(t, req);
+      needTerms(u);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('Duels aren’t available on this account');
       // a hold keeps money in the account until a person has looked: losing a duel or a pot entry on purpose would
