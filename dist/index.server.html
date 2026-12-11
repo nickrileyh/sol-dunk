@@ -4491,6 +4491,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   ];
   const RARITY = ['Common', 'Rare', 'Epic', 'Legendary'];
   const UNLOCK_BY = Object.fromEntries(UNLOCKS.map((u) => [u.t + ':' + u.id, u]));
+  // an equipped id the game doesn't have (a hand-edited or damaged save) falls back to the default: the locker reads its name
+  for (const [t, d] of [['ball', 'classic'], ['wing', 'angel'], ['trail', 'classic']]) if (!Object.prototype.hasOwnProperty.call(COS[t], profile.eq[t])) profile.eq[t] = d;
   const itemName = (u) => COS[u.t][u.id].name + ' ' + TNAME[u.t].toLowerCase();
   const isOwned = (t, id) => profile.owned.includes(t + ':' + id);
   // what the game draws: the equipped item, or the one being tried on in the locker (nav.try)
@@ -8020,18 +8022,36 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // Walls (special courses): a slab standing on the court, drawn at exactly its collision size. A dark purple body
   // with its near side catching the light, a bright cap, and a soft light over its top so it reads against the dark
   // hall; the one the ball hit flashes white.
+  // A wall is a lit panel of the hall, drawn at exactly its collision size: a purple cap on top with a bright edge,
+  // a body that darkens toward the floor in faint panel seams, light down its near edge, shade down the far one, and a
+  // soft contact shadow and the cap's light on the boards at its foot. Touched, the cap goes white and flares.
+  const WALL_G = { body: null, edge: null };
   function drawWalls(c, st, left, width) {
+    if (!WALL_G.body) { // unit gradients, top (0) to the floor (1), stretched to each wall's height
+      WALL_G.body = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.body.addColorStop(0, '#3b2b6e'); WALL_G.body.addColorStop(0.35, '#2a1d50'); WALL_G.body.addColorStop(1, '#130c27');
+      WALL_G.edge = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.edge.addColorStop(0, '#7a5fd0'); WALL_G.edge.addColorStop(1, '#2c2052');
+    }
+    const F = W.FLOOR;
     for (const w of st.walls) {
-      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = W.FLOOR - w.y0;
+      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = F - w.y0;
       if (x + wd < left - 60 || x > left + width + 60) continue;
+      softGlow(c, x + wd / 2, F + 3, wd * 0.9 + 10, 5, '0,0,0', 0.5, 0); // where it stands on the boards
       c.globalCompositeOperation = 'lighter';
       softGlow(c, x + wd / 2, w.y0, 44, 30, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.5 : 0.15, 0.3);
-      c.globalCompositeOperation = 'source-over';
-      c.fillStyle = '#31245a'; c.fillRect(x, w.y0, wd, hgt);
-      c.fillStyle = '#5a45a0'; c.fillRect(x, w.y0, 3, hgt);
+      softGlow(c, x + wd / 2, F + 4, wd * 0.8 + 8, 4, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.3 : 0.1, 0); // the cap's light on the floor
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+      c.save(); c.translate(x, w.y0); c.scale(1, hgt);
+      c.fillStyle = WALL_G.body; c.fillRect(0, 0, wd, 1);
+      c.fillStyle = WALL_G.edge; c.fillRect(0, 0, 3, 1);
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,0.035)'; // panel seams
+      for (let y = w.y0 + 30; y < F - 8; y += 30) c.fillRect(x + 3, y, wd - 7, 1);
       c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(x + wd - 4, w.y0, 4, hgt);
       c.fillStyle = w.hit ? '#ffffff' : '#9945ff'; c.fillRect(x, w.y0, wd, 5);
       c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(x, w.y0, wd, 1.2);
+      if (!w.hit) { c.fillStyle = 'rgba(214,196,255,0.22)'; c.fillRect(x, w.y0 + 5, wd, 1); } // the cap's lit underside
     }
   }
   function drawGuide(c, bx, by) {
