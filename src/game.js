@@ -762,8 +762,8 @@
         specials: SP.todayFor(profile.skill, day, t.wins, this.fee, list).map((c) => {
           const R = SP.BY[c.recipe], N = c.next && !c.done ? SP.BY[c.next] : null;
           return { slot: c.slot, x: c.x, prize: round9(this.fee * c.x), recipe: { id: R.id, name: R.name, blurb: R.blurb }, at: c.at, of: c.of, done: c.done, next: N ? { id: N.id, name: N.name } : null,
-            course: { grade: c.g, rings: c.n, chance: c.chance, level: c.level, levelName: c.levelName }, me: { tries: t.tries[c.slot] || 0, wins: t.wins[c.slot] || 0 },
-            tiers: c.tiers.map((k) => ({ stake: k.stake, prize: round9(k.stake * c.x), course: { grade: k.g, rings: k.n, chance: k.chance, level: k.level, levelName: k.levelName } })) };
+            course: { grade: c.g, rings: c.n, chance: c.chance, capped: c.capped, level: c.level, levelName: c.levelName }, me: { tries: t.tries[c.slot] || 0, wins: t.wins[c.slot] || 0 },
+            tiers: c.tiers.map((k) => ({ stake: k.stake, prize: round9(k.stake * c.x), course: { grade: k.g, rings: k.n, chance: k.chance, capped: k.capped, level: k.level, levelName: k.levelName } })) };
         }),
         me: { blocked: false, skill: SP.rating(profile.skill), locked: unlock.played + 1e-9 < unlock.need }
       };
@@ -2584,7 +2584,7 @@
       <div class="sec-h"><h3>Set for you</h3></div>
       <div class="group sp-odds">
         <div class="row"><span>Your level at ${fmtBet(st)} SOL</span><b>${k.course.levelName || SP.levelName(k.course.level)}</b></div>
-        <div class="row"><span>Players at your level clear it</span><b>${oneIn(k.course.chance)}</b></div>
+        <div class="row"><span>${k.course.capped ? 'Our hardest course: perfect play clears it, at most' : 'Players at your level clear it'}</span><b>${oneIn(k.course.chance)}</b></div>
       </div>
       <p class="foot">Clear it and the next course is harder. Miss and it gets a little easier.</p>
       ${rulesHtml([
@@ -5937,7 +5937,7 @@
   // what one round of a window pays in all
   const roundSol = (mv, win, r) => mv.base[win] * MS.SHARES[win] * (MS.STEPS[r == null ? mv.round[win] : r] - ((r == null ? mv.round[win] : r) ? MS.STEPS[(r == null ? mv.round[win] : r) - 1] : 0));
   // The rounds of a window, side by side: done (its SOL claimed, ready to claim, or waiting for play), open, or locked,
-  // each with what it pays in all. Five fit a phone's width only as their number, so only the open one says "Round"
+  // each with what it pays in all. Six fit a phone's width only as their number, so only the open one says "Round"
   // (not on the smallest phones).
   const RD_SAYS = { paid: 'done and claimed', ready: 'done, SOL ready to claim', wait: 'done, SOL waiting for bets', now: 'open', lock: 'locked' };
   function roundsRow(mv, win) {
