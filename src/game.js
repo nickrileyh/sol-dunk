@@ -5048,7 +5048,7 @@
       wallet.balance = snap.balance; Object.assign(stats, snap.stats || {}); Object.assign(prefs, snap.prefs || {}); Object.assign(settings, snap.settings || {});
       if (snap.profile) fixProfile(Object.assign(profile, snap.profile));
     }
-    if (!(wallet.balance >= 0)) wallet.balance = CFG.demoStart;
+    if (typeof wallet.balance !== 'number' || !(wallet.balance >= 0)) wallet.balance = CFG.demoStart; // a saved NaN comes back as null, which passes >= 0
     if (snap && typeof snap.balance === 'number') store.set('run', null); // the snapshot already refunded the run in progress
     const left = LocalBank.recover();
     if (left) {
