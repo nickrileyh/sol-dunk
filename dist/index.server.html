@@ -6814,8 +6814,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // Shown while a player is new (and in practice), and whenever the miss was close. Worked out from what the ball
   // did; it changes nothing in the run.
   const TIP_RUNS = 40;
-  // A ball that flew over a ring: how far above the ring's plane it passed the far side, in ball radii. Bots put the
-  // middle of these at about 2.6 radii; about 1 in 8 pass within 0.8 (a "So close") and 1 in 5 beyond 5. Read only for
+  // A ball that flew over a ring: how far above the ring's plane it passed the far side, in ball radii. Casual bots put
+  // the middle of these at about 2.6 radii; about 1 in 6 pass within 0.8 (a "So close") and 1 in 4 beyond 5. Read only for
   // what the player is shown; the engine never sees it.
   const OVER_CLOSE = 0.8, OVER_JUST = 1.5, OVER_WELL = 5;
   function overBy(h, st) {
