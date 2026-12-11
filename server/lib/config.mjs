@@ -52,6 +52,9 @@ export function loadConfig(env = process.env) {
     tokenSecret: env.TOKEN_SECRET || '',
     tokenDays: num('TOKEN_DAYS', 7),
     adminToken: env.ADMIN_TOKEN || '',
+    // one token a person, so the audit log says who did what and one person's token can be withdrawn alone:
+    // ADMIN_TOKENS=name=token,... can do everything; SUPPORT_TOKENS=name=token,... can only look (every GET, no change)
+    adminKeys: [],
     adminIps: list('ADMIN_IPS'),
     originSecret: env.ORIGIN_SECRET || '',
 
@@ -182,6 +185,20 @@ export function loadConfig(env = process.env) {
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
+  if (CFG.adminToken) CFG.adminKeys.push({ name: 'admin', token: CFG.adminToken, role: 'admin' });
+  for (const [k, role] of [['ADMIN_TOKENS', 'admin'], ['SUPPORT_TOKENS', 'support']]) {
+    for (const e of list(k)) {
+      const i = e.indexOf('='), name = i > 0 ? e.slice(0, i).trim() : '', token = i > 0 ? e.slice(i + 1).trim() : '';
+      if (!/^[A-Za-z0-9._-]{1,32}$/.test(name)) { errors.push(`${k}: each entry is name=token, the name letters, digits, . _ or - (up to 32)`); continue; }
+      if (token.length < 32) { errors.push(`${k}: the token for ${name} must be at least 32 characters`); continue; }
+      CFG.adminKeys.push({ name, token, role });
+    }
+  }
+  {
+    const names = CFG.adminKeys.map((x) => x.name), tokens = CFG.adminKeys.map((x) => x.token);
+    if (new Set(names).size !== names.length) errors.push('ADMIN_TOKEN, ADMIN_TOKENS and SUPPORT_TOKENS: each name once (ADMIN_TOKEN is "admin")');
+    if (new Set(tokens).size !== tokens.length) errors.push('ADMIN_TOKEN, ADMIN_TOKENS and SUPPORT_TOKENS: each token once');
+  }
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (mainnet) {
     // a real-money server: refuse anything that would be unsafe with real SOL
@@ -189,7 +206,7 @@ export function loadConfig(env = process.env) {
     if (env.DEV_ENDPOINTS === '1') errors.push('DEV_ENDPOINTS can\'t be used on mainnet');
     if (!CFG.databaseUrl) errors.push('DATABASE_URL is required on mainnet');
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
-    if (!CFG.adminToken) errors.push('ADMIN_TOKEN is required on mainnet (at least 32 random characters)');
+    if (!CFG.adminKeys.some((x) => x.role === 'admin')) errors.push('ADMIN_TOKEN (or ADMIN_TOKENS) is required on mainnet (at least 32 random characters)');
     if (!CFG.houseSecret && !CFG.houseKeyFile) errors.push('HOUSE_SECRET or HOUSE_KEY_FILE is required on mainnet (the server never makes a mainnet key itself)');
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
     if (!/^https:\/\//.test(publicUrl)) errors.push('PUBLIC_URL must be the https:// address players use');

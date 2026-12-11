@@ -91,7 +91,11 @@ Before real money:
   export ADMIN_URL=https://play.example.com ADMIN_TOKEN=...
   npm run admin -- overview        # reserves, what's owed, the free bankroll, queues
   npm run admin -- reviews         # withdrawals, holds, voided runs and unmatched deposits waiting for you
+  npm run admin -- whoami          # which token you're using, and whether it can change anything
   ```
+  Give each person their own token rather than sharing `ADMIN_TOKEN`: `ADMIN_TOKENS=nick=...,sam=...` for people who
+  can change things, `SUPPORT_TOKENS=ana=...` for people who only look. The audit log then names who did each thing,
+  and taking one person's token away (remove it and restart) leaves everyone else's working.
 
 Exit check: `docker compose ps` shows all three healthy, the page loads over HTTPS, `overview` shows the hot and cold
 balances, and the app's log has no `config:` warnings you haven't decided to accept.

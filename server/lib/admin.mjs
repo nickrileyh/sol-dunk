@@ -12,21 +12,31 @@ export function mountAdmin(app, ctx) {
   const r = express.Router();
   const limit = createLimiter(CFG);
   r.use(limit('admin', 120, 60_000));
+  const keys = CFG.adminKeys || (CFG.adminToken ? [{ name: 'admin', token: CFG.adminToken, role: 'admin' }] : []);
   r.use((req, res, next) => {
-    if (!CFG.adminToken) return res.status(404).json({ error: 'Not found' });
+    if (!keys.length) return res.status(404).json({ error: 'Not found' });
     if (CFG.adminIps.length && !CFG.adminIps.includes(req.ip)) return res.status(403).json({ error: 'Forbidden' });
     const h = req.get('authorization') || '';
-    if (!h.startsWith('Bearer ') || !safeEqual(h.slice(7), CFG.adminToken)) {
+    // every token compared, so how long the check takes says nothing about which one nearly matched
+    let key = null;
+    if (h.startsWith('Bearer ')) for (const k of keys) if (safeEqual(h.slice(7), k.token) && !key) key = k;
+    if (!key) {
       log.warn('admin sign-in refused', { ip: req.ip, p: req.path });
       return res.status(401).json({ error: 'Unauthorized' });
     }
-    res.locals.who = 'admin';
+    res.locals.who = key.name; res.locals.role = key.role;
+    if (key.role !== 'admin' && req.method !== 'GET') {
+      log.warn('admin change refused for a support token', { who: key.name, ip: req.ip, p: req.path });
+      return res.status(403).json({ error: 'This is a support token: it can look, not change anything.' });
+    }
     next();
   });
-  const actor = (req) => 'admin@' + req.ip;
+  const actor = (req) => ((req.res && req.res.locals.who) || 'admin') + '@' + req.ip;
   const addr = (a) => { if (!validAddress(a)) throw bad('Invalid address'); return a; };
   const resolveRefs = (t, ref, by, note) => t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = $3 where ref = $1 and status = 'open'`, [String(ref), by, note || null]);
 
+  // who this token is: its name (what the audit log records) and whether it can change anything
+  r.get('/me', (req, res) => res.json({ name: res.locals.who, role: res.locals.role }));
   r.get('/overview', wrap(async () => {
     const b = await bankroll({ fresh: true });
     const q = async (sql, args) => (await db.pool.query(sql, args)).rows;
