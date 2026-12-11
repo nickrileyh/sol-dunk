@@ -1613,6 +1613,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #result.noshare .pair { grid-template-columns: minmax(0, 1fr); }
 /* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
 .cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
+.dd-fell { display: block; margin: 10px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
 </style>
 </head>
 <body class="hud-lobby">
@@ -2981,7 +2982,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // claim one trophy's SOL: { amount } or { error: 'unknown' | 'locked' | 'claimed' | 'more', more }
   function claim(s, id, played, unit) {
     s = norm(s);
-    if (!BY[id]) return { s, error: 'unknown' };
+    if (!Object.prototype.hasOwnProperty.call(BY, id)) return { s, error: 'unknown' };
     if (!s.e[id]) return { s, error: 'locked' };
     if (s.c[id]) return { s, error: 'claimed' };
     const x = view(s, played, unit).list.find((y) => y.id === id);
@@ -6189,27 +6190,60 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     dunkBeat = b;
     if (phase === 'lobby') { closePage(true); setTab('challenges'); }
   }
-  function startDunk(beat) {
+  function startDunk(beat, fell) {
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
     dunkLoad(store.get('dunk', null));
     const bt = store.get('beat', null);
     if (!(bt && bt.id !== TAB && Date.now() - bt.t < 2500)) { const dk = dunkRecover(); if (dk) { toast('Your last Daily Dunk #' + dk.n + ' try counts: ' + pointsText(dk.score)); renderChallenges(true); return; } } // a try cut off when no other tab was flying
-    const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
+    const fa = !beat && fell ? dunkFellAt() : null; // a free try that starts just past the last ring today's try passed
+    const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = !fa && day === t.day && !t.mine;
     const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
-    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
+    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
     run.log = []; run.told = {}; run.share = '';
     enterRun(null);
   }
+  // Where today's counted try went out: the ring it missed and the tick just after it passed the ring before, so a free
+  // try can start there with the ball where it was (null when the try cleared the course or there is none)
+  function dunkFellAt() {
+    const t = dunkToday(), m = t.mine;
+    if (!m || !Array.isArray(m.taps) || !(m.rings >= 1)) return null;
+    const def = DU.generate(ddSeed(t.day));
+    if (m.rings >= def.hoops.length) return null;
+    const st = E.createState(def), taps = [];
+    let i = 0;
+    while (!st.done && st.outcomes.length < m.rings && st.tick <= def.maxTicks) { const tap = i < m.taps.length && m.taps[i] === st.tick; if (tap) { taps.push(st.tick); i++; } E.step(st, tap); }
+    if (st.done || st.outcomes.length < m.rings) return null;
+    return { ring: m.rings, tick: st.tick, taps };
+  }
+  // the free try from where you fell: the course is flown silently up to that tick with your own taps, then the ball is
+  // yours (your counted try flies on beside you as the ghost). Display only: it counts for nothing.
+  function dunkSkip() {
+    const f = run.dk.from, st = run.st, log = run.log[run.log.length - 1];
+    let i = 0;
+    while (!st.done && st.tick < f.tick) { const tap = i < f.taps.length && f.taps[i] === st.tick; if (tap) i++; E.step(st, tap); }
+    run.taps = f.taps.slice();
+    for (const o of st.outcomes) {
+      run.hoops++; run.streak = o === 'S' ? run.streak + 1 : 0;
+      if (o === 'S') run.swishes++; else run.rims++;
+      run.best = Math.max(run.best, run.streak); run.score += ringPoints(o, run.streak);
+      log.push(o === 'S' ? (run.streak >= 5 ? 'N' : run.streak >= 3 ? 'F' : 'S') : 'R');
+    }
+    if (ghost) { const g = ghost; while (!g.st.done && g.st.tick < f.tick) { const tap = g.ti < g.taps.length && g.taps[g.ti] === g.st.tick; if (tap) g.ti++; E.step(g.st, tap); } g.x = g.px = g.st.ball.x; g.y = g.py = g.st.ball.y; }
+    ball.glide = glideTo(view.offset + st.ball.x, st.ball.y, 0.9, 0, 0);
+  }
   function dunkPrompt() {
     const g = run.ghostOf, k = run.dk;
+    if (k.from) return 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
   function dunkLive() {
     const g = run.ghostOf;
     if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
+    const fr = run.dk.from;
+    if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
     if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     if (m && run.told.medal !== m) { run.told.medal = m; const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
@@ -6224,10 +6258,23 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     k.newBest = dunk.days > 0 && you.score > dunk.best;
     dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
     dunk.hist[k.day] = you.score;
-    const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
-    if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
-    dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
-    dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
+    // the medal needs the day's field; a try counted before it's ready (one a closed page cut off, counted at the
+    // next boot) gets its medal once the field is in, so the medal kept matches the one the card shows
+    const award = (pcm) => {
+      k.medal = medalOf(pcm);
+      if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
+      dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
+      dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
+    };
+    const pcm = dunkPct(k.day, you.score); k.medal = null; dunk.medal = null;
+    if (pcm != null) award(pcm);
+    else dunkField(k.day).then(() => {
+      dunkLoad(store.get('dunk', null));
+      if (dunk.day !== k.day || !dunk.mine || dunk.mine.score !== you.score || (dunk.medal && dunk.medal.day === k.day)) return;
+      const p = dunkPct(k.day, you.score);
+      if (p != null) { award(p); dunkSave(); if (phase === 'lobby' && nav.tab === 'challenges') renderChallenges(true); }
+    });
+    dunk.mh = dunk.mh || {};
     for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.mh[d];
     for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
     dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
@@ -6280,6 +6327,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
+    if (k.from) { const past = you.rings > k.from.ring; title = how === 'clear' ? 'Course cleared' : past ? 'Past where you fell' : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' further than today’s try' : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
@@ -6415,7 +6463,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function dunkCard() {
     const t = dunkToday(), m = t.mine, st = dunkStreak(), next = Date.parse(t.day + 'T00:00:00Z') + 864e5;
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
-    const nr = dunkNextReward(), sv = saverReady(t.day);
+    const nr = dunkNextReward(), sv = saverReady(t.day), fell = m ? dunkFellAt() : null;
     const risk = dunkAtRisk() ? `Fly today to keep your ${st}-day streak${dunk.last === ddPrev(t.day) ? '' : ' (your saver covers yesterday)'}. ` : '';
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
     const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
@@ -6423,7 +6471,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where today’s try went out</button>` : ''}</div>`;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -6651,6 +6699,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     on('chDuel', () => startDuel());
     on('chDunk', () => startDunk(null));
     on('chBeat', () => startDunk(dunkBeat));
+    on('chDunkFell', () => startDunk(null, true));
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
     on('chDunkShare', () => dunkShareMine());
     wireStakes($('cBody'), () => renderChallenges(true));
@@ -6867,6 +6916,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     run.lvlSw = 0; run.log.push([]);
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
     else if (practicing() && run.level > ((prefs.pracReach || [])[run.di] || 1)) { const pr = (prefs.pracReach || [1, 1]).slice(); pr[run.di] = run.level; prefs.pracReach = pr; saveAll(); }
+    if (dk && run.dk.from) dunkSkip();
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
@@ -7397,7 +7447,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
-    ui.res.classList.toggle('noshare', !!(dk && run.dk.warm)); if (dk && run.dk.warm) run.share = '';
+    const nosh = !!(dk && (run.dk.warm || run.dk.from)); // a warm-up, or a try that started part way: nothing to challenge anyone with
+    ui.res.classList.toggle('noshare', nosh); if (nosh) run.share = '';
     run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
@@ -7410,7 +7461,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && !dk && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
     $('againAmt').textContent = prac ? '' : dk ? 'free' : fmtBet(sp || du || pt ? run.bet : prefs.bet) + ' SOL';
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
-    $('pracBtn').hidden = !canPracticeLost(); $('pracBtn').textContent = 'Practice level ' + run.level + ' free';
+    const fell = dk && !run.dk.beat && !run.dk.warm && run.dk.day === ddDay() && (run.dk.counted || run.dk.from) && run.lost ? dunkFellAt() : null; // a Daily Dunk miss: fly again from where today's try went out
+    $('pracBtn').hidden = !canPracticeLost() && !fell; $('pracBtn').textContent = fell ? 'Practice ring ' + (fell.ring + 1) + ', where you fell' : 'Practice level ' + run.level + ' free';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
     $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
@@ -9224,9 +9276,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
   const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
-    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, !!run.dk.from); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
-  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); practiceLost(); });
+  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else practiceLost(); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
@@ -9504,6 +9556,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       <div class="sec-h"><h3>Records</h3></div>
       ${recordsHtml()}
+      ${dunkRecordsHtml()}
       <div class="sec-h"><h3>Recent runs</h3>${stats.history.length ? '<span>Newest first</span>' : ''}</div>
       ${runsHtml()}`;
   }
@@ -9512,6 +9565,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num">${v}</b><span>${label}</span></span></div>`;
     return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>`;
+  }
+  // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
+  function dunkRecordsHtml() {
+    if (!dunk.days) return '';
+    const md = dunk.medals || {}, tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num">${v}</b><span>${label}</span></span></div>`;
+    const ms = MEDALS.slice().reverse().filter(([m]) => md[m]).map(([m]) => md[m] + ' ' + m).join(', ');
+    return `<div class="sec-h"><h3>Daily Dunk</h3></div><div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
   function formHtml() {

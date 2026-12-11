@@ -192,6 +192,7 @@ test('trophy SOL is claimable only up to 0.2% of everything bet, smallest first'
   assert.ok(earned.length >= 4);
   assert.equal(TR.claim(s, 'swish1', 0).error, 'more', 'a fresh account must bet first');
   assert.equal(TR.claim(s, 'nope', 100).error, 'unknown');
+  for (const id of ['toString', '__proto__', 'constructor', 'hasOwnProperty']) assert.equal(TR.claim(s, id, 100).error, 'unknown', 'a built-in name is not a trophy: ' + id);
   assert.equal(TR.claim(s, 'champion', 100).error, 'locked');
   // 0.001 SOL needs 0.5 SOL bet
   assert.equal(TR.claim(s, 'swish1', 0.49).error, 'more');
