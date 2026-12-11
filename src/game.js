@@ -8,7 +8,10 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Reduce Motion is read live: turning it on or off in the phone's settings applies at once, without a reload
+  const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)');
+  let REDUCED = !!(RM && RM.matches);
+  if (RM) { const f = (e) => { REDUCED = !!e.matches; }; if (RM.addEventListener) RM.addEventListener('change', f); else if (RM.addListener) RM.addListener(f); }
   const round9 = (x) => Math.round(x * 1e9) / 1e9;
   const FONT_ROUND = 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
   const FONT_DISPLAY = '"SD Display", ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif'; // canvas numbers and labels: the display face (style.css)
@@ -759,8 +762,8 @@
         specials: SP.todayFor(profile.skill, day, t.wins, this.fee, list).map((c) => {
           const R = SP.BY[c.recipe], N = c.next && !c.done ? SP.BY[c.next] : null;
           return { slot: c.slot, x: c.x, prize: round9(this.fee * c.x), recipe: { id: R.id, name: R.name, blurb: R.blurb }, at: c.at, of: c.of, done: c.done, next: N ? { id: N.id, name: N.name } : null,
-            course: { grade: c.g, rings: c.n, chance: c.chance, level: c.level, levelName: c.levelName }, me: { tries: t.tries[c.slot] || 0, wins: t.wins[c.slot] || 0 },
-            tiers: c.tiers.map((k) => ({ stake: k.stake, prize: round9(k.stake * c.x), course: { grade: k.g, rings: k.n, chance: k.chance, level: k.level, levelName: k.levelName } })) };
+            course: { grade: c.g, rings: c.n, chance: c.chance, capped: c.capped, level: c.level, levelName: c.levelName }, me: { tries: t.tries[c.slot] || 0, wins: t.wins[c.slot] || 0 },
+            tiers: c.tiers.map((k) => ({ stake: k.stake, prize: round9(k.stake * c.x), course: { grade: k.g, rings: k.n, chance: k.chance, capped: k.capped, level: k.level, levelName: k.levelName } })) };
         }),
         me: { blocked: false, skill: SP.rating(profile.skill), locked: unlock.played + 1e-9 < unlock.need }
       };
@@ -1553,17 +1556,20 @@
   const COUNTS = [];
   function countUp(el, from, to, fmt, ms) {
     const id = (el._cu = (el._cu || 0) + 1);
-    if (REDUCED || !(Math.abs(to - from) > 1e-12)) { el.textContent = fmt(to); return; }
+    if (REDUCED || !(Math.abs(to - from) > 1e-12)) { el.textContent = fmt(to); busy(el, false); return; }
     COUNTS.push({ el, id, from, to, fmt, ms, t0: performance.now() });
-    el.textContent = fmt(from);
+    el.textContent = fmt(from); busy(el, true);
   }
+  // a number rolling inside a live region (the pot in the HUD) changes every frame: the region is marked busy
+  // while it rolls, so a screen reader reads the number once it lands instead of queueing twenty readings of it
+  function busy(el, on) { const r = el._live !== undefined ? el._live : (el._live = el.closest('[aria-live]')); if (!r) return; if (on) { r.setAttribute('aria-busy', 'true'); clearTimeout(r._bt); r._bt = setTimeout(() => r.removeAttribute('aria-busy'), 2500); /* never left busy if frames stop */ } else if (!COUNTS.some((u) => u.el._live === r && u.el._cu === u.id)) r.removeAttribute('aria-busy'); }
   function tickCounts(now) {
     for (let i = COUNTS.length - 1; i >= 0; i--) {
       const u = COUNTS[i];
-      if (u.el._cu !== u.id) { COUNTS.splice(i, 1); continue; } // replaced by a newer count, or set directly
+      if (u.el._cu !== u.id) { COUNTS.splice(i, 1); busy(u.el, false); continue; } // replaced by a newer count, or set directly
       const k = clamp((now - u.t0) / u.ms, 0, 1), e = 1 - Math.pow(1 - k, 3), txt = u.fmt(u.from + (u.to - u.from) * e);
       if (u.el.textContent !== txt) u.el.textContent = txt;
-      if (k >= 1) COUNTS.splice(i, 1);
+      if (k >= 1) { COUNTS.splice(i, 1); busy(u.el, false); }
     }
   }
   let potShown = 0, potUpTimer = 0;
@@ -1845,7 +1851,13 @@
   // optional SOL token icon next to amounts: set SOL_DUNK_CONFIG.solIconUrl to the official asset
   if (CFG.solIconUrl) document.querySelectorAll('.sol-ico').forEach((el) => { const im = new Image(); im.alt = ''; im.src = CFG.solIconUrl; el.appendChild(im); });
   function setHudMode(play) { document.body.classList.toggle('hud-play', play); document.body.classList.toggle('hud-lobby', !play); HUD_DIRTY.on = true; }
-  function show(el, on) { el.classList.toggle('hide', !on); }
+  // a hidden card, sheet or page fades out but stays in the page, so its buttons could still take the keyboard's focus
+  // and a screen reader would read them: inert takes them out of both while hidden (browsers without it are unchanged)
+  let pageOver = false; // a page is open: the Play sheet, the Locker, the pause card and the tab under it are covered
+  function show(el, on) { el.classList.toggle('hide', !on); el.inert = !on || (pageOver && UNDER_PAGE().includes(el)); }
+  const UNDER_PAGE = () => [ui.lobby, $('vLocker'), $('pauseCard'), $('vProfile'), $('vChallenges'), $('vMissions')].filter(Boolean);
+  function coverUnder(on) { pageOver = on; UNDER_PAGE().forEach((el) => { el.inert = on || el.classList.contains('hide'); }); }
+  [ui.cp, ui.res, ui.panel, $('tour'), ...UNDER_PAGE()].forEach((el) => { if (el && el.classList.contains('hide')) el.inert = true; }); // hidden from the start
   function armCard(el, ms) {
     el.classList.add('arming'); clearTimeout(el._arm);
     el._arm = setTimeout(() => el.classList.remove('arming'), REDUCED ? 250 : ms);
@@ -2572,7 +2584,7 @@
       <div class="sec-h"><h3>Set for you</h3></div>
       <div class="group sp-odds">
         <div class="row"><span>Your level at ${fmtBet(st)} SOL</span><b>${k.course.levelName || SP.levelName(k.course.level)}</b></div>
-        <div class="row"><span>Players at your level clear it</span><b>${oneIn(k.course.chance)}</b></div>
+        <div class="row"><span>${k.course.capped ? 'Our hardest course: perfect play clears it, at most' : 'Players at your level clear it'}</span><b>${oneIn(k.course.chance)}</b></div>
       </div>
       <p class="foot">Clear it and the next course is harder. Miss and it gets a little easier.</p>
       ${rulesHtml([
@@ -5379,6 +5391,7 @@
     if (phase === 'paused') resume();
   }
   cv.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  cv.addEventListener('contextmenu', (e) => e.preventDefault()); // a right click, or a stylus or finger held on the arena, opens no browser menu over the game
   window.addEventListener('pointerdown', (e) => {
     if (e.target.closest && e.target.closest('button, input, .sheet, .card, .panel, a, .scrim, .view, #tabbar')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -5591,6 +5604,11 @@
     tourAt = i;
     $('tourIc').innerHTML = `<svg viewBox="0 0 24 24">${HOW_ICON[T.ic]}</svg>`;
     $('tourTitle').textContent = T.t; $('tourText').textContent = T.x;
+    // every step's words stand hidden in the same spot, so the card keeps the tallest step's height and its keys
+    // stay under the thumb from step to step (a title that wraps to two lines used to move them down)
+    const st = $('tour').querySelector('.tour-stack');
+    if (st.children.length === 1) st.insertAdjacentHTML('beforeend', TOUR.map(S =>
+      `<div class="tour-sz" aria-hidden="true"><div class="card-title">${esc(S.t)}</div><p class="tour-tx">${esc(S.x)}</p></div>`).join(''));
     document.querySelectorAll('#tour .tour-dots i').forEach((d, k) => d.classList.toggle('on', k <= i));
     nb.textContent = last ? 'Practice for free' : 'Next'; nb.className = 'btn ' + (last ? 'btn-primary' : 'btn-plain');
     $('tourSkip').textContent = last ? 'Not now' : 'Skip';
@@ -5887,7 +5905,7 @@
     renderPage();
     if (kind === 'trophies' && bank.real) bank.trophies.state().then(() => { if (nav.page === 'trophies') renderPage(true); }).catch(() => {}); // the server's word on what can be claimed
     $('pgBody').scrollTop = 0;
-    show(vPg, true); document.body.classList.add('page-open');
+    show(vPg, true); document.body.classList.add('page-open'); coverUnder(true);
     if (fresh) nav.cover = true;
     setTimeout(() => $('pgBack').focus({ preventScroll: true }), 30);
   }
@@ -5910,7 +5928,7 @@
   function closePage(quiet) {
     if (!nav.page) return;
     nav.page = null;
-    show(vPg, false); document.body.classList.remove('page-open');
+    show(vPg, false); document.body.classList.remove('page-open'); coverUnder(false);
     nav.cover = nav.tab === 'profile' || nav.tab === 'challenges' || nav.tab === 'missions';
     if (phase === 'lobby') { // what the page changed (the wallet, an entry) shows on the tab underneath
       if (nav.tab === 'profile') renderProfileView();
@@ -5989,7 +6007,7 @@
   // what one round of a window pays in all
   const roundSol = (mv, win, r) => mv.base[win] * MS.SHARES[win] * (MS.STEPS[r == null ? mv.round[win] : r] - ((r == null ? mv.round[win] : r) ? MS.STEPS[(r == null ? mv.round[win] : r) - 1] : 0));
   // The rounds of a window, side by side: done (its SOL claimed, ready to claim, or waiting for play), open, or locked,
-  // each with what it pays in all. Five fit a phone's width only as their number, so only the open one says "Round"
+  // each with what it pays in all. Six fit a phone's width only as their number, so only the open one says "Round"
   // (not on the smallest phones).
   const RD_SAYS = { paid: 'done and claimed', ready: 'done, SOL ready to claim', wait: 'done, SOL waiting for bets', now: 'open', lock: 'locked' };
   function roundsRow(mv, win) {

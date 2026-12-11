@@ -160,6 +160,10 @@
   // to them (sim/stakes.cjs), so that head start grows with the stake; raise it once accounts are verified.
   const STAKES = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1], MAX_STAKE = 0.2;
 
+  // @@HARDEST@@ written by node sim/hardest.cjs --write. Don't edit by hand. How often the flawless bot clears each
+  // twist's hardest course (the last grade, N_MAX rings): what a level past that course is shown as its chance, at most.
+  const HARDEST = { gauntlet: 0.054, tilt: 0.169, zigzag: 0.133, needle: 0.605, wave: 0.05, express: 0.003, stairs: 0.331, ripple: 0.045, squeeze: 0.058, biglittle: 0.02, lifts: 0.2, slowmo: 0.354, walls: 0.208, hurdles: 0.066, fortress: 0.058, side: 0.263, switch: 0.273, pulse: 0.146, rush: 0.205, hop: 0, falls: 0.039, high: 0.193, mix: 0.18 };
+
   // @@TABLES@@ written by node sim/special.cjs --write, for each bot on the ANCHORS. Don't edit by hand.
   // reg[tier][level - 1] = ln(per-ring miss rate) per anchor; sp[recipe][grade] = [a, b, c] per anchor, with
   // ln(chance of clearing a course of n rings) = a + b * n + c * n * n, fitted from N_MIN to N_MAX rings.
@@ -783,15 +787,20 @@
       const c = clearP(recipe, g, n, d), score = Math.abs(n - N_IDEAL) + 40 * (goal - c) / goal;
       if (!best || score < best.score) best = { g, n, c, score };
     }
-    if (!best) { const g = GRADES.length - 1; best = { g, n: N_MAX, c: clearP(recipe, g, N_MAX, d) }; }
-    return { g: best.g, n: best.n, chance: Math.round(best.c * 1e4) / 1e4, rtp: Math.round(best.c * x * 1e4) / 1e4 };
+    if (!best) { // no course is hard enough: the hardest, whose fitted chance runs past what was measured (sim/hardest.cjs)
+      const g = GRADES.length - 1, c = clearP(recipe, g, N_MAX, d), top = HARDEST[recipe];
+      best = top != null && top < c ? { g, n: N_MAX, c: top, capped: true } : { g, n: N_MAX, c };
+    }
+    const out = { g: best.g, n: best.n, chance: Math.round(best.c * 1e4) / 1e4, rtp: Math.round(best.c * x * 1e4) / 1e4 };
+    if (best.capped) out.capped = true; // the chance is the flawless bot's on this course: no player clears it more often
+    return out;
   }
   // the day's three for a player (or for someone new): each course set for the player's level in that special; chance
   // is how often a player at that level clears it
   function todayFor(Rt, day, wins, stake, stakes) {
     return specialsFor(day, wins).map(({ slot, x, recipe, at, of, done, next }) => {
       const d = levelOf(Rt, slot, stake), c = courseFor(d, recipe.id, x);
-      return { slot, x, recipe: recipe.id, g: c.g, n: c.n, chance: c.chance, rtp: c.rtp, level: Math.round(d * 100) / 100, levelName: levelName(d), at, of, done, next: next ? next.id : null,
+      return { slot, x, recipe: recipe.id, g: c.g, n: c.n, chance: c.chance, capped: !!c.capped, rtp: c.rtp, level: Math.round(d * 100) / 100, levelName: levelName(d), at, of, done, next: next ? next.id : null,
         tiers: tiersFor(Rt, slot, recipe.id, x, stakes) };
     });
   }
@@ -799,13 +808,13 @@
   function tiersFor(Rt, slot, recipe, x, stakes) {
     return (stakes || STAKES).map((st) => {
       const d = levelOf(Rt, slot, st), c = courseFor(d, recipe, x);
-      return { stake: st, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, levelName: levelName(d) };
+      return { stake: st, g: c.g, n: c.n, chance: c.chance, capped: !!c.capped, level: Math.round(d * 100) / 100, levelName: levelName(d) };
     });
   }
 
   return {
     ENTRY, DAY_MS, START_Y, SLOTS, TARGET, N_MIN, N_MAX, N_IDEAL, GRADES, RECIPES, BY, ANCHORS, LEVEL_NAMES, GRID,
-    D_MIN, D_MAX, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
+    D_MIN, D_MAX, HARDEST, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
     config, generate, gradeText, dayKey, dayStart, closesAt, specialsFor, queuesFor, CYCLE, PER_DAY, PER_SLOT, W_MIN, PLAIN, OBST, FX, LAY, LAYS, WALLS, WALL_W, GATE_W, PULSE, walls,
     blank, addLevel, regular, startFor, levelOf, addSpecial, up, down, levelName, rating, courseFor, todayFor, missReg, clearP
   };
