@@ -186,6 +186,22 @@ function runConfig(env) {
     check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
     check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
   }
+  // ---- the swish-rate flag judges only the rings since an operator last cleared the account
+  {
+    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000' });
+    const c = apiClient(s8.url), me = await c.signIn(), A = adminClient(s8.url, ADMIN);
+    await c.api('/api/dev/faucet', { lamports: 5 * SOL });
+    const flagOf = async () => (await A(`/users/${me.address}`)).user || {};
+    let i = 0, f = {};
+    while (i < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'sw' + i++);
+    check(f.flagged && f.flagged.reason === 'superhuman swish rate', `perfect swishes limit the account (${JSON.stringify(f.flagged)} after ${i} runs)`);
+    await A(`/users/${me.address}/unflag`, {});
+    await playRun(c, 0, 0.001 * SOL, 'perfect', 'swa');
+    check(!(await flagOf()).flagged, 'a cleared account is not limited again on its next result by the same history');
+    let j = 0;
+    while (j < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'swb' + j++);
+    check(f.flagged && f.flagged.reason === 'superhuman swish rate', `one who keeps swishing every ring is limited again (${JSON.stringify(f.flagged)} after ${j} more runs)`);
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
