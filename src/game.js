@@ -85,7 +85,13 @@
   // ---------------------------------------------------------------- settings / stats / wallet
   const settings = Object.assign({ sound: true, haptics: true }, store.get('settings', {}));
   const stats = Object.assign({ runs: 0, wagered: 0, returned: 0, best: 0, hoops: 0, swishes: 0, deepest: 0, history: [] }, store.get('stats', {}));
-  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0; // bets on regular runs (the specials open at SP.UNLOCK entries)
+  // a damaged field (a hand-edited save, or one cut off by a bug) mustn't stop the game from opening: the history is read
+  // at boot, so a non-list there threw before the lobby drew, on every load after
+  if (!Array.isArray(stats.history)) stats.history = [];
+  stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
+  if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
   const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
   function saveAll() {
@@ -149,6 +155,7 @@
     store.set('modes', 2); saveAll();
   }
   if (!(prefs.di >= 0 && prefs.di < NT)) prefs.di = 0;
+  stats.history = stats.history.filter((h) => E.DIFFS[h.di]); // after the old four tiers have become the two modes
 
   // Flappy-Dunk-style points: rim +1, swish +2, every swish in a row +1 more (up to +6). Perfect level +10.
   const ringPoints = (o, streak) => (o === 'S' ? 1 + Math.min(streak, 5) : 1);
