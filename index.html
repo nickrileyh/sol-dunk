@@ -1676,6 +1676,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
 
 /* a number not set yet (no runs, no best) reads as a quiet dash, not as a value */
 .tiles b.nil, .bests b.nil, .rec-t b.nil { font-weight: 500; color: var(--label-3); text-shadow: none; }
+/* the pot's theme heads its course sketch with the same room the duel's heading leaves above its card */
+.pot-goal + .sp-card { margin-top: 14px; }
 </style>
 </head>
 <body class="hud-lobby">
