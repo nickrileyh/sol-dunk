@@ -7,7 +7,7 @@ import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView, screen, jobs } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView, screen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -53,7 +53,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl };
+    return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, ...(backups ? await backups.view() : {}) };
   }));
 
   // the background jobs: when each last finished, how many times in a row it has failed, and its last error

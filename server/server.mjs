@@ -29,6 +29,7 @@ import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
+import { createBackupWatch } from './lib/backups.mjs';
 import { signInTx, checkSignInTx } from './lib/signin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -101,6 +102,7 @@ export async function createServer(CFG, log) {
   // every background job runs through jobs: it alerts when one keeps failing, and the heartbeat goes quiet when one stops
   const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs });
   const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs });
+  const backups = createBackupWatch(CFG, log);
 
   // ---------------------------------------------------------------- the bankroll
   // free = reserves (hot + cold) - everything owed. One bet's biggest possible win may use at most RISK_FRACTION of
@@ -1224,7 +1226,7 @@ export async function createServer(CFG, log) {
   })));
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, jobs });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
@@ -1325,6 +1327,7 @@ export async function createServer(CFG, log) {
     every(60_000, 'pot settlement', settlePots);
     payments.start();
     if (CFG.heartbeatUrl) every(CFG.heartbeatMs, 'heartbeat', heartbeat);
+    every(CFG.backupCheckMs, 'backups and disk', backups.check);
   }
   // the heartbeat: tell the uptime monitor all is well, only when it is. Holding the ping back is the alarm: the monitor
   // raises it when pings stop, which also covers a server that crashed or froze and so can't send an alert of its own.

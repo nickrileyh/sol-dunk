@@ -55,6 +55,9 @@ const cmds = {
     console.log(`reserves ${sol(b.reserves.total)}  owed ${sol(b.owed.total)} (balances ${sol(b.owed.balances)}, open runs at max win ${sol(b.owed.runs)}, pots ${sol(b.owed.pots)}, unsent withdrawals ${sol(b.owed.withdrawals)}, rakeback set aside ${sol(b.owed.rakeback || 0)}, mission SOL to claim ${sol(b.owed.missions || 0)}, trophy SOL to claim ${sol(b.owed.trophies || 0)}, sent after this reserves reading ${sol(b.owed.sentLately || 0)})`);
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
+    if (o.jobs) console.log(o.jobs.ok ? 'background jobs: all finishing' : 'background jobs unwell: ' + o.jobs.unwell.join(', ') + ' (npm run admin -- jobs)');
+    if (o.disk && !o.disk.error) console.log(`disk ${o.disk.path}: ${(o.disk.free / 1e9).toFixed(1)} GB free (${Math.round(o.disk.freePct)}%)`);
+    if (o.backups) console.log(o.backups.lastOk ? `last backup ${o.backups.file}, ${Math.round(o.backups.ageMs / 3.6e6)} h ago, ${(o.backups.bytes / 1e6).toFixed(1)} MB, copy off the server: ${o.backups.copy}` : 'no backup found yet');
   },
   async reviews() {
     const r = await call('/reviews');

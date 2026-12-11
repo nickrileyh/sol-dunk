@@ -142,6 +142,12 @@ export function loadConfig(env = process.env) {
     heartbeatMs: num('HEARTBEAT_MS', 60_000),
     jobFailAlert: num('JOB_FAIL_ALERT', 5),               // alert once a background job has failed this many times in a row
     jobStuckMs: num('JOB_STUCK_MS', 300_000),             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
+    // backups and disk: the backup service's status.json (deploy/backup.sh), read for alerts when backups stop or a
+    // copy fails, and the free space on the disk that holds them
+    backupStatusFile: (env.BACKUP_STATUS_FILE || '').trim(),
+    backupMaxAgeHours: num('BACKUP_MAX_AGE_HOURS', 26),
+    backupCheckMs: num('BACKUP_CHECK_MS', 600_000),
+    diskMinFreePct: num('DISK_MIN_FREE_PCT', 10),
     booksCheckMs: num('BOOKS_CHECK_MS', 60_000),          // reserves against what's owed, and the owed running total against a full count
     ledgerCheckMs: num('LEDGER_CHECK_MS', 3_600_000),     // every balance against its ledger (reads the whole ledger)
     sentryDsn: env.SENTRY_DSN || '',
@@ -191,6 +197,9 @@ export function loadConfig(env = process.env) {
   if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
   if (!(CFG.jobFailAlert >= 1)) errors.push('JOB_FAIL_ALERT must be at least 1');
   if (!(CFG.jobStuckMs >= 1000)) errors.push('JOB_STUCK_MS must be at least 1000');
+  if (!(CFG.backupMaxAgeHours > 0)) errors.push('BACKUP_MAX_AGE_HOURS must be above 0');
+  if (!(CFG.backupCheckMs >= 1000)) errors.push('BACKUP_CHECK_MS must be at least 1000');
+  if (!(CFG.diskMinFreePct >= 0 && CFG.diskMinFreePct <= 100)) errors.push('DISK_MIN_FREE_PCT must be from 0 to 100');
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
@@ -233,6 +242,7 @@ export function loadConfig(env = process.env) {
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
+    if (!CFG.backupStatusFile) warnings.push('BACKUP_STATUS_FILE is not set: nobody hears if the nightly backups stop or fail to copy off the server (the bundled setup uses /backups/status.json; a managed database with its own backups can leave it off)');
     if (!CFG.heartbeatUrl) warnings.push('HEARTBEAT_URL is not set: if the server crashes or freezes, nothing will tell you (alerts come from the server itself)');
     else if (!CFG.heartbeatUrl.startsWith('https://')) errors.push('HEARTBEAT_URL must be https on mainnet');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');

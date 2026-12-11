@@ -7,9 +7,17 @@
 #
 # A managed Postgres with point-in-time recovery is better than the db service here once real money is involved:
 # set DATABASE_URL in .env and remove the db service. Back up the house key and the database before going live.
+# Every service's log is capped (5 files of 20 MB), so logs can't fill the disk the database lives on.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:17
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_DB: soldunk
@@ -27,6 +35,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+    logging: *logging
     restart: unless-stopped
     env_file: .env
     environment:
@@ -40,6 +49,8 @@ services:
     # the blocked wallets list (BLOCKED_WALLETS_FILE=/screening/blocked-wallets.txt): update the file here, the server re-reads it
     volumes:
       - ./screening:/screening:ro
+      # the backup service's status.json (BACKUP_STATUS_FILE=/backups/status.json): read for alerts, never written
+      - ./backups:/backups:ro
     expose:
       - "8787"
     stop_grace_period: 15s
@@ -48,6 +59,7 @@ services:
   # Restore drill: docker compose exec backup sh /restore-check.sh /backups/<file>.dump
   backup:
     image: postgres:17
+    logging: *logging
     restart: unless-stopped
     entrypoint: ["sh", "/backup.sh"]
     environment:
@@ -68,6 +80,7 @@ services:
 
   caddy:
     image: caddy:2
+    logging: *logging
     restart: unless-stopped
     ports:
       - "80:80"
