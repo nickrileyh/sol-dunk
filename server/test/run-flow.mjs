@@ -430,16 +430,16 @@ function playTaps(seed, di, L, skill, salt) {
       const day = new Date(Date.UTC(2026, 10, 2) + d * 86400000).toISOString().slice(0, 10);
       const dr = MS.dailyRounds(day), wr = MS.weeklyRounds(MS.weekKey(Date.parse(day)));
       for (const [rounds, by] of [[dr, MS.DAILY_BY], [wr, MS.WEEKLY_BY]]) {
-        const ks = rounds.map((r) => r.map((m) => m.k).filter((k) => k !== 'days')), seen = {};
+        const ks = rounds.map((r, i) => r.filter((m) => !(by === MS.WEEKLY_BY && MS.WEEK_FIXED[i] && MS.WEEK_FIXED[i].slot === m.slot)).map((m) => m.k)), seen = {};
         ks.flat().forEach((k) => { seen[k] = (seen[k] || 0) + 1; });
         if (rounds.length !== MS.ROUNDS || rounds.some((r) => r.length !== 3) || ks.some((r) => new Set(r).size !== r.length) || ks.some((r, i) => i && r.some((k) => ks[i - 1].includes(k))) || Object.values(seen).some((n) => n > 3) || ks.flat().some((k) => !by[k])) { ok = false; why = day; }
         // rounds 1 to 3 never repeat a kind (they draw as they did with three rounds)
         if (new Set(ks.slice(0, 3).flat()).size !== ks.slice(0, 3).flat().length) { ok = false; why = day + ' first three'; }
       }
-      if (wr[0][1].k !== 'days' || wr[0][1].n !== 3 || wr[1][2].k !== 'days' || wr[1][2].n !== 5 || wr[4][2].k !== 'days' || wr[4][2].n !== 6) { ok = false; why = day + ' days'; }
-      if (dr.flat().some((m) => m.n < MS.DAILY_BY[m.k].n[m.slot][0]) || wr.flat().some((m) => m.k !== 'days' && m.n < MS.WEEKLY_BY[m.k].n[m.slot][0])) { ok = false; why = day + ' targets'; }
+      if (wr[0][1].k !== 'best' || wr[0][1].n !== 7 || wr[1][2].k !== 'best' || wr[1][2].n !== 9 || wr[4][2].k !== 'best' || wr[4][2].n !== 12 || wr.flat().some((m) => m.k === 'days')) { ok = false; why = day + ' fixed'; }
+      if (dr.flat().some((m) => m.n < MS.DAILY_BY[m.k].n[m.slot][0]) || wr.flat().some((m) => m.k !== 'best' && m.n < MS.WEEKLY_BY[m.k].n[m.slot][0])) { ok = false; why = day + ' targets'; }
     }
-    check(ok, 'missions: six rounds of three a day and a week, no kind twice in a round or in two rounds in a row or more than three times a window, a days mission in weekly rounds 1, 2 and 5 ' + why);
+    check(ok, 'missions: six rounds of three a day and a week, no kind twice in a round or in two rounds in a row or more than three times a window, a "swish 7, 9, 12 in a row" mission in weekly rounds 1, 2 and 5 and no days mission ' + why);
     const RS = MS.STEPS.map((x, r) => r);
     for (const win of ['day', 'week']) {
       const total = RS.reduce((a, r) => a + [0, 1, 2].reduce((b, s) => b + MS.reward(win, s, null, r), 0), 0);
@@ -469,7 +469,7 @@ function playTaps(seed, di, L, skill, salt) {
       maxDay = Math.max(maxDay, v.paid.day); days = v.days;
       if (v.round.day !== MS.ROUNDS - 1 || !v.daily.every((m) => m.done && m.paid) || v.next.day !== null || Math.abs(v.paid.day - v.max.day) > 1e-9) { ok = false; why = 'day ' + d + ' ' + JSON.stringify([v.round, v.paid, v.max]); }
       if (d === 0) check(v.round.day === MS.ROUNDS - 1 && v.daily.every((m) => m.done && m.paid) && v.next.day === null && Math.abs(v.paid.day - v.max.day) < 1e-9 && v.days === 1, 'missions: a strong day finishes all six daily rounds and collects the whole day ' + JSON.stringify([v.round, v.paid, v.max, v.days]));
-      if (d === 2) check(v.all.week[1].k === 'days' && v.all.week[1].done, 'missions: three days with a daily round finish the week\'s first days mission');
+      if (d === 0) check(v.all.week[1].k === 'best' && v.all.week[1].n === 7 && v.all.week[1].done, 'missions: a strong day swishes 7 in a row for the week\'s first fixed mission');
     }
     const topStep = MS.STEPS[MS.ROUNDS - 1];
     check(ok && opened === 8 * (MS.ROUNDS - 1) && days === 7 && Math.abs(maxDay - MS.NEED.day * MS.SHARES.day * topStep) < 1e-9, 'missions: rounds open one at a time, a strong player finishes every round, and no window pays more than its share of the play ' + why + ' ' + opened);
@@ -521,7 +521,7 @@ function playTaps(seed, di, L, skill, salt) {
     // each prize's specials for a day: PER_SLOT of them in order, every twist somewhere, no twist under two prizes;
     // one prize a day opens with a course with walls, the next with new rings and the last with a new layout, each
     // with the day's ring twist next in line, and no opener comes back the next day
-    let prev = [], bad = 0, walled = 0, fxed = 0, laid = 0; const seen = {}, wallSlots = new Set(), fxSlots = new Set(), laySlots = new Set(), inQ = new Set();
+    let prev = [], bad = 0, undealt = 0, walled = 0, fxed = 0, laid = 0; const seen = {}, wallSlots = new Set(), fxSlots = new Set(), laySlots = new Set(), inQ = new Set();
     for (let d = 0; d < 120; d++) {
       const day = new Date(Date.UTC(2026, 10, 1) + d * 86400000).toISOString().slice(0, 10), q = SP.queuesFor(day), all = [].concat(...q).map((R) => R.id);
       const ids = SP.specialsFor(day).map((x) => x.recipe.id);
@@ -534,10 +534,12 @@ function playTaps(seed, di, L, skill, salt) {
       const ly = q.map((x, k) => (x[0].lay ? k : -1)).filter((k) => k >= 0);
       if (ly.length === 1 && ly[0] !== w[0] && ly[0] !== fx[0]) { laid++; laySlots.add(ly[0]); }
       if (q.some((x) => x[1].ob || x[1].fx || x[1].lay)) bad++; // the day's ring twists come next
+      q.forEach((x, k) => x.forEach((R) => { if (!SP.dealt(R.id, SP.SLOTS[k])) undealt++; }));
       ids.forEach((id) => { seen[id] = (seen[id] || 0) + 1; }); all.forEach((id) => inQ.add(id)); prev = ids;
     }
-    check(SP.RECIPES.length === 23 && SP.PLAIN.length === 12 && SP.OBST.length === 3 && SP.FX.length === 3 && SP.LAY.length === 5 && bad === 0 && inQ.size === 23, 'specials: twenty-three twists, fifteen different ones in a day\'s three queues of five, the day\'s ring twists second, and no opener two days running ' + JSON.stringify([bad, inQ.size]));
-    check(laid === 120 && laySlots.size === 3 && SP.LAY.every((R) => seen[R.id] === 24), 'specials: the last prize a day opens with a new layout, in turn');
+    // round 17 of payouts: a twist only comes up at a prize where the flawless bot can't beat its hardest course (Needle never)
+    check(SP.RECIPES.length === 23 && SP.PLAIN.length === 12 && SP.OBST.length === 3 && SP.FX.length === 3 && SP.LAY.length === 5 && bad === 0 && inQ.size === 22 && !inQ.has('needle') && undealt === 0, 'specials: twenty-three twists, twenty-two dealt, fifteen different ones in a day\'s three queues of five, each at a prize it can be dealt to, the day\'s ring twists second, and no opener two days running ' + JSON.stringify([bad, inQ.size, undealt]));
+    check(laid === 120 && laySlots.size === 3 && SP.LAY.every((R) => seen[R.id] >= 12) && SP.LAY.reduce((n, R) => n + seen[R.id], 0) === 120, 'specials: a prize a day opens with a new layout, in turn ' + JSON.stringify(SP.LAY.map((R) => seen[R.id])));
     check(fxed === 120 && fxSlots.size === 3 && SP.FX.every((R) => seen[R.id] === 40), 'specials: another prize a day opens with a new-ring course (sideways or breathing rings), in turn');
     check(walled === 120 && wallSlots.size === 3 && SP.OBST.every((R) => seen[R.id] === 40), 'specials: one prize a day opens with a wall course, the prizes and the three courses taking turns');
     const dq = SP.queuesFor('2026-11-20'), w2 = SP.specialsFor('2026-11-20', [2, 0, SP.PER_SLOT + 3]);

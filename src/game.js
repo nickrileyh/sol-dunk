@@ -320,8 +320,7 @@
     fires: (n) => (n === 1 ? 'Catch fire' : `Catch fire ${n} times`),
     novas: (n) => (n === 1 ? 'Swish 5 in a row' : `Swish 5 in a row ${n} times`),
     greens: (n) => (n === 1 ? 'Swish a green ring' : `Swish ${n} green rings`),
-    runs: (n) => `Play ${n} runs`,
-    days: (n) => `Finish a daily round on ${n} days`
+    runs: (n) => `Play ${n} runs`
   };
   const weeklySet = () => mview().weekly;
   const weeklyText = (c) => MTEXT[c.k](c.n, true);
