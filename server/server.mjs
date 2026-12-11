@@ -429,10 +429,14 @@ export async function createServer(CFG, log) {
     });
     let row = { status: w.status, signature: w.signature || null };
     if (w.status === 'queued' && !w.again) {
-      if (await isPaused('withdrawals')) row.status = 'paused';
+      // busy here too leaves it queued for the payment queue, which checks the pause again before it sends
+      const paused = await isPaused('withdrawals').catch((e) => { if (!busyError(e)) throw e; return true; });
+      if (paused) row.status = 'paused';
       else row = await payments.kick(w.id).catch((e) => { log.warn('withdrawal: first send attempt failed; the queue will retry', { id: w.id, err: e }); return { status: 'queued' }; });
     }
-    const me = await tx(async (t) => publicMe(await t.user(w.u.address, { lock: false })));
+    // the withdrawal is already taken off the balance: a busy database here mustn't answer "busy, nothing was changed"
+    // (the page would then make a second withdrawal on the next tap), so fall back to the balance the request ended with
+    const me = await tx(async (t) => publicMe(await t.user(w.u.address, { lock: false }))).catch((e) => { if (!busyError(e)) throw e; log.warn('withdrawal: balance re-read busy; answered with the balance it left', { id: w.id }); return w.u; });
     return { id: w.id, status: row.status === 'paused' ? 'queued' : row.status, signature: row.signature || undefined, message: W_TEXT[row.status] || W_TEXT.queued, ...me };
   }));
 
