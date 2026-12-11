@@ -45,5 +45,6 @@ test('payouts: a duel flight earns its XP when the duel settles, so a refunded f
     const s = fs.readFileSync(path.join(ROOT, 'server/server.mjs'), 'utf8');
     const settle = s.indexOf('xpAdd(u, LV.specialXp(run.flight.score, false))');
     assert.ok(settle > 0, 'settlement grants the flight XP');
-    assert.ok(!/await botCheck\(t, u, def, taps, run\.id\);\s*\n\s*xpAdd\(u, LV\.specialXp\(f\.score, false\)\);/.test(s), 'the hand-in no longer grants it');
+    const handIns = s.split('xpAdd(u, LV.specialXp(f.score, false))').length - 1;
+    assert.equal(handIns, 1, 'only a special level grants XP on hand-in; the duel flight no longer does');
   });
