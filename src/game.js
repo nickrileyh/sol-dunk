@@ -4324,6 +4324,65 @@
     standsK = k;
     return (standsEl = el);
   }
+  // High in the hall, far behind the crowd: soft shafts of light falling from the rig above the screen, and the
+  // upper deck's balcony with a few lights among its seats and a dim ribbon board along its edge. It is further
+  // away than the crowd, so it drifts slowest of all (18% of the court's speed), which gives the dark upper half of
+  // the screen depth and a sense of speed. All of it sits behind the rings and stays faint, and ends above the
+  // ring band (ring centres never rise above y 220, so no rim rises above about y 165): no ring is harder or easier
+  // to see. Painted once into a tile.
+  const RAFT_W = 480, RAFT_Y0 = -40, RAFT_H = 200, DECK_Y = 120; // the tile spans world y -40 to 160
+  let raftEl = null, raftK = 0;
+  function raftersTile() {
+    const k = Math.max(1, Math.round(scale * dpr * 2) / 2);
+    if (raftEl && raftK === k) return raftEl;
+    const el = raftEl || document.createElement('canvas');
+    el.width = Math.ceil(RAFT_W * k); el.height = Math.ceil(RAFT_H * k);
+    const g = el.getContext('2d');
+    g.setTransform(k, 0, 0, k, 0, -RAFT_Y0 * k); g.clearRect(0, RAFT_Y0, RAFT_W, RAFT_H);
+    const rnd = E.makeRng('rafters');
+    // shafts of light from lamps above the top of the screen, each leaning a little, gone by the ring band
+    const shaft = g.createLinearGradient(0, RAFT_Y0, 0, 150);
+    shaft.addColorStop(0, 'rgba(196,170,255,0.085)'); shaft.addColorStop(0.45, 'rgba(176,140,255,0.035)'); shaft.addColorStop(1, 'rgba(170,130,255,0)');
+    g.fillStyle = shaft;
+    for (const x of [40, 158, 262, 384]) {
+      const top = 3 + rnd() * 3, bot = 26 + rnd() * 16, lean = (rnd() - 0.5) * 70, x0 = x + rnd() * 20;
+      for (const dx of [0, -RAFT_W, RAFT_W]) { // wrap around the tile's edge so it repeats seamlessly
+        g.beginPath();
+        g.moveTo(x0 + dx - top, RAFT_Y0); g.lineTo(x0 + dx + top, RAFT_Y0);
+        g.lineTo(x0 + dx + lean + bot, 150); g.lineTo(x0 + dx + lean - bot, 150);
+        g.closePath(); g.fill();
+      }
+    }
+    // the upper deck: a dark balcony front (it hides the shafts behind it), a few lights among its seats above it
+    g.fillStyle = 'rgba(5,3,12,0.92)'; g.fillRect(0, DECK_Y, RAFT_W, 7);
+    const spill = g.createLinearGradient(0, DECK_Y + 7, 0, DECK_Y + 30);
+    spill.addColorStop(0, 'rgba(153,69,255,0.07)'); spill.addColorStop(1, 'rgba(153,69,255,0)');
+    g.fillStyle = spill; g.fillRect(0, DECK_Y + 7, RAFT_W, 23);
+    for (let i = 0; i < 30; i++) {
+      const x = rnd() * RAFT_W, y = DECK_Y - 22 + rnd() * 19, s = 0.5 + rnd() * 0.6;
+      g.fillStyle = 'rgba(222,208,255,' + (0.1 + rnd() * 0.22).toFixed(3) + ')';
+      g.fillRect(x - s / 2, y - s / 2, s, s);
+    }
+    // the ribbon board along the balcony: a thin lit edge and a row of dim LED dashes
+    g.fillStyle = 'rgba(170,120,255,0.3)'; g.fillRect(0, DECK_Y, RAFT_W, 0.6);
+    g.fillStyle = 'rgba(153,69,255,0.16)';
+    for (let x = 1.5; x < RAFT_W; x += 8) g.fillRect(x, DECK_Y + 2.6, 5, 1.6);
+    raftK = k;
+    return (raftEl = el);
+  }
+  function drawRafters(c, left, width) {
+    const tile = raftersTile(), shift = view.camX * 0.82;
+    for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
+      c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
+    }
+    const e = CROWD.e;
+    if (e > 0.01) { // the ribbon board lights up green with the crowd, like the board courtside
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = 'rgba(20,241,149,' + (0.5 * e).toFixed(3) + ')'; c.fillRect(left - 20, DECK_Y, width + 40, 0.7);
+      c.fillStyle = 'rgba(20,241,149,' + (0.22 * e).toFixed(3) + ')'; c.fillRect(left - 20, DECK_Y + 2.6, width + 40, 1.6);
+      c.globalCompositeOperation = 'source-over';
+    }
+  }
   const ARENA_G = { glow: null, bd: null };
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
@@ -4353,6 +4412,7 @@
       ARENA_G.bd = c.createLinearGradient(0, top, 0, F);
       ARENA_G.bd.addColorStop(0, '#150b2b'); ARENA_G.bd.addColorStop(1, '#070413');
     }
+    drawRafters(c, left, width);
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
