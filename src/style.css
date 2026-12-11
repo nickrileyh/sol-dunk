@@ -158,7 +158,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 @keyframes tapHint { 0% { transform: scale(0.36); opacity: 0.95; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes tapDot { 0%, 100% { transform: scale(1); } 9% { transform: scale(0.7); } 26% { transform: scale(1); } }
 #banner {
-  position: fixed; left: 0; right: 0; top: calc(var(--safe-t) + 21%); z-index: 4; pointer-events: none; text-align: center;
+  position: fixed; left: 0; right: 0; top: calc(var(--safe-t) + max(21%, 154px)); z-index: 4; /* never under the streak chip on a short phone */ pointer-events: none; text-align: center;
   opacity: 0; transform: translateY(8px) scale(0.98); transition: opacity 0.3s, transform 0.35s cubic-bezier(.2, .9, .2, 1);
 }
 #banner.show { opacity: 1; transform: none; }
@@ -1341,7 +1341,8 @@ body.desk .ms-panels .msp { display: block; }
 .spr-dots i { width: 6px; height: 4px; border-radius: 1px; background: var(--track); }
 .spr-dots i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.55); }
 @media (max-width: 359px) { /* small phones: the three segments and a round's reward fit their boxes (the open round as its number) */
-  .ms-seg button { gap: 4px; font-size: 12.5px; }
+  .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
+  .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
   .ms-seg button i { font-size: 10.5px; }
   .rounds { gap: 4px; padding: 12px 8px 0; }
   .rd { padding: 8px 1px 9px; }
@@ -1603,3 +1604,4 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #result.noshare .pair { grid-template-columns: minmax(0, 1fr); }
 /* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
 .cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
+.dd-fell { display: block; margin: 10px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
