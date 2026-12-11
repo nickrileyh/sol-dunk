@@ -120,6 +120,7 @@ export function loadConfig(env = process.env) {
     balanceMax: num('BALANCE_MAX_LAMPORTS', 0),             // a deposit may take a player's balance up to this, 0 = no limit
     fundsMax: num('PLAYER_FUNDS_MAX_LAMPORTS', 0),          // deposits stop while everything owed to players is at this, 0 = no limit
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),
+    depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
     watchDeposits: env.WATCH_DEPOSITS !== '0',
     pauseOnUnknownSend: env.PAUSE_ON_UNKNOWN_SEND !== '0', // the hot wallet signed something the server didn't send: pause withdrawals
 

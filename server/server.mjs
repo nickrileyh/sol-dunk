@@ -386,17 +386,30 @@ export async function createServer(CFG, log) {
     });
     return { message: await chain.depositMessage(u.address, lamports), house: chain.address };
   }));
+  // Waiting for a deposit to land asks the RPC node every 1.5 s for up to DEPOSIT_WAIT_MS, so it's the costliest thing a
+  // player can ask for, and anyone can make free accounts and send made-up signatures. So each wallet waits on one
+  // deposit at a time, the server on at most DEPOSIT_WAITERS at once, and the same signature is looked up once however
+  // many ask; anyone past that gets a single look (the deposit watcher still credits a real deposit that lands later).
+  const depWaits = new Map(), depWallets = new Set();
+  async function depositLookup(signature, address) {
+    if (depWaits.has(signature)) return depWaits.get(signature);
+    if (depWallets.has(address) || depWaits.size >= CFG.depositWaiters) return chain.readTransfers(signature, CFG.depositCommitment);
+    const p = (async () => {
+      const end = Date.now() + CFG.depositWaitMs;
+      for (;;) {
+        const tr = await chain.readTransfers(signature, CFG.depositCommitment);
+        if (tr.found || Date.now() > end) return tr;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    })();
+    depWaits.set(signature, p); depWallets.add(address);
+    try { return await p; } finally { depWaits.delete(signature); depWallets.delete(address); }
+  }
   app.post('/api/deposit/confirm', limit('money', 20, 60_000, who), wrap(async (req, res) => {
     const signature = String((req.body || {}).signature || '');
     if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(signature)) throw bad('Invalid transaction signature');
     const u = await tx((t) => auth(t, req, { lock: false }));
-    let tr = null;
-    const end = Date.now() + CFG.depositWaitMs;
-    for (;;) {
-      tr = await chain.readTransfers(signature, CFG.depositCommitment);
-      if (tr.found || Date.now() > end) break;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
+    const tr = await depositLookup(signature, u.address);
     if (!tr.found) { res.status(202); return { status: 'pending', message: 'Deposit seen. It will be credited as soon as the network finalizes it.' }; }
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
