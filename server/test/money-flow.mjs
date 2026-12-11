@@ -99,6 +99,16 @@ async function waitFor(fn, ms = 8000, step = 150) {
   const sc = apiClient(srv.url); await sc.signIn(nacl.sign.keyPair.fromSecretKey(stranger.secretKey));
   const res = await A('/unmatched/resolve', { signature: strangerSig, from: stranger.publicKey.toBase58(), action: 'credit', note: 'signed in later' });
   check(res.ok && (await sc.api('/api/me')).balance === 0.3 * SOL, 'the operator credits it once the wallet has signed in');
+  // a deposit the operator has sent back can't also be credited when its wallet signs in later
+  const back = Keypair.generate();
+  await rpc.ctl({ airdrop: { address: back.publicKey.toBase58(), lamports: 2 * SOL } });
+  const backSig = await transfer(back, hotAddr, 0.4 * SOL);
+  await sleep(200);
+  await A('/watch-deposits', {});
+  const rf = await A('/unmatched/resolve', { signature: backSig, from: back.publicKey.toBase58(), action: 'refunded', note: 'sent back by hand' });
+  const bc = apiClient(srv.url); await bc.signIn(nacl.sign.keyPair.fromSecretKey(back.secretKey));
+  const bconf = await bc.api('/api/deposit/confirm', { signature: backSig });
+  check(rf.ok && !bconf.credited && (await bc.api('/api/me')).balance === 0, 'a deposit already sent back isn\'t credited too: ' + JSON.stringify([bconf.status, bconf.credited, bconf.error]));
 
   // ---- a run on the real-chain server (bets are bank balance; nothing on chain)
   const di = 0, bet = 0.01 * SOL;

@@ -22,7 +22,9 @@ export async function startDevPostgres(dir, { persistent = true, port } = {}) {
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   try { fs.chmodSync(path.dirname(dir), 0o755); } catch { /* not ours */ } // as root, initdb runs as a postgres user that must reach it
   const fresh = !fs.existsSync(path.join(dir, 'PG_VERSION'));
-  const ep = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port, persistent, createPostgresUser: true, onLog: () => {}, onError: () => {} });
+  // Only root needs a separate postgres user. As anyone else, embedded-postgres would still try groupadd and fail.
+  const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const ep = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port, persistent, createPostgresUser: isRoot, onLog: () => {}, onError: () => {} });
   if (fresh) await ep.initialise();
   await ep.start();
   const base = `postgres://postgres:postgres@127.0.0.1:${port}`;

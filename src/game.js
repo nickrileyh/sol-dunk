@@ -1859,7 +1859,7 @@
         ['star', 'Your best attempt counts: the highest score, then the most rings.'],
         ['fire', 'A rim hit scores 1. A swish scores 2, and each swish in a row 1 more, up to 6.'],
         ['split', `At midnight UTC the best three split the pot: ${p.places.map((x) => Math.round(x * 100) + '%').join(', ')}.` + (p.carryIn > 0 ? ' This pot includes ' + fmtAmt(p.carryIn) + ' SOL rolled over.' : '')],
-        ['rival', 'You race the leader’s best flight as a pale ball.'],
+        ['rival', p.simulated ? 'You race the leader’s best flight as a pale ball.' : 'You race your own best flight as a pale ball.'],
         ['cut', `The house keeps ${Math.round(p.rake * 100)}% of each entry.`]])}
       ${last}
       ${p.simulated ? `<div class="pot-demo"><p>Demo: the other players are simulated. They’re the game’s autopilot, from novice to pro, flying today’s course through the day.</p><button class="btn btn-plain" id="potClose">Close this pot now</button></div>` : ''}`;
@@ -2273,7 +2273,8 @@
     settleOffset();
     ball.glide = glideTo(view.offset, def.startY, 0.45, 0, 0);
     ball.fall = null; ball.hidden = false;
-    phase = 'ready';
+    phase = 'ready'; run.goN = 0;
+    $('pauseBtn').style.display = noPause() ? 'none' : '';
     run.lvlSw = 0; run.log.push([]);
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
@@ -2292,6 +2293,7 @@
     if (v > vmax) { vx *= vmax / v; vy *= vmax / v; } // a fast fall bends the path a little, never loops it
     return { fx: ball.x, fy: ball.y, tx, ty, t: 0, d, v0x: vx, v0y: vy, v1x, v1y };
   }
+  const AUTO_GO = 6; // seconds a real-money level waits for the first tap
   function beginPlay() {
     hidePrompt();
     const fx = ball.x + ball.ox, fy = ball.y + ball.oy; // where the ball is drawn right now
@@ -3222,6 +3224,12 @@
       ball.x = view.offset + run.st.ball.x; ball.y = run.st.ball.y + Math.sin(T * 4) * 5 * k;
       if (Math.floor(T * 2.2) !== Math.floor((T - dt) * 2.2)) ball.flapV = -16;
       ball.vy = Math.cos(T * 4) * 20 * k; ball.vx = 0;
+      // a real-money level starts by itself after AUTO_GO seconds: the server's clock is already running
+      if (noPause()) {
+        const left = Math.ceil(AUTO_GO - T);
+        if (left <= 0) beginPlay();
+        else if (left <= 3 && left !== run.goN) { run.goN = left; showPrompt(String(left), 'Starts by itself'); }
+      }
     }
     // Physics runs at 120 Hz; the ball is drawn between its last two physics positions, by how far the clock has
     // got toward the next tick, so it moves evenly whatever the screen's refresh rate. The lobby's demo run does
@@ -4328,7 +4336,10 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
-  function pause() { clearTimeout(resumeTimer); resuming = false; phase = 'paused'; acc = 0; hidePrompt(); showPause(true); }
+  // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
+  // than it takes to fly (slow motion is how a modified page would cheat). Demo and practice runs still pause.
+  const noPause = () => bank.real && !practicing();
+  function pause() { if (noPause()) return; clearTimeout(resumeTimer); resuming = false; phase = 'paused'; acc = 0; hidePrompt(); showPause(true); }
   function resume() {
     if (resuming) return;
     showPause(false);

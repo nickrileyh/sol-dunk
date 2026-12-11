@@ -162,7 +162,8 @@ export async function createServer(CFG, log) {
   app.use(express.json({ limit: '64kb' }));
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
-  const who = (req) => { const h = req.get('authorization') || ''; return h.slice(-16) || req.ip; };
+  // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
+  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + req.ip; };
   app.use('/api', limit('ip', 600, 60_000));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
@@ -189,12 +190,17 @@ export async function createServer(CFG, log) {
   }));
 
   // ---------------------------------------------------------------- sign-in: sign a one-time message with the wallet
+  const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
   app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address } = req.body || {};
     if (!validAddress(address)) throw bad('Invalid wallet address');
     return tx(async (t) => {
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const now = Date.now(), exp = now + 5 * 60_000;
+      // A message still good for a while is handed out again instead of replaced: anyone can ask for any address's
+      // message, and replacing it would break that wallet's sign-in while its owner is signing.
+      const live = await t.peekNonce(address);
+      if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message };
       // Sign-In With Solana style, so wallets show which site is asking
       const message = `${CFG.domain} wants you to sign in with your Solana account:\n${address}\n\nSign in to SOL DUNK. This doesn't send a transaction or cost anything.\n\nURI: ${CFG.publicUrl || 'http://' + CFG.domain}\nVersion: 1\nChain ID: ${CFG.network}\nNonce: ${crypto.randomBytes(12).toString('hex')}\nIssued At: ${new Date(now).toISOString()}\nExpiration Time: ${new Date(exp).toISOString()}`;
       await t.putNonce(address, message, exp);
@@ -205,11 +211,12 @@ export async function createServer(CFG, log) {
     const { address, signature } = req.body || {};
     if (!validAddress(address) || typeof signature !== 'string') throw bad('Invalid sign-in');
     return tx(async (t) => {
-      const n = await t.takeNonce(address);
+      const n = await t.peekNonce(address);
       if (!n || n.exp < Date.now()) throw bad('Sign-in expired. Try again.');
       let ok = false;
       try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
-      if (!ok) throw new HttpError(401, 'Signature check failed');
+      if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
+      if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const u = await t.user(address);
       return { token: makeToken(u), ...publicMe(u) };
@@ -253,7 +260,7 @@ export async function createServer(CFG, log) {
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
     if (!r) throw bad('No transfer from your wallet to the house wallet in that transaction');
     const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false })));
-    return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : 'That deposit is already credited', ...me };
+    return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : r.refunded ? 'That deposit was sent back to your wallet, so it isn’t credited here' : 'That deposit is already credited', ...me };
   }));
 
   // ---------------------------------------------------------------- withdrawals
@@ -278,6 +285,12 @@ export async function createServer(CFG, log) {
       if (lamports >= CFG.withdrawReview) reasons.push('large withdrawal');
       if (u.flagged) reasons.push('limited account: ' + u.flagged.reason);
       if (u.hold) reasons.push('hold: ' + u.hold.reason);
+      // the tap check needs ~80 rings before it can judge a player, so until then a new account that would take out
+      // more than CFG.newWinReview beyond what it put in waits for a person to look (a bot cashing out early)
+      if (CFG.newWinReview && botScore(u.bot).score == null) {
+        const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
+        if (ahead > CFG.newWinReview) reasons.push('new account ahead');
+      }
       const day = utcDayStart();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {
@@ -371,8 +384,8 @@ export async function createServer(CFG, log) {
     }
   }
   // The pot as a player sees it: the course (seed and theme), the pot and what each place would take now, the board
-  // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's taps
-  // for the ghost, and the player's own best.
+  // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
+  // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
     const list = await potStandings(t, p.day), pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
     const out = {
@@ -381,8 +394,11 @@ export async function createServer(CFG, log) {
       entrants: list.length, attempts: p.attempts || 0, closesAt: POTS.closesAt(p.day) - potClock, cutoffMs: POTS.CUTOFF_MS, simulated: false,
       board: list.slice(0, 10).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, me: !!(u && e.id === u.address) })),
       marks: list.slice(0, 300).map((e) => [e.rings, e.score]),
-      leader: list.length ? { rings: list[0].rings, score: list[0].score, taps: list[0].taps || [], me: !!(u && list[0].id === u.address) } : null
+      // the leader's taps only ever go to the leader: the course is the same for everyone, so another player could hand
+      // the same taps in and tie for first (two accounts of one person would take two thirds of the pot)
+      leader: list.length ? { rings: list[0].rings, score: list[0].score, me: !!(u && list[0].id === u.address) } : null
     };
+    if (out.leader && out.leader.me) out.leader.taps = list[0].taps || [];
     if (u) {
       const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
@@ -405,8 +421,8 @@ export async function createServer(CFG, log) {
       return { ...(await potView(t, p, u)), last: await lastPot(t, u) };
     });
   }));
-  // an attempt: the entry goes into the pot, and the player gets the day's course and the leader's flight (their own
-  // best, if they lead) to race as a ghost
+  // an attempt: the entry goes into the pot, and the player gets the day's course and their own best flight to race
+  // as a ghost
   app.post('/api/pot/start', geo, limit('runs', 120, 60_000, who), wrap(async (req) => {
     await pausedPlay();
     await settlePots();
@@ -414,6 +430,7 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('The pot isn’t available on this account');
+      if (u.hold) throw bad('The pot isn’t available while your account is waiting for a quick review');
       const day = POTS.dayKey(potNow()), p = await potFor(t, day);
       if (p.goal) throw bad('Today’s pot is a challenge pot from before the update. The new pot opens at midnight UTC.');
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
@@ -434,7 +451,8 @@ export async function createServer(CFG, log) {
       };
       await t.insertRun(run);
       await t.flush();
-      const L = v0.leader, ghost = L && !L.me ? { name: 'Leader', taps: L.taps, rings: L.rings, score: L.score } : v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
+      // the ghost is the player's own best: nobody gets another player's flight while the pot is open (potView)
+      const ghost = v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
       return { runId: run.id, seed: p.seed, theme: p.theme, feeLamports: p.fee, ghost, missions: { ready, view: missionView(u) }, pot: await potView(t, await t.pot(day), u), ...publicMe(u) };
     });
   }));
@@ -458,9 +476,9 @@ export async function createServer(CFG, log) {
       const p = await t.pot(run.day), def = potCourse(p);
       if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
       let f = DU.fly(def, taps);
-      const gameMs = f.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) { // faster than real time: the attempt counts for nothing
-        run.flag = 'too fast'; await t.addReview('void', u.address, run.id, { gameMs, elapsed });
+      const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
+        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
         rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
@@ -595,10 +613,34 @@ export async function createServer(CFG, log) {
       await hold(t, u, 'big win', { ref: run.id, payoutLamports: payout, total: run.total, bet: run.bet });
     }
   }
+  // A level's timing, from when its course was handed out: faster than the game runs is a bot; later than the game
+  // runs plus the wait for the first tap and the network (CFG.maxLateMs, and CFG.lateRatio for a slow phone) is slow
+  // motion or a pause, which the real-money page doesn't offer. Either one voids the level.
+  function badTiming(gameMs, startedAt) {
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < gameMs * CFG.minRealtime - 250) return { why: 'too fast', gameMs, elapsed };
+    if (elapsed > gameMs * (1 + CFG.lateRatio) + CFG.maxLateMs) return { why: 'too late', gameMs, elapsed };
+    return null;
+  }
+  const timingText = (b, what) => b.why === 'too fast' ? `${what} submitted faster than real time.` : `${what} handed in too late: a real-money level can't be paused or slowed down.`;
   async function botCheck(t, u, def, taps, ref) {
     u.bot = addSignals(u.bot, levelSignals(def, taps));
     const b = botScore(u.bot);
     if (b.score != null && b.score >= CFG.botReview) await hold(t, u, 'tap precision', { ref, ...b });
+  }
+
+  // Every open run holds its biggest possible win (a Hard bet: 1000x) of the house's cover until it ends. Without a
+  // limit, a few dozen minimum bets from fresh wallets, kept open, could tie up the cover and stop everyone else
+  // betting for little cost. So the open runs and specials from one network may hold at most NET_COVER_SHARE of the
+  // cover nobody else is holding. The network is a keyed hash of the address (no raw IPs in the database). Behind a
+  // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
+  const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + req.ip).slice(0, 24);
+  const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.network !== 'mainnet-beta');
+  async function netCover(t, req, free, exposure) {
+    if (!netLimitOn()) return null;
+    const src = netOf(req), held = await t.openExposureFrom(src);
+    if (held + exposure > CFG.netCoverShare * Math.max(0, free + held)) throw bad('Too many open bets from your network right now. Finish one first, or try again shortly.');
+    return src;
   }
 
   // ---------------------------------------------------------------- runs
@@ -652,6 +694,7 @@ export async function createServer(CFG, log) {
       if (bet > max) throw bad(max >= CFG.minBet ? `Maximum bet on ${E.DIFFS[di].name} is ${solText(max)} SOL right now` : 'The house can’t take bets right now. Try again later.');
       const exposure = bet * E.DIFFS[di].maxWin;
       if (free - exposure + bet < 0) throw bad('The house can’t cover a bet that size right now. Try a smaller bet.');
+      const src = await netCover(t, req, free, exposure);
       await t.credit(u, -bet, 'bet', null);
       u.wagered += bet; u.runPlayed = (await runPlayed(t, u)) + bet;
       rakeAdd(u, 'run', bet);
@@ -662,6 +705,7 @@ export async function createServer(CFG, log) {
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
         createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
       };
+      if (src) run.src = src;
       await t.insertRun(run);
       return { runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, level: 1, levelSeed: levelSeed(run, 1), missions: { ready, view: missionView(u) }, ...publicMe(u) };
     });
@@ -679,14 +723,14 @@ export async function createServer(CFG, log) {
       if (!E.validTaps(taps)) throw bad('Invalid tap data');
       const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
       const r = E.replay(def, taps);
-      // a real player can't finish a level faster than the game runs
-      const gameMs = r.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) {
-        run.flag = 'too fast'; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, { gameMs, elapsed });
+      // a real player can't finish a level faster than the game runs, or (on a page with no pause) much slower
+      const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) {
+        run.flag = tb.why; await settle(t, u, run, 'void');
+        await t.addReview('void', u.address, run.id, tb);
         // the void and its review are committed; the player gets the refusal
-        t.afterCommit(() => log.warn('run voided: submitted faster than real time', { address: u.address, run: run.id }));
-        return { __refuse: 'Level submitted faster than real time. The run was voided.' };
+        t.afterCommit(() => log.warn('run voided: level ' + tb.why, { address: u.address, run: run.id }));
+        return { __refuse: timingText(tb, 'Level') + ' The run was voided.' };
       }
       const pt = PAY.PAYTABLE[run.di][run.level - 1];
       const a = E.applyLevel(pt, r.outcomes, run.total, E.DIFFS[run.di].maxWin, run.streak);
@@ -799,6 +843,7 @@ export async function createServer(CFG, log) {
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's
       if (s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       if (free - s.prize + fee < 0) throw bad('The house can’t cover the prize right now. Try again later.');
+      const src = await netCover(t, req, free, s.prize);
       await t.credit(u, -fee, 'special_entry', null);
       u.wagered += fee;
       rakeAdd(u, 'special', fee);
@@ -812,6 +857,7 @@ export async function createServer(CFG, log) {
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
       };
+      if (src) run.src = src;
       await t.insertRun(run);
       return {
         runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, seed: levelSeed(run, 'special'),
@@ -832,11 +878,11 @@ export async function createServer(CFG, log) {
       const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
       if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
       const r = E.replay(def, taps);
-      const gameMs = r.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) {
-        run.flag = 'too fast'; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, { gameMs, elapsed });
-        return { __refuse: 'Level submitted faster than real time. The attempt was voided.' };
+      const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) {
+        run.flag = tb.why; await settle(t, u, run, 'void');
+        await t.addReview('void', u.address, run.id, tb);
+        return { __refuse: timingText(tb, 'Level') + ' The attempt was voided.' };
       }
       const won = r.result === 'clear';
       u.hoops += r.outcomes.length; u.swishes += r.outcomes.filter((o) => o === 'S').length;
@@ -891,7 +937,7 @@ export async function createServer(CFG, log) {
       run.status = c > 0 ? 'won' : c < 0 ? 'lost' : 'draw'; run.exposure = 0; run.payout = amount; run.total = amount / run.bet; run.settledAt = Date.now(); run.rival = other.id;
       if (amount) await t.credit(u, amount, 'duel_prize', run.id);
       u.returned += amount; u.wagered += run.bet;
-      if (run.flag !== 'too fast') { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
+      if (!run.flag) { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
       missionPlay(t, u, run.bet); // may release mission SOL, which waits for the player's claim
       if (c > 0) xpAdd(u, LV.specialXp(0, true)); // the win bonus, as for a cleared special
       const d = duelDay(u); d[c > 0 ? 'w' : c < 0 ? 'l' : 'd']++;
@@ -922,6 +968,9 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('Duels aren’t available on this account');
+      // a hold keeps money in the account until a person has looked: losing a duel or a pot entry on purpose would
+      // pass it to another player
+      if (u.hold) throw bad('Duels aren’t available while your account is waiting for a quick review');
       if (u.balance < stake) throw bad('Not enough balance for that stake');
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
       const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
@@ -960,9 +1009,9 @@ export async function createServer(CFG, log) {
       if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
       // a player already past a rival who's out stops there; a mark is always flown to its end
       let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
-      const gameMs = f.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) { // faster than real time: the flight counts for nothing
-        run.flag = 'too fast'; await t.addReview('void', u.address, run.id, { gameMs, elapsed });
+      const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) { // faster than real time, or slowed down: the flight counts for nothing
+        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;

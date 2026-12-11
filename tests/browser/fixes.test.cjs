@@ -1,0 +1,162 @@
+// Fixes waiting on other agents' branches, played in the browser so each shows as passing or failing the moment it
+// merges. Until its code is on main a test runs as "todo": it is reported but can't fail the suite.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { waitingFor } = require('../helpers.cjs');
+const { skip, PHONE, launch, close, open, playRun, bal } = require('./lib.cjs');
+
+const BUGS = (text, file = 'src/game.js') => ({ skip, todo: waitingFor('claude/bugfix-2026-12-11', file, text), timeout: 180000 });
+const FUN = (text, file = 'src/game.js') => ({ skip, todo: waitingFor('claude/fun-2026-12-11', file, text), timeout: 180000 });
+
+test.before(launch);
+test.after(close);
+
+test('bugs: Space after a crash flies or waits, it never places a second bet', BUGS('const canStart = ()'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  const before = await bal(page);
+  await page.evaluate(() => document.querySelector('#diff1').click());
+  await page.click('#playBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  const focus = await page.evaluate(() => document.activeElement && document.activeElement.id);
+  assert.notEqual(focus, 'playBtn', 'the Play button lets go of the keyboard once the run starts');
+  await page.evaluate(() => __solDunk.tap()); // one flap, then nothing: the ball drops to the floor
+  await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 30000 });
+  for (let i = 0; i < 8; i++) { await page.keyboard.press('Space'); await page.waitForTimeout(50); } // mash Space as the run ends
+  await page.waitForTimeout(1500);
+  const bet = await page.evaluate(() => __solDunk.run.bet);
+  const after = await bal(page);
+  assert.ok(Math.abs(before - bet - after) < 1e-9, `one bet taken: balance ${before} -> ${after}, bet ${bet}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('bugs: reloading at a checkpoint cashes the run out instead of losing it', BUGS('recover()'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  const before = await bal(page);
+  await page.evaluate(() => document.querySelector('#diff0').click());
+  await page.click('#playBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+  await page.waitForFunction(() => __solDunk.phase() === 'checkpoint', null, { timeout: 120000 });
+  const run = await page.evaluate(() => ({ bet: __solDunk.run.bet, total: __solDunk.run.total }));
+  await page.reload();
+  await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+  const after = await bal(page);
+  assert.ok(Math.abs(after - (before - run.bet + run.bet * run.total)) < 1e-6, `balance ${before} -> ${after}, bet ${run.bet} x ${run.total}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('bugs: a hidden button stays hidden', BUGS('.btn[hidden]', 'src/style.css'), async () => {
+  const { ctx, page } = await open(PHONE);
+  const display = await page.evaluate(() => { const b = document.querySelector('#againBtn'); b.hidden = true; return getComputedStyle(b).display; });
+  assert.equal(display, 'none');
+  await ctx.close();
+});
+
+test('fun: the result card lists the run\'s best moments', FUN('function highlights()'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  await playRun(page, 0, 'perfect', 1);
+  await page.waitForSelector('#resHl span', { timeout: 10000 });
+  const chips = await page.$$eval('#resHl span', (s) => s.map((x) => x.textContent));
+  assert.ok(chips.length >= 1 && chips.length <= 4, 'one to four chips: ' + JSON.stringify(chips));
+  assert.ok(chips.some((c) => /perfect level/.test(c)), 'a perfect level is a highlight: ' + JSON.stringify(chips));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: after a missed ring the result card shows which ring it was', FUN('function ringStrip()'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  // the strip is for a run that ended on a missed ring (not the floor or the ceiling), so play until one does
+  let lastLevel = '';
+  for (let i = 0; i < 6 && !lastLevel.endsWith('X'); i++) {
+    if (i) { await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }); }
+    await playRun(page, 1, 'novice', 8);
+    lastLevel = await page.evaluate(() => { const l = __solDunk.run.log; return l && l.length ? String(l[l.length - 1]) : ''; });
+  }
+  assert.ok(lastLevel.endsWith('X'), 'a run that ended on a missed ring: ' + lastLevel);
+  await page.waitForTimeout(500);
+  const text = await page.$eval('#resRings', (e) => e.textContent);
+  assert.match(text, /Ring \d+ of \d+|checkpoint/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const PERF = (text, file = 'src/game.js') => ({ skip, todo: waitingFor('claude/perf-2026-12-11', file, text), timeout: 180000 });
+
+test('bugs: a damaged saved balance still opens the demo at its starting balance', BUGS("typeof wallet.balance !== 'number'"), async () => {
+  // a NaN balance is saved as null; the game used to throw on every load after that
+  const { ctx, page, errors } = await open(PHONE, () => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('soldunk.balance', 'null'); sessionStorage.setItem('seeded', '1'); } });
+  const b = await bal(page);
+  assert.ok(Number.isFinite(b) && b > 0, 'a real starting balance: ' + b);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('perf: without :has() (older iPhones) the game marks which card is up on the body', PERF('HAS_OK'), async () => {
+  // pretend this browser has no :has(), the way iOS before 15.4 answers
+  const { ctx, page, errors } = await open(PHONE, () => {
+    const real = CSS.supports.bind(CSS);
+    CSS.supports = (...a) => (String(a.join(' ')).includes(':has(') ? false : real(...a));
+  });
+  assert.ok(await page.evaluate(() => document.body.classList.contains('lobby-up')), 'lobby-up while the lobby shows');
+  await playRun(page, 0, 'novice', 1);
+  // the result card can come up a moment after the run ends
+  await page.waitForFunction(() => !document.getElementById('result').classList.contains('hide'), null, { timeout: 10000 });
+  await page.waitForTimeout(300);
+  const cls = await page.evaluate(() => Array.from(document.body.classList));
+  assert.ok(cls.includes('res-up') && cls.includes('card-up'), 'res-up and card-up with the result card up: ' + cls.join(' '));
+  assert.ok(!cls.includes('lobby-up'), 'lobby-up is gone during the run');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: free practice keeps the most rings passed in one run', FUN('function setPracBest'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  await page.evaluate(() => { __solDunk.prefs.pracBest = [1, 0]; });
+  await page.click('#practiceBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('novice'); __solDunk.tap(); });
+  for (let i = 0; i < 1200; i++) {
+    const ph = await page.evaluate(() => __solDunk.phase());
+    if (ph === 'over') break;
+    if (ph === 'checkpoint') await page.click('#goBtn').then(() => page.waitForTimeout(600)).then(() => page.evaluate(() => __solDunk.tap()));
+    await page.waitForTimeout(100);
+  }
+  await page.evaluate(() => __solDunk.autoplay(null));
+  const r = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, mode: __solDunk.run.mode, best: __solDunk.prefs.pracBest }));
+  assert.equal(r.mode, 'practice');
+  assert.equal(r.best[0], Math.max(1, r.hoops), 'the record is the most rings in one run: ' + JSON.stringify(r));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('perf: when frames are capped at 30 a second (Low Power Mode), the canvas ends up sharp again', PERF('perf.keep'), async () => {
+  // a phone that runs at 30 fps however little it draws: requestAnimationFrame fires every 33 ms
+  const { ctx, page, errors } = await open(PHONE, () => {
+    const raf = window.requestAnimationFrame.bind(window);
+    let last = 0;
+    window.requestAnimationFrame = (cb) => raf(function tick(t) { if (t - last < 32) return raf(tick); last = t; cb(t); });
+  });
+  const ratio = () => page.evaluate(() => { const c = document.getElementById('game'); return c.width / parseFloat(c.style.width); });
+  const sharp = await ratio();
+  await page.evaluate(() => document.querySelector('#diff0').click());
+  await page.click('#playBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+  let lowest = sharp;
+  const end = Date.now() + 25000; // the game tries lower resolutions 2 s at a time, then goes back when none helps
+  while (Date.now() < end) {
+    const ph = await page.evaluate(() => __solDunk.phase());
+    if (ph === 'checkpoint') { await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+    if (ph === 'over') break;
+    lowest = Math.min(lowest, await ratio());
+    await page.waitForTimeout(250);
+  }
+  await page.evaluate(() => __solDunk.autoplay(null));
+  const now = await ratio();
+  assert.ok(lowest < sharp, `the game tried a lower resolution (${sharp} -> ${lowest})`);
+  assert.equal(now, sharp, 'and went back to full sharpness, since a lower one ran no faster');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -201,6 +201,11 @@ export class Tx {
     this.runs.set(run.id, run);
     return run;
   }
+  // the cover held by open runs and specials started from one network (run.src, a keyed hash of the address)
+  async openExposureFrom(src) {
+    const r = await this.q(`select coalesce(sum(exposure), 0)::bigint as e from runs where status in ('playing', 'checkpoint') and doc->>'src' = $1`, [src]);
+    return Number(r.rows[0].e);
+  }
   async insertRun(run) {
     await this.q(`insert into runs (id, address, kind, status, bet, exposure, doc) values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
       [run.id, run.address, run.kind || 'run', run.status, run.bet, run.exposure || 0, j(run)]);
@@ -302,6 +307,11 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('review', 'queued', 'sending', 'sent')`, [address]);
     return r.rows[0].s;
   }
+  // what a player put in: deposits, test SOL from the faucet and operator credits
+  async paidInTotal(address) {
+    const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
+    return r.rows[0].s;
+  }
   async recentWithdrawals(address, limit = 10) {
     const r = await this.q(`select id, lamports, status, signature, reason, created_at from withdrawals where address = $1 order by created_at desc limit $2`, [address, limit]);
     return r.rows;
@@ -347,8 +357,13 @@ export class Tx {
   putNonce(address, message, exp) {
     return this.q(`insert into nonces (address, message, exp) values ($1, $2, $3) on conflict (address) do update set message = excluded.message, exp = excluded.exp`, [address, message, exp]);
   }
-  async takeNonce(address) {
-    const r = await this.q(`delete from nonces where address = $1 returning message, exp`, [address]);
+  async peekNonce(address) {
+    const r = await this.q(`select message, exp from nonces where address = $1`, [address]);
+    return r.rows[0] || null;
+  }
+  // used up only by the sign-in that signed this very message, so a wrong signature can't burn someone else's
+  async takeNonce(address, message) {
+    const r = await this.q(`delete from nonces where address = $1 and message = $2 returning message, exp`, [address, message]);
     return r.rows[0] || null;
   }
 

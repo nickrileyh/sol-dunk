@@ -52,6 +52,9 @@ function runConfig(env) {
   const weak = await runConfig({ NETWORK: 'devnet', ADMIN_TOKEN: 'short' });
   check(weak.code === 1 && /ADMIN_TOKEN must be at least 32/.test(weak.out), 'a short admin token is refused');
 
+  const trusting = loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: 'true' });
+  check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
+  check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
@@ -125,7 +128,9 @@ function runConfig(env) {
   const A4 = adminClient(s4.url, ADMIN);
   await A4(`/users/${me4.address}/release`, {});
   const wb2 = await c4.api('/api/withdraw', { lamports: 0.05 * SOL });
-  check(wb2.status === 'sent', 'released: withdrawals go out again: ' + wb2.status);
+  // this check failed once on GitHub (Dec 11) and never here; if it fails again, the reasons say which rule held it
+  const why2 = wb2.status === 'sent' ? '' : ' ' + JSON.stringify((await A4('/reviews')).reviews.filter((r) => r.kind === 'withdrawal').map((r) => r.details && r.details.reasons));
+  check(wb2.status === 'sent', 'released: withdrawals go out again: ' + wb2.status + why2);
   s4.kill();
 
   // ---- bot-like precision holds withdrawals; a strong human-like player doesn't
@@ -144,6 +149,43 @@ function runConfig(env) {
   check(!humanHeld && hu.user.bot.n >= 80 && hu.user.bot.score < 0.5, 'a strong human-like player is not held: ' + JSON.stringify(hu.user.bot));
   s5.kill();
 
+  // ---- a new account taking out more than it put in, before the tap check can judge it, waits for review
+  const s6 = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_REVIEW_LAMPORTS: String(0.01 * SOL), BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
+  const nw = apiClient(s6.url), loser = apiClient(s6.url);
+  await nw.signIn(); await loser.signIn();
+  await nw.api('/api/dev/faucet', { lamports: 0.2 * SOL }); await loser.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+  let bal = 0;
+  for (let i = 0; i < 8 && bal < 0.24 * SOL; i++) { await playRun(nw, 0, 0.01 * SOL, 'perfect', 'nw' + i); bal = (await nw.api('/api/me')).balance; }
+  check(bal >= 0.24 * SOL, 'the new account is ahead: ' + bal);
+  const n1 = await nw.api('/api/withdraw', { lamports: 0.2 * SOL });
+  check(n1.status === 'sent', 'taking out what it put in goes out: ' + n1.status);
+  const n2 = await nw.api('/api/withdraw', { lamports: 0.02 * SOL });
+  const A6 = adminClient(s6.url, ADMIN);
+  const nr = (await A6('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === n2.id);
+  check(n2.status === 'review' && nr && nr.details.reasons.includes('new account ahead'), 'taking out winnings past the limit waits for review: ' + JSON.stringify([n2.status, nr && nr.details.reasons]));
+  const l1 = await loser.api('/api/withdraw', { lamports: 0.1 * SOL });
+  check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
+  s6.kill();
+
+  // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
+  {
+    const s7 = await bootServer({ MOCK_RESERVE_LAMPORTS: String(50 * SOL), TRUST_PROXY: '1' });
+    const ATT = { 'x-forwarded-for': '198.51.100.7' }, HON = { 'x-forwarded-for': '203.0.113.9' };
+    let opened = 0, last = null;
+    for (let i = 0; i < 40; i++) {
+      const c = apiClient(s7.url); await c.signIn();
+      await c.api('/api/dev/faucet', { lamports: 0.01 * SOL });
+      last = await c.api('/api/run/start', { difficulty: 1, lamports: 0.001 * SOL, clientSeed: 'hogx' + i }, ATT);
+      if (last.status !== 200) break;
+      opened++;
+    }
+    check(opened > 0 && opened < 15 && /from your network/.test(last.error || ''), `one network can't hold most of the cover with tiny Hard bets (opened ${opened}: ${last && last.error})`);
+    const h = apiClient(s7.url); await h.signIn();
+    await h.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const cf = await h.api('/api/config');
+    check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
+    check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
