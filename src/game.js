@@ -4062,7 +4062,7 @@
     const lf = !back && next && h.cp ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives
       c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(255,255,255,0.92)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);

@@ -7,7 +7,7 @@
     "build": "node build.cjs && SERVER_URL=/ node build.cjs",
     "sim": "node sim/run.cjs",
     "sim:quick": "node sim/run.cjs 0.1",
-    "calibrate": "node sim/calibrate.cjs patterns.json --mode edge --write",
+    "calibrate": "node sim/calibrate.cjs patterns.json --mode edge --cap-pro 0.99 --cap1-pro 0.99 --cap-pro-tiers Hard --write",
     "stats": "node sim/quick.cjs 400",
     "test": "node --test \"tests/unit/*.test.cjs\"",
     "test:stats": "node --test \"tests/stats/*.test.cjs\"",
