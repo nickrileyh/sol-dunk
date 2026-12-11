@@ -4495,6 +4495,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       },
       levelUp() { if (!on()) return; const t = ac.currentTime; [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => { tone(f, t + i * 0.075, 0.32, 'triangle', 0.06); tone(f * 2, t + i * 0.075, 0.18, 'sine', 0.02); }); },
       unlockItem() { if (!on()) return; const t = ac.currentTime; tone(1318.5, t, 0.55, 'sine', 0.07); tone(1975.5, t + 0.09, 0.7, 'sine', 0.05); tone(2637, t + 0.18, 0.5, 'sine', 0.025); },
+      // the level's last ring coming into view: a soft rising fifth
+      lastRing() { if (!on()) return; const t = ac.currentTime; tone(783.99, t, 0.2, 'triangle', 0.035); tone(1174.66, t + 0.1, 0.34, 'sine', 0.045); },
       goal() { if (!on()) return; const t = ac.currentTime; tone(1567.98, t, 0.2, 'sine', 0.045); tone(2093, t + 0.09, 0.34, 'sine', 0.04); },
       // claiming SOL: a bright run up with a shimmer on top; then each coin that lands in the balance pings a step higher
       claim() {
@@ -6380,7 +6382,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const prev = view.st;
     view.prevHoops = keepBehind(prev);
     view.offset = first && prev ? ball.x + 140 : ball.x + 24;
-    run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false;
+    run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false; run.lastPing = null;
     warmRings(def);
     const re = practicing() && run.retryOf; // a practice retry races the try before it on the same course
     const gd = !re && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
@@ -6511,6 +6513,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
     }
+    // one ring left in the level: the green ring pings once as it comes into view, with a soft rising two-note cue,
+    // so the finish is felt coming (display and sound only)
+    if (st.hoops.length >= 3 && st.hoops.length - st.outcomes.length === 1) run.lastPing = st.hoops[st.outcomes.length];
     liveGoals();
     return false;
   }
@@ -6592,7 +6597,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const BUST_TITLES = { rimout: 'Rimmed out', over: 'Over the rim', under: 'Under the rim', floor: 'Hit the floor', wall: 'Hit a wall', timeout: 'Out of time' };
   function onBust(kind, h) {
     phase = 'over';
-    run.lost = true; setHeat(0); // the flame goes out with the run
+    run.lost = true; run.lastPing = null; setHeat(0); // the flame goes out with the run
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
     if (run.streak > 1) setStreakHud('broke');
@@ -7594,6 +7599,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       if (v.pop > 0) v.pop = v.pop < 0.004 ? 0 : v.pop * Math.exp(-dt * 6.5);
     };
     if (view.st) view.st.hoops.forEach(springs);
+    const lp = run.lastPing;
+    if (lp && phase === 'play' && view.wr != null && view.offset + lp.x < view.wr - 30) { run.lastPing = null; hoopVis(lp).flash = 1; Sound.lastRing(); }
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
     view.pulse *= Math.exp(-dt * 3.5);
