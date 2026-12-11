@@ -19,8 +19,8 @@ test('bugs: Space after a crash flies or waits, it never places a second bet', B
   await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
   const focus = await page.evaluate(() => document.activeElement && document.activeElement.id);
   assert.notEqual(focus, 'playBtn', 'the Play button lets go of the keyboard once the run starts');
-  await page.evaluate(() => { __solDunk.autoplay('novice'); __solDunk.tap(); });
-  await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 120000 });
+  await page.evaluate(() => __solDunk.tap()); // one flap, then nothing: the ball drops to the floor
+  await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 30000 });
   for (let i = 0; i < 8; i++) { await page.keyboard.press('Space'); await page.waitForTimeout(50); } // mash Space as the run ends
   await page.waitForTimeout(1500);
   const bet = await page.evaluate(() => __solDunk.run.bet);
@@ -65,10 +65,17 @@ test('fun: the result card lists the run\'s best moments', FUN('function highlig
   await ctx.close();
 });
 
-test('fun: after a miss the result card shows which ring it was', FUN('function ringStrip()'), async () => {
+test('fun: after a missed ring the result card shows which ring it was', FUN('function ringStrip()'), async () => {
   const { ctx, page, errors } = await open(PHONE);
-  const { run } = await playRun(page, 1, 'novice', 8);
-  assert.ok(run.lost, 'the novice missed');
+  // the strip is for a run that ended on a missed ring (not the floor or the ceiling), so play until one does
+  let lastLevel = '';
+  for (let i = 0; i < 6 && !lastLevel.endsWith('X'); i++) {
+    if (i) { await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }); }
+    await playRun(page, 1, 'novice', 8);
+    lastLevel = await page.evaluate(() => { const l = __solDunk.run.log; return l && l.length ? String(l[l.length - 1]) : ''; });
+  }
+  assert.ok(lastLevel.endsWith('X'), 'a run that ended on a missed ring: ' + lastLevel);
+  await page.waitForTimeout(500);
   const text = await page.$eval('#resRings', (e) => e.textContent);
   assert.match(text, /Ring \d+ of \d+|checkpoint/);
   assert.deepEqual(errors, []);
