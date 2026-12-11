@@ -68,7 +68,7 @@ try {
     const me = await api('/api/me');
     const w = me.balance >= 0.05 * SOL ? await api('/api/withdraw', { lamports: 0.05 * SOL }) : null;
     const after = await api('/api/me');
-    return { expect: 1 * SOL - bet + paid - (w && w.signature ? 0.05 * SOL : 0), got: after.balance, doubles };
+    return { expect: 1 * SOL - bet + paid - (w && w.id ? 0.05 * SOL : 0), got: after.balance, doubles };
   }));
   clearInterval(tick);
   const secs = (performance.now() - t0) / 1000;
