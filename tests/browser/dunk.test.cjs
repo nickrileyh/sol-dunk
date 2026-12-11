@@ -97,3 +97,61 @@ test('daily dunk: a challenge link\'s points come from its taps, and a bad link 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 7 of the Daily Dunk (claude/project-thread-1zjya2): a streak of two days or more that ends tonight shows a nudge
+// on the card and a dot on the Challenges tab; the card's week row counts the medals won. Waits until that branch merges.
+const { waitingFor } = require('../helpers.cjs');
+const DD7 = { skip, todo: waitingFor('claude/project-thread-1zjya2', 'src/game.js', 'dunkAtRisk'), timeout: 180000 };
+const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+// a saved streak, written once before the game loads (a reload keeps what the game saved since)
+const seed = (d) => `if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))});`;
+const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
+const badgeOn = (page) => page.evaluate(() => document.getElementById('badgeC').classList.contains('on'));
+const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
+
+test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying today clears both', DD7, async () => {
+  const y = dayAgo(1), y2 = dayAgo(2), y3 = dayAgo(3);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 3, last: y, best: 40, days: 3, top: 3, saved: '', hist: { [y]: 40, [y2]: 30, [y3]: 20 }, mh: { [y]: 'gold', [y2]: 'silver', [y3]: 'silver' } }));
+  try {
+    await toChallenges(page); // also marks today's special as seen, so only the Dunk can light the dot
+    const t = await cardText(page);
+    assert.match(t, /Fly today to keep your 3-day streak/, 'the nudge names the streak');
+    assert.doesNotMatch(t, /saver covers yesterday/, 'flown yesterday, so no saver is needed');
+    assert.match(t, /Last 7 days · 1 gold, 2 silver/, 'the week row counts the medals, best first');
+    await toTab(page, 'tabPlay');
+    await page.waitForTimeout(200);
+    assert.equal(await badgeOn(page), true, 'the Challenges tab shows a dot while the streak is at risk');
+    await toChallenges(page);
+    const r = await fly(page, 'perfect');
+    assert.ok(r.mine && r.mine.rings > 0, 'a counted flight');
+    assert.equal(r.streak, 4, 'the streak goes on');
+    await page.reload();
+    await page.waitForFunction(() => typeof __solDunk !== 'undefined', null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    assert.equal(await badgeOn(page), false, 'no dot once today is flown');
+    await toChallenges(page);
+    assert.doesNotMatch(await cardText(page), /Fly today to keep/, 'no nudge once today is flown');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('daily dunk: a missed day the saver covers still nudges, and a one-day or broken streak does not', DD7, async () => {
+  const cases = [
+    { name: 'missed yesterday, saver ready', d: { streak: 2, last: dayAgo(2), saved: '' }, nudge: /Fly today to keep your 2-day streak \(your saver covers yesterday\)/ },
+    { name: 'one day only', d: { streak: 1, last: dayAgo(1), saved: '' }, nudge: null },
+    { name: 'missed yesterday, saver used', d: { streak: 5, last: dayAgo(2), saved: dayAgo(3) }, nudge: null },
+    { name: 'missed two days', d: { streak: 6, last: dayAgo(3), saved: '' }, nudge: null }
+  ];
+  for (const c of cases) {
+    const { ctx, page, errors } = await open(PHONE, seed(Object.assign({ day: c.d.last, mine: null, best: 10, days: c.d.streak, top: c.d.streak, hist: { [c.d.last]: 10 } }, c.d)));
+    try {
+      await toChallenges(page);
+      const t = await cardText(page);
+      if (c.nudge) assert.match(t, c.nudge, c.name); else assert.doesNotMatch(t, /Fly today to keep/, c.name);
+      await toTab(page, 'tabPlay');
+      await page.waitForTimeout(200);
+      assert.equal(await badgeOn(page), !!c.nudge, c.name + ': dot');
+      assert.deepEqual(errors, [], c.name);
+    } finally { await ctx.close(); }
+  }
+});
