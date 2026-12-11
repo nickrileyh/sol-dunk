@@ -1664,6 +1664,11 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 html.boot button, html.boot #tabbar { pointer-events: none; }
 html.boot #lobby button, html.boot #tabbar { opacity: 0.45; }
 html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right: 0; top: 26%; text-align: center; color: rgba(255, 255, 255, 0.6); font: 600 14px/1 system-ui, sans-serif; letter-spacing: 0.04em; pointer-events: none; }
+/* a phone on its side: a page's title sits in the bar beside Back, as iOS does there, so the page starts at the top (the Locker's title already does) */
+@media (max-height: 470px) and (orientation: landscape) {
+  body .view.page .vscroll { padding-top: calc(var(--safe-t) + 10px); }
+  body .view.page .vtitle { position: sticky; top: 0; z-index: 3; height: 40px; margin: 0 0 8px; padding: 0 108px; font-family: var(--font-title); font-size: 16px; line-height: 40px; text-align: center; white-space: nowrap; text-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+}
 </style>
 </head>
 <body class="hud-lobby">
