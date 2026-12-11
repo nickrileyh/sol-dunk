@@ -5327,11 +5327,7 @@
       return `${note}<div class="prose"><p>Connect a Solana wallet to play with ${test ? 'test SOL on <b>' + esc(CFG.network) + '</b>' : 'real SOL'}. Signing in sends no transaction and costs nothing.</p></div>
         ${pick}<p class="err" id="wErr"></p>`;
     }
-    const me = ServerBank.me || {}, net = CFG.network, rows = [];
-    for (const d of (me.deposits || [])) rows.push({ at: d.at, html: `<li><span>Deposit</span><span><a href="${esc(DunkWallet.explorerTx(d.signature, net))}" target="_blank" rel="noopener">+${fmtSol(d.lamports / 1e9)} SOL</a></span></li>` });
-    const WS = { sent: 'Sent', sending: 'On its way', queued: 'Queued', review: 'In review', rejected: 'Returned to balance', failed: 'Returned to balance' };
-    for (const w of (me.withdrawals || [])) rows.push({ at: w.at, html: `<li><span>Withdrawal · ${esc(WS[w.status] || w.status)}</span><span>${w.signature ? `<a href="${esc(DunkWallet.explorerTx(w.signature, net))}" target="_blank" rel="noopener">−${fmtSol(w.lamports / 1e9)} SOL</a>` : `−${fmtSol(w.lamports / 1e9)} SOL`}</span></li>` });
-    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const me = ServerBank.me || {}, net = CFG.network, rows = walletRows();
     // the age and terms tick (TERMS_VERSION on the server): the player ticks both themselves, before a deposit or a bet
     const tm = me.terms, ask = !!(tm && !tm.accepted);
     const terms = ask ? `<div class="sec-h"><h3>Before you play</h3></div>
@@ -5344,8 +5340,50 @@
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button></div>
       <p class="err" id="wErr"></p>
-      ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
+      ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
       <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
+  }
+  // the Wallet page's recent deposits and withdrawals, newest first
+  const W_STATUS = { sent: 'Sent', sending: 'On its way', queued: 'Queued', review: 'In review', rejected: 'Returned to balance', failed: 'Returned to balance' };
+  function walletRows() {
+    const me = ServerBank.me || {}, net = CFG.network, rows = [];
+    for (const d of (me.deposits || [])) rows.push({ at: d.at, html: `<li><span>Deposit</span><span><a href="${esc(DunkWallet.explorerTx(d.signature, net))}" target="_blank" rel="noopener">+${fmtSol(d.lamports / 1e9)} SOL</a></span></li>` });
+    for (const w of (me.withdrawals || [])) rows.push({ at: w.at, html: `<li><span>Withdrawal · ${esc(W_STATUS[w.status] || w.status)}</span><span>${w.signature ? `<a href="${esc(DunkWallet.explorerTx(w.signature, net))}" target="_blank" rel="noopener">−${fmtSol(w.lamports / 1e9)} SOL</a>` : `−${fmtSol(w.lamports / 1e9)} SOL`}</span></li>` });
+    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return rows;
+  }
+  // while a withdrawal is on its way, the Wallet page asks the server again now and then and shows where it stands,
+  // without a reload and without touching the amount being typed. It stops when the page closes or nothing is in flight.
+  const wWatch = { timer: 0, seen: null };
+  function watchWithdrawals() {
+    clearTimeout(wWatch.timer); wWatch.timer = 0;
+    const ws = (ServerBank.me && ServerBank.me.withdrawals) || [];
+    if (!wWatch.seen) wWatch.seen = new Map();
+    for (const w of ws) if (!wWatch.seen.has(w.id)) wWatch.seen.set(w.id, w.status); // a new withdrawal starts from what it showed
+    const live = ws.filter((w) => w.status === 'queued' || w.status === 'sending' || w.status === 'review');
+    if (nav.page !== 'wallet' || !ServerBank.token || !live.length) { wWatch.seen = null; return; }
+    // a review waits for a person, so it's asked about less often
+    const wait = live.some((w) => w.status !== 'review') ? 4000 : 30000;
+    wWatch.timer = setTimeout(async () => {
+      wWatch.timer = 0;
+      if (nav.page !== 'wallet' || !ServerBank.token) { wWatch.seen = null; return; }
+      if (document.hidden) { watchWithdrawals(); return; }
+      try { await ServerBank.refresh(); } catch (e) { watchWithdrawals(); return; }
+      if (nav.page !== 'wallet') { wWatch.seen = null; return; }
+      const now = (ServerBank.me && ServerBank.me.withdrawals) || [], before = wWatch.seen || new Map();
+      let sent = 0, back = 0;
+      for (const w of now) {
+        const was = before.get(w.id);
+        if (was && was !== w.status) { if (w.status === 'sent') sent += w.lamports; if (w.status === 'rejected' || w.status === 'failed') back += w.lamports; }
+      }
+      wWatch.seen = new Map(now.map((w) => [w.id, w.status]));
+      const ul = $('wlHist'); if (ul) ul.innerHTML = walletRows().slice(0, 6).map((r) => r.html).join('');
+      const num = document.querySelector('.wl-bal .num'); if (num) num.textContent = fmtBal(ServerBank.bal);
+      setBalance();
+      if (sent) toast(`Withdrawal of ${fmtSol(sent / 1e9)} SOL sent`);
+      if (back) toast(`${fmtSol(back / 1e9)} SOL returned to your balance`);
+      watchWithdrawals();
+    }, wait);
   }
   // trophies: the whole case, earned ones lit
   function trophiesHtml() {
@@ -5495,6 +5533,7 @@
       catch (e) { if ($('tErr')) $('tErr').textContent = e.message; await ServerBank.refresh().catch(() => null); }
     });
     on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
+    watchWithdrawals();
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
     on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
     on('wWithdraw', async () => { try { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); } catch (e) { $('wErr').textContent = e.message; } });
