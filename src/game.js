@@ -2371,10 +2371,32 @@
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
     const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
     const md = pc != null ? medalOf(pc) : null;
-    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const sk = (() => { try { return dunkSketch(); } catch (e) { return null; } })();
+    const cap = sk ? `<canvas class="sp-course dd-course" id="ddCourse" aria-hidden="true"></canvas><div class="sp-cap dd-cap">${sk.out != null ? 'Your try went out at ring ' + (sk.out + 1) + ' of ' + sk.N : sk.n < sk.N ? 'The first ' + sk.n + ' of today’s ' + sk.N + ' rings' : 'Today’s ' + sk.N + ' rings'}</div>` : '';
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}${risk ? '' : dunkYesterday(t)}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where today’s try went out</button>` : ''}</div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${cap}${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where today’s try went out</button>` : ''}</div>`;
+  }
+  // the Daily Dunk card's sketch: today's first rings, or, once today's try is in, the rings up to a little past where it
+  // went out, with that ring marked (display only)
+  function dunkSketch() {
+    const t = dunkToday(), m = t.mine, full = DU.generate(ddSeed(t.day)), N = full.hoops.length;
+    const out = m && m.rings < N ? m.rings : null, n = Math.min(N, out != null ? Math.max(10, Math.min(24, out + 3)) : 12);
+    const hs = full.hoops.slice(0, n), end = hs[hs.length - 1].x;
+    return { def: Object.assign({}, full, { hoops: hs, walls: full.walls ? full.walls.filter((w) => w.x1 < end) : full.walls }), n, N, out };
+  }
+  function drawDunkSketch() {
+    const el = $('ddCourse');
+    if (!el) return;
+    try { const k = dunkSketch(); drawCourse(el, k.def, k.out); } catch (e) { el.remove(); }
+  }
+  // yesterday's counted try, for the card before today's is flown: its score and medal
+  function dunkYesterday(t) {
+    const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
+    if (sc == null) return '';
+    const md = dunk.mh ? dunk.mh[y] : null;
+    return `Yesterday: ${pointsText(sc)}${md ? ', ' + md + ' medal' : ''}. `;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -2493,7 +2515,7 @@
         ['mission', `They open once you’ve bet ${fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee)} SOL in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;
   }
   // a sketch of a course: the rings in order, how wide each is, how far it bobs, and the green finish
-  function drawCourse(el, def) {
+  function drawCourse(el, def, miss) {
     const k = Math.min(window.devicePixelRatio || 1, 2), w = el.clientWidth || 340, ht = el.clientHeight || 132;
     el.width = Math.round(w * k); el.height = Math.round(ht * k);
     const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, ht);
@@ -2526,6 +2548,11 @@
       g.beginPath(); g.ellipse(0, 0, half, ry, 0, 0, Math.PI * 2); g.stroke();
       if (h.pw) { g.shadowBlur = 0; g.globalAlpha = 0.45; g.setLineDash([2, 3]); g.lineWidth = 1.2; const k = 1 + h.pw / h.w * 1.6; g.beginPath(); g.ellipse(0, 0, half * k, ry * k, 0, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
       g.restore();
+    }
+    if (miss != null && hs[miss]) { // where a try went out: a small white cross on that ring
+      const cx = sx(hs[miss].x), cy = sy(hs[miss].y0) - 11;
+      g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(cx - 3.5, cy - 3.5); g.lineTo(cx + 3.5, cy + 3.5); g.moveTo(cx + 3.5, cy - 3.5); g.lineTo(cx - 3.5, cy + 3.5); g.stroke();
     }
     g.shadowColor = 'rgba(255,255,255,0.6)'; g.shadowBlur = 8;
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(sx(0), sy(def.startY), 4, 0, Math.PI * 2); g.fill();
@@ -2593,6 +2620,7 @@
     body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
     if (keep) body.scrollTop = y;
     wireChallenges(); potCount(!keep); if (keep) riseIn($('vChallenges'), false);
+    requestAnimationFrame(drawDunkSketch);
     if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); }
   }
   function wireChallenges() {

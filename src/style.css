@@ -1605,3 +1605,5 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
 .cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
 .dd-fell { display: block; margin: 10px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
+.dd-course { height: 84px; margin-top: 10px; border-radius: 10px; }
+.dd-cap { margin-top: 6px; padding: 0; }
