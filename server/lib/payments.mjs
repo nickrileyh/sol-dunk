@@ -145,6 +145,10 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
           }
           return { from, lamports, credited: false, unmatched: true };
         }
+        // set aside before this wallet signed in? Lock it, so the operator can't send it back while it is credited here,
+        // and never credit one the operator has already sent back
+        const set = (await t.q(`select status from unmatched_deposits where signature = $1 and from_address = $2 for update`, [signature, from])).rows[0];
+        if (set && set.status === 'refunded') return { from, lamports, credited: false, refunded: true };
         if (!(await t.insertDeposit({ signature, address: from, lamports, slot, source }))) return { from, lamports, credited: false, duplicate: true };
         await t.credit(u, lamports, 'deposit', signature);
         // if it was set aside before this wallet signed in, it's settled now
