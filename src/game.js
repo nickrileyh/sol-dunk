@@ -828,6 +828,7 @@
       const day = SP.dayKey(Date.now()), t = store.get('duel', null) || {};
       if (t.day !== day) { t.day = day; t.w = 0; t.l = 0; t.d = 0; }
       if (typeof t.lv !== 'number') t.lv = 1.2;
+      if (t.last && !(t.last.you && typeof t.last.you === 'object')) t.last = null; // a damaged last duel: the Duel page reads its rings
       return t;
     },
     view() {
