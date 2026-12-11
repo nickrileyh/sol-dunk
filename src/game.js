@@ -5612,6 +5612,11 @@
     tourAt = i;
     $('tourIc').innerHTML = `<svg viewBox="0 0 24 24">${HOW_ICON[T.ic]}</svg>`;
     $('tourTitle').textContent = T.t; $('tourText').textContent = T.x;
+    // every step's words stand hidden in the same spot, so the card keeps the tallest step's height and its keys
+    // stay under the thumb from step to step (a title that wraps to two lines used to move them down)
+    const st = $('tour').querySelector('.tour-stack');
+    if (st.children.length === 1) st.insertAdjacentHTML('beforeend', TOUR.map(S =>
+      `<div class="tour-sz" aria-hidden="true"><div class="card-title">${esc(S.t)}</div><p class="tour-tx">${esc(S.x)}</p></div>`).join(''));
     document.querySelectorAll('#tour .tour-dots i').forEach((d, k) => d.classList.toggle('on', k <= i));
     nb.textContent = last ? 'Practice for free' : 'Next'; nb.className = 'btn ' + (last ? 'btn-primary' : 'btn-plain');
     $('tourSkip').textContent = last ? 'Not now' : 'Skip';

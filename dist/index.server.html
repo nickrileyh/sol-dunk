@@ -296,6 +296,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .tour-ic svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #tour .card-title { margin-bottom: 8px; font-size: 23px; text-wrap: balance; }
 .tour-tx { max-width: 30ch; min-height: 4.4em; margin: 0 auto; font-size: 16px; line-height: 1.45; color: var(--label-2); text-wrap: pretty; }
+.tour-stack { display: grid; } /* the live step over hidden copies of every step: the card is the tallest one's height */
+.tour-stack > * { grid-area: 1 / 1; }
+.tour-sz { visibility: hidden; }
 .tour-dots { display: flex; justify-content: center; gap: 4px; margin: 18px 0 20px; } /* a lit meter: how far through the tour */
 .tour-dots i { width: 22px; height: 6px; border-radius: 1px; background: var(--track); transition: background 0.25s; }
 .tour-dots i.on { background: var(--green); }
@@ -1780,8 +1783,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 <!-- the quick tour: three steps for a first-time player -->
 <section id="tour" class="card hide" role="dialog" aria-modal="true" aria-labelledby="tourTitle" tabindex="-1">
   <div class="tour-ic" id="tourIc" aria-hidden="true"></div>
-  <div class="card-title" id="tourTitle"></div>
-  <p class="tour-tx" id="tourText"></p>
+  <div class="tour-stack"><div><div class="card-title" id="tourTitle"></div>
+  <p class="tour-tx" id="tourText"></p></div></div>
   <div class="tour-dots" aria-hidden="true"><i></i><i></i><i></i></div>
   <button class="btn btn-plain" id="tourNext">Next</button>
   <button class="tour-skip" id="tourSkip">Skip</button>
@@ -9723,6 +9726,11 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     tourAt = i;
     $('tourIc').innerHTML = `<svg viewBox="0 0 24 24">${HOW_ICON[T.ic]}</svg>`;
     $('tourTitle').textContent = T.t; $('tourText').textContent = T.x;
+    // every step's words stand hidden in the same spot, so the card keeps the tallest step's height and its keys
+    // stay under the thumb from step to step (a title that wraps to two lines used to move them down)
+    const st = $('tour').querySelector('.tour-stack');
+    if (st.children.length === 1) st.insertAdjacentHTML('beforeend', TOUR.map(S =>
+      `<div class="tour-sz" aria-hidden="true"><div class="card-title">${esc(S.t)}</div><p class="tour-tx">${esc(S.x)}</p></div>`).join(''));
     document.querySelectorAll('#tour .tour-dots i').forEach((d, k) => d.classList.toggle('on', k <= i));
     nb.textContent = last ? 'Practice for free' : 'Next'; nb.className = 'btn ' + (last ? 'btn-primary' : 'btn-plain');
     $('tourSkip').textContent = last ? 'Not now' : 'Skip';
