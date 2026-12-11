@@ -152,31 +152,33 @@ const flyPot = (seed, skill, salt) => {
   };
   const duelOnce = async (mk, rv, k, copy) => {
     // the mark: a good player's flight, long enough to be worth copying
-    let m = null, ms = null;
+    // A short one is taken on and settled by the rival straight away, so it never waits: the rival is always matched
+    // with the oldest mark at the stake, and a mark left waiting would be the one it got (and a player can have only
+    // three waiting), which made this test fail now and then.
+    let ms = null;
     for (let i = 0; i < 20; i++) {
       const d = await mk.api('/api/duel/start', { clientSeed: 'mark' + k + 'x' + i });
+      check(d.status === 200 && d.seed, 'copy: the mark starts a duel ' + JSON.stringify([d.status, d.error]));
       const tp = fly(d.seed, 'good', 'm' + k + i);
-      if (tp.length >= 30 || i === 19) { await mk.api('/api/duel/finish', { runId: d.runId, taps: tp }); m = tp; ms = d.seed; break; }
-      await mk.api('/api/duel/finish', { runId: d.runId, taps: tp }); // a short mark: refunded by the sweep or taken later; fly another
-      await sc_sweep();
+      await mk.api('/api/duel/finish', { runId: d.runId, taps: tp });
+      if (tp.length >= 30 || i === 19) { ms = d.seed; break; }
+      const s = await rv.api('/api/duel/start', { clientSeed: 'skip' + k + 'x' + i });
+      check(s.status === 200 && s.seed === d.seed, 'copy: the rival takes on the short mark ' + JSON.stringify([s.status, s.error]));
+      await rv.api('/api/duel/finish', { runId: s.runId, taps: fly(s.seed, 'good', 's' + k + i) });
     }
-    // marks are taken oldest first, and a short mark flown above stays waiting until its wait runs out: the rival
-    // takes those on with honest flights until it meets the long one
-    let r = null;
-    for (let j = 0; j < 20; j++) {
-      r = await rv.api('/api/duel/start', { clientSeed: 'rival' + k + 'y' + j });
-      if (r.seed === ms) break;
-      await rv.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 'good', 's' + k + j) });
-    }
+    const r = await rv.api('/api/duel/start', { clientSeed: 'rival' + k });
     check(r.rival && Array.isArray(r.rival.taps) && r.seed === ms, 'copy: the rival flies the mark\'s course and gets its flight for the ghost');
     const mf = DU.fly(DU.generate(r.seed), r.rival.taps);
-    const tp = copy ? fly(r.seed, 'perfect', 'c' + k, r.rival.taps, Math.max(1, mf.ticks - 240)) : fly(r.seed, 'good', 'h' + k);
+    // the copier plans offline, as a cheat would: it takes over a little before the mark went out, at the first point
+    // where the plan can't lose (one in about 150 takeovers 240 ticks back would, which made this check flaky)
+    const plan = (back) => fly(r.seed, 'perfect', 'c' + k + 'b' + back, r.rival.taps, Math.max(1, mf.ticks - back));
+    const works = (x) => DU.copied(r.rival.taps, x).copy && DU.compare(DU.fly(DU.generate(r.seed), x), mf) >= 0;
+    const tp = copy ? ([240, 480, 120, 960, 60, 360, 720].map(plan).find(works) || plan(240)) : fly(r.seed, 'good', 'h' + k);
     const mb0 = (await mk.api('/api/me')).balance;
     const out = await rv.api('/api/duel/finish', { runId: r.runId, taps: tp });
     const mb1 = (await mk.api('/api/me')).balance;
     return { out, mf, mine: DU.fly(DU.generate(r.seed), tp), cp: DU.copied(r.rival.taps, tp), markGot: mb1 - mb0 };
   };
-  const sc_sweep = () => fetch(sc.url + '/api/dev/duel/sweep', { method: 'POST' }).catch(() => null);
   const MK = apiClient(sc.url), CP = apiClient(sc.url);
   for (const c of [MK, CP]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2e9 }); }
   const cr = await duelOnce(MK, CP, 1, true);
