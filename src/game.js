@@ -2224,14 +2224,17 @@
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
       const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
+      // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
+      const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
       for (let i = 0; i < 40; i++) {
+        if (i % 2 === 0) await gap();
         let u = r(), k = 0;
         while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
         const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes));
-        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
       }
       ddField.list = out;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
@@ -2549,7 +2552,12 @@
   }
   function renderChallenges(keep) {
     const body = $('cBody'), y = body.scrollTop;
-    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    const html = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    // the special, the duel and the pot each answer after the tab opens and each redraws it: when an answer changes
+    // nothing on the page, keep the page as it is (rebuilding it cost 7 to 20 ms a time on a phone-sized screen, three
+    // or four times per open, and restarted the blocks' rise)
+    if (keep && body._html === html && body.firstElementChild) { if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); } return; }
+    body.innerHTML = body._html = html;
     if (keep) body.scrollTop = y;
     wireChallenges(); potCount(!keep); if (keep) riseIn($('vChallenges'), false);
     if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); }
