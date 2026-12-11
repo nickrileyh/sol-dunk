@@ -7,7 +7,7 @@ import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView, screen, jobs, backups } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -300,12 +300,29 @@ export function mountAdmin(app, ctx) {
     return { pause: next };
   })));
   // the blocked wallets list: how many, and re-read the file now (after updating it) instead of waiting for the timer
-  r.get('/blocked-wallets', wrap(async () => ({ size: screen.size, file: !!CFG.blockedWalletsFile, loadedAt: screen.loadedAt ? new Date(screen.loadedAt).toISOString() : null })));
+  // the blocked wallets list: how many, re-read the file now (after updating it) instead of waiting for the timer, and
+  // accept a file that drops more addresses than BLOCKED_WALLETS_MAX_DROP (held until then: lib/screen.mjs)
+  const sync = syncScreen || (async () => screen.reload());
+  r.get('/blocked-wallets', wrap(async () => ({ size: screen.size, file: !!CFG.blockedWalletsFile, loadedAt: screen.loadedAt ? new Date(screen.loadedAt).toISOString() : null,
+    fileUpdatedAt: screen.fileAt ? new Date(screen.fileAt).toISOString() : null, held: screen.held })));
   r.post('/blocked-wallets/reload', wrap(async (req) => {
-    const r2 = screen.reload();
-    await tx((t) => t.audit(actor(req), 'blocked-wallets.reload', null, { size: r2.size, added: (r2.added || []).length, error: !!r2.error }));
+    const r2 = await sync();
+    await tx((t) => t.audit(actor(req), 'blocked-wallets.reload', null, { size: r2.size, added: (r2.added || []).length, held: r2.held || 0, error: !!r2.error }));
     if (r2.error) throw new HttpError(409, 'Couldn’t read BLOCKED_WALLETS_FILE; still using the last list (' + r2.size + ' addresses)');
-    return { size: r2.size, added: (r2.added || []).length };
+    return { size: r2.size, added: (r2.added || []).length, held: r2.held || 0 };
+  }));
+  r.post('/blocked-wallets/accept', wrap(async (req) => {
+    const r0 = await sync();
+    if (r0.error) throw new HttpError(409, 'Couldn’t read BLOCKED_WALLETS_FILE; nothing to accept');
+    if (!r0.held) return { size: r0.size, held: 0, accepted: false };
+    const dropped = r0.held;
+    await tx(async (t) => {
+      await t.putSetting('blockedWalletsAccept', { sha: r0.sha, by: actor(req), at: new Date().toISOString() });
+      await t.audit(actor(req), 'blocked-wallets.accept', null, { sha: r0.sha, dropped });
+    });
+    const r2 = await sync();
+    log.alert('blocked-wallets-accepted', `${actor(req)} accepted a BLOCKED_WALLETS_FILE that drops ${dropped} address(es): they can use the game again.`, { level: 'warn', everyMs: 0 });
+    return { size: r2.size, held: r2.held || 0, accepted: true, dropped };
   }));
   r.get('/allowlist', wrap(async () => ({ access: CFG.access, addresses: (await db.pool.query(`select * from allowlist order by created_at`)).rows })));
   r.post('/allowlist', wrap(async (req) => tx(async (t) => {

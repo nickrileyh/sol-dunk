@@ -164,6 +164,10 @@ export function loadConfig(env = process.env) {
     blockedWallets: list('BLOCKED_WALLETS'),
     blockedWalletsFile: (env.BLOCKED_WALLETS_FILE || '').trim(),
     blockedWalletsReloadMs: num('BLOCKED_WALLETS_RELOAD_MS', 3_600_000),
+    // an update that drops more than this many addresses of the last good list is held for the operator (lib/screen.mjs);
+    // a file older than this many hours is raised (0: never)
+    blockedWalletsMaxDrop: num('BLOCKED_WALLETS_MAX_DROP', 5),
+    blockedWalletsMaxAgeH: num('BLOCKED_WALLETS_MAX_AGE_H', 168),
     geoHeader: (env.GEO_HEADER || 'cf-ipcountry').toLowerCase(),
     geoRequired: env.GEO_REQUIRED === '1',
     rateLimit: env.RATE_LIMIT !== '0',
@@ -248,6 +252,8 @@ export function loadConfig(env = process.env) {
   for (const a of CFG.blockedWallets) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`BLOCKED_WALLETS: ${a.slice(0, 50)} is not a Solana address`);
   if (CFG.blockedWalletsFile) { try { fs.accessSync(CFG.blockedWalletsFile, fs.constants.R_OK); } catch { errors.push('BLOCKED_WALLETS_FILE can\'t be read: ' + CFG.blockedWalletsFile); } }
   if (!(CFG.blockedWalletsReloadMs >= 1000)) errors.push('BLOCKED_WALLETS_RELOAD_MS must be at least 1000');
+  if (!(Number.isInteger(CFG.blockedWalletsMaxDrop) && CFG.blockedWalletsMaxDrop >= 0)) errors.push('BLOCKED_WALLETS_MAX_DROP must be a whole number, 0 or more');
+  if (!(CFG.blockedWalletsMaxAgeH >= 0)) errors.push('BLOCKED_WALLETS_MAX_AGE_H must be 0 or more');
   if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');
   if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
   if (!(CFG.jobFailAlert >= 1)) errors.push('JOB_FAIL_ALERT must be at least 1');

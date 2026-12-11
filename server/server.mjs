@@ -121,7 +121,7 @@ export async function createServer(CFG, log) {
     return pauseCache.v;
   }
   const isPaused = async (k) => !!(await pauses())[k];
-  const screen = createScreen(CFG, log);
+  const screen = createScreen(CFG, log, { seedFollows: true });
   // every background job runs through jobs: it alerts when one keeps failing, and the heartbeat goes quiet when one stops
   const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs });
   const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs });
@@ -1375,7 +1375,7 @@ export async function createServer(CFG, log) {
   })));
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
@@ -1438,8 +1438,20 @@ export async function createServer(CFG, log) {
   // bankroll), but withdrawals still go, first come first served.
   // the blocked wallets list, re-read; any account on it that holds SOL or has a withdrawal on its way is named to the
   // operator once (it can't sign in, and its withdrawals are held, but the money is still on the books)
+  // the blocked wallets file, read against the last good list kept in the database (lib/screen.mjs): a broken update
+  // or a restart with one can't drop wallets off the list without the operator's accept
+  async function syncScreen() {
+    if (!CFG.blockedWalletsFile) return screen.reload();
+    const [saved, acc] = await tx(async (t) => [await t.setting('blockedWalletsGood', null), await t.setting('blockedWalletsAccept', null)]);
+    const opts = { accept: acc && acc.sha || null };
+    const r = (saved && saved.list && screen.seed(saved.list, opts)) || screen.reload(opts);
+    if (r.good && (!saved || saved.sha !== r.sha)) await tx((t) => t.putSetting('blockedWalletsGood', { list: screen.good(), sha: r.sha, at: new Date().toISOString() }));
+    // an accept is for that one file: once another is taken, the same broken file coming back is held again
+    if (r.good && acc && acc.sha && acc.sha !== r.sha) await tx((t) => t.putSetting('blockedWalletsAccept', null));
+    return r;
+  }
   async function screenAccounts() {
-    screen.reload();
+    await syncScreen();
     if (!screen.size) return;
     const hit = (await db.pool.query(`select u.address, u.balance,
         (select coalesce(sum(lamports), 0) from withdrawals w where w.address = u.address and w.status in ('review', 'queued', 'sending'))::bigint as out
@@ -1500,6 +1512,9 @@ export async function createServer(CFG, log) {
     await db.close();
     if (devPg) await devPg.stop();
   }
+  // the blocked wallets list against the last good one in the database before the first request (a restart with a
+  // broken file keeps screening the old list)
+  await syncScreen().catch((e) => log.error('blocked wallets failed', { err: e }));
   return { app, db, chain, payments, close, startBackground, settlePots, sweepRuns, sweepDuels };
 }
 
