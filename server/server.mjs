@@ -629,6 +629,20 @@ export async function createServer(CFG, log) {
     if (b.score != null && b.score >= CFG.botReview) await hold(t, u, 'tap precision', { ref, ...b });
   }
 
+  // Every open run holds its biggest possible win (a Hard bet: 1000x) of the house's cover until it ends. Without a
+  // limit, a few dozen minimum bets from fresh wallets, kept open, could tie up the cover and stop everyone else
+  // betting for little cost. So the open runs and specials from one network may hold at most NET_COVER_SHARE of the
+  // cover nobody else is holding. The network is a keyed hash of the address (no raw IPs in the database). Behind a
+  // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
+  const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + req.ip).slice(0, 24);
+  const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.network !== 'mainnet-beta');
+  async function netCover(t, req, free, exposure) {
+    if (!netLimitOn()) return null;
+    const src = netOf(req), held = await t.openExposureFrom(src);
+    if (held + exposure > CFG.netCoverShare * Math.max(0, free + held)) throw bad('Too many open bets from your network right now. Finish one first, or try again shortly.');
+    return src;
+  }
+
   // ---------------------------------------------------------------- runs
   async function getRun(t, u, runId) {
     const r = await t.run(String(runId || ''));
@@ -680,6 +694,7 @@ export async function createServer(CFG, log) {
       if (bet > max) throw bad(max >= CFG.minBet ? `Maximum bet on ${E.DIFFS[di].name} is ${solText(max)} SOL right now` : 'The house can’t take bets right now. Try again later.');
       const exposure = bet * E.DIFFS[di].maxWin;
       if (free - exposure + bet < 0) throw bad('The house can’t cover a bet that size right now. Try a smaller bet.');
+      const src = await netCover(t, req, free, exposure);
       await t.credit(u, -bet, 'bet', null);
       u.wagered += bet; u.runPlayed = (await runPlayed(t, u)) + bet;
       rakeAdd(u, 'run', bet);
@@ -690,6 +705,7 @@ export async function createServer(CFG, log) {
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
         createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
       };
+      if (src) run.src = src;
       await t.insertRun(run);
       return { runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, level: 1, levelSeed: levelSeed(run, 1), missions: { ready, view: missionView(u) }, ...publicMe(u) };
     });
@@ -827,6 +843,7 @@ export async function createServer(CFG, log) {
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's
       if (s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       if (free - s.prize + fee < 0) throw bad('The house can’t cover the prize right now. Try again later.');
+      const src = await netCover(t, req, free, s.prize);
       await t.credit(u, -fee, 'special_entry', null);
       u.wagered += fee;
       rakeAdd(u, 'special', fee);
@@ -840,6 +857,7 @@ export async function createServer(CFG, log) {
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
       };
+      if (src) run.src = src;
       await t.insertRun(run);
       return {
         runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, seed: levelSeed(run, 'special'),

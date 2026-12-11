@@ -65,7 +65,8 @@ export function loadConfig(env = process.env) {
     minBet: num('MIN_BET_LAMPORTS', 1_000_000),
     maxBet: num('MAX_BET_LAMPORTS', 1_000_000_000),
     maxPayout: num('MAX_PAYOUT_LAMPORTS', 50_000_000_000),
-    riskFraction: num('RISK_FRACTION', 0.05),        // one bet's biggest possible win may use at most this share of the free bankroll
+    riskFraction: num('RISK_FRACTION', 0.05),
+    netCoverShare: num('NET_COVER_SHARE', 0.2),    // open runs and specials from one network may hold at most this share of the cover others leave free (0: off)        // one bet's biggest possible win may use at most this share of the free bankroll
     mockReserve: num('MOCK_RESERVE_LAMPORTS', 1_000_000 * LAMPORTS),
 
     // deposits
@@ -104,6 +105,7 @@ export function loadConfig(env = process.env) {
     blockedCountries: list('BLOCKED_COUNTRIES').map((c) => c.toUpperCase()),
     geoHeader: (env.GEO_HEADER || 'cf-ipcountry').toLowerCase(),
     geoRequired: env.GEO_REQUIRED === '1',
+    geoTrusted: env.GEO_TRUSTED === '1', // the country header can only come from your CDN (a Cloudflare Tunnel): no ORIGIN_SECRET needed
     rateLimit: env.RATE_LIMIT !== '0',
     csp: env.CSP || 'on',                                      // on | report-only | off
 
@@ -137,6 +139,7 @@ export function loadConfig(env = process.env) {
   if (!['confirmed', 'finalized'].includes(CFG.depositCommitment)) errors.push('DEPOSIT_COMMITMENT must be confirmed or finalized');
   if (!['confirmed', 'finalized'].includes(CFG.withdrawCommitment)) errors.push('WITHDRAW_COMMITMENT must be confirmed or finalized');
   if (!(CFG.riskFraction > 0 && CFG.riskFraction <= 1)) errors.push('RISK_FRACTION must be between 0 and 1');
+  if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
@@ -160,7 +163,9 @@ export function loadConfig(env = process.env) {
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
-    if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
+    const blocking = CFG.blockedCountries.length && !(CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE');
+    if (blocking && !CFG.originSecret && !CFG.geoTrusted) errors.push('BLOCKED_COUNTRIES needs ORIGIN_SECRET on mainnet: without it anyone can send their own ' + CFG.geoHeader + ' header and play from a blocked country. Set ORIGIN_SECRET (your CDN adds it to every request), or GEO_TRUSTED=1 if the server can only be reached through your CDN, as with a Cloudflare Tunnel');
+    else if (!CFG.originSecret && !CFG.geoTrusted) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];

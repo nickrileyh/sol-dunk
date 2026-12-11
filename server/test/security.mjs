@@ -61,6 +61,15 @@ function runConfig(env) {
     TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // the country block reads a header the player could send themselves: on mainnet it needs ORIGIN_SECRET or GEO_TRUSTED
+  const fullEnv = {
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
+    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+  };
+  check(loadConfig(fullEnv).errors.some((e) => /BLOCKED_COUNTRIES needs ORIGIN_SECRET/.test(e)), 'mainnet refuses a country block with nothing stopping a faked country header');
+  check(loadConfig({ ...fullEnv, GEO_TRUSTED: '1' }).errors.length === 0, 'mainnet takes GEO_TRUSTED=1 (a tunnel) in place of ORIGIN_SECRET');
+  check(!loadConfig({ ...fullEnv, BLOCKED_COUNTRIES: 'none' }).errors.some((e) => /ORIGIN_SECRET/.test(e)), 'with no country blocked, ORIGIN_SECRET is only a warning');
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
 
   // ---- rate limits, country blocking, the page's security headers
@@ -167,6 +176,25 @@ function runConfig(env) {
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
 
+  // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
+  {
+    const s7 = await bootServer({ MOCK_RESERVE_LAMPORTS: String(50 * SOL), TRUST_PROXY: '1' });
+    const ATT = { 'x-forwarded-for': '198.51.100.7' }, HON = { 'x-forwarded-for': '203.0.113.9' };
+    let opened = 0, last = null;
+    for (let i = 0; i < 40; i++) {
+      const c = apiClient(s7.url); await c.signIn();
+      await c.api('/api/dev/faucet', { lamports: 0.01 * SOL });
+      last = await c.api('/api/run/start', { difficulty: 1, lamports: 0.001 * SOL, clientSeed: 'hogx' + i }, ATT);
+      if (last.status !== 200) break;
+      opened++;
+    }
+    check(opened > 0 && opened < 15 && /from your network/.test(last.error || ''), `one network can't hold most of the cover with tiny Hard bets (opened ${opened}: ${last && last.error})`);
+    const h = apiClient(s7.url); await h.signIn();
+    await h.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const cf = await h.api('/api/config');
+    check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
+    check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
