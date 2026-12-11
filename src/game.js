@@ -249,6 +249,8 @@
   ];
   const RARITY = ['Common', 'Rare', 'Epic', 'Legendary'];
   const UNLOCK_BY = Object.fromEntries(UNLOCKS.map((u) => [u.t + ':' + u.id, u]));
+  // an equipped id the game doesn't have (a hand-edited or damaged save) falls back to the default: the locker reads its name
+  for (const [t, d] of [['ball', 'classic'], ['wing', 'angel'], ['trail', 'classic']]) if (!Object.prototype.hasOwnProperty.call(COS[t], profile.eq[t])) profile.eq[t] = d;
   const itemName = (u) => COS[u.t][u.id].name + ' ' + TNAME[u.t].toLowerCase();
   const isOwned = (t, id) => profile.owned.includes(t + ':' + id);
   // what the game draws: the equipped item, or the one being tried on in the locker (nav.try)
