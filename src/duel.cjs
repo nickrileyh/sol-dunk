@@ -148,6 +148,24 @@
     const p = pot(entry);
     return cmp > 0 ? { a: p, b: 0 } : cmp < 0 ? { a: 0, b: p } : { a: Math.floor(p / 2), b: Math.floor(p / 2) };
   }
+  // A rival sees the mark's whole flight as a ghost, so a script could replay the mark's own taps and take over just
+  // before the mark went out: a human's taps (they pass the tap-precision check) that can't lose, only draw or win by
+  // a ring. copied() counts the mark's taps that the rival's flight repeats, in order, within COPY_TICKS of each.
+  // The course punishes any drift (shift every tap by 1 tick and the mark's flight survives about 1 time in 15), so a
+  // copy has to match closely. Independent flights of the same course share under half their taps (sim: honest flights
+  // of 400 courses, 0.45 at most, 0.33 at the 99th percentile); a replay shares nearly all. COPY_SHARE of the mark's
+  // taps, and at least COPY_MIN of them, marks a copy.
+  const COPY_TICKS = 2, COPY_SHARE = 0.6, COPY_MIN = 12;
+  function copied(markTaps, taps) {
+    const a = Array.isArray(markTaps) ? markTaps : [], b = Array.isArray(taps) ? taps : [];
+    let i = 0, j = 0, m = 0;
+    while (i < a.length && j < b.length) {
+      const d = b[j] - a[i];
+      if (Math.abs(d) <= COPY_TICKS) { m++; i++; j++; } else if (d < 0) j++; else i++;
+    }
+    const share = a.length ? m / a.length : 0;
+    return { matched: m, of: a.length, share, copy: m >= COPY_MIN && share >= COPY_SHARE };
+  }
 
-  return { ENTRY, STAKES, MAX_STAKE, RAKE, RINGS, WAIT_MS, START_Y, SPEED, W_MIN, RAMP, ringConfig, generate, score, flight, fly, compare, pot, payouts };
+  return { ENTRY, STAKES, MAX_STAKE, RAKE, RINGS, WAIT_MS, START_Y, SPEED, W_MIN, RAMP, ringConfig, generate, score, flight, fly, compare, pot, payouts, COPY_TICKS, COPY_SHARE, COPY_MIN, copied };
 });
