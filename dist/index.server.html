@@ -6294,6 +6294,23 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     $('lobbyErr').textContent = '';
     enterRun(null);
   }
+  // A guide for someone new: on free practice levels, until they've cleared GUIDE_UNTIL practice levels (and only
+  // while they've played few runs, so players from before this don't get it), a pale "Guide" ball flies a strong bot's
+  // path through the same course, in step with theirs. Practice only, so nothing at stake changes; real runs, duels,
+  // pots and specials never show it.
+  const GUIDE_UNTIL = 3;
+  const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
+  function guideTaps(def) {
+    let best = null;
+    for (let k = 0; k < 6; k++) { // the first try that clears the level; otherwise the one that got furthest
+      const st = E.createState(def), bot = BOT.createBot('pro', E.makeRng('guide|' + k + '|' + run.levelSeed)), taps = [];
+      let tap = true;
+      while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
+      if (st.result === 'clear') return taps;
+      if (!best || st.outcomes.length > best.n) best = { taps, n: st.outcomes.length };
+    }
+    return best.taps;
+  }
   // the line under the prompt on a retry: how far the try before got
   function lastTryLine(re, def) {
     const n = re.rings, of = def.hoops.length;
@@ -6332,7 +6349,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false;
     warmRings(def);
     const re = practicing() && run.retryOf; // a practice retry races the try before it on the same course
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : null;
+    const gd = !re && guideOn(); // a new player's first practice levels: a guide ball flies a good path alongside
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.retryOf = null;
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -6346,7 +6364,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     if (run.level > 1) { banner('Level ' + run.level, goalLine(), 1400); liveGoals(); }
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : re ? lastTryLine(re, def) : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
   }
 
   function settleOffset() { ball.x += ball.ox; ball.y += ball.oy; ball.ox = 0; ball.oy = 0; }
@@ -6462,6 +6480,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (run.mode === 'duel') { duelFinish('clear'); return; }
     if (run.mode === 'pot') { potFinish('clear'); return; }
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][1]++;
+    if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
     if (!REDUCED) {
       view.shake = Math.max(view.shake, 2);
       spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
