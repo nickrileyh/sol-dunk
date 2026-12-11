@@ -75,7 +75,7 @@ requests for the same player run one after the other.
   (`jayson`: `uuid`, `stream-json`). The server uses that client only to call its own RPC provider. Moving to
   web3.js 2 (`@solana/kit`) would clear them.
 
-- The daily pot's course is public for the whole day, so a bot can learn it and fly it perfectly. The house doesn't lose (its 10% is taken from every entry); the other players do. The tap-precision hold and limits apply, a limited account can't enter, and the operator sees every attempt (`runs` of kind `pot`). For a real launch, watch the top of the board for near-perfect flights.
+- The daily pot's course is public for the whole day, so a bot can learn it and fly it perfectly. The house doesn't lose (its 10% is taken from every entry); the other players do. The tap-precision hold and limits apply, a limited account can't enter, and the operator sees every attempt (`runs` of kind `pot`). A pot win of `BIG_WIN_LAMPORTS` or more (or `BIG_WIN_X` times the winner's entries, when it pays at least `BIG_WIN_X_MIN_LAMPORTS`) holds the winner's withdrawals for a person to look at, as a big run or duel win does. For a real launch, watch the top of the board for near-perfect flights.
 
 - A strong player who plays badly on purpose (regular runs and specials) starts each special stake at a low level and wins there until it catches up. `node sim/stakes.cjs --net` puts that at about 1.3 SOL per prize per account with the 0.2 SOL cap (6.6 SOL at 1 SOL), so the cap stays low until accounts are verified (one person, one account). The bot checks and the review queue apply.
 
