@@ -25,7 +25,7 @@ test('one lucky 40x run among ordinary losing runs flags no one', () => {
   for (let i = 0; i < 300; i++) { play(u, rnd() < 0.5 ? 1.5 : 0.3); assert.equal(S.sharpWhy(u, CFG), null, `run ${u.runs}`); }
 });
 
-test('a big special or duel win still counts in full toward the line', () => {
+test('a big special win still counts in full toward the line', () => {
   const u = fresh();
   for (let i = 0; i < 150; i++) play(u, i % 4 === 0 ? 5 : 0, false); // a 5x special won one time in four: 125%
   assert.equal(S.sharpWhy(u, CFG), 'high return');
@@ -43,4 +43,16 @@ test('a pro going deep on Easy is caught well before 150 runs', () => {
   while (!S.sharpWhy(u, CFG) && u.runs < 150) play(u, rnd() < 0.6 ? 3.5 : 0); // about 210%, like an Easy pro at checkpoint 6
   assert.equal(S.sharpWhy(u, CFG), 'steady winner');
   assert.ok(u.runs < 120, `flagged at run ${u.runs}`);
+});
+
+test('a strong duelist or pot winner is not flagged for beating other players', () => {
+  const u = fresh();
+  for (let i = 0; i < 400; i++) { // wins 80% of duels: 152% of stakes, all from other players
+    const pay = rnd() < 0.8 ? Math.floor(1.9 * BET) : 0; u.runs++; u.wagered += BET; u.returned += pay; S.sharpPvp(u, BET, pay);
+  }
+  for (let i = 0; i < 100; i++) play(u, rnd() < 0.5 ? 1.5 : 0.3); // and a few ordinary house runs
+  u.returned += 0.02 * u.wagered; // rewards on everything bet
+  assert.equal(S.sharpWhy(u, CFG), null);
+  for (let i = 0; i < 200; i++) play(u, rnd() < 0.8 ? 1.4 : 0.1); // then beats the house: about 114%
+  assert.equal(S.sharpWhy(u, CFG), 'high return');
 });

@@ -19,7 +19,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
-import { sharpAdd, sharpWhy } from './lib/sharp.mjs';
+import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
@@ -369,7 +369,7 @@ export async function createServer(CFG, log) {
           if (won) {
             const u = await t.user(e.id);
             await t.credit(u, won, 'pot_win', p.day);
-            u.returned += won; u.potWon = (u.potWon || 0) + won;
+            u.returned += won; u.potWon = (u.potWon || 0) + won; sharpPvp(u, 0, won);
             rakePay(u, 'pot', won); // a win nets against the pot attempts' losses
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
@@ -438,7 +438,7 @@ export async function createServer(CFG, log) {
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
       const v0 = await potView(t, p, u);
       await t.credit(u, -p.fee, 'pot_entry', day);
-      u.wagered += p.fee;
+      u.wagered += p.fee; sharpPvp(u, p.fee, 0);
       rakeAdd(u, 'pot', p.fee);
       const ready = missionPlay(t, u, p.fee);
       await t.addToPot(day, 'paidIn', p.fee);
@@ -940,7 +940,7 @@ export async function createServer(CFG, log) {
       run.status = c > 0 ? 'won' : c < 0 ? 'lost' : 'draw'; run.exposure = 0; run.payout = amount; run.total = amount / run.bet; run.settledAt = Date.now(); run.rival = other.id;
       if (amount) await t.credit(u, amount, 'duel_prize', run.id);
       u.returned += amount; u.wagered += run.bet;
-      sharpAdd(u, run.bet, amount, false, CFG);
+      sharpPvp(u, run.bet, amount); // player against player: not play against the house
       if (!run.flag) { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
       missionPlay(t, u, run.bet); // may release mission SOL, which waits for the player's claim
       if (run.flag !== 'too fast') xpAdd(u, LV.specialXp(run.flight.score, false)); // the flight's XP, once the duel settles
