@@ -2623,6 +2623,18 @@
   const GUIDE_UNTIL = 3;
   // the most rings passed in one free practice run, per difficulty (prefs, so it stays on this device)
   const pracBest = () => ((prefs.pracBest || [])[run.di] || 0);
+  // This visit's practice from level 1, per difficulty (kept in memory only, so a reload starts a new session): how
+  // many tries, the first try's rings and the best. Once 3 tries in it has improved, the card says by how much.
+  const pracSess = [{ tries: 0, first: 0, best: 0 }, { tries: 0, first: 0, best: 0 }];
+  function noteSession() {
+    const p = pracSess[run.di]; if (!p) return;
+    p.tries++; if (p.tries === 1) p.first = run.hoops; // each miss ends a try, a retry's included (it counts from the run's start)
+    p.best = Math.max(p.best, run.hoops);
+  }
+  function sessionLine() {
+    const p = pracSess[run.di];
+    return p && p.tries >= 3 && p.best > p.first ? 'This session: best ' + p.best + ' rings, up from ' + p.first + ' on your first try' : '';
+  }
   function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
   const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
   function guideTaps(def) {
@@ -3229,6 +3241,7 @@
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     if (prac) saveAll(); // keeps the practice record (pracBest)
+    if (prac && run.lost && run.pracAt === 1) noteSession();
     $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
     $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
@@ -3249,6 +3262,7 @@
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
     if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
+    else if (practicing() && sessionLine()) out.push(sessionLine());
     if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
     if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
     else if (run.fires) out.push(run.fires === 1 ? 'Caught fire' : 'Caught fire ' + run.fires + ' times');
