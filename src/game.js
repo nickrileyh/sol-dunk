@@ -122,6 +122,13 @@
     return p;
   }
   const profile = fixProfile(Object.assign({ xp: 0 }, store.get('profile', {})));
+  if (!prefs.met) { // a player who has already flown levels with moving or tilted rings (in a run or in practice) needs no first-meeting line (see NEW_KINDS)
+    const tried = (di, L) => !!(profile.lv[di] && profile.lv[di][L - 1] && profile.lv[di][L - 1][0] > 0);
+    const pr = prefs.pracReach || [1, 1]; // the furthest practice level reached on each tier
+    prefs.met = {};
+    if (tried(0, 2) || tried(1, 1) || pr[0] >= 2 || pr[1] >= 2) prefs.met.mov = 1;
+    if (tried(0, 4) || tried(1, 2) || pr[0] >= 4 || pr[1] >= 2) prefs.met.tilt = 1;
+  }
   if (profile.xpv !== 2) { // levels take more XP now: saved XP moves to the new curve at the same level, the same way through it
     profile.xp = profile.xp > 0 ? LV.fromOld(profile.xp) : 0; profile.xpv = 2; store.set('profile', profile);
   }
@@ -2982,10 +2989,24 @@
     // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
     if (run.level > 1) { banner('Level ' + run.level, hot || goalLine(), 1400); liveGoals(); }
+    const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : re ? lastTryLine(re, def) : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
   }
 
+  // The first level with a kind of ring the player hasn't met yet (moving rings: Easy from level 2, Hard from 1; tilted
+  // rims: Easy from 4, Hard from 2) says what it is, once ever, on the prompt before the first tap. With the bots those
+  // rings end two to five times as many tries as still ones (casual: still 6%, moving 15%, tilted 22% of the rings
+  // reached), and nothing told a new player they had changed. Regular runs and practice only; display only.
+  const NEW_KINDS = [
+    ['mov', (h) => h.amp > 0, 'New here: moving rings. Each one rides up and down, so time your drop for where it will be.'],
+    ['tilt', (h) => !!h.tilt, 'New here: tilted rims. One side sits higher, so clear it and drop through the middle.']
+  ];
+  function newKindLine(def) {
+    const met = prefs.met || (prefs.met = {});
+    for (const [k, has, line] of NEW_KINDS) if (!met[k] && def.hoops.some(has)) { met[k] = 1; saveAll(); return line; }
+    return '';
+  }
   function settleOffset() { ball.x += ball.ox; ball.y += ball.oy; ball.ox = 0; ball.oy = 0; }
   // A glide carries the ball to the start of a level. It leaves with the ball's own motion and arrives with the
   // motion that comes next (at rest for a run, already flying for the lobby's demo), on a cubic Hermite curve, so
