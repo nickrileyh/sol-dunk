@@ -299,7 +299,7 @@ function playTaps(seed, di, L, skill, salt) {
   let wins = 0, tries = 0;
   const lv2 = (await M.api('/api/special')).specials[2].course.level;
   const perSlot = [[0, 0], [0, 0], [0, 0]];
-  for (const [k, slot, skill] of [[0, 2, 'perfect'], [1, 2, 'perfect'], [2, 0, 'novice'], [3, 1, 'perfect'], [4, 2, 'perfect']]) {
+  const playSpecial = async (k, slot, skill) => {
     const b0 = (await M.api('/api/me')).balance, pre = (await M.api('/api/special')).specials[slot];
     const s = await M.api('/api/special/start', { clientSeed: 'spec' + k + 'x', slot });
     tries++; perSlot[slot][0]++;
@@ -329,7 +329,13 @@ function playTaps(seed, di, L, skill, salt) {
     check(f.balance === s.balance + (won ? s.prizeLamports : 0), `special ${k}: balance after`);
     check(client.hex(client.sha256(client.utf8(f.serverSeed))) === s.serverSeedHash && client.deriveLevelSeed(f.serverSeed, 'spec' + k + 'x', s.nonce, 'special') === s.seed, `special ${k}: provably fair seed`);
     check((await M.api('/api/special/finish', { runId: s.runId, taps })).status === 400, `special ${k}: a second finish is refused`);
-  }
+  };
+  for (const [k, slot, skill] of [[0, 2, 'perfect'], [1, 2, 'perfect'], [2, 0, 'novice'], [3, 1, 'perfect'], [4, 2, 'perfect']]) await playSpecial(k, slot, skill);
+  // clears push the next course up a grade and misses bring it down, and about half the courses past grade 7 can't be
+  // cleared by any bot flight (measured Dec 11), so a 'perfect' entry can miss by the luck of the server seed. Until two
+  // have been won (one of them the 5x, whose level the next check watches), enter again: each miss lowers that slot's
+  // grade, so a clear comes, and the tallies below still count every entry.
+  for (let k = 5; (wins < 2 || perSlot[2][1] < 1) && k < 15; k++) await playSpecial(k, perSlot[2][1] < 1 ? 2 : 0, 'perfect');
   const sp1 = await M.api('/api/special');
   check(sp1.specials.every((x, k) => x.me.tries === perSlot[k][0] && x.me.wins === perSlot[k][1]) && wins >= 2, 'special tally by slot: ' + JSON.stringify(sp1.specials.map((x) => x.me)));
   check(sp1.me.skill.tries === tries && sp1.specials[2].course.level > lv2 && perSlot[2][1] >= 1, `special: clearing the 5x special raises its level (${lv2} -> ${sp1.specials[2].course.level})`);
@@ -403,7 +409,7 @@ function playTaps(seed, di, L, skill, salt) {
     check(s1.status === 200 && s1.feeLamports === small && s1.prizeLamports === Math.floor(small * 3) && s1.balance === b0 - small && s1.grade === t1.course.grade && s1.rings === t1.course.rings, 'stakes: a 0.01 SOL attempt debits 0.01 and plays that stake\'s course for 3x ' + JSON.stringify([s1.status, s1.error, s1.prizeLamports]));
     const f1 = await M.api('/api/special/finish', { runId: s1.runId, taps: [0] }); // one tap: out at the first ring
     const after = f1.special.me.skill.stakes[1], i1 = SL.indexOf(small), i5 = SL.indexOf(sfee);
-    check(f1.status === 'lost' && f1.balance === b0 - small && Math.abs(after[i1] - (before[i1] - SP.down(SP.SLOTS[1]))) < 1e-6 && after[i5] === before[i5], 'stakes: a miss at 0.01 lowers only the 0.01 level at that prize ' + JSON.stringify([before[i1], after[i1], before[i5], after[i5]]));
+    check(f1.status === 'lost' && f1.balance === b0 - small && Math.abs(after[i1] - (before[i1] - SP.DOWN)) < 1e-6 && after[i5] === before[i5], 'stakes: a miss at 0.01 lowers only the 0.01 level at that prize ' + JSON.stringify([before[i1], after[i1], before[i5], after[i5]]));
   }
   const poorS = client_(8802); await poorS.signIn();
   check((await poorS.api('/api/special/start', { clientSeed: 'poor1', slot: 0 })).status === 400, 'special entry without balance refused');

@@ -132,11 +132,13 @@ test('fun: free practice keeps the most rings passed in one run', FUN('function 
 });
 
 test('perf: when frames are capped at 30 a second (Low Power Mode), the canvas ends up sharp again', PERF('perf.keep'), async () => {
-  // a phone that runs at 30 fps however little it draws: requestAnimationFrame fires every 33 ms
+  // a phone that runs at 30 fps however little it draws: requestAnimationFrame fires every 33 ms, and its clock
+  // says 33.3 ms passed whatever the test machine's real speed (a slow CI machine really does draw faster at a
+  // lower resolution, and the game would rightly keep it, so the clock models the cap alone)
   const { ctx, page, errors } = await open(PHONE, () => {
     const raf = window.requestAnimationFrame.bind(window);
-    let last = 0;
-    window.requestAnimationFrame = (cb) => raf(function tick(t) { if (t - last < 32) return raf(tick); last = t; cb(t); });
+    let last = 0, clock = 0;
+    window.requestAnimationFrame = (cb) => raf(function tick(t) { if (t - last < 32) return raf(tick); last = t; clock = clock ? clock + 1000 / 30 : t; cb(clock); });
   });
   const ratio = () => page.evaluate(() => { const c = document.getElementById('game'); return c.width / parseFloat(c.style.width); });
   const sharp = await ratio();
