@@ -260,7 +260,7 @@ export async function createServer(CFG, log) {
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
     if (!r) throw bad('No transfer from your wallet to the house wallet in that transaction');
     const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false })));
-    return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : 'That deposit is already credited', ...me };
+    return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : r.refunded ? 'That deposit was sent back to your wallet, so it isn’t credited here' : 'That deposit is already credited', ...me };
   }));
 
   // ---------------------------------------------------------------- withdrawals
