@@ -134,6 +134,29 @@ const MIGRATIONS = [
   `
   create index runs_held on runs(status) where status in ('waiting', 'matched');
   create index runs_duel_marks on runs(created_at) where kind = 'duel' and status = 'waiting';
+  `,
+  // 3: what the house owes its players, kept as a running total. Every bet checks the house can cover it under one lock,
+  // and adding up every account there cost about 1 ms per 1,000 accounts on every bet. A trigger writes each change to a
+  // player's balance, rakeback or mission SOL as a row of owed_deltas (append-only, so writers never wait on each other);
+  // owed() reads owed_base plus the deltas in one statement, and compactOwed() folds the deltas into the base now and then.
+  // The parts are numeric, so the sums are exact and ceil() rounds the same total a full scan would.
+  `
+  create table owed_base (id int primary key check (id = 1), balances numeric not null, rakeback numeric not null, missions numeric not null);
+  create table owed_deltas (id bigserial primary key, balances numeric not null, rakeback numeric not null, missions numeric not null);
+  create function owed_rb(d jsonb) returns numeric language sql immutable as
+    $$ select coalesce((d->'rb'->>'acc')::numeric, 0) + coalesce((d->'rb'->>'ready')::numeric, 0) $$;
+  create function owed_ms(d jsonb) returns numeric language sql immutable as
+    $$ select coalesce((d->'ms'->>'ready')::numeric, 0) $$;
+  create function owed_track() returns trigger language plpgsql as $$
+  declare b numeric := 0; r numeric := 0; m numeric := 0;
+  begin
+    if tg_op in ('UPDATE', 'DELETE') then b := b - old.balance; r := r - owed_rb(old.doc); m := m - owed_ms(old.doc); end if;
+    if tg_op in ('UPDATE', 'INSERT') then b := b + new.balance; r := r + owed_rb(new.doc); m := m + owed_ms(new.doc); end if;
+    if b <> 0 or r <> 0 or m <> 0 then insert into owed_deltas (balances, rakeback, missions) values (b, r, m); end if;
+    return null;
+  end $$;
+  create trigger users_owed after insert or update or delete on users for each row execute function owed_track();
+  insert into owed_base select 1, coalesce(sum(balance), 0), coalesce(sum(owed_rb(doc)), 0), coalesce(sum(owed_ms(doc)), 0) from users;
   `
 ];
 
@@ -333,10 +356,9 @@ export class Tx {
   // not yet sent (already taken off balances, but the SOL is still in the house wallet), rakeback set aside and mission
   // SOL waiting to be claimed
   async owed() {
-    // the players' part in one pass over users (it runs under the bankroll lock on every bet, so its cost is every bet's)
-    const r = await this.q(`with p as (select coalesce(sum(balance), 0)::bigint as balances,
-        coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0)::bigint as rakeback,
-        coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0)::bigint as missions from users)
+    // the players' part from the running total (migration 3): it runs under the bankroll lock on every bet
+    const r = await this.q(`with d as (select coalesce(sum(balances), 0) as b, coalesce(sum(rakeback), 0) as r, coalesce(sum(missions), 0) as m from owed_deltas),
+      p as (select (o.balances + d.b)::bigint as balances, ceil(o.rakeback + d.r)::bigint as rakeback, ceil(o.missions + d.m)::bigint as missions from owed_base o, d)
       select p.balances, p.rakeback, p.missions,
       (select coalesce(sum(exposure), 0) from runs where status in ('playing', 'checkpoint', 'waiting', 'matched'))::bigint as runs,
       (select coalesce(sum(coalesce((doc->>'carryIn')::bigint, 0) + coalesce((doc->>'paidIn')::bigint, 0)), 0) from pots where not settled)::bigint as pots,
@@ -345,6 +367,18 @@ export class Tx {
     const o = r.rows[0];
     // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed
     return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions };
+  }
+  // the same players' part added up from every account: what the running total must equal (checked by ledger-check)
+  async owedScan() {
+    const r = await this.q(`select coalesce(sum(balance), 0)::bigint as balances, ceil(coalesce(sum(owed_rb(doc)), 0))::bigint as rakeback,
+      ceil(coalesce(sum(owed_ms(doc)), 0))::bigint as missions from users`);
+    return r.rows[0];
+  }
+  // fold the deltas into the base: one statement, so a reader sees the total before or after, never half of it
+  compactOwed() {
+    return this.q(`with d as (delete from owed_deltas returning balances, rakeback, missions)
+      update owed_base set balances = balances + coalesce((select sum(balances) from d), 0), rakeback = rakeback + coalesce((select sum(rakeback) from d), 0),
+        missions = missions + coalesce((select sum(missions) from d), 0) where id = 1`);
   }
   // one transaction at a time past this point (run starts: the cover check must see every other start)
   bankrollLock() { return this.q(`select pg_advisory_xact_lock(7311001)`); }

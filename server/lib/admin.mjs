@@ -166,7 +166,10 @@ export function mountAdmin(app, ctx) {
     const rows = (await db.pool.query(`select u.address, u.balance, coalesce(l.sum, 0)::bigint as ledger from users u
       left join (select address, sum(delta) as sum from ledger group by address) l on l.address = u.address
       where u.balance <> coalesce(l.sum, 0)`)).rows;
-    return { ok: rows.length === 0, mismatches: rows };
+    // and the running total of what's owed (db.mjs migration 3) against a full count
+    const o = await tx(async (t) => { const [a, b] = [await t.owed(), await t.owedScan()]; return { tracked: { balances: a.balances, rakeback: a.rakeback, missions: a.missions }, counted: b }; });
+    const owedOk = o.tracked.balances === o.counted.balances && o.tracked.rakeback === o.counted.rakeback && o.tracked.missions === o.counted.missions;
+    return { ok: rows.length === 0 && owedOk, mismatches: rows, owed: { ok: owedOk, ...o } };
   }));
   r.post('/sweep', wrap(async (req) => { const id = await payments.sweep(); await tx((t) => t.audit(actor(req), 'sweep.manual', id, {})); return { ok: true, transfer: id }; }));
   r.post('/reconcile', wrap(async () => { await payments.reconcile(); await payments.processQueue(); await settlePots(); return { ok: true }; }));

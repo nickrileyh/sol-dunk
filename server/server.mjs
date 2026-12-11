@@ -1139,6 +1139,7 @@ export async function createServer(CFG, log) {
   function startBackground() {
     every(15_000, 'run sweep', sweepRuns);
     every(60_000, 'duel sweep', sweepDuels);
+    every(10_000, 'owed total', () => tx((t) => t.compactOwed()));
     every(60_000, 'pot settlement', settlePots);
     payments.start();
   }
