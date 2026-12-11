@@ -7205,6 +7205,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
+    CPSHOW.t = 0; // the hall lights up green (drawCpShow)
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     if (run.lvlSw === NH) {
@@ -8639,7 +8640,51 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       CROWD.up.push({ u: view.camX - up - 40 + Math.random() * span, y: DECK_Y - 28 + Math.random() * 30, d: 0.1 + Math.random() * 0.9 * a, life: 0.2 + Math.random() * 0.2 });
     }
   }
+  // Clearing a checkpoint lights the hall: two spotlights high at either side of the view swing in from wide and
+  // meet on the ball, and the haze over the crowd turns green, then all of it fades as the card comes up. Play has
+  // stopped by then (the ball floats up out of the level), so nothing here is on top of a ring in play.
+  // Reduced motion keeps the beams still (they only fade in on the ball).
+  const CPSHOW = { t: -1 }, CP_SHOW_T = 1.9;
+  let beamEl = null;
+  function beamSprite() { // a long beam of light, narrow at the lamp and wide where it lands, with soft edges
+    if (beamEl) return beamEl;
+    const w = 96, h = 512, el = newCanvas(w, h), g = el.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, 'rgba(236,255,246,1)'); gr.addColorStop(0.12, 'rgba(178,255,222,0.7)'); gr.addColorStop(1, 'rgba(20,241,149,0.08)'); // white at the lamp, green where it lands
+    g.fillStyle = gr;
+    for (let i = 0; i < 6; i++) { // nested, each wider and fainter: an edge that fades out instead of a hard line
+      const k = 0.35 + i * 0.13, top = 1.5 + i * 0.8, bot = (w / 2) * k;
+      g.globalAlpha = 0.17;
+      g.beginPath(); g.moveTo(w / 2 - top, 0); g.lineTo(w / 2 + top, 0); g.lineTo(w / 2 + bot, h); g.lineTo(w / 2 - bot, h); g.closePath(); g.fill();
+    }
+    return (beamEl = el);
+  }
+  function drawCpShow(c) {
+    const t = CPSHOW.t;
+    if (t < 0) return;
+    const env = Math.min(1, t / 0.12) * (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / (CP_SHOW_T - 0.8)));
+    if (env <= 0.002) return;
+    const L = view.wl != null ? view.wl : view.camX, R = view.wr != null ? view.wr : view.camX + VIEW_W;
+    const tx = view.drawX != null ? view.drawX : (L + R) / 2, ty = W.FLOOR - 40;
+    const sw = REDUCED ? 0 : Math.pow(Math.max(0, 1 - t / 0.45), 3); // the swing in: wide at first, on the ball before the card comes up
+    softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 120, '20,241,149', 0.13 * env); // the haze over the crowd goes green
+    const sp = beamSprite();
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const side of [-1, 1]) {
+      const sx = side < 0 ? L + 26 : R - 26, sy = VIEW_TOP - 30;
+      const aimX = tx + side * 260 * sw, dx = aimX - sx, dy = ty - sy, len = Math.hypot(dx, dy);
+      c.save();
+      c.translate(sx, sy); c.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+      c.globalAlpha = 0.17 * env;
+      c.drawImage(sp, -len * 0.13, 0, len * 0.26, len); // the pool where it lands is about a quarter of its length wide
+      c.restore();
+      softGlow(c, sx, sy + 14, 26, 26, '226,255,242', 0.3 * env, 0.1); // the lamp itself, just inside the top
+    }
+    c.restore();
+  }
   function crowdTick(dt) {
+    if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
@@ -8658,6 +8703,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
+    drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
     if (e > 0.01) {
       // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
