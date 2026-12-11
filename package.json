@@ -9,9 +9,19 @@
     "sim:quick": "node sim/run.cjs 0.1",
     "calibrate": "node sim/calibrate.cjs patterns.json --mode edge --write",
     "stats": "node sim/quick.cjs 400",
-    "test": "cd server && npm test",
+    "test": "node --test \"tests/unit/*.test.cjs\"",
+    "test:stats": "node --test \"tests/stats/*.test.cjs\"",
+    "test:browser": "node --test --test-concurrency=1 \"tests/browser/*.test.cjs\"",
+    "test:server": "cd server && npm test",
+    "test:all": "npm test && npm run test:stats && npm run test:browser && npm run test:server",
     "check": "node tools/sync_check.cjs",
     "special": "node sim/special.cjs 2000 --write",
     "missions": "node sim/missions.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

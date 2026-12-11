@@ -1045,7 +1045,10 @@
   let inWin = false, stL = 0, stT = 0, stW = 0, stH = 0;
   // canvas sharpness: up to 2x, stepped down if a phone can't keep up during play (see frame)
   let dprCap = 2;
-  const perf = { avg: 1 / 60, slow: 0 };
+  // trial: steps down being tried (the cap and the frame time before the first, play time since the last); keep: going
+  // all the way down didn't help, so the frame rate is capped rather than the phone struggling (iOS Low Power Mode and Safari's throttled
+  // iframes run at 30 fps however little is drawn), and the canvas stays sharp
+  const perf = { avg: 1 / 60, slow: 0, trial: null, keep: false };
   let bgEl = null;      // cached backdrop, rebuilt on resize
   let sheetTopC = -1, heroT = 0, heroB = 0, heroL = 0, heroR = 0;   // the page's window onto the arena, in screen px (layout read only when it changes)
   // Desktop: a window at least 1024 x 600 gets the desktop layout (a sidebar, the arena beside the controls, pages
@@ -3165,9 +3168,16 @@
     // a phone that can't hold about 40 fps during play for 2 s draws at a lower resolution, so the game stays smooth
     if (!dbg.hold && dt > 0 && dt < 0.1) {
       perf.avg += (dt - perf.avg) * 0.05;
-      if (phase === 'play' && perf.avg > 0.025) {
+      if (phase === 'play' && perf.trial) { // 2 s of play after each step down: faster frames keep it; if none, even at 1x, undo it
+        if ((perf.trial.t += dt) > 2) {
+          if (perf.avg < perf.trial.avg * 0.88) perf.trial = null;
+          else if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); perf.trial.t = 0; resize(); }
+          else { dprCap = perf.trial.cap; perf.keep = true; perf.trial = null; resize(); }
+          perf.slow = 0;
+        }
+      } else if (phase === 'play' && perf.avg > 0.025 && !perf.keep) {
         perf.slow += dt;
-        if (perf.slow > 2 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { dprCap = Math.max(1, dprCap - 0.5); perf.slow = 0; resize(); }
+        if (perf.slow > 2 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { perf.trial = { cap: dprCap, avg: perf.avg, t: 0 }; dprCap = Math.max(1, dprCap - 0.5); perf.slow = 0; resize(); }
       } else perf.slow = 0;
     }
 
@@ -5052,6 +5062,21 @@
     show(el, on);
   }
   $('resumeBtn').addEventListener('click', () => { if (phase === 'paused') resume(); });
+
+  // browsers without :has() (iOS before 15.4): which cards are up, as classes on the body, for the style rules that
+  // stand in for the :has() ones (the court dims behind a card, the phone HUD steps aside)
+  const HAS_OK = (() => { try { return CSS.supports('selector(:has(a))'); } catch (e) { return false; } })();
+  if (!HAS_OK && window.MutationObserver) {
+    const up = { 'res-up': $('result'), 'cp-up': $('checkpoint'), 'pause-up': $('pauseCard'), 'lobby-up': $('lobby') };
+    const cards = Array.from(document.querySelectorAll('.card'));
+    const sync = () => {
+      for (const k in up) if (up[k]) document.body.classList.toggle(k, !up[k].classList.contains('hide'));
+      document.body.classList.toggle('card-up', cards.some((c) => !c.classList.contains('hide')));
+    };
+    const mo = new MutationObserver(sync);
+    for (const el of new Set(cards.concat(Object.values(up)))) if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+    sync();
+  }
 
   // ---------------------------------------------------------------- boot (keeps balance across a republish)
   function boot(snap) {
