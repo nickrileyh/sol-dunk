@@ -7,7 +7,7 @@ import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -86,6 +86,31 @@ export function mountAdmin(app, ctx) {
   })));
 
   // ---- players
+  // Where one player's money is, for answering "where is my SOL?": what they can withdraw now, what's still riding on
+  // a run, special or duel, withdrawals not yet sent, and rakeback and mission SOL waiting to be claimed. Pot attempts
+  // are left out: an entry is in the pot as soon as it's paid, and the pot pays its places when it closes.
+  const moneyOf = async (q, u) => {
+    const held = (await q(`select id, kind, status, bet, doc->>'total' as total, doc->>'level' as level from runs where address = $1 and status in ('playing', 'checkpoint', 'waiting', 'matched') order by created_at`))
+      .map((x) => ({ id: x.id, kind: x.kind, status: x.status, betLamports: x.bet, level: x.level == null ? null : Number(x.level),
+        cashOutLamports: x.kind === 'run' && x.status === 'checkpoint' ? Math.floor(x.bet * Number(x.total || 0)) : null }));
+    const outgoing = (await q(`select id, status, lamports, created_at from withdrawals where address = $1 and status in ('review', 'queued', 'sending') order by created_at`))
+      .map((w) => ({ id: w.id, status: w.status, lamports: w.lamports, at: w.created_at }));
+    const rb = rakeView(u), missions = Math.floor((u.ms && u.ms.ready) || 0);
+    const m = { balance: u.balance, held, heldLamports: held.reduce((s, x) => s + x.betLamports, 0), outgoing,
+      outgoingLamports: outgoing.reduce((s, w) => s + w.lamports, 0), rakebackReady: Math.floor(rb.readyLamports),
+      rakebackBuilding: rb.accLamports, missionsReady: missions };
+    // theirs for sure: the balance, bets still in play (returned or settled by the game), withdrawals on their way and
+    // SOL released to claim. Rakeback still building is paid only on a level up, so it's shown apart.
+    m.totalLamports = m.balance + m.heldLamports + m.outgoingLamports + m.rakebackReady + m.missionsReady;
+    return m;
+  };
+  r.get('/users/:address/money', wrap(async (req) => {
+    const a = addr(req.params.address);
+    const q = async (sql) => (await db.pool.query(sql, [a])).rows;
+    const u = await tx((t) => t.peekUser(a));
+    if (!u) throw new HttpError(404, 'No such player');
+    return { address: a, ...(await moneyOf(q, u)) };
+  }));
   r.get('/users/:address', wrap(async (req) => {
     const a = addr(req.params.address);
     const q = async (sql) => (await db.pool.query(sql, [a])).rows;
@@ -93,6 +118,7 @@ export function mountAdmin(app, ctx) {
     if (!u) throw new HttpError(404, 'No such player');
     return {
       user: { ...u, bot: botScore(u.bot) },
+      money: await moneyOf(q, u),
       ledgerCheck: (await q(`select coalesce(sum(delta), 0)::bigint as sum from ledger where address = $1`))[0].sum === u.balance,
       ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 order by id desc limit 100`),
       runs: (await q(`select doc from runs where address = $1 order by created_at desc limit 20`)).map((x) => { const { serverSeed, ...d } = x.doc; return { ...d, serverSeed: ['playing', 'checkpoint'].includes(d.status) ? undefined : serverSeed }; }),

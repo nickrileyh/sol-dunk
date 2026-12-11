@@ -1161,7 +1161,7 @@ export async function createServer(CFG, log) {
   })));
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   async function sweepRuns() {

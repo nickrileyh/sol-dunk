@@ -6,6 +6,7 @@
 //   node scripts/admin.mjs approve <withdrawal-id> [note]
 //   node scripts/admin.mjs reject <withdrawal-id> <note> refunds it to the player's balance
 //   node scripts/admin.mjs user <address>                balance, ledger, runs, withdrawals, deposits, bot score
+//   node scripts/admin.mjs money <address>               where their SOL is: balance, bets in play, withdrawals on the way, SOL to claim
 //   node scripts/admin.mjs hold|release|flag|unflag|revoke <address> [reason]
 //   node scripts/admin.mjs close <address> [days] [note]   closed to play (self-exclusion); no days = for good
 //   node scripts/admin.mjs reopen <address> [note]       a note is needed before the closure ends
@@ -55,6 +56,16 @@ const cmds = {
   approve: async () => show(await call(`/withdrawals/${a[0]}/approve`, { note: a.slice(1).join(' ') || undefined })),
   reject: async () => show(await call(`/withdrawals/${a[0]}/reject`, { note: a.slice(1).join(' ') })),
   user: async () => show(await call(`/users/${a[0]}`)),
+  async money() {
+    const m = await call(`/users/${a[0]}/money`);
+    console.log(`${m.address}  theirs ${sol(m.totalLamports)}`);
+    console.log(`  balance ${sol(m.balance)} (can withdraw now)`);
+    for (const x of m.held) console.log(`  in play ${sol(x.betLamports)}  ${x.kind} ${x.status}${x.level != null ? ' level ' + x.level : ''}${x.cashOutLamports != null ? '  cash out now ' + sol(x.cashOutLamports) : ''}  ${x.id}`);
+    for (const w of m.outgoing) console.log(`  withdrawal ${sol(w.lamports)}  ${w.status}  ${w.id}`);
+    if (m.rakebackReady) console.log(`  rakeback to claim ${sol(m.rakebackReady)}`);
+    if (m.missionsReady) console.log(`  mission SOL to claim ${sol(m.missionsReady)}`);
+    console.log(`  rakeback building ${sol(m.rakebackBuilding)} (paid at the next level up)`);
+  },
   hold: async () => show(await call(`/users/${a[0]}/hold`, { reason: a.slice(1).join(' ') || 'manual' })),
   release: async () => show(await call(`/users/${a[0]}/release`, {})),
   flag: async () => show(await call(`/users/${a[0]}/flag`, { reason: a.slice(1).join(' ') || 'manual' })),
