@@ -3337,6 +3337,24 @@
   // how far the view pulls back on a level: rings spread out 4% a level, the view widens 3.5%
   const levelZoom = (L) => 1 / (1 + 0.035 * (L - 1));
 
+  // Dust in the spotlight: a few faint motes drifting down through the beam, slower and dimmer the further away,
+  // and sliding a little as the court scrolls, so the empty hall above the rings has air in it. Screen space,
+  // about thirty tiny squares a frame. Reduced motion holds them still.
+  const MOTES = [];
+  function drawMotes(c, bgX) {
+    if (!MOTES.length) { const r = E.makeRng('motes'); for (let i = 0; i < 34; i++) MOTES.push({ x: r(), y: r(), z: 0.35 + r() * 0.65, ph: r() * 6.28, a: 0.16 + r() * 0.2 }); }
+    const W = Math.min(vw, VIEW_W * scale) * 0.7, H = vh * 0.82, x0 = vw / 2 + bgX - W / 2, t = REDUCED ? 0 : view.time;
+    const pan = REDUCED ? 0 : view.camX * scale * 0.06;
+    c.fillStyle = '#d9c8ff';
+    for (const m of MOTES) {
+      const px = (((m.x * W - pan * m.z + Math.sin(t * 0.21 + m.ph) * 9 * m.z) % W) + W) % W, py = (m.y * H + t * 7 * m.z) % H;
+      const edge = 1 - Math.abs(px / W * 2 - 1), a = m.a * m.z * edge * edge * (0.55 + 0.45 * Math.sin(t * 0.9 + m.ph)) * (1 - 0.4 * py / H);
+      if (a < 0.008) continue;
+      const sz = 0.7 + 1.1 * m.z;
+      c.globalAlpha = a; c.fillRect(x0 + px - sz / 2, py - sz / 2, sz, sz);
+    }
+    c.globalAlpha = 1;
+  }
   // ---------------------------------------------------------------- rendering
   function render(alpha, bx, by, dt) {
     const c = cx;
@@ -3346,6 +3364,7 @@
     const bgX = Math.abs(view.bgX || 0) < 0.5 ? 0 : view.bgX;
     if (bgX) { c.fillStyle = EDGE; c.fillRect(0, 0, vw, vh); }
     c.drawImage(backdrop(), bgX, 0, vw, vh);
+    drawMotes(c, bgX);
 
     // the score, huge and quiet, behind everything (Flappy Dunk style); the pot sits in the HUD
     const bannerOn = performance.now() < bannerUntil;
