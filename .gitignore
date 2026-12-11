@@ -12,3 +12,4 @@ tools/__pycache__/
 # deployment secrets and test wallets
 deploy/secrets/
 player.json
+deploy/backups/

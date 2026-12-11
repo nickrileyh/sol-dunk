@@ -44,6 +44,7 @@ const parts = {
   '/*@@SPECIAL@@*/': r('special.cjs'),
   '/*@@DUEL@@*/': r('duel.cjs'),
   '/*@@LEVELS@@*/': r('levels.cjs'),
+  '/*@@WALLET@@*/': r('wallet.cjs'),
   '/*@@GAME@@*/': r('game.js')
 };
 for (const [k, v] of Object.entries(parts)) {

@@ -843,27 +843,65 @@
       if (j.trophies && j.trophies.list) this.tv = this.tconv(j.trophies); // the server's word on trophy SOL, whenever it sends it
       return j;
     },
-    provider() { return (window.phantom && window.phantom.solana) || (window.solana && window.solana.isPhantom ? window.solana : null) || window.solflare || null; },
-    async connect() {
-      const p = this.provider();
-      if (!p) throw new Error('No Solana wallet found. Open this page in Phantom or Solflare.');
-      const r = await p.connect();
-      this.address = (r && r.publicKey ? r.publicKey : p.publicKey).toString();
-      const { message } = await this.api('/api/auth/nonce', { address: this.address });
-      const signed = await p.signMessage(utf8(message), 'utf8');
-      const sig = signed.signature || signed;
-      const j = await this.api('/api/auth/verify', { address: this.address, signature: b58encode(new Uint8Array(sig)) });
-      this.token = j.token;
-      await this.api('/api/me');
+    // the player's Solana wallets (src/wallet.cjs): Wallet Standard ones and the older injected objects
+    wallets: (typeof DunkWallet !== 'undefined' && CFG.serverUrl) ? DunkWallet.createRegistry(window) : null,
+    w: null, me: null, unwatch: null,
+    list() { return this.wallets ? this.wallets.list() : []; },
+    // connect a wallet (the only one, or the one picked) and sign in with it
+    async connect(id) {
+      const all = this.list(), w = all.find((x) => x.id === id) || (all.length === 1 ? all[0] : null);
+      if (!w) throw new Error(all.length ? 'Pick a wallet' : 'No Solana wallet found in this browser.');
+      try {
+        const address = await w.connect();
+        const { message } = await this.api('/api/auth/nonce', { address });
+        const sig = await w.signMessage(utf8(message));
+        const j = await this.api('/api/auth/verify', { address, signature: DunkWallet.b58encode(sig) });
+        this.w = w; this.address = address; this.token = j.token;
+      } catch (e) { throw new Error(DunkWallet.friendly(e)); }
+      if (this.unwatch) this.unwatch();
+      // a wallet that switches account or disconnects signs the page out: money only ever moves for the wallet that signed in
+      this.unwatch = w.watch((addr) => { if (addr !== this.address) this.changed(addr ? 'Your wallet switched account, so you’ve been signed out. Connect again to play with that one.' : 'Your wallet disconnected, so you’ve been signed out.'); });
+      await this.refresh();
     },
+    // a run in progress finishes on the account it started with; the sign-out waits for the lobby
+    changed(why) {
+      if (phase !== 'lobby' && phase !== 'over') { this.pendingOut = why; return; }
+      this.signOut(why);
+    },
+    signOut(why) {
+      this.pendingOut = null;
+      if (this.unwatch) { this.unwatch(); this.unwatch = null; }
+      this.token = null; this.address = null; this.w = null; this.me = null;
+      if (typeof onSignedOut === 'function') onSignedOut(why);
+    },
+    async refresh() { this.me = await this.api('/api/me'); return this.me; },
     balance() { return this.bal; },
+    // the server builds the transfer; the wallet signs and sends it; the server credits it from the chain
     async deposit(sol) {
-      const p = this.provider();
+      if (!this.w) throw new Error('Connect your wallet first.');
       const { message } = await this.api('/api/deposit/prepare', { lamports: Math.round(sol * 1e9) });
-      const r = await p.request({ method: 'signAndSendTransaction', params: { message } });
-      return this.api('/api/deposit/confirm', { signature: r.signature });
+      let signature;
+      try { signature = await this.w.signAndSend(DunkWallet.b58decode(message), DunkWallet.chainId(CFG.network)); }
+      catch (e) { throw new Error(DunkWallet.friendly(e)); }
+      // the SOL has left the wallet now: if the confirm call fails, the server's watcher still credits it
+      try { return Object.assign(await this.api('/api/deposit/confirm', { signature }), { signature }); }
+      catch (e) {
+        if (/minimum|failed on chain|No transfer/i.test(e.message)) throw e;
+        this.pollBalance();
+        return { status: 'pending', signature, message: 'Deposit sent. It will show in your balance within a minute.' };
+      }
     },
-    async withdraw(sol) { return this.api('/api/withdraw', { lamports: Math.round(sol * 1e9) }); },
+    // after a deposit the page couldn't confirm: look at the balance a few times while the watcher credits it
+    pollBalance(tries = 8) {
+      const before = this.bal;
+      const step = (n) => setTimeout(async () => {
+        try { await this.refresh(); } catch (e) { /* try again */ }
+        if (this.bal !== before) { if (typeof onBankChanged === 'function') onBankChanged(); return; }
+        if (n > 1) step(n - 1);
+      }, 10_000);
+      step(tries);
+    },
+    async withdraw(sol) { const j = await this.api('/api/withdraw', { lamports: Math.round(sol * 1e9) }); await this.refresh().catch(() => null); return j; },
     async start(di, bet) {
       const clientSeed = randomHex(8);
       const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
@@ -1745,7 +1783,17 @@
     prefs.bet = clamp(Math.round(v * 1e4) / 1e4, CFG.minBet, max);
     refreshLobby(); saveAll();
   }
+  // the real-SOL wallet signed out (switched account, disconnected, or Sign out): back to the demo balance
+  function onSignedOut(why) {
+    if (bank === ServerBank) bank = LocalBank;
+    ServerBank.signedOutWhy = why || null;
+    setBalance(); refreshLobby();
+    if (nav.page === 'wallet') renderPage(true);
+    if (why) toast(why);
+  }
+  function onBankChanged() { setBalance(); if (nav.page === 'wallet') renderPage(true); }
   function refreshLobby(keepInput) {
+    if (ServerBank.pendingOut && (phase === 'lobby' || phase === 'over')) { ServerBank.signOut(ServerBank.pendingOut); return; }
     sheetTopC = -1;
     const di = prefs.di, D = E.DIFFS[di];
     document.querySelectorAll('#diffs button').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.di === di)));
@@ -4520,14 +4568,28 @@
         <button class="btn btn-plain wl-reset" id="resetBal">Reset to ${CFG.demoStart} demo SOL</button>`;
     }
     if (!bank.real || !ServerBank.token) {
-      return `<div class="prose"><p>Connect a Solana wallet to play with real SOL on <b>${CFG.network}</b>.</p></div><button class="btn btn-primary" id="wConnect">Connect wallet</button>
-        <p class="err" id="wErr"></p><div class="prose"><p>On a phone, open this page in the Phantom or Solflare browser.</p></div>`;
+      const ws = ServerBank.list(), test = CFG.network !== 'mainnet-beta';
+      const note = ServerBank.signedOutWhy ? `<p class="err">${esc(ServerBank.signedOutWhy)}</p>` : '';
+      const pick = ws.length
+        ? `<div class="group wl-pick">${ws.map((w) => `<button class="btn ${ws.length === 1 ? 'btn-primary' : 'btn-plain'} wl-wallet" data-wallet="${esc(w.id)}">${w.icon && /^data:image\//.test(w.icon) ? `<img class="wl-icon" alt="" src="${esc(w.icon)}">` : ''}<span>${ws.length === 1 ? 'Connect ' + esc(w.name) : esc(w.name)}</span></button>`).join('')}</div>`
+        : DunkWallet.isMobile(navigator.userAgent)
+          ? `<div class="prose"><p>Open this page in your wallet app to connect.</p></div><div class="group wl-pick">${DunkWallet.deepLinks(location.href).map((l) => `<a class="btn btn-plain wl-wallet" href="${esc(l.href)}" rel="noopener">Open in ${esc(l.name)}</a>`).join('')}</div>`
+          : `<div class="prose"><p>No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, then reload this page.</p></div>`;
+      return `${note}<div class="prose"><p>Connect a Solana wallet to play with ${test ? 'test SOL on <b>' + esc(CFG.network) + '</b>' : 'real SOL'}. Signing in sends no transaction and costs nothing.</p></div>
+        ${pick}<p class="err" id="wErr"></p>`;
     }
+    const me = ServerBank.me || {}, net = CFG.network, rows = [];
+    for (const d of (me.deposits || [])) rows.push({ at: d.at, html: `<li><span>Deposit</span><span><a href="${esc(DunkWallet.explorerTx(d.signature, net))}" target="_blank" rel="noopener">+${fmtSol(d.lamports / 1e9)} SOL</a></span></li>` });
+    const WS = { sent: 'Sent', sending: 'On its way', queued: 'Queued', review: 'In review', rejected: 'Returned to balance', failed: 'Returned to balance' };
+    for (const w of (me.withdrawals || [])) rows.push({ at: w.at, html: `<li><span>Withdrawal · ${esc(WS[w.status] || w.status)}</span><span>${w.signature ? `<a href="${esc(DunkWallet.explorerTx(w.signature, net))}" target="_blank" rel="noopener">−${fmtSol(w.lamports / 1e9)} SOL</a>` : `−${fmtSol(w.lamports / 1e9)} SOL`}</span></li>` });
+    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     return `<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
-      <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>Wallet</span></div><div><b>${CFG.network}</b><span>Network</span></div></div>
+      <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>${ServerBank.w ? esc(ServerBank.w.name) : 'Wallet'}</span></div><div><b>${esc(net)}</b><span>Network</span></div></div>
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit">Deposit</button></div>
-      <p class="err" id="wErr"></p>`;
+      <p class="err" id="wErr"></p>
+      ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
+      <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
   }
   // trophies: the whole case, earned ones lit
   function trophiesHtml() {
@@ -4661,9 +4723,14 @@
       if (phase !== 'lobby' && phase !== 'over') { toast('Finish this run first.'); return; }
       wallet.balance = CFG.demoStart; saveAll(); refreshLobby(); renderPage(true); Sound.click(); toast('Demo balance reset to ' + CFG.demoStart + ' SOL');
     });
-    on('wConnect', async () => { try { await ServerBank.connect(); bank = ServerBank; await bank.missions.state().catch(() => null); await bank.trophies.state().catch(() => null); await bank.betLimits().catch(() => null); setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true); } catch (e) { $('wErr').textContent = e.message; } });
+    document.querySelectorAll('[data-wallet]').forEach((b) => b.addEventListener('click', async () => {
+      const busy = document.querySelectorAll('[data-wallet]'); busy.forEach((x) => { x.disabled = true; });
+      try { ServerBank.signedOutWhy = null; await ServerBank.connect(b.dataset.wallet); bank = ServerBank; await bank.missions.state().catch(() => null); await bank.trophies.state().catch(() => null); await bank.betLimits().catch(() => null); setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true); }
+      catch (e) { busy.forEach((x) => { x.disabled = false; }); if ($('wErr')) $('wErr').textContent = e.message; }
+    }));
+    on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
-    on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
+    on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
     on('wWithdraw', async () => { try { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); } catch (e) { $('wErr').textContent = e.message; } });
   }
 
@@ -5053,6 +5120,7 @@
   window.__solDunk = {
     run, stats, wallet, view, E, PAY, ball, profile, nav, settings, prefs, geom: () => ({ scale, offX, offY, runL, runR, runBX, ahead: (VIEW_W - BALL_SX) * scale, inWin, stL, stT, stW, stH }),
     phase: () => phase,
+    real: () => bank === ServerBank && !!ServerBank.token, // signed in with a real wallet
     dbg,
     unfreeze: () => { dbg.frozen = false; goPlay(); },
     tap: () => flapInput(),

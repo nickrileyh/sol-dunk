@@ -1173,6 +1173,12 @@ body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: 
 .wl-bal { margin: 10px 0 0; }
 .wl-bal + .tiles { margin-top: 20px; }
 .tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wl-pick { display: grid; gap: 10px; margin-top: 16px; background: none; box-shadow: none; }
+.wl-wallet { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; text-decoration: none; }
+.wl-icon { width: 22px; height: 22px; border-radius: 6px; }
+.wl-hist a { color: var(--label); text-decoration: none; }
+.wl-hist a:hover { color: var(--green); }
+.wl-out { margin-top: 16px; width: 100%; }
 .tbl { padding: 0; }
 .tbl th { padding: 11px 4px 9px; background: var(--band); box-shadow: inset 0 -1px 0 var(--line); }
 .tbl th:first-child, .tbl td:first-child { padding-left: 16px; }
@@ -3994,6 +4000,226 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   return { NEED_BASE, NEED_STEP, MAX, xpNeed, lvlOf, stepsOf, fromOld, runXp, specialXp, LOSS, LOSS_TOP, VOL, CAP, RATED, share, lossPart, fix, add, pay, rings, recOf, rate, release, claim };
 });
 </script>
+<script>/*
+ * Sol Dunk wallets: finds the player's Solana wallets and talks to them, for real-SOL play.
+ *
+ * Two ways a wallet shows up in the page:
+ *   - the Wallet Standard (https://github.com/wallet-standard/wallet-standard): Phantom, Solflare, Backpack and most
+ *     others register themselves through two window events. This is the path used whenever a wallet offers it.
+ *   - the older injected objects (window.phantom.solana, window.solflare, window.backpack), for wallets or versions
+ *     that don't register.
+ *
+ * Every wallet is wrapped in the same small adapter:
+ *   { id, name, icon, standard, connect() -> address, signMessage(bytes) -> signature bytes,
+ *     signAndSend(messageBytes, chainId) -> base58 signature, watch(cb) -> stop, disconnect() }
+ * The server hands the page only a transaction's message (what the wallet signs); wireTx() turns it into a whole
+ * unsigned transaction for wallets that want one.
+ *
+ * Also: deep links that open the page inside a phone wallet's own browser, and wallet errors in plain words.
+ * Shared by the client and the tests (tests/unit/wallet.test.cjs, server/test/wallet-flow.mjs).
+ */
+(function (root, factory) {
+  const M = factory();
+  if (typeof module === 'object' && module.exports) module.exports = M;
+  else root.DunkWallet = M;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  // ---- base58
+  const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  function b58encode(bytes) {
+    bytes = Uint8Array.from(bytes);
+    if (!bytes.length) return '';
+    const digits = [0];
+    for (const b of bytes) {
+      let carry = b;
+      for (let j = 0; j < digits.length; j++) { carry += digits[j] << 8; digits[j] = carry % 58; carry = (carry / 58) | 0; }
+      while (carry) { digits.push(carry % 58); carry = (carry / 58) | 0; }
+    }
+    let out = '';
+    for (const b of bytes) { if (b === 0) out += '1'; else break; }
+    if (bytes.length && bytes.every((b) => b === 0)) return out;
+    for (let i = digits.length - 1; i >= 0; i--) out += B58[digits[i]];
+    return out;
+  }
+  function b58decode(s) {
+    if (typeof s !== 'string') throw new Error('base58: not a string');
+    if (!s) return new Uint8Array(0);
+    const bytes = [0];
+    for (const ch of s) {
+      const v = B58.indexOf(ch);
+      if (v < 0) throw new Error('base58: bad character');
+      let carry = v;
+      for (let j = 0; j < bytes.length; j++) { carry += bytes[j] * 58; bytes[j] = carry & 0xff; carry >>= 8; }
+      while (carry) { bytes.push(carry & 0xff); carry >>= 8; }
+    }
+    let zeros = 0;
+    for (const ch of s) { if (ch === '1') zeros++; else break; }
+    const body = s.length === zeros ? [] : bytes.reverse();
+    return Uint8Array.from([...new Array(zeros).fill(0), ...body]);
+  }
+
+  // ---- networks and transactions
+  // the server's NETWORK to the Wallet Standard chain id
+  function chainId(network) {
+    return { 'mainnet-beta': 'solana:mainnet', mainnet: 'solana:mainnet', devnet: 'solana:devnet', testnet: 'solana:testnet', localnet: 'solana:localnet' }[network] || 'solana:devnet';
+  }
+  // how many signatures a legacy message needs: its first byte (a v0 message starts 0x80 | version, then the count)
+  function signersOf(msg) { return msg[0] & 0x80 ? msg[1] : msg[0]; }
+  // the unsigned transaction on the wire: a short-vec count of signatures, each 64 zero bytes, then the message
+  function wireTx(msg) {
+    msg = Uint8Array.from(msg);
+    const n = signersOf(msg);
+    if (!(n >= 1 && n < 128)) throw new Error('Unexpected transaction message');
+    const out = new Uint8Array(1 + 64 * n + msg.length);
+    out[0] = n;
+    out.set(msg, 1 + 64 * n);
+    return out;
+  }
+  // an explorer link for a transaction (opens in a new tab; nothing is loaded from it)
+  function explorerTx(signature, network) {
+    const c = network === 'mainnet-beta' || network === 'mainnet' ? '' : network === 'localnet' ? '?cluster=custom' : '?cluster=' + network;
+    return 'https://explorer.solana.com/tx/' + encodeURIComponent(signature) + c;
+  }
+
+  // ---- phones
+  function isMobile(ua) { return /Android|iPhone|iPad|iPod|Mobile/i.test(ua || ''); }
+  // links that open this page inside a wallet's own browser, where the wallet is in the page
+  function deepLinks(url) {
+    let origin = url;
+    try { origin = new URL(url).origin; } catch (e) { /* keep url */ }
+    const u = encodeURIComponent(url), ref = encodeURIComponent(origin);
+    return [
+      { id: 'phantom', name: 'Phantom', href: 'https://phantom.app/ul/browse/' + u + '?ref=' + ref },
+      { id: 'solflare', name: 'Solflare', href: 'https://solflare.com/ul/v1/browse/' + u + '?ref=' + ref }
+    ];
+  }
+
+  // ---- errors in plain words
+  function friendly(e) {
+    const msg = String((e && (e.message || e.error && e.error.message)) || e || '');
+    const code = e && (e.code != null ? e.code : e.error && e.error.code);
+    if (code === 4001 || /reject|cancel|denied|declined|closed/i.test(msg)) return 'You cancelled in your wallet.';
+    if (code === 4100 || /unauthori[sz]ed|not connected/i.test(msg)) return 'Your wallet isn’t connected to this page. Connect it again.';
+    if (/insufficient|not enough|0x1\b/i.test(msg)) return 'Your wallet doesn’t have enough SOL for that and the network fee.';
+    if (/blockhash|expired/i.test(msg)) return 'That took too long and the network moved on. Try again.';
+    return msg || 'Something went wrong in your wallet.';
+  }
+
+  // ---- adapters
+  const SIGN_MSG = 'solana:signMessage', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
+  const asBytes = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
+
+  // a Wallet Standard wallet that can sign in and send a Solana transaction
+  function usableStandard(w) {
+    return !!(w && w.features && w.features[CONNECT] && w.features[SIGN_MSG] && (w.chains || []).some((c) => /^solana:/.test(c)));
+  }
+  function fromStandard(w) {
+    let account = null;
+    const pick = (accounts) => (accounts || []).find((a) => (a.chains || w.chains || []).some((c) => /^solana:/.test(c))) || (accounts || [])[0] || null;
+    const a = {
+      id: 'std:' + w.name, name: w.name, icon: w.icon || '', standard: true,
+      canSend: !!w.features[SEND_TX],
+      get address() { return account ? account.address : null; },
+      async connect() {
+        const r = await w.features[CONNECT].connect();
+        account = pick((r && r.accounts) || w.accounts);
+        if (!account) throw new Error('The wallet didn’t share an account');
+        return account.address;
+      },
+      async signMessage(bytes) {
+        const out = await w.features[SIGN_MSG].signMessage({ account, message: asBytes(bytes) });
+        const r = Array.isArray(out) ? out[0] : out;
+        return asBytes(r.signature);
+      },
+      async signAndSend(msg, chain) {
+        if (!w.features[SEND_TX]) throw new Error(w.name + ' can’t send transactions from this page. Try Phantom or Solflare.');
+        const out = await w.features[SEND_TX].signAndSendTransaction({ account, chain, transaction: wireTx(msg), options: { preflightCommitment: 'confirmed' } });
+        const r = Array.isArray(out) ? out[0] : out;
+        return typeof r.signature === 'string' ? r.signature : b58encode(r.signature);
+      },
+      // calls cb(address or null) when the wallet switches account or disconnects
+      watch(cb) {
+        if (!w.features[EVENTS]) return () => {};
+        return w.features[EVENTS].on('change', (p) => {
+          if (!p || !('accounts' in p)) return;
+          const next = pick(p.accounts);
+          const addr = next ? next.address : null;
+          if (addr !== (account && account.address)) { account = next; cb(addr); }
+        });
+      },
+      async disconnect() { try { if (w.features[DISCONNECT]) await w.features[DISCONNECT].disconnect(); } catch (e) { /* the wallet may already be gone */ } account = null; }
+    };
+    return a;
+  }
+
+  // the older injected objects (Phantom's API, which Solflare and Backpack mostly follow)
+  function fromInjected(id, name, p) {
+    let address = null;
+    const pk = (x) => (x && x.publicKey ? x.publicKey : p.publicKey);
+    return {
+      id: 'inj:' + id, name, icon: '', standard: false, canSend: typeof p.request === 'function' || typeof p.signAndSendTransaction === 'function',
+      get address() { return address; },
+      async connect() { const r = await p.connect(); const k = pk(r); if (!k) throw new Error('The wallet didn’t share an account'); address = k.toString(); return address; },
+      async signMessage(bytes) { const s = await p.signMessage(asBytes(bytes), 'utf8'); return asBytes(s && s.signature ? s.signature : s); },
+      async signAndSend(msg) {
+        if (typeof p.request !== 'function') throw new Error(name + ' can’t send transactions from this page. Try its latest version, or Phantom.');
+        const r = await p.request({ method: 'signAndSendTransaction', params: { message: b58encode(msg) } });
+        return typeof r.signature === 'string' ? r.signature : b58encode(r.signature);
+      },
+      watch(cb) {
+        if (typeof p.on !== 'function') return () => {};
+        const onAcct = (k) => { const a = k ? k.toString() : null; if (a !== address) { address = a; cb(a); } };
+        const onDisc = () => { if (address) { address = null; cb(null); } };
+        p.on('accountChanged', onAcct); p.on('disconnect', onDisc);
+        return () => { if (typeof p.off === 'function') { p.off('accountChanged', onAcct); p.off('disconnect', onDisc); } else if (typeof p.removeListener === 'function') { p.removeListener('accountChanged', onAcct); p.removeListener('disconnect', onDisc); } };
+      },
+      async disconnect() { try { if (typeof p.disconnect === 'function') await p.disconnect(); } catch (e) { /* ignore */ } address = null; }
+    };
+  }
+
+  // Listens for Wallet Standard wallets from the moment it's made (make it as the page loads), and lists every
+  // wallet the page can use, a registered one before an injected one of the same name.
+  function createRegistry(win) {
+    const std = [];
+    const subs = new Set();
+    const api = Object.freeze({
+      register(...wallets) {
+        for (const w of wallets) if (w && !std.includes(w)) std.push(w);
+        subs.forEach((f) => { try { f(); } catch (e) { /* a listener's problem */ } });
+        return () => { for (const w of wallets) { const i = std.indexOf(w); if (i >= 0) std.splice(i, 1); } };
+      }
+    });
+    if (win && typeof win.addEventListener === 'function') {
+      win.addEventListener('wallet-standard:register-wallet', (ev) => { try { ev.detail(api); } catch (e) { /* a broken wallet */ } });
+      try {
+        const Ev = win.CustomEvent || (typeof CustomEvent !== 'undefined' ? CustomEvent : null);
+        if (Ev) win.dispatchEvent(new Ev('wallet-standard:app-ready', { detail: api }));
+      } catch (e) { /* no events here */ }
+    }
+    return {
+      api,
+      onChange(f) { subs.add(f); return () => subs.delete(f); },
+      list() {
+        const out = [], seen = new Set();
+        const norm = (n) => String(n || '').toLowerCase().replace(/\s+wallet$/, '').trim();
+        for (const w of std) if (usableStandard(w) && !seen.has(norm(w.name))) { seen.add(norm(w.name)); out.push(fromStandard(w)); }
+        const inj = [];
+        if (win) {
+          const ph = (win.phantom && win.phantom.solana) || (win.solana && win.solana.isPhantom ? win.solana : null);
+          if (ph) inj.push(['phantom', 'Phantom', ph]);
+          if (win.solflare && win.solflare.isSolflare !== false) inj.push(['solflare', 'Solflare', win.solflare]);
+          if (win.backpack && (win.backpack.solana || win.backpack.connect)) inj.push(['backpack', 'Backpack', win.backpack.solana || win.backpack]);
+        }
+        for (const [id, name, p] of inj) if (!seen.has(norm(name)) && typeof p.connect === 'function' && typeof p.signMessage === 'function') { seen.add(norm(name)); out.push(fromInjected(id, name, p)); }
+        return out;
+      }
+    };
+  }
+
+  return { b58encode, b58decode, chainId, wireTx, explorerTx, isMobile, deepLinks, friendly, createRegistry, fromStandard, fromInjected };
+});
+</script>
 <script>/* SOL DUNK — browser client. Rendering, input, audio, betting flow. */
 (() => {
   'use strict';
@@ -4839,27 +5065,65 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       if (j.trophies && j.trophies.list) this.tv = this.tconv(j.trophies); // the server's word on trophy SOL, whenever it sends it
       return j;
     },
-    provider() { return (window.phantom && window.phantom.solana) || (window.solana && window.solana.isPhantom ? window.solana : null) || window.solflare || null; },
-    async connect() {
-      const p = this.provider();
-      if (!p) throw new Error('No Solana wallet found. Open this page in Phantom or Solflare.');
-      const r = await p.connect();
-      this.address = (r && r.publicKey ? r.publicKey : p.publicKey).toString();
-      const { message } = await this.api('/api/auth/nonce', { address: this.address });
-      const signed = await p.signMessage(utf8(message), 'utf8');
-      const sig = signed.signature || signed;
-      const j = await this.api('/api/auth/verify', { address: this.address, signature: b58encode(new Uint8Array(sig)) });
-      this.token = j.token;
-      await this.api('/api/me');
+    // the player's Solana wallets (src/wallet.cjs): Wallet Standard ones and the older injected objects
+    wallets: (typeof DunkWallet !== 'undefined' && CFG.serverUrl) ? DunkWallet.createRegistry(window) : null,
+    w: null, me: null, unwatch: null,
+    list() { return this.wallets ? this.wallets.list() : []; },
+    // connect a wallet (the only one, or the one picked) and sign in with it
+    async connect(id) {
+      const all = this.list(), w = all.find((x) => x.id === id) || (all.length === 1 ? all[0] : null);
+      if (!w) throw new Error(all.length ? 'Pick a wallet' : 'No Solana wallet found in this browser.');
+      try {
+        const address = await w.connect();
+        const { message } = await this.api('/api/auth/nonce', { address });
+        const sig = await w.signMessage(utf8(message));
+        const j = await this.api('/api/auth/verify', { address, signature: DunkWallet.b58encode(sig) });
+        this.w = w; this.address = address; this.token = j.token;
+      } catch (e) { throw new Error(DunkWallet.friendly(e)); }
+      if (this.unwatch) this.unwatch();
+      // a wallet that switches account or disconnects signs the page out: money only ever moves for the wallet that signed in
+      this.unwatch = w.watch((addr) => { if (addr !== this.address) this.changed(addr ? 'Your wallet switched account, so you’ve been signed out. Connect again to play with that one.' : 'Your wallet disconnected, so you’ve been signed out.'); });
+      await this.refresh();
     },
+    // a run in progress finishes on the account it started with; the sign-out waits for the lobby
+    changed(why) {
+      if (phase !== 'lobby' && phase !== 'over') { this.pendingOut = why; return; }
+      this.signOut(why);
+    },
+    signOut(why) {
+      this.pendingOut = null;
+      if (this.unwatch) { this.unwatch(); this.unwatch = null; }
+      this.token = null; this.address = null; this.w = null; this.me = null;
+      if (typeof onSignedOut === 'function') onSignedOut(why);
+    },
+    async refresh() { this.me = await this.api('/api/me'); return this.me; },
     balance() { return this.bal; },
+    // the server builds the transfer; the wallet signs and sends it; the server credits it from the chain
     async deposit(sol) {
-      const p = this.provider();
+      if (!this.w) throw new Error('Connect your wallet first.');
       const { message } = await this.api('/api/deposit/prepare', { lamports: Math.round(sol * 1e9) });
-      const r = await p.request({ method: 'signAndSendTransaction', params: { message } });
-      return this.api('/api/deposit/confirm', { signature: r.signature });
+      let signature;
+      try { signature = await this.w.signAndSend(DunkWallet.b58decode(message), DunkWallet.chainId(CFG.network)); }
+      catch (e) { throw new Error(DunkWallet.friendly(e)); }
+      // the SOL has left the wallet now: if the confirm call fails, the server's watcher still credits it
+      try { return Object.assign(await this.api('/api/deposit/confirm', { signature }), { signature }); }
+      catch (e) {
+        if (/minimum|failed on chain|No transfer/i.test(e.message)) throw e;
+        this.pollBalance();
+        return { status: 'pending', signature, message: 'Deposit sent. It will show in your balance within a minute.' };
+      }
     },
-    async withdraw(sol) { return this.api('/api/withdraw', { lamports: Math.round(sol * 1e9) }); },
+    // after a deposit the page couldn't confirm: look at the balance a few times while the watcher credits it
+    pollBalance(tries = 8) {
+      const before = this.bal;
+      const step = (n) => setTimeout(async () => {
+        try { await this.refresh(); } catch (e) { /* try again */ }
+        if (this.bal !== before) { if (typeof onBankChanged === 'function') onBankChanged(); return; }
+        if (n > 1) step(n - 1);
+      }, 10_000);
+      step(tries);
+    },
+    async withdraw(sol) { const j = await this.api('/api/withdraw', { lamports: Math.round(sol * 1e9) }); await this.refresh().catch(() => null); return j; },
     async start(di, bet) {
       const clientSeed = randomHex(8);
       const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
@@ -5741,7 +6005,17 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     prefs.bet = clamp(Math.round(v * 1e4) / 1e4, CFG.minBet, max);
     refreshLobby(); saveAll();
   }
+  // the real-SOL wallet signed out (switched account, disconnected, or Sign out): back to the demo balance
+  function onSignedOut(why) {
+    if (bank === ServerBank) bank = LocalBank;
+    ServerBank.signedOutWhy = why || null;
+    setBalance(); refreshLobby();
+    if (nav.page === 'wallet') renderPage(true);
+    if (why) toast(why);
+  }
+  function onBankChanged() { setBalance(); if (nav.page === 'wallet') renderPage(true); }
   function refreshLobby(keepInput) {
+    if (ServerBank.pendingOut && (phase === 'lobby' || phase === 'over')) { ServerBank.signOut(ServerBank.pendingOut); return; }
     sheetTopC = -1;
     const di = prefs.di, D = E.DIFFS[di];
     document.querySelectorAll('#diffs button').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.di === di)));
@@ -8516,14 +8790,28 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         <button class="btn btn-plain wl-reset" id="resetBal">Reset to ${CFG.demoStart} demo SOL</button>`;
     }
     if (!bank.real || !ServerBank.token) {
-      return `<div class="prose"><p>Connect a Solana wallet to play with real SOL on <b>${CFG.network}</b>.</p></div><button class="btn btn-primary" id="wConnect">Connect wallet</button>
-        <p class="err" id="wErr"></p><div class="prose"><p>On a phone, open this page in the Phantom or Solflare browser.</p></div>`;
+      const ws = ServerBank.list(), test = CFG.network !== 'mainnet-beta';
+      const note = ServerBank.signedOutWhy ? `<p class="err">${esc(ServerBank.signedOutWhy)}</p>` : '';
+      const pick = ws.length
+        ? `<div class="group wl-pick">${ws.map((w) => `<button class="btn ${ws.length === 1 ? 'btn-primary' : 'btn-plain'} wl-wallet" data-wallet="${esc(w.id)}">${w.icon && /^data:image\//.test(w.icon) ? `<img class="wl-icon" alt="" src="${esc(w.icon)}">` : ''}<span>${ws.length === 1 ? 'Connect ' + esc(w.name) : esc(w.name)}</span></button>`).join('')}</div>`
+        : DunkWallet.isMobile(navigator.userAgent)
+          ? `<div class="prose"><p>Open this page in your wallet app to connect.</p></div><div class="group wl-pick">${DunkWallet.deepLinks(location.href).map((l) => `<a class="btn btn-plain wl-wallet" href="${esc(l.href)}" rel="noopener">Open in ${esc(l.name)}</a>`).join('')}</div>`
+          : `<div class="prose"><p>No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, then reload this page.</p></div>`;
+      return `${note}<div class="prose"><p>Connect a Solana wallet to play with ${test ? 'test SOL on <b>' + esc(CFG.network) + '</b>' : 'real SOL'}. Signing in sends no transaction and costs nothing.</p></div>
+        ${pick}<p class="err" id="wErr"></p>`;
     }
+    const me = ServerBank.me || {}, net = CFG.network, rows = [];
+    for (const d of (me.deposits || [])) rows.push({ at: d.at, html: `<li><span>Deposit</span><span><a href="${esc(DunkWallet.explorerTx(d.signature, net))}" target="_blank" rel="noopener">+${fmtSol(d.lamports / 1e9)} SOL</a></span></li>` });
+    const WS = { sent: 'Sent', sending: 'On its way', queued: 'Queued', review: 'In review', rejected: 'Returned to balance', failed: 'Returned to balance' };
+    for (const w of (me.withdrawals || [])) rows.push({ at: w.at, html: `<li><span>Withdrawal · ${esc(WS[w.status] || w.status)}</span><span>${w.signature ? `<a href="${esc(DunkWallet.explorerTx(w.signature, net))}" target="_blank" rel="noopener">−${fmtSol(w.lamports / 1e9)} SOL</a>` : `−${fmtSol(w.lamports / 1e9)} SOL`}</span></li>` });
+    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     return `<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
-      <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>Wallet</span></div><div><b>${CFG.network}</b><span>Network</span></div></div>
+      <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>${ServerBank.w ? esc(ServerBank.w.name) : 'Wallet'}</span></div><div><b>${esc(net)}</b><span>Network</span></div></div>
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit">Deposit</button></div>
-      <p class="err" id="wErr"></p>`;
+      <p class="err" id="wErr"></p>
+      ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
+      <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;
   }
   // trophies: the whole case, earned ones lit
   function trophiesHtml() {
@@ -8657,9 +8945,14 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       if (phase !== 'lobby' && phase !== 'over') { toast('Finish this run first.'); return; }
       wallet.balance = CFG.demoStart; saveAll(); refreshLobby(); renderPage(true); Sound.click(); toast('Demo balance reset to ' + CFG.demoStart + ' SOL');
     });
-    on('wConnect', async () => { try { await ServerBank.connect(); bank = ServerBank; await bank.missions.state().catch(() => null); await bank.trophies.state().catch(() => null); await bank.betLimits().catch(() => null); setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true); } catch (e) { $('wErr').textContent = e.message; } });
+    document.querySelectorAll('[data-wallet]').forEach((b) => b.addEventListener('click', async () => {
+      const busy = document.querySelectorAll('[data-wallet]'); busy.forEach((x) => { x.disabled = true; });
+      try { ServerBank.signedOutWhy = null; await ServerBank.connect(b.dataset.wallet); bank = ServerBank; await bank.missions.state().catch(() => null); await bank.trophies.state().catch(() => null); await bank.betLimits().catch(() => null); setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true); }
+      catch (e) { busy.forEach((x) => { x.disabled = false; }); if ($('wErr')) $('wErr').textContent = e.message; }
+    }));
+    on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
-    on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
+    on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
     on('wWithdraw', async () => { try { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); } catch (e) { $('wErr').textContent = e.message; } });
   }
 
@@ -9049,6 +9342,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   window.__solDunk = {
     run, stats, wallet, view, E, PAY, ball, profile, nav, settings, prefs, geom: () => ({ scale, offX, offY, runL, runR, runBX, ahead: (VIEW_W - BALL_SX) * scale, inWin, stL, stT, stW, stH }),
     phase: () => phase,
+    real: () => bank === ServerBank && !!ServerBank.token, // signed in with a real wallet
     dbg,
     unfreeze: () => { dbg.frozen = false; goPlay(); },
     tap: () => flapInput(),

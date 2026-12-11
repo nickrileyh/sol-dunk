@@ -224,7 +224,9 @@ export async function createServer(CFG, log) {
   }));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
-    return { ...publicMe(u), withdrawals: (await t.recentWithdrawals(u.address, 5)).map((w) => ({ id: w.id, lamports: w.lamports, status: w.status, signature: w.signature, at: w.created_at })) };
+    return { ...publicMe(u),
+      withdrawals: (await t.recentWithdrawals(u.address, 5)).map((w) => ({ id: w.id, lamports: Number(w.lamports), status: w.status, signature: w.signature, at: w.created_at })),
+      deposits: (await t.recentDeposits(u.address, 5)).map((d) => ({ lamports: Number(d.lamports), signature: d.signature, at: d.created_at })) };
   })));
 
   // ---------------------------------------------------------------- deposits

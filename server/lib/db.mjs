@@ -312,6 +312,10 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
     return r.rows[0].s;
   }
+  async recentDeposits(address, limit = 10) {
+    const r = await this.q(`select signature, lamports, created_at from deposits where address = $1 order by created_at desc limit $2`, [address, limit]);
+    return r.rows;
+  }
   async recentWithdrawals(address, limit = 10) {
     const r = await this.q(`select id, lamports, status, signature, reason, created_at from withdrawals where address = $1 order by created_at desc limit $2`, [address, limit]);
     return r.rows;

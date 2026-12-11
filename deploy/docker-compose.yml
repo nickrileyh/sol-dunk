@@ -41,6 +41,28 @@ services:
       - "8787"
     stop_grace_period: 15s
 
+  # nightly database backups to ./backups (deploy/backup.sh); copy them off the server too (BACKUP_COPY_CMD).
+  # Restore drill: docker compose exec backup sh /restore-check.sh /backups/<file>.dump
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: soldunk
+      PGDATABASE: soldunk
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./restore-check.sh:/restore-check.sh:ro
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
   caddy:
     image: caddy:2
     restart: unless-stopped

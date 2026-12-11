@@ -53,7 +53,8 @@ async def main():
               const pk = { toString: () => '%s' };
               window.phantom = { solana: { isPhantom: true, publicKey: pk,
                 connect: async () => ({ publicKey: pk }),
-                signMessage: async (bytes) => ({ signature: unhex(await window.__walletSign(hex(bytes))) }) } };
+                signMessage: async (bytes) => ({ signature: unhex(await window.__walletSign(hex(bytes))) }),
+                _h: {}, on(ev, f) { this._h[ev] = f; }, off(ev) { delete this._h[ev]; } } };
             """ % address)
             resp = await page.goto(base + '/?notour'); await page.wait_for_timeout(2200)  # past the quick tour
             policy = resp.headers.get('content-security-policy', '')
@@ -62,7 +63,7 @@ async def main():
             # connect the wallet from the Wallet page
             await page.click('#tabProfile'); await page.wait_for_timeout(400)
             await page.click('#pBody [data-page="wallet"]'); await page.wait_for_timeout(500)
-            await page.click('#wConnect'); await page.wait_for_timeout(1500)
+            await page.click('[data-wallet]'); await page.wait_for_timeout(1500)
             await page.screenshot(path=OUT + 'wallet.png')
             bal = lambda: page.evaluate("__solDunk.bal()")
             if abs(await bal() - 2) > 1e-9: fails.append(f'after connecting, the balance should be the server\'s 2 SOL, not {await bal()}: ' + await page.evaluate("(document.getElementById('wErr') || {}).textContent || ''"))
@@ -116,6 +117,8 @@ async def main():
             w = me2.get('withdrawals') or []
             if not (w and w[0]['lamports'] == 500_000_000 and w[0]['status'] == 'sent'): fails.append('the withdrawal did not go out: ' + json.dumps(w[:1]) + ' ' + await page.evaluate("(document.getElementById('wErr') || {}).textContent || ''"))
             if abs(me2['balance'] - (me['balance'] - 500_000_000)) > 0: fails.append('the withdrawal did not come off the balance')
+            hist = await page.evaluate("(document.querySelector('.wl-hist') || {}).textContent || ''")
+            if 'Withdrawal' not in hist or 'Sent' not in hist: fails.append('the Wallet page does not list the withdrawal: ' + hist[:120])
             # a duel with nobody to race: the flight sets the mark and waits, its entry held
             await page.click('#pgBack'); await page.wait_for_timeout(400); await page.click('#tabChallenges'); await page.wait_for_timeout(900)
             d0 = await page.evaluate("__solDunk.duel()")
@@ -142,6 +145,15 @@ async def main():
                 unit = await page.evaluate("document.querySelector('#resAmount .unit').textContent")
                 if not (pv['me']['attempts'] == 1 and pv['me']['best'] is not None and unit in ('point', 'points') and me4['balance'] == me3['balance'] - 50_000_000): fails.append('the pot attempt did not go through: ' + json.dumps(pv.get('me'))[:200] + ' ' + unit)
             else: fails.append('no pot card on Challenges')
+            # the wallet switches account: the page signs out (money only moves for the wallet that signed in)
+            await page.click('#lobbyBtn'); await page.wait_for_timeout(600)
+            await page.evaluate("window.phantom.solana._h.accountChanged && window.phantom.solana._h.accountChanged({ toString: () => '11111111111111111111111111111111' })")
+            await page.wait_for_timeout(500)
+            if await page.evaluate("__solDunk.real()"): fails.append('the page stayed signed in after the wallet switched account')
+            await page.click('#tabProfile'); await page.wait_for_timeout(400)
+            await page.click('#pBody [data-page="wallet"]'); await page.wait_for_timeout(500)
+            if not await page.query_selector('[data-wallet]'): fails.append('after the wallet switched account, the Wallet page does not offer to connect again')
+            await page.screenshot(path=OUT + 'signed_out.png')
             if csp: fails.append('content security policy violations: ' + ' | '.join(csp[:3]))
             if errs: fails.append('page errors: ' + ' | '.join(errs[:3]))
             await b.close()
@@ -149,6 +161,6 @@ async def main():
         os.killpg(srv.pid, signal.SIGTERM)
         try: srv.wait(timeout=15)
         except Exception: os.killpg(srv.pid, signal.SIGKILL)
-    print('server flow:', 'FAIL ' + '; '.join(fails) if fails else 'ok (wallet sign-in, a verified run, cash-out, a mission SOL claim, a withdrawal, a duel mark and a pot attempt under the page\'s security policy)')
+    print('server flow:', 'FAIL ' + '; '.join(fails) if fails else 'ok (wallet sign-in, a verified run, cash-out, a mission SOL claim, a withdrawal with its history, a duel mark, a pot attempt and a sign-out when the wallet switches account under the page\'s security policy)')
     sys.exit(1 if fails else 0)
 asyncio.run(main())
