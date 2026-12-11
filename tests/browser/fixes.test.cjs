@@ -233,3 +233,14 @@ test('bugs: demo play caps Easy bets at 0.5 SOL, like the server', BUGS('const d
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('bugs: a save that equips a ball the game doesn\'t have still opens the locker', BUGS('an equipped id the game doesn'), async () => {
+  // the locker read the equipped ball's name and threw, leaving the whole locker blank
+  const { ctx, page, errors } = await open(PHONE, () => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('soldunk.profile', JSON.stringify({ xp: 500, eq: { ball: 'nope', wing: 'zzz' } })); sessionStorage.setItem('seeded', '1'); } });
+  try {
+    await page.evaluate(() => document.querySelector('#tabbar [data-tab="profile"]').click());
+    await page.evaluate(() => document.querySelector('#pfLocker').click());
+    await page.waitForFunction(() => document.body.dataset.tab === 'locker', null, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
