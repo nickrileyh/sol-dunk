@@ -373,9 +373,26 @@
       } catch (e) { ac = null; }
       return ac;
     }
-    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); }
+    // a running context keeps the phone's audio hardware awake even in silence, so it naps after
+    // 30 s with no sound outside a run (and at once when the tab is hidden) and wakes on the next sound
+    let napped = false, napTimer = 0;
+    const NAP_OK = { lobby: 1, over: 1, paused: 1, checkpoint: 1 };
+    function nap(now) {
+      clearTimeout(napTimer);
+      if (!ac || ac.state !== 'running') return;
+      if (now || NAP_OK[phase]) { napped = true; ac.suspend().catch(() => {}); } else napTimer = setTimeout(nap, 30000);
+    }
+    function awake() { napped = false; clearTimeout(napTimer); napTimer = setTimeout(nap, 30000); }
+    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); if (c) awake(); }
     let rendering = false;
-    function on() { return rendering || (settings.sound && ctx() && ac.state === 'running'); }
+    function on() {
+      if (rendering) return true;
+      if (!settings.sound || !ctx()) return false;
+      if (ac.state === 'running') { awake(); return true; }
+      if (napped && ac.state === 'suspended') { ac.resume().catch(() => {}); awake(); return true; } // plays as it wakes
+      return false;
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) nap(true); });
     // tests: play one sound into an offline context and resolve to its samples (mono, 44.1 kHz)
     function render(name, args, secs) {
       const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, keep = [ac, master, noise];
