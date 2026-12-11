@@ -272,3 +272,69 @@ test('checkpoint: the card shows your record on the next level from the third tr
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 10: race the gold pace after today's try, and the last 35 days on Stats (on main since 544ae04)
+test('daily dunk: after today\'s try, a free race against the gold pace changes nothing and says so', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'average');
+    if (!r.mine) { await fly(page, 'good'); } // a warm-up: fly once more for the counted try
+    const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    // the field (and so the pace) is worked out between frames after the tab opens
+    const has = await page.waitForSelector('#chDunkPace', { timeout: 8000 }).then(() => true).catch(() => false);
+    if (!has) { // no pace offered: only right after a gold try
+      assert.match(await cardText(page), /gold medal/, 'the pace is offered unless today\'s try is gold');
+      return;
+    }
+    const label = await page.$eval('#chDunkPace', (b) => b.textContent);
+    const want = +label.match(/(\d+) points?/)[1];
+    await page.click('#chDunkPace');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    const g = await page.evaluate(() => ({ pace: __solDunk.run.dk.pace, counted: __solDunk.run.dk.counted, gh: __solDunk.run.ghostOf && { name: __solDunk.run.ghostOf.name, score: __solDunk.run.ghostOf.score, taps: __solDunk.run.ghostOf.taps.length } }));
+    assert.equal(g.pace, true);
+    assert.ok(!g.counted, 'the race is never the counted try');
+    assert.equal(g.gh.name, 'Gold pace');
+    assert.equal(g.gh.score, want, 'the button names the pace\'s points');
+    assert.ok(g.gh.taps > 0);
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#result', (e) => e.textContent), /A free race/);
+    const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
+    assert.equal(after, before, 'the race changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () => {
+  const d30 = dayAgo(30), d40 = dayAgo(40), y = dayAgo(1);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'good');
+    if (!r.mine) await fly(page, 'pro');
+    const h = await page.evaluate(() => ({ hist: Object.keys(__solDunk.dunk().store.hist), mh: Object.keys(__solDunk.dunk().store.mh || {}) }));
+    assert.ok(h.hist.includes(d30) && h.mh.includes(d30), '30 days back is kept');
+    assert.ok(!h.hist.includes(d40) && !h.mh.includes(d40), '40 days back is dropped');
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toTab(page, 'tabProfile');
+    await page.waitForSelector('[data-page="stats"]', { timeout: 5000 });
+    await page.click('[data-page="stats"]');
+    await page.waitForSelector('.dd-month', { timeout: 5000 });
+    const s = await page.$eval('.dd-month', (e) => ({ text: e.textContent, on: e.querySelectorAll('i.on').length, md: e.querySelectorAll('i.md').length, all: e.querySelectorAll('i').length }));
+    assert.equal(s.all, 35);
+    assert.equal(s.on, 3, 'yesterday, today and 30 days back');
+    assert.match(s.text, /Last 35 days · the brighter days earned a medal/);
+    assert.match(s.text, /3 flown/);
+    assert.ok(s.md >= 1, 'the silver day is brighter');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
