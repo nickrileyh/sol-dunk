@@ -395,3 +395,80 @@ test('daily dunk: on a Monday the card sums up last week; on other days it shows
     } finally { await ctx.close(); }
   }
 });
+
+// Round 12: Swish only after today's try (fccdab7), and losing focus pauses a free run (cac9117)
+const record = (page) => page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, mh: d.store.mh }); });
+async function flySwish(page) {
+  await toChallenges(page);
+  await page.waitForSelector('#chDunkSwish', { timeout: 8000 });
+  await page.click('#chDunkSwish');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf }));
+  await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+  await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+  await page.evaluate(() => __solDunk.autoplay(null));
+  await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+  await page.waitForTimeout(300);
+  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, sw: __solDunk.dunk().store.sw }));
+  await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+  await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+  return { k, ...out };
+}
+test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run and changes nothing else', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    assert.equal(await page.$('#chDunkSwish'), null, 'no Swish only before today\'s try');
+    const r = await fly(page, 'good');
+    if (!r.mine) await fly(page, 'good');
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    const before = await record(page), m0 = await money(page);
+    const a = await flySwish(page);
+    assert.equal(a.k.sw, true);
+    assert.ok(!a.k.counted, 'never the counted try');
+    assert.equal(a.k.ghost, null, 'no ghost to follow');
+    assert.equal(a.k.from, 0, 'no swish best yet today');
+    assert.match(a.res, /Swish only · free · /);
+    if (a.n > 0) assert.deepEqual(a.sw, { day: dayAgo(0), best: a.n }, 'today\'s best is kept');
+    const b = await flySwish(page);
+    assert.equal(b.k.from, a.n, 'the next go starts from today\'s best');
+    assert.equal(b.sw ? b.sw.best : 0, Math.max(a.n, b.n), 'the best only goes up');
+    assert.equal(await record(page), before, 'the Daily Dunk record is unchanged');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('a free run pauses when the window loses focus: a practice run and a Daily Dunk', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    const blurWhilePlaying = async () => {
+      await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+      await page.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 });
+      await page.waitForTimeout(400);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await page.waitForFunction(() => __solDunk.phase() === 'paused', null, { timeout: 3000 });
+      const s0 = await page.evaluate(() => __solDunk.run.score);
+      await page.waitForTimeout(1000);
+      return { phase: await page.evaluate(() => __solDunk.phase()), still: (await page.evaluate(() => __solDunk.run.score)) === s0 };
+    };
+    await page.click('#practiceBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const p = await blurWhilePlaying();
+    assert.deepEqual(p, { phase: 'paused', still: true }, 'practice: paused and holding still');
+    await ctx.close();
+    const o = await open(PHONE);
+    await toChallenges(o.page);
+    await o.page.click('#chDunk');
+    await o.page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    const page2 = o.page;
+    await page2.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page2.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 });
+    await page2.waitForTimeout(400);
+    await page2.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page2.waitForFunction(() => __solDunk.phase() === 'paused', null, { timeout: 3000 });
+    assert.deepEqual(errors.concat(o.errors), []);
+    await o.ctx.close();
+  } catch (e) { await ctx.close().catch(() => {}); throw e; }
+});
