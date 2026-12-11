@@ -242,6 +242,26 @@ async function waitFor(fn, ms = 8000, step = 150) {
   const over = await rich.c.api('/api/run/start', { difficulty: 1, lamports: cfg.difficulties[1].maxBet * 3 + 1000, clientSeed: 'toobig' });
   check(over.status === 400 && /Maximum bet/.test(over.error), 'a bet whose top win is too much for the bankroll is refused: ' + over.error);
 
+  // ---- a withdrawal that lands while the reserves reading is still cached isn't counted as house money
+  // The reserves are read from the chain and kept for a few seconds. A withdrawal that lands and is marked sent in
+  // that time leaves what's owed but is still in the cached reading, so without care the cover check sees its SOL twice.
+  {
+    const W = 0.5 * SOL, maxWin = E.DIFFS[1].maxWin;
+    await rpc.ctl({ hold: 1 });
+    const wl = await p1.c.api('/api/withdraw', { lamports: W });
+    check(wl.status === 'sending', 'held: the withdrawal is on its way: ' + wl.status);
+    const prime = await rich.c.api('/api/run/start', { difficulty: 1, lamports: 1e6 * SOL, clientSeed: 'prime1' }); // reads the reserves (W still in the hot wallet)
+    check(prime.status === 400, 'reserves read while the withdrawal is in flight');
+    await rpc.ctl({ land: true }); await sleep(150); await settle();
+    check((await wStatus(p1, wl.id)).status === 'sent', 'the withdrawal landed and is marked sent');
+    const ow = (await A('/overview')).bankroll.owed;
+    const trueFree = rpc.balance(hotAddr) + rpc.balance(cold.publicKey.toBase58()) - (ow.total - (ow.sentLately || 0));
+    const trueMax = Math.floor(trueFree / maxWin), bet = trueMax + Math.floor(W / maxWin / 2);
+    const st = await rich.c.api('/api/run/start', { difficulty: 1, lamports: bet, clientSeed: 'stale1' });
+    check(st.status === 400 && /Maximum bet/.test(st.error || ''), `a bet only the landed withdrawal's SOL would cover is refused: ${st.status} ${st.error || ''} (bet ${bet}, true max ${trueMax})`);
+    if (st.status === 200) await rich.c.api('/api/run/cashout', { runId: st.runId });
+  }
+
   // ---- parallel withdrawals can't overdraw
   const par = await player();
   const dp = await walletDeposit(par, 1 * SOL); await par.c.api('/api/deposit/confirm', { signature: dp.signature });

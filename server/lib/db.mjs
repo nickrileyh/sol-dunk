@@ -137,6 +137,12 @@ const MIGRATIONS = [
   `
   create index runs_held on runs(status) where status in ('waiting', 'matched');
   create index runs_duel_marks on runs(created_at) where kind = 'duel' and status = 'waiting';
+  `,
+  // the slot a withdrawal or transfer landed in: owed(slot) counts a withdrawal that landed after a reserves reading
+  `
+  alter table withdrawals add column landed_slot bigint;
+  alter table transfers add column landed_slot bigint;
+  create index withdrawals_landed on withdrawals(landed_slot) where status = 'sent';
   `
 ];
 
@@ -331,7 +337,9 @@ export class Tx {
   // ---- the house's obligations: every balance, every open run at its biggest possible payout, open pots, withdrawals
   // not yet sent (already taken off balances, but the SOL is still in the house wallet), rakeback set aside and mission
   // SOL waiting to be claimed
-  async owed() {
+  // slot: the chain slot of the reserves reading this is compared with (chain.reserves().slot). A withdrawal that
+  // landed after it has left what's owed but may still be in that reading, so it stays owed here (sentLately).
+  async owed(slot = null) {
     const r = await this.q(`select
       (select coalesce(sum(balance), 0) from users)::bigint as balances,
       (select coalesce(sum(exposure), 0) from runs where status in ('playing', 'checkpoint', 'waiting', 'matched'))::bigint as runs,
@@ -339,12 +347,13 @@ export class Tx {
       (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
       (select coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0) from users)::bigint as rakeback,
       (select coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0) from users)::bigint as missions,
-      (select coalesce(ceil(sum(least(coalesce((doc->>'trOpen')::numeric, 0), greatest(0, $1::numeric * coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'trophyPaid')::numeric, 0))))), 0) from users)::bigint as trophies`, [TR.RATE]);
+      (select coalesce(ceil(sum(least(coalesce((doc->>'trOpen')::numeric, 0), greatest(0, $1::numeric * coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'trophyPaid')::numeric, 0))))), 0) from users)::bigint as trophies,
+      (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $2::bigint)::bigint as "sentLately"`, [TR.RATE, Number.isSafeInteger(slot) ? slot : null]);
     const o = r.rows[0];
     // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed; trophies:
     // trophy SOL earned and not yet claimed, as far as TR.RATE of the player's bets already covers it (trOpen, kept by
     // the server whenever trophies are earned or claimed)
-    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions + o.trophies };
+    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions + o.trophies + o.sentLately };
   }
   // one transaction at a time past this point (run starts: the cover check must see every other start)
   bankrollLock() { return this.q(`select pg_advisory_xact_lock(7311001)`); }

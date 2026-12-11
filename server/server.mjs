@@ -95,7 +95,7 @@ export async function createServer(CFG, log) {
   let limitCache = { at: 0, v: null };
   async function bankroll({ fresh = false } = {}) {
     if (!fresh && limitCache.v && Date.now() - limitCache.at < 10_000) return limitCache.v;
-    const [res, owed] = await Promise.all([chain.reserves(), tx((t) => t.owed())]);
+    const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
     const v = { reserves: res, owed, free: res.total - owed.total };
     limitCache = { at: Date.now(), v };
     return v;
@@ -701,7 +701,7 @@ export async function createServer(CFG, log) {
       if (await t.openRun(u.address)) throw bad('You already have a run in progress');
       if (bet > u.balance) throw bad('Not enough balance for that bet');
       await t.bankrollLock(); // one bet at a time from here: the cover check sees every other open bet
-      const owed = await t.owed(), free = reserves.total - owed.total;
+      const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       const max = maxBetFor(u, di, free);
       if (bet > max) throw bad(max >= CFG.minBet ? `Maximum bet on ${E.DIFFS[di].name} is ${solText(max)} SOL right now` : 'The house can’t take bets right now. Try again later.');
       const exposure = bet * E.DIFFS[di].maxWin;
@@ -851,7 +851,7 @@ export async function createServer(CFG, log) {
       if (s.done) throw bad(`You’ve cleared all ${s.of} of today’s ${s.x}× specials. New ones come at midnight UTC.`);
       if (u.balance < fee) throw bad('Not enough balance for that stake');
       await t.bankrollLock();
-      const owed = await t.owed(), free = reserves.total - owed.total;
+      const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's
       if (s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       if (free - s.prize + fee < 0) throw bad('The house can’t cover the prize right now. Try again later.');
