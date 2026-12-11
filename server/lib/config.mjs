@@ -87,7 +87,7 @@ export function loadConfig(env = process.env) {
 
     // abuse
     minRealtime: num('MIN_REALTIME', 0.9),
-    sharpRtp: num('SHARP_RTP', 1.15),
+    sharpRtp: num('SHARP_RTP', 1.05),
     sharpMinRuns: num('SHARP_MIN_RUNS', 150),
     bigWin: num('BIG_WIN_LAMPORTS', 5 * LAMPORTS),             // a payout this big holds withdrawals until reviewed
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier

@@ -229,7 +229,7 @@ function fit(hist, total) {
   }
   const BUCKETS = [[0, 5], [5, 15], [15, LEARN_A], [0, LEARN_A]];
   console.log(`\n5. return as the level settles: ${PLAYERS} new players per row, each playing one special ${LEARN_A} times`);
-  console.log(`   (a clear raises its level by ${SP.SLOTS.map((x) => SP.up(x).toFixed(2)).join(' / ')} for ${SP.SLOTS.map((x) => x + '×').join(' / ')}, a miss lowers it by ${SP.DOWN}; new players start at ${SP.START})`);
+  console.log(`   (a clear raises its level by ${SP.SLOTS.map((x) => SP.up(x).toFixed(2)).join(' / ')} for ${SP.SLOTS.map((x) => x + '×').join(' / ')}, a miss lowers it by ${SP.SLOTS.map((x) => SP.down(x)).join(' / ')}; new players start at ${SP.START})`);
   console.log(`   honest: starting at ${SP.START}, as if their unlock runs showed nothing; regular: ${REG_RUNS} regular runs on Easy first`);
   console.log(`   (each until it busts); sandbag: starting at ${SP.START}, with the first ${SANDBAG} attempts lost on purpose`);
   console.log('prize  how      skill      attempts 1-5   6-15  16-40    all   level after');

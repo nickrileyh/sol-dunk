@@ -394,7 +394,7 @@ function playTaps(seed, di, L, skill, salt) {
     check(s1.status === 200 && s1.feeLamports === small && s1.prizeLamports === Math.floor(small * 3) && s1.balance === b0 - small && s1.grade === t1.course.grade && s1.rings === t1.course.rings, 'stakes: a 0.01 SOL attempt debits 0.01 and plays that stake\'s course for 3x ' + JSON.stringify([s1.status, s1.error, s1.prizeLamports]));
     const f1 = await M.api('/api/special/finish', { runId: s1.runId, taps: [0] }); // one tap: out at the first ring
     const after = f1.special.me.skill.stakes[1], i1 = SL.indexOf(small), i5 = SL.indexOf(sfee);
-    check(f1.status === 'lost' && f1.balance === b0 - small && Math.abs(after[i1] - (before[i1] - SP.DOWN)) < 1e-6 && after[i5] === before[i5], 'stakes: a miss at 0.01 lowers only the 0.01 level at that prize ' + JSON.stringify([before[i1], after[i1], before[i5], after[i5]]));
+    check(f1.status === 'lost' && f1.balance === b0 - small && Math.abs(after[i1] - (before[i1] - SP.down(SP.SLOTS[1]))) < 1e-6 && after[i5] === before[i5], 'stakes: a miss at 0.01 lowers only the 0.01 level at that prize ' + JSON.stringify([before[i1], after[i1], before[i5], after[i5]]));
   }
   const poorS = client_(8802); await poorS.signIn();
   check((await poorS.api('/api/special/start', { clientSeed: 'poor1', slot: 0 })).status === 400, 'special entry without balance refused');
