@@ -423,8 +423,30 @@
       s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
     }
     const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 1568, 1760];
+    // The streak groove: a soft beat under play while a swish streak burns. 1 (3+ swishes): a kick and a bass line;
+    // 2 (5+): offbeat hats join. Scheduled a little ahead of the clock; it stops at the end of the bar it's in.
+    const GROOVE_BPM = 112, BASS = [110, 110, 130.81, 98];
+    const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0 };
+    function grooveTick() {
+      if (!ac || !on()) { gv.lvl = 0; return; }
+      const spb = 60 / GROOVE_BPM;
+      if (gv.lvl === 0) { if (!gv.want) return; gv.lvl = gv.want; gv.next = ac.currentTime + 0.05; gv.beat = 0; }
+      while (gv.next < ac.currentTime + 0.12) {
+        if (gv.beat % 4 === 0) { if (!gv.want) { gv.lvl = 0; return; } gv.lvl = gv.want; } // changes land on the bar
+        const t = gv.next, b = gv.beat % 4, k = gv.lvl === 2 ? 1 : 0.8;
+        tone(120, t, 0.16, 'sine', 0.085 * k, 44);
+        if (b === 0 || b === 2) tone(BASS[(gv.beat >> 2) % 4], t, spb * 1.6, 'triangle', 0.03 * k);
+        if (gv.lvl === 2) hiss(t + spb / 2, 0.05, 7000, 5200, 0.9, 0.028, 'bandpass');
+        gv.next += spb; gv.beat++;
+      }
+    }
     const api = {
       unlock, render,
+      groove(lvl) {
+        gv.want = lvl | 0;
+        if (gv.want && !gv.timer) gv.timer = setInterval(grooveTick, 30);
+        if (!gv.want && !gv.lvl && gv.timer) { clearInterval(gv.timer); gv.timer = 0; }
+      },
       flap(fire) {
         // a soft wing beat: a breath of air that falls in pitch, never quite the same twice, and no tone
         if (!on()) return; const t = ac.currentTime, v = rnd(0.85, 1.05), k = rnd(0.88, 1.12);
@@ -450,6 +472,10 @@
       bust() { if (!on()) return; const t = ac.currentTime; tone(300, t, 0.45, 'triangle', 0.09, 90); tone(110, t + 0.02, 0.25, 'sine', 0.12, 45); },
       click() { if (!on()) return; tone(1400, ac.currentTime, 0.025, 'sine', 0.035); },
       streakBreak() { if (!on()) return; const t = ac.currentTime; tone(392, t, 0.24, 'triangle', 0.05, 185); hiss(t, 0.2, 1400, 380, 0.7, 0.05, 'lowpass'); },
+      // a swish straight through the middle of the ring: one clean, high ting over the swish
+      center() { if (!on()) return; const t = ac.currentTime + 0.05; tone(2093, t, 0.55, 'sine', 0.05); tone(3135.96, t + 0.02, 0.4, 'sine', 0.02); },
+      // a swish that only just missed the rim: a quick air rush past the ear
+      shave() { if (!on()) return; const t = ac.currentTime + 0.03; hiss(t, 0.28, 2400, 900, 1.4, 0.07, 'bandpass'); tone(1318.5, t + 0.05, 0.22, 'triangle', 0.025); },
       best() { if (!on()) return; const t = ac.currentTime; [783.99, 1046.5, 1567.98].forEach((f, i) => { tone(f, t + i * 0.07, 0.36, 'sine', 0.08); tone(f * 2, t + i * 0.07, 0.2, 'sine', 0.02); }); },
       perfect() {
         if (!on()) return; const t = ac.currentTime;
@@ -472,6 +498,19 @@
         hiss(t, d, 650, 1400, 0.55, 0.035 + 0.06 * k, 'bandpass');
         hiss(t + 0.03, d * 0.85, 1500, 2700, 0.9, 0.018 + 0.035 * k, 'bandpass');
         hiss(t + 0.02, d * 0.8, 280, 520, 0.8, 0.025 + 0.035 * k, 'bandpass');
+      },
+      // the crowd draws its breath as the ball nears the green ring: a murmur that rises for most of a second, then lets go
+      swell(k) {
+        if (!on()) return; const t = ac.currentTime;
+        const g = (f0, f1, q, peak, d) => {
+          const s = ac.createBufferSource(); s.buffer = noise;
+          const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q;
+          f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + d);
+          const v = ac.createGain(); v.gain.setValueAtTime(0.0001, t);
+          v.gain.exponentialRampToValueAtTime(peak, t + d * 0.8); v.gain.exponentialRampToValueAtTime(0.0001, t + d * 1.25);
+          s.connect(f); f.connect(v); v.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + d * 1.25 + 0.05);
+        };
+        g(420, 900, 0.6, 0.02 + 0.035 * k, 0.95); g(1100, 2100, 0.9, 0.01 + 0.02 * k, 0.9);
       },
       applause(k) {
         if (!on()) return; const t = ac.currentTime, n = Math.round(24 + 44 * k), span = 0.8 + 0.9 * k;
@@ -1041,15 +1080,31 @@
       this.cur = { di, serverSeed, clientSeed, nonce: 0, level: 1, total: 1, streak: 0 };
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed: deriveLevelSeed(serverSeed, clientSeed, 0, 1), missions: null };
     },
+    // practice from level L on a fresh course (the lobby's "Practice level N" link): the levels after it are fresh too
+    startFrom(di, L) {
+      const serverSeed = randomHex(32), clientSeed = randomHex(8);
+      this.cur = { di, serverSeed, clientSeed, nonce: 0, level: L, total: 1, streak: 0 };
+      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed: deriveLevelSeed(serverSeed, clientSeed, 0, L) };
+    },
+    // practice from level L on a course already flown (a lost run's last level: its seed is spent, so nothing rides on it);
+    // the levels after it are fresh practice courses
+    startAt(di, L, levelSeed) {
+      const serverSeed = randomHex(32), clientSeed = randomHex(8);
+      this.cur = { di, serverSeed, clientSeed, nonce: 0, level: L, total: 1, streak: 0, fixed: { L, levelSeed } };
+      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed };
+    },
+    seedOf(L) { const c = this.cur; return c.fixed && c.fixed.L === L ? c.fixed.levelSeed : deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, L); },
     async level(L, taps) {
-      const c = this.cur, def = E.generateLevel(deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, L), c.di, L), r = E.replay(def, taps);
+      const c = this.cur, def = E.generateLevel(this.seedOf(L), c.di, L), r = E.replay(def, taps);
       const a = E.applyLevel(PAY.PAYTABLE[c.di][L - 1], r.outcomes, c.total, E.DIFFS[c.di].maxWin, c.streak);
       c.total = a.total; c.streak = a.streak; c.level = L;
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
       return { status, total: c.total, payout: 0, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions: null };
     },
-    async next() { const c = this.cur; c.level++; return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { return { payout: 0, serverSeed: this.cur.serverSeed, missions: null }; }
+    async next() { const c = this.cur; c.level++; return { levelSeed: this.seedOf(c.level) }; },
+    async cashout() { return { payout: 0, serverSeed: this.cur.serverSeed, missions: null }; },
+    // fly level L of this practice run again, from where the run stood when it began (the same course: its seed is the level's)
+    retry(L, total, streak) { const c = this.cur; c.level = L; c.total = total; c.streak = streak; }
   };
   const runBank = () => (run.mode === 'practice' ? PracticeBank : bank); // the bank the run in progress talks to
   const practicing = () => run.mode === 'practice';
@@ -1402,8 +1457,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
-  const RUN_FRESH = { score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
+    score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1787,6 +1842,7 @@
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { inp.blur(); startRun(); } });
     $('playBtn').addEventListener('click', () => startRun());
     $('practiceBtn').addEventListener('click', () => { Sound.click(); startPractice(); });
+    $('practiceAtBtn').addEventListener('click', (e) => { Sound.click(); startPracticeAt(+e.currentTarget.dataset.level); });
   }
   // the amount's field is as wide as its digits, so the amount and its "SOL" sit centred as one
   function fitBet() { const inp = $('betInput'), v = inp.value, dots = (v.match(/[.,]/g) || []).length; inp.style.width = (Math.max(1, v.length - dots) * 1.04 + dots * 0.5 + 0.2).toFixed(2) + 'ch'; }
@@ -1807,6 +1863,8 @@
     if (!keepInput) $('betInput').value = fmtBet(prefs.bet);
     fitBet();
     $('playAmt').textContent = fmtBet(prefs.bet) + ' SOL';
+    const far = furthest(di), pa = $('practiceAtBtn');
+    pa.hidden = far < 2; pa.dataset.level = far; pa.textContent = 'Practice level ' + far + ', your furthest';
     const short = prefs.bet > bank.balance() + 1e-12, broke = bank.balance() < CFG.minBet;
     const top = Math.min(betCap(), Math.max(CFG.minBet, bank.balance()));
     if (prefs.bet > betCap() + 1e-9) { prefs.bet = Math.max(CFG.minBet, Math.floor(betCap() * 1e4) / 1e4); return refreshLobby(keepInput); } // this mode takes less
@@ -1934,7 +1992,7 @@
       potState = Object.assign(r.pot, { last: potState && potState.last });
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
-      const you = r.you, best = r.best, wait = REDUCED ? 200 : 650, top = r.place && r.place <= 3;
+      const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
       const sub = r.late ? 'The pot had closed before this flight came in' : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
       const title = r.improved ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
       if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
@@ -2252,6 +2310,74 @@
     $('lobbyErr').textContent = '';
     enterRun(null);
   }
+  // The furthest level a player has reached on this difficulty, in a real run or in practice. From level 2 on, the lobby
+  // offers free practice from there, so a player stuck on a later level can work on it without flying the ones before
+  // it each time. A fresh course every time; practice only, so nothing at stake changes.
+  function furthest(di) {
+    const lv = (profile.lv && profile.lv[di]) || [];
+    let n = 1;
+    for (let L = 1; L <= lv.length; L++) if (lv[L - 1] && lv[L - 1][0] > 0) n = L;
+    return clamp(Math.max(n, (prefs.pracReach || [])[di] || 1), 1, NL);
+  }
+  function startPracticeAt(L) {
+    if (run.busy || (phase !== 'lobby' && phase !== 'over') || L < 2) return;
+    Sound.unlock();
+    const di = prefs.di, r = PracticeBank.startFrom(di, L);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: L });
+    run.log = []; run.told = {}; run.share = '';
+    $('lobbyErr').textContent = '';
+    enterRun(null);
+  }
+  // Practice, after a miss: fly the same level again, from where the run stood when it began, racing the try before
+  // as a pale ghost (the same course, so its taps fly the same path). Free practice only: nothing is at stake.
+  const LVL_KEYS = ['level', 'total', 'streak', 'best', 'hoops', 'swishes', 'rims', 'score', 'cleared', 'perfect', 'greens', 'rattles', 'centers', 'shaves', 'mov', 'tilt', 'fires', 'novas', 'levelSeed'];
+  const canRetry = () => practicing() && run.lost && !!run.lvlSnap && !!run.lastTry;
+  function retryPractice(guide) {
+    if (run.busy || phase !== 'over' || !canRetry()) return;
+    Sound.unlock();
+    const s = run.lvlSnap, last = run.lastTry;
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide });
+    PracticeBank.retry(run.level, run.total, run.streak);
+    if (run.log && run.log.length) run.log.pop(); // the missed try's rings: the retry flies the level again
+    enterRun(null);
+  }
+  // After a lost run: fly its last level again for free, racing the try that lost it. The run is settled and its seed
+  // spent, so nothing rides on the course; it's practice from that level on (no SOL, XP, missions or trophies).
+  const canPracticeLost = () => run.mode === 'run' && run.lost && !!run.lastTry && !!run.levelSeed;
+  function practiceLost() {
+    if (run.busy || phase !== 'over' || !canPracticeLost()) return;
+    Sound.unlock();
+    const L = run.level, di = run.di, last = run.lastTry, r = PracticeBank.startAt(di, L, run.levelSeed);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: run.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: last, pracAt: L });
+    run.log = []; run.told = {}; run.share = '';
+    $('lobbyErr').textContent = '';
+    enterRun(null);
+  }
+  // A guide for someone new: on free practice levels, until they've cleared GUIDE_UNTIL practice levels (and only
+  // while they've played few runs, so players from before this don't get it), a pale "Guide" ball flies a strong bot's
+  // path through the same course, in step with theirs. Practice only, so nothing at stake changes; real runs, duels,
+  // pots and specials never show it.
+  const GUIDE_UNTIL = 3;
+  // the most rings passed in one free practice run, per difficulty (prefs, so it stays on this device)
+  const pracBest = () => ((prefs.pracBest || [])[run.di] || 0);
+  function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
+  const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
+  function guideTaps(def) {
+    let best = null;
+    for (let k = 0; k < 6; k++) { // the first try that clears the level; otherwise the one that got furthest
+      const st = E.createState(def), bot = BOT.createBot('pro', E.makeRng('guide|' + k + '|' + run.levelSeed)), taps = [];
+      let tap = true;
+      while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
+      if (st.result === 'clear') return taps;
+      if (!best || st.outcomes.length > best.n) best = { taps, n: st.outcomes.length };
+    }
+    return best.taps;
+  }
+  // the line under the prompt on a retry: how far the try before got
+  function lastTryLine(re, def) {
+    const n = re.rings, of = def.hoops.length;
+    return n <= 0 ? 'Your last try missed the first ring. The pale ball shows its path.' : 'Your last try passed ' + n + ' of ' + of + ' rings. Beat it.';
+  }
   function enterRun(missions) {
     resultUp = false;
     // the button that started the run keeps the keyboard's focus otherwise: Space and Enter would press it again (a
@@ -2286,9 +2412,15 @@
     const prev = view.st;
     view.prevHoops = keepBehind(prev);
     view.offset = first && prev ? ball.x + 140 : ball.x + 24;
-    run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total;
+    run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false;
     warmRings(def);
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : null;
+    const re = practicing() && run.retryOf; // a practice retry races the try before it on the same course
+    const gd = !re && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
+    run.showGuide = false;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
+    run.retryOf = null;
+    if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
     if (autoBot) autoBot = BOT.createBot(autoBot.p, E.makeRng('auto' + Math.random()));
     settleOffset();
     ball.glide = glideTo(view.offset, def.startY, 0.45, 0, 0);
@@ -2297,10 +2429,13 @@
     $('pauseBtn').style.display = noPause() ? 'none' : '';
     run.lvlSw = 0; run.log.push([]);
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
+    else if (practicing() && run.level > ((prefs.pracReach || [])[run.di] || 1)) { const pr = (prefs.pracReach || [1, 1]).slice(); pr[run.di] = run.level; prefs.pracReach = pr; saveAll(); }
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
-    if (run.level > 1) { banner('Level ' + run.level, goalLine(), 1400); liveGoals(); }
+    // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
+    const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
+    if (run.level > 1) { banner('Level ' + run.level, hot || goalLine(), 1400); liveGoals(); }
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
   }
 
   function settleOffset() { ball.x += ball.ox; ball.y += ball.oy; ball.ox = 0; ball.oy = 0; }
@@ -2323,6 +2458,7 @@
     phase = 'play'; pendingTap = true; acc = DT;
   }
 
+  const SWELL_SECS = 0.85; // how long before the green ring the crowd starts to murmur
   let autoBot = null; // test hook: window.__solDunk.autoplay('pro')
   const dbg = { freezeOnRim: false, frozen: false, fx: null, hold: false }; // test hooks: freeze on a rim contact, force a flame, hold the frame
   function physicsTick() {
@@ -2334,6 +2470,9 @@
     const hi = st.next;
     const ev = E.step(st, tap);
     ball.x = view.offset + b.x; ball.y = b.y; ball.vy = b.vy; ball.vx = b.vx;
+    // the green ring coming up: the crowd starts to murmur (the roar comes with the clear, in onClear)
+    const nx = st.hoops[st.next];
+    if (!run.swell && nx && nx.cp && !st.done && (nx.x - b.x) / Math.max(1, st.speed) < SWELL_SECS) { run.swell = true; Sound.swell(clamp(0.25 + 0.1 * run.level, 0.25, 0.85)); }
     if (ev) handleEvents(ev, st, hi);
     if (ghost && !ghost.st.done && phase === 'play') stepGhost();
   }
@@ -2341,7 +2480,7 @@
   function handleEvents(ev, st, hi) {
     const h = st.hoops[hi];
     if (ev & EV.FLAP) { hopFx(); Sound.flap(ball.fire); }
-    if (ev & EV.RIM) { rimFx(h, st); if (dbg.freezeOnRim) { dbg.freezeOnRim = false; dbg.frozen = true; phase = 'paused'; acc = 0; } }
+    if (ev & EV.RIM) { if (h) noteTouch(h, st); rimFx(h, st); if (dbg.freezeOnRim) { dbg.freezeOnRim = false; dbg.frozen = true; phase = 'paused'; acc = 0; } }
     if (ev & EV.SCORE) {
       const o = st.outcomes[st.outcomes.length - 1];
       if (onScore(o, h, st)) return;
@@ -2349,6 +2488,18 @@
     if (ev & EV.CLEAR) { onClear(); return; }
     if (ev & (EV.MISS | EV.FLOOR | EV.BLOCK)) onBust(st.result === 'floor' || st.result === 'wall' ? st.result : st.missKind, h);
   }
+
+  // The first time the ball touches a ring: where along the rim it came down, for the "Rattled in" and "So close"
+  // moments and the tip after a miss. m is how far the ball's centre was past the end of the opening (below 0: over
+  // the opening). Read only for what the player is shown; the engine never sees it.
+  function noteTouch(h, st) {
+    if (run.touch && run.touch.h === h) return;
+    const t = st.tick * DT, b = st.ball, dx = b.x - h.x, dy = b.y - E.hoopY(h, t), lx = dx * h.c + dy * h.s;
+    run.touch = { h, tick: st.tick, m: Math.abs(lx) - E.hoopW(h, t) / 2, far: lx > 0 };
+  }
+  // a rim hit that still went in after a scare: it came down right at the end of the opening, or sat on the rim a while
+  const RATTLE_EDGE = 4, RATTLE_SECS = 0.9, HAIR_EDGE = 3, CENTER_EDGE = 1.5, CLOSE_EDGE = 2;
+  const rattled = (h, st) => !!(run.touch && run.touch.h === h && !h.v && (Math.abs(run.touch.m) < RATTLE_EDGE || (st.tick - run.touch.tick) * DT > RATTLE_SECS));
 
   function onScore(o, h, st) {
     run.hoops++;
@@ -2379,6 +2530,19 @@
     if (capped) { endWin('maxwin'); return true; }
     if (duelClinched()) { duelFinish('clinch'); return true; }
     if (run.mode === 'pot') potLive();
+    // a practice retry: past the ring where the last try went out
+    let calledBeat = false;
+    if (run.beat != null && st.outcomes.length > run.beat && !st.done) { run.beat = null; calledBeat = true; callout('Past your last try', 'Ring ' + st.outcomes.length + ' of ' + st.hoops.length, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+    // free practice keeps a record per difficulty: the most rings passed in one practice run. Passing it is called
+    // out once (not on a first practice, which has no record to pass), and the card says so after
+    if (practicing() && run.pracAt === 1) { // the record is for a run from level 1; one started further on is a drill
+      if (run.pracFrom == null) run.pracFrom = pracBest(); // the record as this practice run began
+      if (run.hoops > pracBest()) setPracBest(run.hoops);
+      if (run.pracFrom > 0 && run.hoops > run.pracFrom && !run.newPracBest) {
+        run.newPracBest = true;
+        if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+      }
+    }
     liveGoals();
     return false;
   }
@@ -2399,6 +2563,7 @@
     if (run.mode === 'duel') { duelFinish('clear'); return; }
     if (run.mode === 'pot') { potFinish('clear'); return; }
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][1]++;
+    if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
     if (!REDUCED) {
       view.shake = Math.max(view.shake, 2);
       spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
@@ -2406,6 +2571,7 @@
     }
     confetti(ball.x, ball.y - 30, 56);
     Sound.checkpoint(); buzz([12, 40, 12]);
+    if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     if (run.lvlSw === NH) {
       run.perfect++;
       callout('Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
@@ -2423,6 +2589,38 @@
     }).catch(netFail);
   }
 
+  // After a miss, one short line on which way to adjust, so a miss reads as something to fix rather than bad luck.
+  // Shown while a player is new (and in practice), and whenever the miss was close. Worked out from what the ball
+  // did; it changes nothing in the run.
+  const TIP_RUNS = 40;
+  function bustTip(kind, h, hair) {
+    if (!(hair || practicing() || stats.runs <= TIP_RUNS)) return '';
+    const up = h && h.v; // an upright ring is a gate: over and under are about height
+    if (kind === 'rimout') {
+      if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
+      const far = run.touch && run.touch.h === h ? run.touch.far : true;
+      return (far ? 'It caught the back of the rim' : 'It caught the front of the rim') + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
+    }
+    if (kind === 'over') return up ? 'It went over the gate. Fly a little lower.' : 'It flew over the ring. Start dropping a little sooner.';
+    if (kind === 'under') return up ? 'It went under the gate. Fly a little higher.' : 'It went under the ring. Stay a little higher.';
+    if (kind === 'floor') return 'It fell to the floor. Tap a little more often.';
+    if (kind === 'wall') return 'It touched a wall. Keep a little more height over them.';
+    return '';
+  }
+  // The death cam: after a miss the ball doesn't drop on a made-up path. A copy of the level carries on from the moment
+  // of the miss with no more taps, so the ball really bounces off the rim or sails on past the ring, in slow motion at
+  // first so the player sees what happened. The copy is only drawn: the run, its taps and its payout are already
+  // settled and never see it. A floor or wall miss keeps the plain fall.
+  function deathCam(kind) {
+    if (REDUCED || kind === 'floor' || kind === 'wall' || !run.st || typeof structuredClone !== 'function') return null;
+    let sim;
+    try { sim = structuredClone(run.st); } catch (e) { return null; }
+    view.st = sim; // the rings move on with the copy's clock
+    return { sim, acc: 0, t: 0, ts: CAM_SLOW, hover: false };
+  }
+  const CAM_SLOW = 0.22, CAM_HOLD = 0.32, CAM_EASE = 0.75, CAM_MAX = 2.4;
+  const camScale = (t) => t < CAM_HOLD ? CAM_SLOW : t > CAM_HOLD + CAM_EASE ? 1 : CAM_SLOW + (1 - CAM_SLOW) * (1 - Math.cos(Math.PI * (t - CAM_HOLD) / CAM_EASE)) / 2;
+  const bustWait = () => REDUCED ? 200 : ball.fall && ball.fall.sim ? 900 : 650;
   const BUST_TITLES = { rimout: 'Rimmed out', over: 'Over the rim', under: 'Under the rim', floor: 'Hit the floor', wall: 'Hit a wall', timeout: 'Out of time' };
   function onBust(kind, h) {
     phase = 'over';
@@ -2432,7 +2630,17 @@
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
-    ball.fall = { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
+    const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
+    run.tip = bustTip(kind, h, hair);
+    ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
+    if (hair) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
+    // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
+    if (kind === 'rimout' && !REDUCED && h && !h.v && run.touch && run.touch.h === h) {
+      const t = run.st.tick * DT, sd = run.touch.far ? 1 : -1, half = E.hoopW(h, t) / 2;
+      const px = view.offset + h.x + sd * half * h.c, py = E.hoopY(h, t) + sd * half * h.s;
+      spawn({ x: px, y: py, kind: 3, life: 0.9, max: 0.9, size: P.RP + 2, grow: 26, lw: 3, a: 0.7, ry: 1, color: '#ffffff' });
+      spawn({ x: px, y: py, kind: 13, life: 0.7, max: 0.7, size: 14, grow: 30, a: 0.35, color: '255,255,255' });
+    }
     if (!REDUCED) {
       view.shake = 7;
       const floor = kind === 'floor', ix = ball.x, iy = floor ? W.FLOOR - 2 : ball.y;
@@ -2448,10 +2656,14 @@
     const L = run.level, taps = run.taps.slice();
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
-      if (practicing()) { run.prog = null; setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), REDUCED ? 200 : 650); return; }
+      if (practicing()) {
+        run.prog = null; run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
+        setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
+      }
       run.serverSeed = r.serverSeed || '';
+      run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
       record(0, 'bust', r.missions);
-      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), REDUCED ? 200 : 650);
+      setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), bustWait());
     }).catch(netFail);
   }
 
@@ -2554,7 +2766,7 @@
       recordDuel(r);
       const you = r.you, rv = r.rival, rings = (n) => n + (n === 1 ? ' ring' : ' rings');
       const line = rv ? `You ${rings(you.rings)} · rival ${rv.rings}` + (you.rings === rv.rings ? ` · score ${you.score} to ${rv.score}` : '') : `Your mark: ${rings(you.rings)} · score ${you.score}`;
-      const wait = REDUCED ? 200 : 650, net = r.payout - run.bet;
+      const wait = bustWait(), net = r.payout - run.bet;
       if (rv) ui.mult.textContent = you.rings + '–' + rv.rings; // the rival's whole flight, not only as far as the ghost had got
       if (r.status === 'won') { confetti(ball.x, ball.y - 30, 56); winFx(1.2); setTimeout(() => showResult('Duel won', '+' + fmtSol(net), 'win', line, net), 700); }
       else if (r.status === 'draw') setTimeout(() => showResult('A draw', '−' + fmtBet(-net), 'loss', line + ' · the pot is split'), wait);
@@ -2592,7 +2804,7 @@
       run.serverSeed = r.serverSeed || '';
       recordSpecial(r.payout, won);
       if (won) { winFx(1.4); setTimeout(() => showResult('Special cleared', '+' + fmtSol(r.payout - run.bet), 'win', `${R.name} · all ${n} rings · ${fmtAmt(r.payout)} SOL`, r.payout - run.bet), 700); }
-      else setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `${R.name} · out at ring ${at} of ${n}`), REDUCED ? 200 : 650);
+      else setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `${R.name} · out at ring ${at} of ${n}`), bustWait());
     }).catch(netFail);
   }
   function recordSpecial(payout, won) {
@@ -2724,21 +2936,54 @@
     $('resAmount').className = 'big ' + cls;
     $('resAmount').querySelector('.unit').textContent = run.mode === 'pot' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // a pot attempt's number is its score: the money comes at midnight
     $('resSub').textContent = sub;
+    $('resTip').textContent = run.lost && run.tip ? run.tip : ''; // after a miss: which way to adjust (bustTip)
+    ringStrip();
     const sp = run.mode === 'special', du = run.mode === 'duel', pt = run.mode === 'pot', prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
+    if (prac) saveAll(); // keeps the practice record (pracBest)
+    $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
-    $('againT').textContent = prac ? 'Practice again' : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
+    $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
     $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
     $('againAmt').textContent = prac ? '' : fmtBet(sp || du || pt ? run.bet : prefs.bet) + ' SOL';
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
+    $('pracBtn').hidden = !canPracticeLost(); $('pracBtn').textContent = 'Practice level ' + run.level + ' free';
+    $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
+    $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
     show(ui.res, true); armCard(ui.res, 600); if (!pt) refreshPot(); if (sp) refreshSpecial(); if (du) refreshDuel();
     if (cls === 'win') setTimeout(() => celebrate(run.total >= 5 || sp ? 150 : 100, ui.res), 140);
     setTimeout(() => ui.res.focus({ preventScroll: true }), 60);
     refreshLobby();
+  }
+  // The run's best moments as small chips on the result card, so even a run that ended early leaves something to
+  // remember. Counts only, from what the player was shown; the engine and the payouts never see them.
+  function highlights() {
+    const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
+    if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
+    if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
+    if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
+    else if (run.fires) out.push(run.fires === 1 ? 'Caught fire' : 'Caught fire ' + run.fires + ' times');
+    if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
+    if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
+    if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
+    return out.slice(0, 4);
+  }
+  // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
+  // thing reads as near ("one ring from the checkpoint").
+  function ringStrip() {
+    const el = $('resRings'), lv = run.log && run.log[run.log.length - 1], n = run.st ? run.st.hoops.length : 0;
+    if (!el) return;
+    if (!run.lost || course() || !lv || !n || lv[lv.length - 1] !== 'X') { el.innerHTML = ''; el.removeAttribute('aria-label'); return; }
+    const k = lv.length; // the ring missed, counted from 1
+    const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' };
+    const H = run.st.hoops, last = H[n - 1] && H[n - 1].cp; // a level ends on its green checkpoint ring
+    el.innerHTML = H.map((h, i) => `<i class="${i < k ? cls[lv[i]] || 'r' : 'o'}${h.cp ? ' cp' : ''}"></i>`).join('') +
+      `<span>${last && k === n ? 'Missed the checkpoint ring' : last && k === n - 1 ? 'One ring from the checkpoint' : 'Ring ' + k + ' of ' + n}</span>`;
+    el.setAttribute('aria-label', 'Missed ring ' + k + ' of ' + n + ' on level ' + run.level);
   }
   function gainChip(cls, icon, text, i) { return `<span class="gain ${cls}" style="animation-delay:${(0.35 + i * 0.09).toFixed(2)}s">${icon}<span>${text}</span></span>`; }
   // a new ball, wing or flame: its picture, and one tap to use it
@@ -2860,6 +3105,7 @@
     if (pr.achs.length || pr.unlocks.length || pr.dailies.length || pr.weeklies.length || pr.careers.length || released > 0) xpTimers.push(setTimeout(() => Sound.unlockItem(), up ? 1500 : 500));
   }
   function backToLobby() {
+    if (ball.fall && ball.fall.sim) ball.fall = { vx: ball.vx || 0, vy: ball.vy || 0, hover: false, t: 0 }; // the death cam ends with the run
     show(ui.res, false); show(ui.cp, false); hidePrompt(); clearNotices();
     setHudMode(false);
     phase = 'lobby';
@@ -2940,10 +3186,18 @@
     Sound.rim(p); buzz(8);
   }
   function scoreFx(o, h, st, m, streak, pts) {
-    const v = hoopVis(h);
+    const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
+    if (rat) run.rattles = (run.rattles || 0) + 1;
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
+    // dead center: the ball's middle went through within CENTER_EDGE px of the ring's middle (about 1 swish in 10).
+    // Read only for what the player is shown, like the rattle; the engine and the payouts never see it.
+    const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
+    // a close shave: a swish that passed within CLOSE_EDGE px of the rim without touching it (about 1 swish in 20)
+    const shave = o === 'S' && !center && E.hoopW(h, st.tick * DT) / 2 - P.R - P.RP - lx < CLOSE_EDGE;
+    if (shave) run.shaves = (run.shaves || 0) + 1;
+    if (center) run.centers = (run.centers || 0) + 1;
     if (o === 'S') {
       const nova = streak >= 5, hot = streak >= 3, pal = hot ? flameHex(nova) : null;
       for (let i = 0; i < 16; i++) { const a = rnd(0, Math.PI * 2), s = rnd(60, 230); spawn({ x: hx, y: hy + 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.55 - 30, life: 0.55, max: 0.55, size: rnd(1.4, 2.8), color: pal ? pal[i % 4] : '#ffffff', kind: 0, drag: 2.2 }); }
@@ -2960,17 +3214,24 @@
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
+      if (shave) { Sound.shave(); buzz([4, 20, 4]); }
+      if (center) {
+        Sound.center();
+        if (!REDUCED) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; spawn({ x: hx, y: hy, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, life: 0.45, max: 0.45, size: 1.8, color: '#ffffff', kind: 0, drag: 3 }); }
+      }
     } else {
       Sound.score();
-      for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(40, 130); spawn({ x: hx, y: hy + 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 20, life: 0.4, max: 0.4, size: rnd(1.2, 2.2), color: '#cdbcf2', kind: 0, drag: 2.4 }); }
+      for (let i = 0; i < (rat ? 12 : 6); i++) { const a = rnd(0, Math.PI * 2), sp = rnd(40, rat ? 190 : 130); spawn({ x: hx, y: hy + 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 20, life: 0.4, max: 0.4, size: rnd(1.2, 2.2), color: rat && i % 2 ? '#ffffff' : '#cdbcf2', kind: 0, drag: 2.4 }); }
+      // it rattled in: the crowd lets its breath out
+      if (rat) { Sound.cheer(0.18); buzz([6, 30, 10]); if (!REDUCED) spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: E.hoopW(h, st.tick * DT) / 2 + P.RP, grow: 40, lw: 4, a: 0.35, color: '#ffffff' }); }
     }
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
-      const label = called ? '+' + pts : (o === 'S' ? streakName(streak) : 'Rim') + (pts ? ' +' + pts : '');
-      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : 'rgba(222,230,255,0.75)';
+      const label = called ? '+' + pts : (center ? 'Dead center' : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
+      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
       // up and behind the ball's path, so the label never sits on the ball
-      floatText(hx - 10, hy - 70, label, null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
+      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
     }
   }
@@ -3195,6 +3456,7 @@
       dbg.steps--; dt = dbg.stepDt || 1 / 60;
     }
     if (dt > 0.1) dt = 0.1;
+    Sound.groove(phase === 'play' && !run.lost && !document.hidden ? (run.streak >= 5 ? 2 : run.streak >= 3 ? 1 : 0) : 0); // the streak groove
     if (dt < 0) dt = 0;
     if (nav.cover && phase === 'lobby') { tickCounts(tNow); requestAnimationFrame(frame); return; } // a full page covers the arena
     readLayout();
@@ -3233,7 +3495,9 @@
       ball.vx = (d00 * g.fx + d01 * g.tx) / D + d10 * g.v0x + d11 * g.v1x;
       ball.vy = (d00 * g.fy + d01 * g.ty) / D + d10 * g.v0y + d11 * g.v1y;
       if (g.t >= 1) { ball.glide = null; ball.fall = null; ball.readyT = 0; }
-    } else if (ball.fall && (phase !== 'play' && (phase !== 'lobby' || !attract.st))) {
+    } else if (ball.fall && ball.fall.sim && phase !== 'play' && phase !== 'lobby') {
+      camStep(ball.fall, dt);
+    } else if (ball.fall && !ball.fall.sim && (phase !== 'play' && (phase !== 'lobby' || !attract.st))) {
       const f = ball.fall; f.t += dt;
       ball.px = ball.x; ball.py = ball.y;
       if (f.hover) {
@@ -3262,14 +3526,41 @@
     // got toward the next tick, so it moves evenly whatever the screen's refresh rate. The lobby's demo run does
     // the same (it used to draw the latest tick, so it judders whenever a frame got one tick more or fewer).
     const demo = phase === 'lobby' && attract.st && !ball.glide;
-    const alpha = phase === 'play' ? clamp(acc / DT, 0, 1) : demo ? clamp(attract.acc / DT, 0, 1) : 1;
-    view.alpha = alpha; view.interp = phase === 'play' || demo;
+    const cam = ball.fall && ball.fall.sim && phase !== 'play' && phase !== 'lobby' ? ball.fall : null; // the death cam, drawn between its ticks too
+    const alpha = phase === 'play' ? clamp(acc / DT, 0, 1) : demo ? clamp(attract.acc / DT, 0, 1) : cam ? clamp(cam.acc / DT, 0, 1) : 1;
+    view.alpha = alpha; view.interp = phase === 'play' || demo || !!cam;
     const ix = lerp(ball.px, ball.x, alpha), iy = lerp(ball.py, ball.y, alpha);
-    updateFx(dt, ix, iy);
-    render(alpha, ix + ball.ox, iy + ball.oy, dt);
+    const fdt = cam ? dt * cam.ts : dt; // in slow motion the sparks, shake and camera slow down with the ball
+    updateFx(fdt, ix, iy);
+    render(alpha, ix + ball.ox, iy + ball.oy, fdt);
     streakDodge();
     tickCounts(tNow); // writes to the page last
     requestAnimationFrame(frame);
+  }
+
+  // one frame of the death cam (see deathCam): the copy steps at the slowed clock; once the ball is down on the floor,
+  // or after CAM_MAX seconds, the plain fall takes over from where it is, at full speed
+  function camStep(f, dt) {
+    const sim = f.sim, b = sim.ball;
+    f.t += dt; f.ts = camScale(f.t); f.acc += dt * f.ts;
+    let n = 0;
+    while (f.acc >= DT && n++ < 12) {
+      f.acc -= DT;
+      ball.px = ball.x; ball.py = ball.y;
+      const hi = sim.next;
+      sim.done = false; sim.result = null; // the copy never ends: it only shows where the ball goes
+      const ev = E.step(sim, false);
+      ball.x = view.offset + b.x; ball.y = b.y; ball.vx = b.vx; ball.vy = b.vy;
+      if ((ev & EV.RIM) && sim.hoops[hi]) rimFx(sim.hoops[hi], sim);
+      // the missed ring keeps marking the copy as over, which skips the engine's own floor and wall tests: test here
+      const floor = b.y > W.FLOOR - P.R, wall = !floor && sim.walls.some((w) => b.x + P.R > w.x0 && b.x - P.R < w.x1 && b.y + P.R > w.y0);
+      if (floor || wall || f.t > CAM_MAX) {
+        ball.fall = { vx: wall ? -b.vx * 0.3 : b.vx * 0.7, vy: floor || wall ? -Math.abs(b.vy) * 0.35 : b.vy, hover: false, t: 0 };
+        if (floor) ball.y = W.FLOOR - P.R;
+        f.acc = 0;
+        return;
+      }
+    }
   }
 
   function updateFx(dt, ix, iy) {
@@ -4387,8 +4678,11 @@
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
   const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
-    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) startPractice(); else startRun(); };
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
+  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); practiceLost(); });
+  $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
+  $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
   $('shareBtn').addEventListener('click', shareRun);
   $('pauseBtn').addEventListener('click', () => { if (phase === 'play') pause(); else if (phase === 'paused') resume(); });
@@ -5174,7 +5468,7 @@
     potField: () => (DemoPot.fld ? DemoPot.fld.list.map((f) => ({ who: f.who, at: f.at.map((a) => [Math.round(a.t / 1000), a.rings, a.score]) })) : null), // the demo's simulated field
     special: () => specState, // today's special level as the client sees it
     duel: () => duelState, // the duel as the client sees it
-    ghost: () => (ghost ? { rings: ghost.st.outcomes.length, done: ghost.st.done, tick: ghost.st.tick, a: ghost.a } : null), // the rival's flight in a duel
+    ghost: () => (ghost ? { rings: ghost.st.outcomes.length, done: ghost.st.done, tick: ghost.st.tick, a: ghost.a, label: ghost.label } : null), // the rival's flight in a duel
     missions: () => mview(), // daily and weekly missions, with SOL and the play that unlocks it
     rakeback: () => bank.rakeback.view(), // { acc: building up, ready: released by a level up, paid: claimed }
     level: () => lvlOf(profile.xp),
