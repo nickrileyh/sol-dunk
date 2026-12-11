@@ -4500,11 +4500,11 @@
   function drawCpShow(c) {
     const t = CPSHOW.t;
     if (t < 0) return;
-    const env = Math.min(1, t / 0.18) * (t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / (CP_SHOW_T - 0.7)));
+    const env = Math.min(1, t / 0.12) * (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / (CP_SHOW_T - 0.8)));
     if (env <= 0.002) return;
     const L = view.wl != null ? view.wl : view.camX, R = view.wr != null ? view.wr : view.camX + VIEW_W;
     const tx = view.drawX != null ? view.drawX : (L + R) / 2, ty = W.FLOOR - 40;
-    const sw = REDUCED ? 0 : Math.pow(Math.max(0, 1 - t / 0.75), 3); // the swing in: wide at first, settling on the ball
+    const sw = REDUCED ? 0 : Math.pow(Math.max(0, 1 - t / 0.45), 3); // the swing in: wide at first, on the ball before the card comes up
     softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 120, '20,241,149', 0.13 * env); // the haze over the crowd goes green
     const sp = beamSprite();
     c.save();
