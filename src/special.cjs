@@ -12,7 +12,7 @@
  * a chance of TARGET / prize, as close as whole rings allow, with the length near 12.
  *
  * Levels move like a weighted staircase, one per special for each player: clear a course and that special's level
- * goes up by UP, miss and it comes down by DOWN, with UP / DOWN = (1 - p) / p for p = TARGET / prize. A level only
+ * goes up by UP, miss and it comes down by DOWN (half that at 5×), with UP / DOWN = (1 - p) / p for p = TARGET / prize. A level only
  * stops moving where the player clears p of their attempts, so over time every player gets back TARGET (90%) of their
  * entries, however good they are and however they play: missing on purpose lowers the level only by DOWN per entry
  * lost, and clears push it back up by UP. The simulator's scale (skill 0 novice, 1 casual, 2 average, 3 good, 4 pro,
@@ -139,7 +139,11 @@
   const PRIOR_MU = 1.8, PRIOR_SD = 0.9;   // someone new: most likely between casual and average
   const START = 1.8;                      // where a level starts for someone who hasn't shown more
   const DOWN = 0.3;                       // a miss lowers that special's level by this much; a clear raises it by up(x)
+  const DOWN5 = 0.15;                     // the 5× steps are half size: with full steps a pro who'd settled got back 101% there
   const SLOT_MARGIN = 0.5;                // a new special starts at most this far below the player's level in another
+  const FAST_TRIES = 10;                  // a player's first tries at a prize and stake use full steps, so a new player's level
+                                          // gets near their skill as fast as before; half steps alone gave strong new players 124%
+  const PEAK_MARGIN = 0.5;                // a new stake starts at most this far below the highest level played at that prize
   const UNLOCK = 10;                      // the specials open once a player has bet this many entries in regular runs
   // Stakes (the owner asked for the challenges to be multipliers of a stake the player picks): the prize is the stake
   // times the special's multiple. Each stake keeps its own level at each prize, so every amount is the fixed-entry
@@ -676,8 +680,11 @@
   }
   const clamp = (d) => Math.max(D_MIN, Math.min(D_MAX, d));
   const levelName = (d) => LEVEL_NAMES[Math.max(0, Math.min(LEVEL_NAMES.length - 1, Math.round(d)))];
-  // a clear raises a special's level by this much: UP / DOWN = (1 - p) / p, so the level settles where p = TARGET / x
-  const up = (x) => { const p = TARGET / x; return DOWN * (1 - p) / p; };
+  // a miss lowers a special's level by down(x), a clear raises it by up(x): up / down = (1 - p) / p, so the level
+  // settles where p = TARGET / x. At 5× the steps are half size, so the level sits closer to where it settles, except
+  // for the first FAST_TRIES attempts at a stake (n is how many came before; leave it out for a settled player).
+  const down = (x, n) => (x >= 5 && !(n != null && n < FAST_TRIES) ? DOWN5 : DOWN);
+  const up = (x, n) => { const p = TARGET / x; return down(x, n) * (1 - p) / p; };
 
   // A player's record: rings passed and missed on each regular level (r, 'tier|level': [passed, missed]), their level
   // in each special (d, by slot; null until they first play it), and for show how many rings and attempts.
@@ -726,11 +733,15 @@
   // where a special's level starts (at a stake the player hasn't played there): START, or more if regular runs (the
   // middle of their rating) show more, or their level at another stake of this special, or in another special (less
   // SLOT_MARGIN). It leans high: starting a player too high costs them a few misses while their level comes down;
-  // starting a strong one too low hands them wins while it climbs.
+  // starting a strong one too low hands them wins while it climbs. Each special also keeps the highest level the player
+  // has played it at, at any stake (p), and a new stake starts no more than PEAK_MARGIN below it: without it, missing
+  // on purpose at a small stake brought that stake's level down and a bigger stake started there (sim/stakes.cjs,
+  // "loses 10 at 0.05, then plays big": a pro got back 101% at the 0.2 SOL cap, about 92% with it).
   function startFor(Rt, slot) {
     let d = START;
     if (Rt && Rt.r) d = Math.max(d, regular(Rt).m);
     eachLevel(Rt, (k, v) => { d = Math.max(d, k === slot ? v : v - SLOT_MARGIN); });
+    if (Rt && Array.isArray(Rt.p)) Rt.p.forEach((v, k) => { if (v != null) d = Math.max(d, (k === slot ? v : v - SLOT_MARGIN) - PEAK_MARGIN); });
     return clamp(d);
   }
   // the player's level in a special now, at a stake (ENTRY if none)
@@ -739,8 +750,14 @@
   function addSpecial(Rt, slot, won, rings, stake) {
     const d = levelOf(Rt, slot, stake), key = skey(stake);
     Rt = norm(Rt);
-    const v = Math.round(clamp(d + (won ? up(SLOTS[slot]) : -DOWN)) * 1e4) / 1e4;
+    // attempts so far at this prize and stake (n); a level from before n was kept counts as past the first tries
+    if (!Array.isArray(Rt.n)) Rt.n = SLOTS.map(() => ({}));
+    const nk = key == null ? 'e' : key, na = Rt.n[slot][nk] != null ? Rt.n[slot][nk] : levelAt(Rt, slot, stake) != null ? FAST_TRIES : 0;
+    Rt.n[slot][nk] = na + 1;
+    const v = Math.round(clamp(d + (won ? up(SLOTS[slot], na) : -down(SLOTS[slot], na))) * 1e4) / 1e4;
     if (key == null) Rt.d[slot] = v; else Rt.k[slot][key] = v;
+    if (!Array.isArray(Rt.p)) Rt.p = SLOTS.map(() => null);
+    Rt.p[slot] = Math.max(Rt.p[slot] == null ? d : Rt.p[slot], d, v); // the highest level played at this prize, at any stake
     Rt.tries++; Rt.rings += rings | 0;
     return Rt;
   }
@@ -788,8 +805,8 @@
 
   return {
     ENTRY, DAY_MS, START_Y, SLOTS, TARGET, N_MIN, N_MAX, N_IDEAL, GRADES, RECIPES, BY, ANCHORS, LEVEL_NAMES, GRID,
-    D_MIN, D_MAX, PRIOR_MU, PRIOR_SD, START, DOWN, SLOT_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
+    D_MIN, D_MAX, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
     config, generate, gradeText, dayKey, dayStart, closesAt, specialsFor, queuesFor, CYCLE, PER_DAY, PER_SLOT, W_MIN, PLAIN, OBST, FX, LAY, LAYS, WALLS, WALL_W, GATE_W, PULSE, walls,
-    blank, addLevel, regular, startFor, levelOf, addSpecial, up, levelName, rating, courseFor, todayFor, missReg, clearP
+    blank, addLevel, regular, startFor, levelOf, addSpecial, up, down, levelName, rating, courseFor, todayFor, missReg, clearP
   };
 });

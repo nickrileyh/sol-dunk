@@ -1702,6 +1702,9 @@
   async function shareRun() {
     if (!run.share || !armed(ui.res)) return;
     Sound.click();
+    if (navigator.share && run.mode === 'dunk' && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
+      try { await navigator.share({ text: run.share, files: [run.pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
     if (navigator.share) { try { await navigator.share({ text: run.share }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     toast((await copyText(run.share)) ? 'Run copied. Paste it anywhere to share.' : 'Sharing isn\'t available here.');
   }
@@ -1850,7 +1853,7 @@
   // the board: the best ten (and you, if you're further down)
   function potBoard(p, n) {
     const rows = p.board.slice(0, n), mine = p.me && p.me.best && !rows.some((b) => b.me) ? { who: 'You', rings: p.me.best.rings, score: p.me.best.score, place: p.me.place, me: true } : null;
-    const li = (b) => `<li class="${b.me ? 'me' : ''}${b.place <= 3 ? ' top' : ''}"><span class="pl">${ordinal(b.place)}</span><span class="who">${b.me ? 'You' : b.who}</span><span class="sc">${ringsText(b.rings)}</span><b class="num">${b.score}</b></li>`;
+    const li = (b) => `<li class="${b.me ? 'me' : ''}${b.place <= 3 ? ' top' : ''}"><span class="pl">${ordinal(b.place)}</span><span class="who">${b.me ? 'You' : esc(b.who)}</span><span class="sc">${ringsText(b.rings)}</span><b class="num">${b.score}</b></li>`;
     return rows.length ? `<ol class="pboard">${rows.map(li).join('')}${mine ? '<li class="gap" aria-hidden="true">···</li>' + li(mine) : ''}</ol>` : '';
   }
   function potHtml() {
@@ -1863,7 +1866,7 @@
       : `<button class="btn btn-primary" id="potPlay">${me.attempts ? 'Fly again' : 'Fly'} for ${fmtBet(p.fee)} SOL</button><div class="err" id="potErr" role="alert"></div>`;
     const mine = me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' : 'Get into the top three to win a share.'}</span></div></div>` : '';
     const L = p.last;
-    const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + L.theme : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + r.who + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
+    const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + esc(L.theme) : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + esc(r.who) + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
     return `<div class="pot-goal"><span class="pot-ic">${ICON.trophy}</span><div><b>${T ? T.name : 'Today’s course'}</b><span>${T ? T.blurb : ''} · ${p.rings} rings</span></div></div>
       <div class="sp-card"><canvas class="sp-course" id="potCourse" aria-hidden="true"></canvas><div class="sp-cap">The first 16 rings of today’s course. It’s the same for everyone, all day.</div></div>
       <div class="sp-prize pot"><span class="k">In the pot</span><div class="big"><span class="num">${fmtAmt(p.pool)}</span><span class="unit">SOL</span></div></div>
@@ -1965,6 +1968,11 @@
   const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
   const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
+  if (!dunk.hist) { // the days played, by score: filled in from the streak for saves made before it was kept
+    dunk.hist = {};
+    if (dunk.last) { let d = dunk.last; for (let i = 0; i < Math.min(dunk.streak, 14); i++) { dunk.hist[d] = 0; d = ddPrev(d); } }
+    if (dunk.day && dunk.mine) dunk.hist[dunk.day] = dunk.mine.score;
+  }
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
   // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
@@ -2045,7 +2053,10 @@
     if (skip) dunk.saved = k.day;
     dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
     dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
+    k.newBest = dunk.days > 0 && you.score > dunk.best;
     dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
+    dunk.hist[k.day] = you.score;
+    for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
     dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
     dunkSave();
     const got = grantUnlocks();
@@ -2087,7 +2098,7 @@
     }
     // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
     const warm = k.counted && you.rings === 0 && how !== 'clear';
-    if (warm) { setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
+    if (warm) { k.warm = true; setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
     if (k.counted) dunkCount(k, you, { swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') });
     let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
@@ -2096,7 +2107,8 @@
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.counted) sub += ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · share it to challenge a friend';
+    const pc = dunkPct(k.day, you.score);
+    if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? pctText(pc) : 'share it to challenge a friend');
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
     setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
   }
@@ -2116,6 +2128,77 @@
     if (r) { r.score = Math.max(r.score, theirs); r.mine = Math.max(r.mine, mine); } else L.push({ name, score: theirs, mine });
     if (L.length > 8) L.splice(0, L.length - 8);
     dunkSave();
+  }
+  // the last seven days, oldest first: a lit segment for each day with a counted try
+  // The day's field: the autopilot flies today's course 40 times, at the mix of skills the pot's field uses, so a
+  // score means something before any friend has flown it. Same for everyone on the day, worked out once, in steps.
+  let ddField = null;
+  function dunkField(day) {
+    if (ddField && ddField.day === day) return ddField.p;
+    const p = (async () => {
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      for (let i = 0; i < 40; i++) {
+        let u = r(), k = 0;
+        while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
+        const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
+        let tap = true;
+        while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
+        out.push(DU.score(st.outcomes));
+        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
+      }
+      ddField.list = out;
+      if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
+      return out;
+    })();
+    ddField = { day, p, list: null };
+    return p;
+  }
+  // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
+  function dunkPct(day, score) {
+    const f = ddField && ddField.day === day ? ddField.list : null;
+    if (!f) { dunkField(day); return null; }
+    let n = 0;
+    for (const x of f) n += x < score ? 1 : x === score ? 0.5 : 0;
+    return Math.round((100 * n) / f.length);
+  }
+  const pctText = (p) => 'better than ' + p + '% of the autopilot’s flights';
+  function dunkWeekHtml() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const n = days.filter((x) => x in dunk.hist).length;
+    if (!n) return '';
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+  }
+  // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
+  // ball's path through them and the score. Drawn once, off screen, when the result card opens.
+  function dunkPicture() {
+    const k = run.dk, def = DU.generate(run.levelSeed), st = E.createState(def), taps = run.taps, pts = [];
+    let ti = 0;
+    while (!st.done && st.tick < 60000) { let tap = false; if (ti < taps.length && taps[ti] === st.tick) { tap = true; ti++; } E.step(st, tap); if (st.tick % 3 === 0) pts.push(st.ball.x, st.ball.y); }
+    pts.push(st.ball.x, st.ball.y);
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), score = DU.score(st.outcomes), n = st.outcomes.length;
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const x1 = Math.max(st.ball.x, 400), L = 70, R = W - 70, T = 230, B = H - 70, sx = (x) => L + (x / x1) * (R - L), sy = (y) => T + (y / E.WORLD.FLOOR) * (B - T);
+    c.strokeStyle = 'rgba(153,69,255,0.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(L, B); c.lineTo(R, B); c.stroke();
+    for (let i = 0; i < st.hoops.length && st.hoops[i].x <= x1 + 1; i++) {
+      const h = st.hoops[i], o = st.outcomes[i], hw = Math.max(5, (h.w / x1) * (R - L) / 2);
+      c.strokeStyle = o === 'S' || o === 'F' || o === 'N' ? '#14f195' : o ? '#9945ff' : 'rgba(231,226,248,0.35)';
+      c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(sx(h.x) - hw, sy(h.y0)); c.lineTo(sx(h.x) + hw, sy(h.y0)); c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath();
+    for (let i = 0; i < pts.length; i += 2) i ? c.lineTo(sx(pts[i]), sy(pts[i + 1])) : c.moveTo(sx(pts[i]), sy(pts[i + 1]));
+    c.stroke();
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(sx(st.ball.x), sy(st.ball.y), 9, 0, Math.PI * 2); c.fill();
+    const F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F; c.fillText('Daily Dunk #' + k.n, L, 92);
+    c.fillStyle = '#ffffff'; c.font = '700 96px ' + F; c.fillText(String(score), L, 190);
+    const wN = c.measureText(String(score)).width; c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 34px ' + F; c.fillText((score === 1 ? 'point' : 'points') + ' · ' + ringsText(n), L + wN + 18, 190);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92);
+    const stk = k.counted ? dunk.streak : 0;
+    if (stk > 1) { c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 28px ' + F; c.fillText(stk + '-day streak', R, 190); }
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'daily-dunk-' + k.n + '.png', { type: 'image/png' }) : null), 'image/png'));
   }
   function rivalsHtml() {
     const L = dunkRivals();
@@ -2138,10 +2221,11 @@
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
     const nr = dunkNextReward(), sv = saverReady(t.day);
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
-    const line = m ? `Today’s try: ${ringsText(m.rings)}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + pctText(pc) : ''}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -2933,6 +3017,8 @@
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    ui.res.classList.toggle('noshare', !!(dk && run.dk.warm)); if (dk && run.dk.warm) run.share = '';
+    run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
@@ -3972,7 +4058,7 @@
     const lf = !back && next && h.cp ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives
       c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(255,255,255,0.92)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
