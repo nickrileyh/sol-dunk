@@ -389,7 +389,13 @@
       if (now || NAP_OK[phase]) { napped = true; ac.suspend().catch(() => {}); } else napTimer = setTimeout(nap, 30000);
     }
     function awake() { napped = false; clearTimeout(napTimer); napTimer = setTimeout(nap, 30000); }
-    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); if (c) awake(); }
+    // a phone call, Siri or another app's audio stops the context from outside: Safari marks it 'interrupted' (or
+    // 'suspended' with no nap of ours) and often doesn't start it again, so the sound stayed off until the next run,
+    // or for good. A tap brings it back (Safari resumes a context inside a tap), without waking one of our naps.
+    const stopped = () => ac && (ac.state === 'interrupted' || (ac.state === 'suspended' && !napped));
+    function unlock() { const c = ctx(); if (c && (c.state === 'suspended' || c.state === 'interrupted')) c.resume().catch(() => {}); if (c) awake(); }
+    const revive = () => { if (settings.sound && stopped()) ac.resume().catch(() => {}); };
+    window.addEventListener('pointerdown', revive, { capture: true, passive: true }); window.addEventListener('keydown', revive, true);
     let rendering = false;
     function on() {
       if (rendering) return true;
