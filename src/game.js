@@ -828,6 +828,7 @@
       const day = SP.dayKey(Date.now()), t = store.get('duel', null) || {};
       if (t.day !== day) { t.day = day; t.w = 0; t.l = 0; t.d = 0; }
       if (typeof t.lv !== 'number') t.lv = 1.2;
+      if (t.last && !(t.last.you && typeof t.last.you === 'object')) t.last = null; // a damaged last duel: the Duel page reads its rings
       return t;
     },
     view() {
@@ -1593,7 +1594,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { watch: null, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1848,10 +1849,10 @@
   // every unfinished mission with where it would stand if the run ended now: daily first, then weekly, then career
   function openMissions(r) {
     const out = [];
-    for (const c of dailySet()) if (!c.done) out.push({ id: 'd:' + c.round + c.k, kind: 'daily', text: dailyText(c), p: dailyNow(c, r), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
-    for (const c of weeklySet()) if (!c.done) out.push({ id: 'w:' + c.round + c.k, kind: 'weekly', text: weeklyText(c), p: sumNow(c.p, c.n, r[c.k] || 0, c.sum), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
+    for (const c of dailySet()) if (!c.done) out.push({ id: 'd:' + c.round + c.k, k: c.k, kind: 'daily', text: dailyText(c), p: dailyNow(c, r), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
+    for (const c of weeklySet()) if (!c.done) out.push({ id: 'w:' + c.round + c.k, k: c.k, kind: 'weekly', text: weeklyText(c), p: sumNow(c.p, c.n, r[c.k] || 0, c.sum), p0: c.p, n: c.n, xp: c.xp, sol: c.reward });
     const cs = careerState(), C = CAREER[cs.ch];
-    if (C) C.m.forEach((m, i) => { if (!cs.done[i]) out.push({ id: 'c:' + cs.ch + ':' + i, kind: 'career', text: careerText(m), p: sumNow(cs.p[i], m[1], r[m[0]] || 0, m[3]), p0: cs.p[i], n: m[1], xp: m[2] }); });
+    if (C) C.m.forEach((m, i) => { if (!cs.done[i]) out.push({ id: 'c:' + cs.ch + ':' + i, k: m[0], kind: 'career', text: careerText(m), p: sumNow(cs.p[i], m[1], r[m[0]] || 0, m[3]), p0: cs.p[i], n: m[1], xp: m[2] }); });
     return out;
   }
   // the mission to chase: of those still open, the one nearest done; a daily or weekly one (they pay SOL) before a career one
@@ -1874,8 +1875,9 @@
     const done = [];
     for (const m of openMissions(r)) {
       if (run.told[m.id]) continue;
-      if (m.p < m.n) { // nearly done, and this run moved it: one nudge per mission
-        if (m.sol && !run.told['~' + m.id] && m.p > m.p0 && nearDone(m)) { run.told['~' + m.id] = 1; notice('n-near', ICON.target, 'Almost there', m.text + ' · ' + m.p + '/' + m.n + ' · ' + fmtBet(m.sol) + ' SOL'); }
+      if (m.p < m.n) { // nearly done, and this run moved it: one nudge per mission (not "Play N runs": nothing in the
+        // flight can move it further, and the result card shows it)
+        if (m.sol && m.k !== 'runs' && !run.told['~' + m.id] && m.p > m.p0 && nearDone(m)) { run.told['~' + m.id] = 1; notice('n-near', ICON.target, 'Almost there', m.text + ' · ' + m.p + '/' + m.n + ' · ' + fmtBet(m.sol) + ' SOL'); }
         continue;
       }
       run.told[m.id] = 1; done.push(m);
@@ -3015,11 +3017,31 @@
   // Practice slowed down: the clock runs at 3/4 speed, so a player can learn a level's timing and then build up to it.
   // The engine, its ticks and the taps are the same (the ball covers the same path, only more slowly); practice only.
   const SLOW_K = 0.75;
+  // Watch it again: after a practice miss, the level flies again by itself from the missed try's own taps (the engine
+  // is deterministic, so it goes exactly as before), slowing to WATCH_K for the last WATCH_SLOW ticks before the miss,
+  // so the player sees what went wrong. The player's taps do nothing while it plays; it counts as no try. Practice only.
+  const WATCH_K = 0.4, WATCH_SLOW = 100;
+  function watchAgain() {
+    if (run.busy || phase !== 'over' || !canRetry()) return;
+    Sound.unlock();
+    const s = run.lvlSnap, last = run.lastTry;
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: null, showGuide: false, watch: { taps: last.taps.slice(), i: 0, end: Infinity } });
+    PracticeBank.retry(run.level, run.total, run.streak);
+    if (run.log && run.log.length) run.log.pop();
+    enterRun(null);
+  }
+  // where the replay ends: the missed try flown again on a copy of the level (display only)
+  function watchEnd(def, taps) {
+    const st = E.createState(def);
+    let i = 0;
+    while (!st.done) { const tap = i < taps.length && taps[i] === st.tick; if (tap) i++; E.step(st, tap); } // the engine ends every level by its own limit
+    return st.tick;
+  }
   function retryPractice(guide) {
     if (run.busy || phase !== 'over' || !canRetry()) return;
     Sound.unlock();
     const s = run.lvlSnap, last = run.lastTry;
-    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide });
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null });
     PracticeBank.retry(run.level, run.total, run.streak);
     if (run.log && run.log.length) run.log.pop(); // the missed try's rings: the retry flies the level again
     enterRun(null);
@@ -3109,8 +3131,10 @@
     view.offset = first && prev ? ball.x + 140 : ball.x + 24;
     run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false; run.lastPing = null;
     warmRings(def);
-    const re = practicing() && run.retryOf; // a practice retry races the try before it on the same course
-    const gd = !re && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
+    const wa = practicing() && run.watch; // watching the missed try again: no ghost, no guide
+    if (wa) wa.end = watchEnd(def, wa.taps);
+    const re = !wa && practicing() && run.retryOf; // a practice retry races the try before it on the same course
+    const gd = !wa && !re && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
     run.showGuide = false;
     ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
@@ -3133,7 +3157,8 @@
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
-    if (practicing() && run.slow) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
+    if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
+    if (wa) showPrompt('Replay', 'Your last try, flown again. It slows down near the miss.');
   }
 
   // The first level with a kind of ring the player hasn't met yet (moving rings: Easy from level 2, Hard from 1; tilted
@@ -3176,7 +3201,7 @@
     const st = run.st, b = st.ball;
     ball.px = view.offset + b.x; ball.py = b.y;
     if (autoBot && st.tick > 0 && BOT.decide(autoBot, st)) pendingTap = true;
-    const tap = pendingTap; pendingTap = false;
+    const w = run.watch, tap = w ? w.i < w.taps.length && w.taps[w.i] === st.tick && ++w.i > 0 : pendingTap; pendingTap = false;
     if (tap) run.taps.push(st.tick);
     const hi = st.next;
     const ev = E.step(st, tap);
@@ -3727,7 +3752,7 @@
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     if (prac) saveAll(); // keeps the practice record (pracBest)
-    if (prac && run.lost && run.pracAt === 1) noteSession();
+    if (prac && run.lost && run.pracAt === 1 && !run.watch) noteSession(); // a replay is no try
     $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
     $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
@@ -3736,6 +3761,7 @@
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
     const fell = dk && !run.dk.beat && !run.dk.warm && run.dk.day === ddDay() && (run.dk.counted || run.dk.from) && run.lost ? dunkFellAt() : null; // a Daily Dunk miss: fly again from where today's try went out
     $('pracBtn').hidden = !canPracticeLost() && !fell; $('pracBtn').textContent = fell ? 'Practice ring ' + (fell.ring + 1) + ', where you fell' : 'Practice level ' + run.level + ' free';
+    $('watchBtn').hidden = !canRetry();
     $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
     $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
@@ -4288,7 +4314,8 @@
     }
 
     if (phase === 'play') {
-      acc += run.slow && practicing() ? dt * SLOW_K : dt; // practice slowed down: the same course and ticks, at 3/4 speed
+      const w = practicing() && run.watch;
+      acc += w ? (run.st && run.st.tick >= w.end - WATCH_SLOW ? dt * WATCH_K : dt) : run.slow && practicing() ? dt * SLOW_K : dt; // practice slowed down: the same course and ticks, at 3/4 speed; a replay slows near its miss
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; physicsTick(); if (phase !== 'play') { acc = 0; break; } }
     } else if (phase === 'lobby') attractStep(dt);
@@ -4325,6 +4352,7 @@
       ball.x = view.offset + run.st.ball.x; ball.y = run.st.ball.y + Math.sin(T * 4) * 5 * k;
       if (Math.floor(T * 2.2) !== Math.floor((T - dt) * 2.2)) ball.flapV = -16;
       ball.vy = Math.cos(T * 4) * 20 * k; ball.vx = 0;
+      if (run.watch && T > 0.9) beginPlay(); // a replay starts by itself
       // a real-money level starts by itself after AUTO_GO seconds: the server's clock is already running
       if (noPause()) {
         const left = Math.ceil(AUTO_GO - T);
@@ -5699,6 +5727,7 @@
   function flapInput() {
     Sound.unlock();
     const still = KB && performance.now() - mouseAt > 1500; // flown by keyboard: the pointer steps aside
+    if (run.watch && (phase === 'ready' || phase === 'play')) return; // a replay flies itself
     if (phase === 'ready') { beginPlay(); if (still) hideCursor(); return; }
     if (phase === 'play') { pendingTap = true; if (still) hideCursor(); return; }
     if (phase === 'paused') resume();
@@ -5814,6 +5843,7 @@
     if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, !!run.dk.from, run.dk.pace, run.dk.sw); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else practiceLost(); });
+  $('watchBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); watchAgain(); });
   $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
