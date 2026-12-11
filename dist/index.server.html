@@ -8836,9 +8836,22 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       c.globalAlpha = 1;
     }
   }
+  // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
+  // edge, squashed and faint, flaring with the crowd like the board itself
+  function floorMirror(c, left, width, x0, w, F) {
+    const e = CROWD.e, k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
+    const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
+    c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
+    c.translate(0, F); c.scale(1, -k);
+    c.globalAlpha = a;
+    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, -(BOARD_H / 2 + 0.5), scale * dpr);
+    c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
+    c.restore();
+  }
   function drawCourt(c, left, width, S, bx, by, rings) {
     const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
     A.floor(c, x0, w, F, S, left + width / 2, width);
+    floorMirror(c, left, width, x0, w, F);
     // each ring casts a soft shadow on the boards below it, so the rings sit in the space
     if (rings) for (const o of rings) {
       const h = o.h, x = o.off + h.x, d = clamp((F - E.hoopY(h, o.t)) / 700, 0, 1);
@@ -8846,6 +8859,22 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       softGlow(c, x, F + 3, rx, rx * 0.13, '0,0,0', a, 0);
     }
     c.globalAlpha = 1;
+    // the rings' own light on the polished boards: the checkpoint ring's green always, faintly, and a ring the
+    // ball has just gone through flashes its light down for a moment. A pool is never wider than its ring, so it
+    // shows nothing of a ring before the ring itself is in view.
+    if (rings) {
+      c.globalCompositeOperation = 'lighter';
+      for (const o of rings) {
+        const h = o.h;
+        if (h.st === 2) continue;
+        const pop = h.st === 1 ? hoopVis(h).pop || 0 : 0, cp = h.cp && h.st === 0 ? 0.12 : 0;
+        const a = Math.max(cp, 0.36 * pop);
+        if (a < 0.01) continue;
+        const y = E.hoopY(h, o.t), d = clamp((F - y) / 700, 0, 1), rx = (h.v ? h.w / 2 * RING_RY : E.hoopW(h, o.t) / 2) * (0.9 - 0.25 * d);
+        softGlow(c, o.off + h.x, F + 5, rx, rx * 0.17, h.cp ? RING_GLOW.cp : RING_GLOW.ring, a * (1 - 0.45 * d), 0);
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    }
     if (!ball.hidden) {
       const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt);
       c.fillStyle = 'rgba(0,0,0,' + (0.55 * (1 - hgt) + 0.1).toFixed(3) + ')';
