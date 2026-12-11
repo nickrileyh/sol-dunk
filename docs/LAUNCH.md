@@ -106,6 +106,16 @@ Before real money:
   can change things, `SUPPORT_TOKENS=ana=...` for people who only look. The audit log then names who did each thing,
   and taking one person's token away (remove it and restart) leaves everyone else's working.
 
+  With two or more admin tokens, the two-person rule is on: a credit by hand of 0.5 SOL or more (`adjust`, or an
+  unmatched deposit credited) and approving a withdrawal of 10 SOL or more (`TWO_PERSON_LAMPORTS`,
+  `TWO_PERSON_WITHDRAW_LAMPORTS`) only make a request, and an alert. A different admin looks at it and confirms it:
+  ```
+  npm run admin -- approvals             # requests waiting for a second admin
+  npm run admin -- confirm <id>          # it happens now, under your name
+  npm run admin -- cancel-request <id>   # drop it
+  ```
+  A request lasts a day. With one admin token the rule is off, and a mainnet server warns about it.
+
 Exit check: `docker compose ps` shows all three healthy, the page loads over HTTPS, `overview` shows the hot and cold
 balances, and the app's log has no `config:` warnings you haven't decided to accept.
 

@@ -6,6 +6,9 @@
 //   node scripts/admin.mjs overview                      solvency, pause switches, queues
 //   node scripts/admin.mjs reviews                       everything waiting for a person
 //   node scripts/admin.mjs approve <withdrawal-id> [note]
+//   node scripts/admin.mjs approvals                     requests waiting for a second admin (big credits by hand, big withdrawal approvals)
+//   node scripts/admin.mjs confirm <request-id>          confirm another admin's request: it happens now, under your name
+//   node scripts/admin.mjs cancel-request <request-id>   drop a request that shouldn't happen
 //   node scripts/admin.mjs reject <withdrawal-id> <note> refunds it to the player's balance
 //   node scripts/admin.mjs user <address>                balance, ledger, runs, withdrawals, deposits, bot score
 //   node scripts/admin.mjs money <address>               where their SOL is: balance, bets in play, withdrawals on the way, SOL to claim
@@ -45,6 +48,19 @@ const cmds = {
     if (!j.heartbeat) console.log('no HEARTBEAT_URL: an uptime monitor won\'t hear if the server stops');
     for (const x of j.jobs) console.log(`${x.name.padEnd(18)} every ${String(x.everyMs / 1000).padStart(5)} s  last ok ${x.lastOkAgoMs == null ? 'never' : Math.round(x.lastOkAgoMs / 1000) + ' s ago'}${x.failsInARow ? `  failed ${x.failsInARow}x: ${x.lastError}` : ''}${x.busyMs != null && x.busyMs > x.everyMs ? `  running ${Math.round(x.busyMs / 1000)} s` : ''}`);
   },
+  async approvals() {
+    const { approvals } = await call('/approvals');
+    if (!approvals.length) return console.log('nothing waiting for a second admin');
+    for (const x of approvals) console.log(`#${x.id}  ${x.action.padEnd(19)} ${sol(x.lamports).padStart(14)}  ${x.target}  asked by ${x.requested_by} at ${new Date(x.created_at).toISOString().slice(0, 16)}  ${x.body && x.body.note ? '"' + x.body.note + '"' : ''}`);
+  },
+  // the second admin repeats the first one's call, as it was asked for, with the request's id
+  async confirm() {
+    const { approval: x } = await call('/approvals/' + a[0]);
+    if (x.status !== 'pending') return console.log(`request #${x.id} is ${x.status}`);
+    console.log(`confirming #${x.id}: ${x.action} ${sol(x.lamports)} (${x.target}), asked by ${x.requested_by}`);
+    show(await call(x.path, { ...x.body, approval: x.id }));
+  },
+  'cancel-request': async () => show(await call(`/approvals/${a[0]}/cancel`, {})),
   async whoami() { const m = await call('/me'); console.log(`${m.name} (${m.role === 'admin' ? 'can change things' : 'support: can look, not change'})`); },
   async overview() {
     const o = await call('/overview');
@@ -55,6 +71,7 @@ const cmds = {
     console.log(`reserves ${sol(b.reserves.total)}  owed ${sol(b.owed.total)} (balances ${sol(b.owed.balances)}, open runs at max win ${sol(b.owed.runs)}, pots ${sol(b.owed.pots)}, unsent withdrawals ${sol(b.owed.withdrawals)}, rakeback set aside ${sol(b.owed.rakeback || 0)}, mission SOL to claim ${sol(b.owed.missions || 0)}, trophy SOL to claim ${sol(b.owed.trophies || 0)}, sent after this reserves reading ${sol(b.owed.sentLately || 0)})`);
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
+    if (o.approvalsPending) console.log(`${o.approvalsPending} request(s) waiting for a second admin (npm run admin -- approvals)`);
     if (o.jobs) console.log(o.jobs.ok ? 'background jobs: all finishing' : 'background jobs unwell: ' + o.jobs.unwell.join(', ') + ' (npm run admin -- jobs)');
     if (o.disk && !o.disk.error) console.log(`disk ${o.disk.path}: ${(o.disk.free / 1e9).toFixed(1)} GB free (${Math.round(o.disk.freePct)}%)`);
     if (o.backups) console.log(o.backups.lastOk ? `last backup ${o.backups.file}, ${Math.round(o.backups.ageMs / 3.6e6)} h ago, ${(o.backups.bytes / 1e6).toFixed(1)} MB, copy off the server: ${o.backups.copy}` : 'no backup found yet');

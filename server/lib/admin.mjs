@@ -35,6 +35,48 @@ export function mountAdmin(app, ctx) {
   const addr = (a) => { if (!validAddress(a)) throw bad('Invalid address'); return a; };
   const resolveRefs = (t, ref, by, note) => t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = $3 where ref = $1 and status = 'open'`, [String(ref), by, note || null]);
 
+  // ---- the two-person rule. With two or more admin tokens, a credit by hand of at least TWO_PERSON_LAMPORTS (an
+  // adjustment, an unmatched deposit credited) and a withdrawal approval of at least TWO_PERSON_WITHDRAW_LAMPORTS
+  // don't happen on one person's word: the first call is recorded as a request (and an alert), and it happens only
+  // when a second admin sends the same call with { approval: <id> } (`npm run admin -- confirm <id>`). The request
+  // keeps the amount and the target, so the second person confirms exactly what the first asked for, within a day.
+  const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+  const adminCount = keys.filter((k) => k.role === 'admin').length;
+  const nameOf = (req) => (req.res && req.res.locals.who) || 'admin';
+  async function second(t, req, { action, target, lamports, threshold }) {
+    if (adminCount < 2 || !(lamports >= threshold) || lamports <= 0) return null; // one person may do it
+    const b = req.body || {};
+    if (b.approval != null) {
+      const a = (await t.q(`select * from approvals where id = $1 for update`, [Number(b.approval)])).rows[0];
+      if (!a) throw new HttpError(404, 'No such request');
+      if (a.status !== 'pending') throw bad('That request is ' + a.status);
+      if (Date.now() - new Date(a.created_at).getTime() > APPROVAL_TTL_MS) { await t.q(`update approvals set status = 'expired' where id = $1`, [a.id]); throw bad('That request is more than a day old: ask again'); }
+      if (a.action !== action || a.target !== String(target) || Number(a.lamports) !== lamports) throw bad('That request was for something else (' + a.action + ' ' + a.target + ', ' + Number(a.lamports) / 1e9 + ' SOL)');
+      if (a.requested_by === nameOf(req)) throw new HttpError(403, 'You asked for this one, so it needs a second person: another admin confirms it with their own token.');
+      await t.q(`update approvals set status = 'approved', decided_by = $2, decided_at = now() where id = $1`, [a.id, actor(req)]);
+      await t.audit(actor(req), 'approval.confirm', String(a.id), { action, target, lamports, requestedBy: a.requested_by });
+      return null;
+    }
+    const { approval, ...rest } = b; // eslint-disable-line no-unused-vars
+    const id = (await t.q(`insert into approvals (action, target, lamports, path, body, requested_by) values ($1, $2, $3, $4, $5::jsonb, $6) returning id`,
+      [action, String(target), lamports, req.originalUrl.replace(/^.*\/api\/admin/, '').split('?')[0], JSON.stringify(rest), nameOf(req)])).rows[0].id;
+    await t.audit(actor(req), 'approval.request', String(id), { action, target, lamports });
+    t.afterCommit(() => log.alert('approval-' + id, `${nameOf(req)} asks to ${action.replace('.', ' ')} ${lamports / 1e9} SOL (${target}). It waits for a second admin: npm run admin -- confirm ${id}`, { everyMs: 0 }));
+    return { pending: true, approval: Number(id), text: `This needs a second person: another admin confirms it with \`npm run admin -- confirm ${id}\` within a day.` };
+  }
+  r.get('/approvals', wrap(async () => ({ approvals: (await db.pool.query(`select * from approvals where status = 'pending' and created_at > now() - interval '1 day' order by id`)).rows })));
+  r.get('/approvals/:id', wrap(async (req) => {
+    const a = (await db.pool.query(`select * from approvals where id = $1`, [Number(req.params.id)])).rows[0];
+    if (!a) throw new HttpError(404, 'No such request');
+    return { approval: a };
+  }));
+  r.post('/approvals/:id/cancel', wrap(async (req) => tx(async (t) => {
+    const u = await t.q(`update approvals set status = 'cancelled', decided_by = $2, decided_at = now() where id = $1 and status = 'pending' returning id`, [Number(req.params.id), actor(req)]);
+    if (!u.rowCount) throw new HttpError(404, 'No pending request with that id');
+    await t.audit(actor(req), 'approval.cancel', String(req.params.id), {});
+    return { ok: true };
+  })));
+
   // who this token is: its name (what the audit log records) and whether it can change anything
   r.get('/me', (req, res) => res.json({ name: res.locals.who, role: res.locals.role }));
   r.get('/overview', wrap(async () => {
@@ -53,7 +95,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, ...(backups ? await backups.view() : {}) };
+    return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
   // the background jobs: when each last finished, how many times in a row it has failed, and its last error
@@ -78,15 +120,19 @@ export function mountAdmin(app, ctx) {
   // ---- withdrawals waiting for review
   r.post('/withdrawals/:id/approve', wrap(async (req) => {
     const id = req.params.id;
+    let pend = null;
     await tx(async (t) => {
       const w = await t.withdrawal(id);
       if (!w) throw new HttpError(404, 'No such withdrawal');
       if (w.status !== 'review') throw bad('That withdrawal is ' + w.status + ', not waiting for review');
       if (screen && screen.has(w.address)) throw bad('That wallet is on the blocked wallets list, so it can’t be paid out. Take legal advice; reject it to return it to the frozen balance.');
+      pend = await second(t, req, { action: 'withdrawal.approve', target: id, lamports: Number(w.lamports), threshold: CFG.twoPersonWithdrawLamports });
+      if (pend) return;
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
       await resolveRefs(t, id, actor(req), 'approved');
       await t.audit(actor(req), 'withdrawal.approve', id, { lamports: w.lamports, address: w.address, note: (req.body || {}).note });
     });
+    if (pend) return { ok: true, ...pend };
     return { ok: true, withdrawal: await payments.kick(id).catch(() => null) };
   }));
   r.post('/withdrawals/:id/reject', wrap(async (req) => tx(async (t) => {
@@ -149,6 +195,7 @@ export function mountAdmin(app, ctx) {
     const u = await t.user(addr(req.params.address), { create: false });
     if (!u) throw new HttpError(404, 'No such player');
     const out = await fn(t, u, req.body || {}, req);
+    if (out && out.pending) return { ok: true, ...out }; // waits for a second admin: nothing changed yet
     await t.audit(actor(req), 'user.' + name, u.address, req.body || {});
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
@@ -174,10 +221,12 @@ export function mountAdmin(app, ctx) {
     u.closed = null;
   });
   userAction('revoke', async (t, u) => { u.tv = (u.tv || 0) + 1; }); // signs the player out everywhere
-  userAction('adjust', async (t, u, b) => {
+  userAction('adjust', async (t, u, b, req) => {
     const lamports = Number(b.lamports);
     if (!Number.isSafeInteger(lamports) || lamports === 0) throw bad('lamports must be a whole, non-zero number');
     if (!b.note || String(b.note).length < 5) throw bad('Give a note saying why');
+    const pend = await second(t, req, { action: 'user.adjust', target: u.address, lamports, threshold: CFG.twoPersonLamports });
+    if (pend) return pend;
     await t.credit(u, lamports, 'adjust', String(b.note).slice(0, 200));
     log.alert('adjust-' + u.address + Date.now(), `Manual balance adjustment of ${lamports / 1e9} SOL for ${u.address}: ${b.note}`, { everyMs: 0 });
   });
@@ -192,6 +241,8 @@ export function mountAdmin(app, ctx) {
       // the sender has since signed in: credit them as an ordinary deposit
       const u = await t.user(d.from_address, { create: false });
       if (!u) throw bad('That wallet hasn’t signed in yet: it needs an account before it can be credited');
+      const pend = await second(t, req, { action: 'unmatched.credit', target: d.signature + ':' + d.from_address, lamports: Number(d.lamports), threshold: CFG.twoPersonLamports });
+      if (pend) return { ok: true, ...pend };
       if (!(await t.insertDeposit({ signature: d.signature, address: u.address, lamports: d.lamports, slot: d.slot, source: 'admin' }))) throw bad('Already credited');
       await t.credit(u, d.lamports, 'deposit', d.signature);
     } else if (action !== 'refunded' && action !== 'ignore') throw bad('action must be credit, refunded or ignore');

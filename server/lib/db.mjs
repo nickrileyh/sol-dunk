@@ -176,6 +176,13 @@ const MIGRATIONS = [
   `
   alter table withdrawals add column client_key text;
   create unique index withdrawals_client_key on withdrawals (address, client_key) where client_key is not null;
+  `,
+  // 6: money the operator moves by hand past a set size waits for a second person (lib/admin.mjs, two-person rule)
+  `
+  create table approvals (id bigserial primary key, action text not null, target text not null, lamports bigint not null,
+    path text not null, body jsonb not null, requested_by text not null, status text not null default 'pending',
+    decided_by text, decided_at timestamptz, created_at timestamptz not null default now());
+  create index approvals_pending on approvals (status, created_at);
   `
 ];
 

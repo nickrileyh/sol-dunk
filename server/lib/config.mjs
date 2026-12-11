@@ -145,6 +145,11 @@ export function loadConfig(env = process.env) {
     // time limits in the database, so one stuck query can't hold a player's row or use up every connection
     dbStatementMs: num('DB_STATEMENT_MS', 30_000),        // a single query is cancelled after this long
     dbLockMs: num('DB_LOCK_MS', 10_000),                  // a query waiting this long for another's lock gives up ("busy, try again")
+    // the two-person rule: with two or more admin tokens, crediting a player by hand (an adjustment, or an unmatched
+    // deposit) of at least this much, or approving a withdrawal of at least TWO_PERSON_WITHDRAW_LAMPORTS, waits until a
+    // second admin confirms it, so no one person can put SOL in an account and send it out
+    twoPersonLamports: num('TWO_PERSON_LAMPORTS', 500_000_000),
+    twoPersonWithdrawLamports: num('TWO_PERSON_WITHDRAW_LAMPORTS', 10_000_000_000),
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbBusyAlert: num('DB_BUSY_ALERT', 20),                // alert when this many requests are turned away as busy in 5 minutes             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
     // backups and disk: the backup service's status.json (deploy/backup.sh), read for alerts when backups stop or a
@@ -204,6 +209,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.jobStuckMs >= 1000)) errors.push('JOB_STUCK_MS must be at least 1000');
   for (const [k, v] of [['DB_STATEMENT_MS', CFG.dbStatementMs], ['DB_LOCK_MS', CFG.dbLockMs], ['DB_IDLE_TX_MS', CFG.dbIdleTxMs]])
     if (!(Number.isInteger(v) && v >= 1000)) errors.push(`${k} must be a whole number of milliseconds, at least 1000`);
+  for (const [k, v] of [['TWO_PERSON_LAMPORTS', CFG.twoPersonLamports], ['TWO_PERSON_WITHDRAW_LAMPORTS', CFG.twoPersonWithdrawLamports]])
+    if (!(Number.isSafeInteger(v) && v >= 0)) errors.push(`${k} must be a whole number of lamports (0: every amount)`);
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
   if (CFG.dbLockMs >= CFG.dbStatementMs) errors.push('DB_LOCK_MS must be shorter than DB_STATEMENT_MS, so a wait for a lock ends as "busy, try again"');
   if (!(CFG.backupMaxAgeHours > 0)) errors.push('BACKUP_MAX_AGE_HOURS must be above 0');
@@ -235,6 +242,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.databaseUrl) errors.push('DATABASE_URL is required on mainnet');
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
     if (!CFG.adminKeys.some((x) => x.role === 'admin')) errors.push('ADMIN_TOKEN (or ADMIN_TOKENS) is required on mainnet (at least 32 random characters)');
+    else if (CFG.adminKeys.filter((x) => x.role === 'admin').length < 2) warnings.push('Only one admin token: big credits by hand and big withdrawal approvals need no second person. Give two people their own token in ADMIN_TOKENS');
     if (!CFG.houseSecret && !CFG.houseKeyFile) errors.push('HOUSE_SECRET or HOUSE_KEY_FILE is required on mainnet (the server never makes a mainnet key itself)');
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
     if (!/^https:\/\//.test(publicUrl)) errors.push('PUBLIC_URL must be the https:// address players use');
