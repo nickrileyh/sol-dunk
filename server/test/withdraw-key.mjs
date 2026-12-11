@@ -1,5 +1,6 @@
 // A withdrawal request carries a key the page made for that tap. The same key again (a double tap, two at once, or a
 // retry after the answer was lost) finds the first withdrawal instead of making a second one.
+import pg from 'pg';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 
 const SOL = 1e9;
@@ -36,6 +37,20 @@ try {
   // no key: works as before, each request its own withdrawal
   const n1 = await c.api('/api/withdraw', { lamports: 0.1 * SOL }), n2 = await c.api('/api/withdraw', { lamports: 0.1 * SOL });
   check(n1.id && n2.id && n1.id !== n2.id && await bal() === 0.65 * SOL, 'without a key every request is its own withdrawal');
+
+  // a pause set while a withdrawal is on its way to being sent still stops it: the send reads the pause fresh, on its
+  // own connection, not from the server's two-second cache (here the cache still says "not paused")
+  const pool = new pg.Pool({ connectionString: s.dbUrl, max: 2 }); pool.on('error', () => {});
+  await c.api('/api/withdraw', { lamports: 0.01 * SOL }); // the server has just read the pause: not paused
+  await pool.query(`insert into settings (key, value) values ('pause', '{"withdrawals":true}'::jsonb) on conflict (key) do update set value = excluded.value`);
+  const pw = await c.api('/api/withdraw', { lamports: 0.02 * SOL, key: 'tap-0003-cccc' });
+  const row = (await pool.query(`select status, signature from withdrawals where id = $1`, [pw.id])).rows[0];
+  check(row && row.status === 'queued' && !row.signature, 'a withdrawal paused in that moment stays queued, unsigned: ' + JSON.stringify(row));
+  await pool.query(`update settings set value = '{"withdrawals":false}'::jsonb where key = 'pause'`);
+  let sent = null;
+  for (let i = 0; i < 60 && !sent; i++) { await new Promise((r) => setTimeout(r, 250)); const r2 = (await pool.query(`select status from withdrawals where id = $1`, [pw.id])).rows[0]; if (r2.status === 'sent') sent = r2; }
+  check(!!sent, 'and is sent once withdrawals resume');
+  await pool.end();
   s.kill();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();

@@ -162,13 +162,18 @@ export async function createServer(CFG, log) {
   // terms and age (TERMS_VERSION): what the player has to accept, or null when nothing is asked
   const termsView = (u) => CFG.termsVersion ? { version: CFG.termsVersion, url: CFG.termsUrl, minAge: CFG.minAge, accepted: !!(u.terms && u.terms.v === CFG.termsVersion) } : null;
   // before a deposit or paid play: never before a withdrawal, so nobody's money waits on it
+  // an account closed to play (self-exclusion, set by an operator on the player's request): until a date, or for good.
+  // Deposits and paid play stop; withdrawals, claims and finishing a run already open never do
+  const closedView = (u) => u.closed && (u.closed.until == null || u.closed.until > Date.now()) ? { until: u.closed.until == null ? null : u.closed.until } : null;
   const needTerms = (u) => {
+    const c = closedView(u);
+    if (c) throw Object.assign(new HttpError(403, c.until == null ? 'Your account is closed to play. You can still withdraw your balance.' : `Your account is closed to play until ${new Date(c.until).toISOString().slice(0, 10)}. You can still withdraw your balance.`), { code: 'closed' });
     const v = termsView(u);
     if (v && !v.accepted) throw Object.assign(new HttpError(403, `Confirm you're ${v.minAge} or older and accept the terms first.`), { code: 'terms' });
   };
   const OPEN_TEXT = 'Your last run is still open. Cash it out or see when it ends on the Wallet page.';
-  const ME_KEYS = ['address', 'balance', 'flagged', 'hold', 'kyc', 'rakeback', 'terms']; // what publicMe sends
-  const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u) });
+  const ME_KEYS = ['address', 'balance', 'flagged', 'hold', 'kyc', 'rakeback', 'terms', 'closed']; // what publicMe sends
+  const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u), closed: closedView(u) });
 
   // ---------------------------------------------------------------- app
   const app = express();

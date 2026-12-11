@@ -8,7 +8,7 @@
     "start": "node server.mjs",
     "dev": "MOCK_CHAIN=1 MIN_REALTIME=0 node server.mjs",
     "devnet": "NETWORK=devnet node server.mjs",
-    "test": "node test/run-flow.mjs && node test/money-flow.mjs && node test/security.mjs && node test/cheats.mjs && node test/wallet-flow.mjs && node test/terms.mjs && node test/owed.mjs && node test/withdraw-key.mjs && node test/retry.mjs && node test/load.mjs 200 3",
+    "test": "node test/run-flow.mjs && node test/money-flow.mjs && node test/security.mjs && node test/cheats.mjs && node test/wallet-flow.mjs && node test/terms.mjs && node test/closed.mjs && node test/owed.mjs && node test/withdraw-key.mjs && node test/retry.mjs && node test/load.mjs 200 3",
     "test:e2e": "node test/e2e-local.mjs",
     "e2e": "node scripts/e2e.mjs",
     "admin": "node scripts/admin.mjs",

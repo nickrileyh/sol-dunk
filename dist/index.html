@@ -9738,17 +9738,20 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     const me = ServerBank.me || {}, net = CFG.network, rows = walletRows();
     // the age and terms tick (TERMS_VERSION on the server): the player ticks both themselves, before a deposit or a bet
-    const tm = me.terms, ask = !!(tm && !tm.accepted);
+    const tm = me.terms, cl = me.closed, ask = !cl && !!(tm && !tm.accepted);
+    // closed to play at the player's request (an operator sets it): deposits and bets stop, withdrawals never do
+    const closed = cl ? `<div class="sec-h"><h3>Your account is closed to play</h3></div>
+      <div class="group wl-open"><div class="row"><span class="k">${cl.until ? `Until ${esc(new Date(cl.until).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}, as you asked.` : 'As you asked, with no end date.'} You can still withdraw your balance.</span></div></div>` : '';
     const terms = ask ? `<div class="sec-h"><h3>Before you play</h3></div>
       <div class="group wl-terms"><div class="row"><span class="k" id="tAgeL">I’m ${Number(tm.minAge) || 18} or older</span><button class="switch" role="switch" aria-checked="false" data-tick="age" aria-labelledby="tAgeL"></button></div>
       <div class="row"><span class="k" id="tAccL">I accept the ${tm.url && /^https?:\/\//.test(tm.url) ? `<a href="${esc(tm.url)}" target="_blank" rel="noopener">terms</a>` : 'terms'}</span><button class="switch" role="switch" aria-checked="false" data-tick="accept" aria-labelledby="tAccL"></button></div></div>
       <p class="vsub">Needed before your first deposit or bet. Withdrawals never wait on it.</p>
       <button class="btn btn-plain" id="wTermsOk" disabled>Continue</button><p class="err" id="tErr"></p>` : '';
-    return `${terms}<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
+    return `${closed}${terms}<div class="sp-prize wl-bal"><span class="k">Balance</span><div class="big"><span class="num">${fmtBal(ServerBank.bal)}</span><span class="unit">SOL</span></div></div>
       ${openRunHtml(me.open)}
       <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>${ServerBank.w ? esc(ServerBank.w.name) : 'Wallet'}</span></div><div><b>${esc(net)}</b><span>Network</span></div></div>
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
-      <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button></div>
+      <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button>${cl ? '' : `<button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button>`}</div>
       <p class="err" id="wErr"></p>
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
       <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>`;

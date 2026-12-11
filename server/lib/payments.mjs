@@ -52,6 +52,13 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
       const job = await db.tx(async (t) => {
         const w = (await t.q(`select * from ${table} where id = $1 for update`, [id])).rows[0];
         if (!w || w.status !== 'queued') return null;
+        // the pause again, read on this transaction's own connection (no second one from the pool) and fresh, not from
+        // the cache: an operator who pauses withdrawals while this one was on its way here still stops it. For share
+        // waits for a pause being written right now and makes a pause wait for this send.
+        if (table === 'withdrawals') {
+          const p = (await t.q(`select value from settings where key = 'pause' for share`)).rows[0];
+          if (p && p.value && p.value.withdrawals) return null;
+        }
         if (available < w.lamports + TX_FEE_MARGIN) {
           if (w.error !== LOW) await set(t, table, id, { error: LOW });
           t.afterCommit(() => log.alert('hot-low', `The hot wallet (${(hot / 1e9).toFixed(3)} SOL) can't pay a queued ${table === 'withdrawals' ? 'withdrawal' : 'transfer'} of ${(w.lamports / 1e9).toFixed(3)} SOL. Top it up from the cold wallet.`, { everyMs: 15 * 60 * 1000 }));

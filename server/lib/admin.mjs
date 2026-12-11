@@ -116,6 +116,19 @@ export function mountAdmin(app, ctx) {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     u.kyc = b.status;
   });
+  // close an account to play at the player's own request (self-exclusion): for some days, or for good with no days.
+  // Deposits and paid play stop; withdrawals, claims and an open run's finish go on. Reopening early needs a note.
+  userAction('close', async (t, u, b) => {
+    const days = b.days == null ? null : Number(b.days);
+    if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 3650)) throw bad('days must be a whole number from 1 to 3650, or left out for good');
+    u.closed = { until: days === null ? null : Date.now() + days * 86_400_000, at: Date.now(), note: b.note ? String(b.note).slice(0, 200) : null };
+  });
+  userAction('reopen', async (t, u, b) => {
+    if (!u.closed) throw bad('This account isn’t closed');
+    const early = u.closed.until == null || u.closed.until > Date.now();
+    if (early && (!b.note || String(b.note).length < 5)) throw bad('The closure hasn’t ended. Give a note saying why it’s lifted early');
+    u.closed = null;
+  });
   userAction('revoke', async (t, u) => { u.tv = (u.tv || 0) + 1; }); // signs the player out everywhere
   userAction('adjust', async (t, u, b) => {
     const lamports = Number(b.lamports);

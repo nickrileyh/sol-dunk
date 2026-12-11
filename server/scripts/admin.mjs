@@ -7,6 +7,8 @@
 //   node scripts/admin.mjs reject <withdrawal-id> <note> refunds it to the player's balance
 //   node scripts/admin.mjs user <address>                balance, ledger, runs, withdrawals, deposits, bot score
 //   node scripts/admin.mjs hold|release|flag|unflag|revoke <address> [reason]
+//   node scripts/admin.mjs close <address> [days] [note]   closed to play (self-exclusion); no days = for good
+//   node scripts/admin.mjs reopen <address> [note]       a note is needed before the closure ends
 //   node scripts/admin.mjs kyc <address> none|pending|verified|rejected
 //   node scripts/admin.mjs adjust <address> <lamports> <note>
 //   node scripts/admin.mjs pause play|deposits|withdrawals ...    and   resume ...
@@ -57,6 +59,8 @@ const cmds = {
   release: async () => show(await call(`/users/${a[0]}/release`, {})),
   flag: async () => show(await call(`/users/${a[0]}/flag`, { reason: a.slice(1).join(' ') || 'manual' })),
   unflag: async () => show(await call(`/users/${a[0]}/unflag`, {})),
+  close: async () => show(await call(`/users/${a[0]}/close`, /^\d+$/.test(a[1] || '') ? { days: Number(a[1]), note: a.slice(2).join(' ') || undefined } : { note: a.slice(1).join(' ') || undefined })),
+  reopen: async () => show(await call(`/users/${a[0]}/reopen`, { note: a.slice(1).join(' ') || undefined })),
   revoke: async () => show(await call(`/users/${a[0]}/revoke`, {})),
   kyc: async () => show(await call(`/users/${a[0]}/kyc`, { status: a[1] })),
   adjust: async () => show(await call(`/users/${a[0]}/adjust`, { lamports: Number(a[1]), note: a.slice(2).join(' ') })),
