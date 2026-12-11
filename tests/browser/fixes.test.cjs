@@ -81,3 +81,49 @@ test('fun: after a missed ring the result card shows which ring it was', FUN('fu
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+const PERF = (text, file = 'src/game.js') => ({ skip, todo: waitingFor('claude/perf-2026-12-11', file, text), timeout: 180000 });
+
+test('bugs: a damaged saved balance still opens the demo at its starting balance', BUGS("typeof wallet.balance !== 'number'"), async () => {
+  // a NaN balance is saved as null; the game used to throw on every load after that
+  const { ctx, page, errors } = await open(PHONE, () => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('soldunk.balance', 'null'); sessionStorage.setItem('seeded', '1'); } });
+  const b = await bal(page);
+  assert.ok(Number.isFinite(b) && b > 0, 'a real starting balance: ' + b);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('perf: without :has() (older iPhones) the game marks which card is up on the body', PERF('HAS_OK'), async () => {
+  // pretend this browser has no :has(), the way iOS before 15.4 answers
+  const { ctx, page, errors } = await open(PHONE, () => {
+    const real = CSS.supports.bind(CSS);
+    CSS.supports = (...a) => (String(a.join(' ')).includes(':has(') ? false : real(...a));
+  });
+  assert.ok(await page.evaluate(() => document.body.classList.contains('lobby-up')), 'lobby-up while the lobby shows');
+  await playRun(page, 0, 'novice', 1);
+  const cls = await page.evaluate(() => Array.from(document.body.classList));
+  assert.ok(cls.includes('res-up') && cls.includes('card-up'), 'res-up and card-up with the result card up: ' + cls.join(' '));
+  assert.ok(!cls.includes('lobby-up'), 'lobby-up is gone during the run');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: free practice keeps the most rings passed in one run', FUN('function setPracBest'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  await page.evaluate(() => { __solDunk.prefs.pracBest = [1, 0]; });
+  await page.click('#practiceBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('novice'); __solDunk.tap(); });
+  for (let i = 0; i < 1200; i++) {
+    const ph = await page.evaluate(() => __solDunk.phase());
+    if (ph === 'over') break;
+    if (ph === 'checkpoint') await page.click('#goBtn').then(() => page.waitForTimeout(600)).then(() => page.evaluate(() => __solDunk.tap()));
+    await page.waitForTimeout(100);
+  }
+  await page.evaluate(() => __solDunk.autoplay(null));
+  const r = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, mode: __solDunk.run.mode, best: __solDunk.prefs.pracBest }));
+  assert.equal(r.mode, 'practice');
+  assert.equal(r.best[0], Math.max(1, r.hoops), 'the record is the most rings in one run: ' + JSON.stringify(r));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
