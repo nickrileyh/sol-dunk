@@ -1221,6 +1221,15 @@ body.lobby-up #tabbar::after { display: none; }
   .rd b { font-size: 12px; }
 }
 @media (max-width: 379px) { .rd span i { display: none; } } /* the smaller phones show the open round as its number */
+/* the same by the missions card's own width, where the browser can tell it: a phone on its side and the desktop's
+   columns are narrower than the screen, and "Round 1" crowded its box there */
+.msp { container-type: inline-size; }
+@container (max-width: 429px) {
+  .rounds { gap: 4px; padding: 12px 8px 0; }
+  .rd { padding: 8px 1px 9px; }
+  .rd b { font-size: 12px; }
+}
+@container (max-width: 379px) { .rd span i { display: none; } }
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
 .mfoot span { flex: 1; min-width: 0; }
@@ -1426,7 +1435,7 @@ body.desk #heatFrame, body.desk #heatPulse { width: min(100%, var(--runw, var(--
 /* ---------- polish pass ----------
    Small things all over (the owner asked to polish up every aspect of the app). */
 /* text: no stranded last words in short paragraphs; the game's purple for selections and the caret */
-.vsub, .prose, .how p, .sp-cap, .tour-tx { text-wrap: pretty; }
+.vsub, .prose, .how p, .sp-cap, .tour-tx, .rk-t small { text-wrap: pretty; }
 .vtitle, .card-title, .sec-h h3 { text-wrap: balance; }
 ::selection { background: rgba(153, 69, 255, 0.45); color: #fff; }
 input { caret-color: var(--accent-hi); }
