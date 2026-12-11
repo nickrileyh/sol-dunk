@@ -5276,7 +5276,14 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }, 10_000);
       step(tries);
     },
-    async withdraw(sol) { const j = await this.api('/api/withdraw', { lamports: Math.round(sol * 1e9) }); await this.refresh().catch(() => null); return j; },
+    // one key per tap: if the answer is lost on the way back, asking again with it finds the first withdrawal, never a second
+    async withdraw(sol) {
+      const body = { lamports: Math.round(sol * 1e9), key: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)) };
+      let j;
+      try { j = await this.api('/api/withdraw', body); }
+      catch (e) { if (!(e instanceof TypeError)) throw e; await new Promise((r) => setTimeout(r, 1200)); j = await this.api('/api/withdraw', body); }
+      await this.refresh().catch(() => null); return j;
+    },
     async start(di, bet) {
       const clientSeed = randomHex(8);
       const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
@@ -9827,8 +9834,16 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     on('wSignOut', () => { const w = ServerBank.w; ServerBank.signOut(null); if (w) w.disconnect(); });
     watchWithdrawals();
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
-    on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
-    on('wWithdraw', async () => { try { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); } catch (e) { $('wErr').textContent = e.message; } });
+    // a key stays off while its request is out, so a double tap can't send two
+    const busy = async (id, fn) => {
+      const b = $(id); if (!b || b.disabled) return;
+      const keys = ['wDeposit', 'wWithdraw'].map($).filter(Boolean), was = keys.map((k) => k.disabled);
+      keys.forEach((k) => { k.disabled = true; }); $('wErr').textContent = '';
+      try { await fn(); } catch (e) { if ($('wErr')) $('wErr').textContent = e.message; }
+      finally { if (b.isConnected) keys.forEach((k, i) => { k.disabled = was[i]; }); }
+    };
+    on('wDeposit', () => busy('wDeposit', async () => { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); await ServerBank.refresh().catch(() => null); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); }));
+    on('wWithdraw', () => busy('wWithdraw', async () => { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); }));
   }
 
   // ---------------------------------------------------------------- pages

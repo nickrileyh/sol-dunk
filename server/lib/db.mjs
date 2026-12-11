@@ -157,6 +157,12 @@ const MIGRATIONS = [
   end $$;
   create trigger users_owed after insert or update or delete on users for each row execute function owed_track();
   insert into owed_base select 1, coalesce(sum(balance), 0), coalesce(sum(owed_rb(doc)), 0), coalesce(sum(owed_ms(doc)), 0) from users;
+  `,
+  // 4: a withdrawal request carries the key the page made for it, so sending it again (a double tap, or a retry after
+  // a dropped answer) finds the first one instead of making a second
+  `
+  alter table withdrawals add column client_key text;
+  create unique index withdrawals_client_key on withdrawals (address, client_key) where client_key is not null;
   `
 ];
 
@@ -304,7 +310,10 @@ export class Tx {
 
   // ---- withdrawals
   async insertWithdrawal(w) {
-    await this.q(`insert into withdrawals (id, address, lamports, status, auto, reason) values ($1, $2, $3, $4, $5, $6)`, [w.id, w.address, w.lamports, w.status, w.auto, w.reason || null]);
+    await this.q(`insert into withdrawals (id, address, lamports, status, auto, reason, client_key) values ($1, $2, $3, $4, $5, $6, $7)`, [w.id, w.address, w.lamports, w.status, w.auto, w.reason || null, w.clientKey || null]);
+  }
+  async withdrawalByKey(address, key) {
+    return (await this.q(`select * from withdrawals where address = $1 and client_key = $2`, [address, key])).rows[0] || null;
   }
   async withdrawal(id, { lock = true } = {}) {
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;

@@ -292,14 +292,23 @@ export async function createServer(CFG, log) {
   // accounts, and anything past the daily limits wait for a person to review them.
   const W_TEXT = {
     sent: 'Withdrawal sent', sending: 'Withdrawal on its way', review: 'Your withdrawal is waiting for a quick review. It usually takes less than a day.',
-    queued: 'Withdrawal queued. It will be sent shortly.', paused: 'Withdrawals are paused for maintenance. Yours is queued and will be sent when they resume.'
+    queued: 'Withdrawal queued. It will be sent shortly.', rejected: 'This withdrawal was returned to your balance.', failed: 'This withdrawal was returned to your balance.', paused: 'Withdrawals are paused for maintenance. Yours is queued and will be sent when they resume.'
   };
   app.post('/api/withdraw', limit('money', 20, 60_000, who), wrap(async (req) => {
-    const lamports = Math.floor(Number((req.body || {}).lamports));
+    const lamports = Math.floor(Number((req.body || {}).lamports)), key = (req.body || {}).key;
     if (!Number.isSafeInteger(lamports) || lamports <= 0) throw bad('Enter an amount to withdraw');
     if (lamports < CFG.minWithdraw) throw bad(`Minimum withdrawal is ${solText(CFG.minWithdraw)} SOL`);
+    if (key != null && (typeof key !== 'string' || !/^[\w-]{8,64}$/.test(key))) throw bad('Invalid request key');
     const w = await tx(async (t) => {
       const u = await auth(t, req);
+      // the same request again (the user's row is locked, so two at once wait in turn): the first answer, not a second withdrawal
+      if (key) {
+        const old = await t.withdrawalByKey(u.address, key);
+        if (old) {
+          if (Number(old.lamports) !== lamports) throw bad('This withdrawal request was already used for another amount');
+          return { id: old.id, status: old.status, signature: old.signature, again: true, u: publicMe(u) };
+        }
+      }
       if (lamports > u.balance) throw bad('Amount is more than your balance');
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (CFG.kycWithdraw && u.kyc !== 'verified' && (await t.withdrawnTotal(u.address)) + lamports > CFG.kycWithdraw) {
@@ -323,15 +332,15 @@ export async function createServer(CFG, log) {
       }
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
       await t.credit(u, -lamports, 'withdraw', id);
-      await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null });
+      await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null, clientKey: key || null });
       if (status === 'review') {
         await t.addReview('withdrawal', u.address, id, { lamports, reasons });
         t.afterCommit(() => log.alert('review-' + id, `Withdrawal of ${solText(lamports)} SOL by ${u.address} is waiting for review (${reasons.join('; ')}).`));
       }
       return { id, status, u: publicMe(u) };
     });
-    let row = { status: w.status, signature: null };
-    if (w.status === 'queued') {
+    let row = { status: w.status, signature: w.signature || null };
+    if (w.status === 'queued' && !w.again) {
       if (await isPaused('withdrawals')) row.status = 'paused';
       else row = await payments.kick(w.id).catch((e) => { log.warn('withdrawal: first send attempt failed; the queue will retry', { id: w.id, err: e }); return { status: 'queued' }; });
     }
