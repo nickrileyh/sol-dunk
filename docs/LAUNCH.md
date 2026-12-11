@@ -77,6 +77,12 @@ Before real money:
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
   hours and keeps 14; set `BACKUP_COPY_CMD` to copy each one off the server (a backup on the same disk dies with it).
+  A dump holds every wallet address, balance and IP, so encrypt the copies: on your own computer make a key with
+  `gpg --quick-gen-key "Sol Dunk backups"`, put only the public half on the server
+  (`gpg --armor --export "Sol Dunk backups" > deploy/backup-key/public.asc`) and set
+  `BACKUP_ENCRYPT_KEY=/backup-key/public.asc`. Only `<dump>.gpg` is then copied off; open one with
+  `gpg --decrypt <file>.dump.gpg > <file>.dump` where the private key lives. Keep that private key (and a backup of it)
+  off the server: without it the copies can't be restored. On mainnet the app warns while copies leave unencrypted.
   Run the restore drill once before launch: `docker compose exec backup sh /restore-check.sh /backups/<file>.dump`
   With `BACKUP_STATUS_FILE=/backups/status.json` (in `.env.example`) the app alerts when no good backup has been written
   for `BACKUP_MAX_AGE_HOURS` (26), when a copy off the server fails, or when a dump comes out under half the size of the
@@ -194,7 +200,8 @@ from the chain after the restart. For anything slower than a quick restart (a da
 | Alert: "The background job ... has failed N times in a row" | One of the server's loops (the withdrawal queue, deposits, pot settlement, the books watch...) throws every time, so what it does has stopped. The alert has its last error; `npm run admin -- jobs` lists them all. Look at the logs, fix the cause (often the RPC or the database), and an alert says when it works again. |
 | Alert: "Background work isn't finishing", or the uptime monitor says pings stopped | A job is stuck (a locked table, a call that never returns) or the server is down or frozen. Check `docker compose ps` and the logs, then `npm run admin -- jobs`; restarting the app is safe (sends are recorded before they go out). |
 | Alert: "The last good database backup is ... old" or "No database backup has been written" | The backup service stopped or every dump fails. `docker compose logs backup` says why (often the disk, or the database password changed). Fix it, then `docker compose restart backup` writes one at once. |
-| Alert: "wasn't copied off the server" | `BACKUP_COPY_CMD` failed (the bucket's credentials, or the network). The dump is still on the server; copy it by hand once the command works. |
+| Alert: "wasn't copied off the server" | `BACKUP_COPY_CMD` failed (the bucket's credentials, or the network), or with `BACKUP_ENCRYPT_KEY` set the encryption failed (`docker compose logs backup`; usually the key file is missing or isn't a public key), and then nothing was copied. The dump is still on the server; copy it by hand once the command works. |
+| Alert: "copied off the server unencrypted" | Set `BACKUP_ENCRYPT_KEY` (see Database above) and `docker compose up -d backup`. Copies already sent stay readable: delete them from the bucket once encrypted ones are there. |
 | Alert: "less than half the size of the one before" | Data may be missing, or the dump was cut short. Run the restore drill on that file and on the one before, and compare the totals before trusting it. |
 | Alert: "The server's disk is N% full" | Delete old dumps in `deploy/backups` (they should be copied off the server already) or give the server a bigger disk. Postgres stops when the disk fills, and so does the game. |
 | Alert: "The database turned away N requests as busy" | Something is holding rows or running long (a slow query, a stuck transaction, an operator's query left open). Players see "busy, try again" and nothing is changed. In the database, `select pid, now() - xact_start, state, query from pg_stat_activity where datname = 'soldunk' order by 2 desc` shows the oldest; a transaction left idle is ended by itself after `DB_IDLE_TX_MS`. The midnight pot payout and the full ledger counts run under the longer `DB_SLOW_MS` (10 minutes); if one of them keeps failing, its job alert says so. If a big report needs longer than `DB_STATEMENT_MS`, run it on a copy (the restore drill makes one). |

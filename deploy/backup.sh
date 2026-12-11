@@ -8,6 +8,11 @@
 # server worked, the last failure). The app reads it (BACKUP_STATUS_FILE) and alerts when backups stop, a copy fails or
 # a dump comes out much smaller than the one before.
 #
+# With BACKUP_ENCRYPT_KEY (a GnuPG public key file), each dump is also encrypted to that key, and only the encrypted
+# copy (<dump>.gpg) is handed to BACKUP_COPY_CMD: a leaked bucket or a stolen copy holds no wallet addresses, balances
+# or IPs. Keep the matching private key off the server (it isn't needed to back up, only to restore). If the
+# encryption fails, nothing is copied and the copy counts as failed, so the app alerts.
+#
 # Restore drill (do it before launch, on a throwaway database, never on the live one):
 #   docker compose exec backup sh /restore-check.sh /backups/<file>.dump
 set -eu
@@ -17,7 +22,17 @@ DIR=${BACKUP_DIR:-/backups}
 mkdir -p "$DIR"
 now() { date -u +%s; }
 # status.json, written whole and then moved into place, so a reader never sees half of it
-LAST_OK=0; LAST_FILE=""; LAST_BYTES=0; PREV_BYTES=0; COPY="none"; LAST_ERR_AT=0; LAST_ERR=""
+LAST_OK=0; LAST_FILE=""; LAST_BYTES=0; PREV_BYTES=0; COPY="none"; LAST_ERR_AT=0; LAST_ERR=""; ENC=false
+KEY=${BACKUP_ENCRYPT_KEY:-}
+# the dump encrypted to the public key in $KEY, as $1.gpg; fails unless the result really is an encrypted file
+encrypt() {
+  g=$(mktemp -d); chmod 700 "$g"
+  if GNUPGHOME="$g" gpg --batch --yes --quiet --no-tty --trust-model always --recipient-file "$KEY" --output "$1.gpg.part" --encrypt "$1" \
+    && GNUPGHOME="$g" gpg --batch --quiet --no-tty --list-packets "$1.gpg.part" 2>/dev/null | grep -q '^:pubkey enc packet'; then
+    mv "$1.gpg.part" "$1.gpg"; rm -rf "$g"; return 0
+  fi
+  rm -f "$1.gpg.part"; rm -rf "$g"; return 1
+}
 if [ -f "$DIR/status.json" ]; then
   # carry the last good backup over a restart of this service (plain numbers and names only)
   LAST_OK=$(sed -n 's/.*"lastOk":\([0-9]*\).*/\1/p' "$DIR/status.json"); LAST_OK=${LAST_OK:-0}
@@ -25,8 +40,8 @@ if [ -f "$DIR/status.json" ]; then
   LAST_FILE=$(sed -n 's/.*"file":"\([A-Za-z0-9._/-]*\)".*/\1/p' "$DIR/status.json")
 fi
 status() {
-  printf '{"lastOk":%s,"file":"%s","bytes":%s,"prevBytes":%s,"copy":"%s","lastErrorAt":%s,"lastError":"%s","everyHours":%s,"at":%s}\n' \
-    "$LAST_OK" "$LAST_FILE" "$LAST_BYTES" "$PREV_BYTES" "$COPY" "$LAST_ERR_AT" "$LAST_ERR" "${BACKUP_EVERY_HOURS:-24}" "$(now)" > "$DIR/status.json.part"
+  printf '{"lastOk":%s,"file":"%s","bytes":%s,"prevBytes":%s,"copy":"%s","lastErrorAt":%s,"lastError":"%s","everyHours":%s,"at":%s,"encrypted":%s}\n' \
+    "$LAST_OK" "$LAST_FILE" "$LAST_BYTES" "$PREV_BYTES" "$COPY" "$LAST_ERR_AT" "$LAST_ERR" "${BACKUP_EVERY_HOURS:-24}" "$(now)" "$ENC" > "$DIR/status.json.part"
   mv "$DIR/status.json.part" "$DIR/status.json"
 }
 while true; do
@@ -35,10 +50,17 @@ while true; do
     mv "$f.part" "$f"
     PREV_BYTES=$LAST_BYTES; LAST_BYTES=$(wc -c < "$f" | tr -d ' '); LAST_OK=$(now); LAST_FILE=$(basename "$f")
     echo "{\"t\":\"$(date -u +%FT%TZ)\",\"level\":\"info\",\"msg\":\"backup written\",\"file\":\"$f\",\"bytes\":$LAST_BYTES}"
+    out="$f"; ENC=false
+    if [ -n "$KEY" ]; then
+      if encrypt "$f"; then out="$f.gpg"; ENC=true
+      else out=""; LAST_ERR_AT=$(now); LAST_ERR="encrypting the dump failed (BACKUP_ENCRYPT_KEY)"; echo "{\"level\":\"error\",\"msg\":\"backup encryption failed\",\"file\":\"$f\"}"; fi
+    fi
     if [ -n "${BACKUP_COPY_CMD:-}" ]; then
-      if sh -c "$BACKUP_COPY_CMD \"$f\""; then COPY="ok"; else COPY="failed"; echo "{\"level\":\"error\",\"msg\":\"backup copy failed\",\"file\":\"$f\"}"; fi
+      # never hand over the plain dump when encryption was asked for and failed
+      if [ -n "$out" ] && sh -c "$BACKUP_COPY_CMD \"$out\""; then COPY="ok"; else COPY="failed"; echo "{\"level\":\"error\",\"msg\":\"backup copy failed\",\"file\":\"$f\"}"; fi
     else COPY="none"; fi
     ls -1t "$DIR"/soldunk-*.dump 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
+    ls -1t "$DIR"/soldunk-*.dump.gpg 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
   else
     rm -f "$f.part"
     LAST_ERR_AT=$(now); LAST_ERR="pg_dump or its check failed"

@@ -49,6 +49,32 @@ try {
   st = readStatus(path.join(dir, 'status.json'));
   check(st.lastErrorAt >= good.lastOk && st.lastOk === good.lastOk && st.file === good.file, 'a failed dump is recorded, and the last good one kept: ' + JSON.stringify(st));
   check(!fs.readdirSync(dir).some((f) => f.endsWith('.part')), 'no half-written file is left behind');
+  // ---- encrypted copies: only <dump>.gpg leaves the server, and it opens with the private key alone
+  const hasGpg = (() => { try { execFileSync('gpg', ['--version'], { stdio: 'pipe' }); return true; } catch { return false; } })();
+  if (hasGpg) {
+    const gh = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-gpg-')); fs.chmodSync(gh, 0o700);
+    const gpg = (args, opts = {}) => execFileSync('gpg', ['--homedir', gh, '--batch', '--quiet', '--no-tty', ...args], { stdio: 'pipe', ...opts });
+    gpg(['--passphrase', '', '--quick-gen-key', 'Sol Dunk backup test <backup@example.invalid>', 'default', 'default', 'never']);
+    const pub = path.join(gh, 'public.asc'); fs.writeFileSync(pub, gpg(['--armor', '--export']));
+    const ed = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-bk-enc-')), away = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-away-'));
+    check(run({ BACKUP_DIR: ed, BACKUP_ENCRYPT_KEY: pub, BACKUP_COPY_CMD: 'cp -t ' + away }), 'the script runs with an encryption key');
+    st = readStatus(path.join(ed, 'status.json'));
+    const sent = fs.readdirSync(away);
+    check(st.copy === 'ok' && st.encrypted === true && sent.length === 1 && sent[0] === st.file + '.gpg', 'only the encrypted dump is copied off the server: ' + JSON.stringify({ st, sent }));
+    const blob = fs.readFileSync(path.join(away, sent[0]));
+    check(!blob.includes('xxxxxxxx'), 'the copy holds none of the dump in the clear');
+    check(gpg(['--decrypt', path.join(away, sent[0])]).equals(fs.readFileSync(path.join(ed, st.file))), 'the private key opens it to the same dump');
+    // a key the script can't use: the plain dump is not copied in its place, and the copy counts as failed
+    const junk = path.join(gh, 'junk.asc'); fs.writeFileSync(junk, 'not a key');
+    const away2 = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-away-'));
+    await sleep(1100);
+    check(run({ BACKUP_DIR: ed, BACKUP_ENCRYPT_KEY: junk, BACKUP_COPY_CMD: 'cp -t ' + away2 }), 'a bad encryption key doesn\'t stop the script');
+    st = readStatus(path.join(ed, 'status.json'));
+    check(fs.readdirSync(away2).length === 0 && st.copy === 'failed' && st.encrypted === false && st.lastOk > 0, 'nothing is copied, and the copy is recorded as failed (so the app alerts): ' + JSON.stringify(st));
+    check(/encrypting the dump failed/.test(fs.readFileSync(path.join(ed, 'status.json'), 'utf8')), 'the status says why');
+    check(!fs.readdirSync(ed).some((f) => f.endsWith('.part')), 'no half-written file is left behind');
+    for (const d of [gh, ed, away, away2]) fs.rmSync(d, { recursive: true, force: true });
+  } else console.log('  (no gpg here: encrypted copies are left to the postgres:17 backup service, which has it)');
   if (realDump) {
     const rd = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-bk-real-'));
     check(run({ BACKUP_DIR: rd }, true) && readStatus(path.join(rd, 'status.json')).bytes > 1000, 'a real pg_dump works through the script too');
@@ -80,6 +106,18 @@ try {
   await w.check();
   check(alerts.length === 1 && alerts[0].key === 'backup-shrank-c.dump', 'a dump less than half the one before raises one');
   alerts.length = 0;
+  // on mainnet, copies off the server should leave encrypted
+  const mw = createBackupWatch({ ...cfg, mainnet: true }, log, { now: () => t, started: t });
+  write(sf, { lastOk: sec(t - H), file: 'e.dump', bytes: 5000, prevBytes: 5000, copy: 'ok', encrypted: false });
+  await mw.check();
+  check(alerts.length === 1 && alerts[0].key === 'backup-plain' && /BACKUP_ENCRYPT_KEY/.test(alerts[0].text), 'on mainnet, a backup copied off unencrypted raises one');
+  alerts.length = 0;
+  write(sf, { lastOk: sec(t - H), file: 'e.dump', bytes: 5000, prevBytes: 5000, copy: 'ok', encrypted: true });
+  await mw.check();
+  await w.check();
+  write(sf, { lastOk: sec(t - H), file: 'e.dump', bytes: 5000, prevBytes: 5000, copy: 'ok', encrypted: false });
+  await w.check();
+  check(alerts.length === 0, 'an encrypted copy raises nothing, and nor does a plain one off mainnet');
   fs.writeFileSync(sf, '{not json');
   await w.check();
   check(alerts.length === 1 && alerts[0].key === 'backup-status', 'a status file it can\'t read raises one');

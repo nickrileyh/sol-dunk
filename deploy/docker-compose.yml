@@ -71,10 +71,12 @@ services:
       BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}
+      BACKUP_ENCRYPT_KEY: ${BACKUP_ENCRYPT_KEY:-}
     volumes:
       - ./backup.sh:/backup.sh:ro
       - ./restore-check.sh:/restore-check.sh:ro
       - ./backups:/backups
+      - ./backup-key:/backup-key:ro   # BACKUP_ENCRYPT_KEY=/backup-key/public.asc: only the public key goes here
     depends_on:
       db:
         condition: service_healthy

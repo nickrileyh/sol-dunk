@@ -16,7 +16,7 @@ export function readStatus(file) {
     const s = JSON.parse(raw);
     const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
     return { lastOk: n(s.lastOk) * 1000, file: String(s.file || '').slice(0, 120), bytes: n(s.bytes), prevBytes: n(s.prevBytes),
-      copy: ['ok', 'failed', 'none'].includes(s.copy) ? s.copy : 'none', lastErrorAt: n(s.lastErrorAt) * 1000, everyHours: n(s.everyHours) || 24, at: n(s.at) * 1000 };
+      copy: ['ok', 'failed', 'none'].includes(s.copy) ? s.copy : 'none', lastErrorAt: n(s.lastErrorAt) * 1000, everyHours: n(s.everyHours) || 24, at: n(s.at) * 1000, encrypted: s.encrypted === true };
   } catch { return { missing: false, unreadable: true }; }
 }
 
@@ -56,6 +56,8 @@ export function createBackupWatch(CFG, log, { now = () => Date.now(), started = 
       log.alert('backup-stale', `The last good database backup is ${hours(now() - b.lastOk)} old${b.lastErrorAt > b.lastOk ? ', and the latest try failed' : ''}. Check the backup service: docker compose logs backup.`, { level: 'error', everyMs: 6 * H });
     }
     if (b.lastOk && b.copy === 'failed') log.alert('backup-copy', `The latest backup (${b.file}) wasn't copied off the server: BACKUP_COPY_CMD failed. A backup only on this disk is lost with the disk.`, { level: 'error', everyMs: 12 * H });
+    // a copy off the server holds every wallet address, balance and IP: on mainnet it should leave encrypted
+    if (CFG.mainnet && b.lastOk && b.copy === 'ok' && !b.encrypted) log.alert('backup-plain', 'Database backups are copied off the server unencrypted: anyone who reads the copies (a leaked bucket, a stolen laptop) sees every wallet address, balance and IP. Set BACKUP_ENCRYPT_KEY to a GnuPG public key whose private key you keep off the server.', { level: 'warn', everyMs: 24 * H });
     if (b.lastOk && b.prevBytes > 0 && b.bytes < b.prevBytes / 2) log.alert('backup-shrank-' + b.file, `The latest backup (${b.file}) is less than half the size of the one before (${b.bytes} bytes against ${b.prevBytes}). Data may be missing from the database, or the dump was cut short. Run the restore drill on it.`, { level: 'error', everyMs: 7 * 24 * H });
     return v;
   }
