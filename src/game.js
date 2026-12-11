@@ -2025,6 +2025,7 @@
       if (skip) dunk.saved = k.day;
       dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
       dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
+      k.newBest = dunk.days > 0 && you.score > dunk.best;
       dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
       dunk.hist[k.day] = you.score;
       for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
@@ -2040,7 +2041,8 @@
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.counted) sub += ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · share it to challenge a friend';
+    const pc = dunkPct(k.day, you.score);
+    if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? pctText(pc) : 'share it to challenge a friend');
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
     setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
   }
@@ -2062,6 +2064,38 @@
     dunkSave();
   }
   // the last seven days, oldest first: a lit segment for each day with a counted try
+  // The day's field: the autopilot flies today's course 40 times, at the mix of skills the pot's field uses, so a
+  // score means something before any friend has flown it. Same for everyone on the day, worked out once, in steps.
+  let ddField = null;
+  function dunkField(day) {
+    if (ddField && ddField.day === day) return ddField.p;
+    const p = (async () => {
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      for (let i = 0; i < 40; i++) {
+        let u = r(), k = 0;
+        while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
+        const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
+        let tap = true;
+        while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
+        out.push(DU.score(st.outcomes));
+        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
+      }
+      ddField.list = out;
+      if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
+      return out;
+    })();
+    ddField = { day, p, list: null };
+    return p;
+  }
+  // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
+  function dunkPct(day, score) {
+    const f = ddField && ddField.day === day ? ddField.list : null;
+    if (!f) { dunkField(day); return null; }
+    let n = 0;
+    for (const x of f) n += x < score ? 1 : x === score ? 0.5 : 0;
+    return Math.round((100 * n) / f.length);
+  }
+  const pctText = (p) => 'better than ' + p + '% of the autopilot’s flights';
   function dunkWeekHtml() {
     const days = []; let d = ddDay();
     for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
@@ -2121,7 +2155,8 @@
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
     const nr = dunkNextReward(), sv = saverReady(t.day);
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
-    const line = m ? `Today’s try: ${ringsText(m.rings)}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + pctText(pc) : ''}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
     return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
