@@ -379,9 +379,26 @@
       } catch (e) { ac = null; }
       return ac;
     }
-    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); }
+    // a running context keeps the phone's audio hardware awake even in silence, so it naps after
+    // 30 s with no sound outside a run (and at once when the tab is hidden) and wakes on the next sound
+    let napped = false, napTimer = 0;
+    const NAP_OK = { lobby: 1, over: 1, paused: 1, checkpoint: 1 };
+    function nap(now) {
+      clearTimeout(napTimer);
+      if (!ac || ac.state !== 'running') return;
+      if (now || NAP_OK[phase]) { napped = true; ac.suspend().catch(() => {}); } else napTimer = setTimeout(nap, 30000);
+    }
+    function awake() { napped = false; clearTimeout(napTimer); napTimer = setTimeout(nap, 30000); }
+    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); if (c) awake(); }
     let rendering = false;
-    function on() { return rendering || (settings.sound && ctx() && ac.state === 'running'); }
+    function on() {
+      if (rendering) return true;
+      if (!settings.sound || !ctx()) return false;
+      if (ac.state === 'running') { awake(); return true; }
+      if (napped && ac.state === 'suspended') { ac.resume().catch(() => {}); awake(); return true; } // plays as it wakes
+      return false;
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) nap(true); });
     // tests: play one sound into an offline context and resolve to its samples (mono, 44.1 kHz)
     function render(name, args, secs) {
       const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, keep = [ac, master, noise];
@@ -1125,7 +1142,10 @@
   let inWin = false, stL = 0, stT = 0, stW = 0, stH = 0;
   // canvas sharpness: up to 2x, stepped down if a phone can't keep up during play (see frame)
   let dprCap = 2;
-  const perf = { avg: 1 / 60, slow: 0 };
+  // trial: steps down being tried (the cap and the frame time before the first, play time since the last); keep: going
+  // all the way down didn't help, so the frame rate is capped rather than the phone struggling (iOS Low Power Mode and Safari's throttled
+  // iframes run at 30 fps however little is drawn), and the canvas stays sharp
+  const perf = { avg: 1 / 60, slow: 0, trial: null, keep: false };
   let bgEl = null;      // cached backdrop, rebuilt on resize
   let sheetTopC = -1, heroT = 0, heroB = 0, heroL = 0, heroR = 0;   // the page's window onto the arena, in screen px (layout read only when it changes)
   // Desktop: a window at least 1024 x 600 gets the desktop layout (a sidebar, the arena beside the controls, pages
@@ -3803,9 +3823,16 @@
     // a phone that can't hold about 40 fps during play for 2 s draws at a lower resolution, so the game stays smooth
     if (!dbg.hold && dt > 0 && dt < 0.1) {
       perf.avg += (dt - perf.avg) * 0.05;
-      if (phase === 'play' && perf.avg > 0.025) {
+      if (phase === 'play' && perf.trial) { // 2 s of play after each step down: faster frames keep it; if none, even at 1x, undo it
+        if ((perf.trial.t += dt) > 2) {
+          if (perf.avg < perf.trial.avg * 0.88) perf.trial = null;
+          else if (dprCap > 1) { dprCap = Math.max(1, dprCap - 0.5); perf.trial.t = 0; resize(); }
+          else { dprCap = perf.trial.cap; perf.keep = true; perf.trial = null; resize(); }
+          perf.slow = 0;
+        }
+      } else if (phase === 'play' && perf.avg > 0.025 && !perf.keep) {
         perf.slow += dt;
-        if (perf.slow > 2 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { dprCap = Math.max(1, dprCap - 0.5); perf.slow = 0; resize(); }
+        if (perf.slow > 2 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { perf.trial = { cap: dprCap, avg: perf.avg, t: 0 }; dprCap = Math.max(1, dprCap - 0.5); perf.slow = 0; resize(); }
       } else perf.slow = 0;
     }
 
@@ -4358,10 +4385,18 @@
     }
     c.lineCap = 'butt';
   }
-  const ringCache = new Map();
+  // ring pictures, kept for the current screen size only and within a memory budget: on a sharp phone each pair
+  // takes up to half a megabyte, and Safari blanks canvases once a page holds too much canvas memory
+  const ringCache = new Map(), RING_BUDGET = 48 * 1048576;
+  let ringK = 0, ringBytes = 0;
+  function dropRings() {
+    for (const sp of ringCache.values()) { sp.back.width = sp.front.width = 0; } // frees the memory now, not at the next collection
+    ringCache.clear(); ringBytes = 0;
+  }
   function ringSprites(w, palKey) {
     const k = Math.max(1, Math.round(scale * dpr * 4) / 4);
-    const key = w + '|' + palKey + '|' + k;
+    if (k !== ringK) { dropRings(); ringK = k; } // a new size: the old pictures won't be drawn again
+    const key = w + '|' + palKey;
     let sp = ringCache.get(key);
     if (sp) return sp;
     const pal = RING_PAL[palKey] || RIMS[palKey].pal, lw = P.RP * 2, rx = w / 2, ry = rx * RING_RY, pad = lw + 6;
@@ -4375,7 +4410,9 @@
       return el;
     };
     sp = { back: make(false), front: make(true), w: Wd, h: Ht };
-    if (ringCache.size > 320) ringCache.clear(); // (breathing rings use one sprite per unit of width)
+    const bytes = (sp.back.width * sp.back.height + sp.front.width * sp.front.height) * 4;
+    if (ringBytes + bytes > RING_BUDGET) dropRings(); // (breathing rings use one picture per unit of width)
+    ringBytes += bytes;
     ringCache.set(key, sp);
     return sp;
   }
@@ -5797,6 +5834,21 @@
     show(el, on);
   }
   $('resumeBtn').addEventListener('click', () => { if (phase === 'paused') resume(); });
+
+  // browsers without :has() (iOS before 15.4): which cards are up, as classes on the body, for the style rules that
+  // stand in for the :has() ones (the court dims behind a card, the phone HUD steps aside)
+  const HAS_OK = (() => { try { return CSS.supports('selector(:has(a))'); } catch (e) { return false; } })();
+  if (!HAS_OK && window.MutationObserver) {
+    const up = { 'res-up': $('result'), 'cp-up': $('checkpoint'), 'pause-up': $('pauseCard'), 'lobby-up': $('lobby') };
+    const cards = Array.from(document.querySelectorAll('.card'));
+    const sync = () => {
+      for (const k in up) if (up[k]) document.body.classList.toggle(k, !up[k].classList.contains('hide'));
+      document.body.classList.toggle('card-up', cards.some((c) => !c.classList.contains('hide')));
+    };
+    const mo = new MutationObserver(sync);
+    for (const el of new Set(cards.concat(Object.values(up)))) if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+    sync();
+  }
 
   // ---------------------------------------------------------------- boot (keeps balance across a republish)
   function boot(snap) {
