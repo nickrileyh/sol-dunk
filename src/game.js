@@ -2174,10 +2174,23 @@
     k.newBest = dunk.days > 0 && you.score > dunk.best;
     dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
     dunk.hist[k.day] = you.score;
-    const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
-    if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
-    dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
-    dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
+    // the medal needs the day's field; a try counted before it's ready (one a closed page cut off, counted at the
+    // next boot) gets its medal once the field is in, so the medal kept matches the one the card shows
+    const award = (pcm) => {
+      k.medal = medalOf(pcm);
+      if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
+      dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
+      dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
+    };
+    const pcm = dunkPct(k.day, you.score); k.medal = null; dunk.medal = null;
+    if (pcm != null) award(pcm);
+    else dunkField(k.day).then(() => {
+      dunkLoad(store.get('dunk', null));
+      if (dunk.day !== k.day || !dunk.mine || dunk.mine.score !== you.score || (dunk.medal && dunk.medal.day === k.day)) return;
+      const p = dunkPct(k.day, you.score);
+      if (p != null) { award(p); dunkSave(); if (phase === 'lobby' && nav.tab === 'challenges') renderChallenges(true); }
+    });
+    dunk.mh = dunk.mh || {};
     for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.mh[d];
     for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
     dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
