@@ -1582,6 +1582,10 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
   body:not(.desk):has(#checkpoint:not(.hide), #result:not(.hide), #pauseCard:not(.hide)) #hud { opacity: 0; pointer-events: none; }
   body:not(.desk).cp-up #hud, body:not(.desk).res-up #hud, body:not(.desk).pause-up #hud { opacity: 0; pointer-events: none; }
 }
+@media (max-height: 600px) { /* a short phone (320 x 568): the result card is taller than the room under the HUD, so the HUD steps back rather than peek out over its top */
+  body:not(.desk) #hud { transition: opacity 0.2s; }
+  body:not(.desk):has(#result:not(.hide)) #hud, body:not(.desk).res-up #hud { opacity: 0; pointer-events: none; }
+}
 /* the result card: "Level up! You're level 5" pops as the meter refills */
 #xpLvl { display: inline-block; transform-origin: left center; }
 /* a desktop's reading column has room for the four records in a row */
