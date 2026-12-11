@@ -101,6 +101,9 @@ test('perf: without :has() (older iPhones) the game marks which card is up on th
   });
   assert.ok(await page.evaluate(() => document.body.classList.contains('lobby-up')), 'lobby-up while the lobby shows');
   await playRun(page, 0, 'novice', 1);
+  // the result card can come up a moment after the run ends
+  await page.waitForFunction(() => !document.getElementById('result').classList.contains('hide'), null, { timeout: 10000 });
+  await page.waitForTimeout(300);
   const cls = await page.evaluate(() => Array.from(document.body.classList));
   assert.ok(cls.includes('res-up') && cls.includes('card-up'), 'res-up and card-up with the result card up: ' + cls.join(' '));
   assert.ok(!cls.includes('lobby-up'), 'lobby-up is gone during the run');
