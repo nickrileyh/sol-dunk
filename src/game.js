@@ -1005,15 +1005,25 @@
       this.cur = { di, serverSeed, clientSeed, nonce: 0, level: 1, total: 1, streak: 0 };
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed: deriveLevelSeed(serverSeed, clientSeed, 0, 1), missions: null };
     },
+    // practice from level L on a course already flown (a lost run's last level: its seed is spent, so nothing rides on it);
+    // the levels after it are fresh practice courses
+    startAt(di, L, levelSeed) {
+      const serverSeed = randomHex(32), clientSeed = randomHex(8);
+      this.cur = { di, serverSeed, clientSeed, nonce: 0, level: L, total: 1, streak: 0, fixed: { L, levelSeed } };
+      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed };
+    },
+    seedOf(L) { const c = this.cur; return c.fixed && c.fixed.L === L ? c.fixed.levelSeed : deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, L); },
     async level(L, taps) {
-      const c = this.cur, def = E.generateLevel(deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, L), c.di, L), r = E.replay(def, taps);
+      const c = this.cur, def = E.generateLevel(this.seedOf(L), c.di, L), r = E.replay(def, taps);
       const a = E.applyLevel(PAY.PAYTABLE[c.di][L - 1], r.outcomes, c.total, E.DIFFS[c.di].maxWin, c.streak);
       c.total = a.total; c.streak = a.streak; c.level = L;
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
       return { status, total: c.total, payout: 0, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions: null };
     },
-    async next() { const c = this.cur; c.level++; return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { return { payout: 0, serverSeed: this.cur.serverSeed, missions: null }; }
+    async next() { const c = this.cur; c.level++; return { levelSeed: this.seedOf(c.level) }; },
+    async cashout() { return { payout: 0, serverSeed: this.cur.serverSeed, missions: null }; },
+    // fly level L of this practice run again, from where the run stood when it began (the same course: its seed is the level's)
+    retry(L, total, streak) { const c = this.cur; c.level = L; c.total = total; c.streak = streak; }
   };
   const runBank = () => (run.mode === 'practice' ? PracticeBank : bank); // the bank the run in progress talks to
   const practicing = () => run.mode === 'practice';
@@ -1363,8 +1373,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
-  const RUN_FRESH = { rattles: 0, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false };
+    score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null };
+  const RUN_FRESH = { rattles: 0, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -2209,6 +2219,36 @@
     $('lobbyErr').textContent = '';
     enterRun(null);
   }
+  // Practice, after a miss: fly the same level again, from where the run stood when it began, racing the try before
+  // as a pale ghost (the same course, so its taps fly the same path). Free practice only: nothing is at stake.
+  const LVL_KEYS = ['level', 'total', 'streak', 'best', 'hoops', 'swishes', 'rims', 'score', 'cleared', 'perfect', 'greens', 'rattles', 'mov', 'tilt', 'fires', 'novas', 'levelSeed'];
+  const canRetry = () => practicing() && run.lost && !!run.lvlSnap && !!run.lastTry;
+  function retryPractice() {
+    if (run.busy || phase !== 'over' || !canRetry()) return;
+    Sound.unlock();
+    const s = run.lvlSnap, last = run.lastTry;
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: last });
+    PracticeBank.retry(run.level, run.total, run.streak);
+    if (run.log && run.log.length) run.log.pop(); // the missed try's rings: the retry flies the level again
+    enterRun(null);
+  }
+  // After a lost run: fly its last level again for free, racing the try that lost it. The run is settled and its seed
+  // spent, so nothing rides on the course; it's practice from that level on (no SOL, XP, missions or trophies).
+  const canPracticeLost = () => run.mode === 'run' && run.lost && !!run.lastTry && !!run.levelSeed;
+  function practiceLost() {
+    if (run.busy || phase !== 'over' || !canPracticeLost()) return;
+    Sound.unlock();
+    const L = run.level, di = run.di, last = run.lastTry, r = PracticeBank.startAt(di, L, run.levelSeed);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: run.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: last });
+    run.log = []; run.told = {}; run.share = '';
+    $('lobbyErr').textContent = '';
+    enterRun(null);
+  }
+  // the line under the prompt on a retry: how far the try before got
+  function lastTryLine(re, def) {
+    const n = re.rings, of = def.hoops.length;
+    return n <= 0 ? 'Your last try missed the first ring. The pale ball shows its path.' : 'Your last try passed ' + n + ' of ' + of + ' rings. Beat it.';
+  }
   function enterRun(missions) {
     closePage(true); endTry(); show(ui.res, false); show(ui.cp, false);
     // on a desktop a run from the Play tab plays in its window, with the sidebar and the bet left in place (quiet);
@@ -2241,7 +2281,10 @@
     view.offset = first && prev ? ball.x + 140 : ball.x + 24;
     run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total; run.touch = null; run.tip = ''; run.swell = false;
     warmRings(def);
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : null;
+    const re = practicing() && run.retryOf; // a practice retry races the try before it on the same course
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : null;
+    run.retryOf = null;
+    if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
     if (autoBot) autoBot = BOT.createBot(autoBot.p, E.makeRng('auto' + Math.random()));
     settleOffset();
     ball.glide = glideTo(view.offset, def.startY, 0.45, 0, 0);
@@ -2252,7 +2295,7 @@
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     if (run.level > 1) { banner('Level ' + run.level, goalLine(), 1400); liveGoals(); }
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
   }
 
   function settleOffset() { ball.x += ball.ox; ball.y += ball.oy; ball.ox = 0; ball.oy = 0; }
@@ -2458,8 +2501,12 @@
     const L = run.level, taps = run.taps.slice();
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
-      if (practicing()) { run.prog = null; setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return; }
+      if (practicing()) {
+        run.prog = null; run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
+        setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
+      }
       run.serverSeed = r.serverSeed || '';
+      run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
       record(0, 'bust', r.missions);
       setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}`), bustWait());
     }).catch(netFail);
@@ -2740,10 +2787,12 @@
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
-    $('againT').textContent = prac ? 'Practice again' : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
+    $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
     $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
     $('againAmt').textContent = prac ? '' : fmtBet(sp || du || pt ? run.bet : prefs.bet) + ' SOL';
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
+    $('pracBtn').hidden = !canPracticeLost(); $('pracBtn').textContent = 'Practice level ' + run.level + ' free';
+    $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
     show(ui.res, true); armCard(ui.res, 600); if (!pt) refreshPot(); if (sp) refreshSpecial(); if (du) refreshDuel();
     if (cls === 'win') setTimeout(() => celebrate(run.total >= 5 || sp ? 150 : 100, ui.res), 140);
@@ -4413,8 +4462,10 @@
 
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
-  const again = () => { show(ui.res, false); if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) startPractice(); else startRun(); };
+  const again = () => { show(ui.res, false); if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) { if (canRetry()) retryPractice(); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
+  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); practiceLost(); });
+  $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
   $('shareBtn').addEventListener('click', shareRun);
   $('pauseBtn').addEventListener('click', () => { if (phase === 'play') pause(); else if (phase === 'paused') resume(); });
