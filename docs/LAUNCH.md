@@ -43,7 +43,9 @@ Exit check: both pass.
    SERVER_URL=http://127.0.0.1:8787 PLAYER_KEY=player.json npm run e2e
    ```
 4. Do the same by hand with a real wallet: set Phantom to devnet (Settings → Developer settings), open the page,
-   connect, deposit 0.1 SOL, play, withdraw. Then test the paths the script can't: close the tab right after
+   connect, deposit 0.1 SOL, play, withdraw. Repeat with Solflare and Backpack (the page finds any Wallet Standard
+   wallet), and on a phone: Safari or Chrome shows "Open in Phantom / Solflare", which opens the page in the wallet's
+   own browser. Switch account in the wallet while signed in: the page should sign out and say why. Then test the paths the script can't: close the tab right after
    approving a deposit (the watcher should credit it within a minute), and send SOL to the house address from a
    wallet that never signed in (it should appear in `npm run admin -- reviews` as unmatched).
 5. Deploy it the way production will run (next stage) but with `NETWORK=devnet`, and repeat steps 3 and 4 against
@@ -70,8 +72,12 @@ Before real money:
   `COLD_ADDRESS`. Send the bankroll there, then top the hot wallet up to `HOT_TARGET_LAMPORTS` from it.
 - **Back up the hot key** (`deploy/secrets/house.json`) offline. If the server's disk is lost, so is whatever the hot
   wallet holds; that's why it stays small.
-- **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` service), or
-  at least a nightly `pg_dump` shipped off the server. The database is the record of what every player is owed.
+- **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
+  services). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
+  hours and keeps 14; set `BACKUP_COPY_CMD` to copy each one off the server (a backup on the same disk dies with it).
+  Run the restore drill once before launch: `docker compose exec backup sh /restore-check.sh /backups/<file>.dump`
+  loads it into a scratch database, checks every balance against its ledger and drops it. The database is the record
+  of what every player is owed.
 - **Cloudflare in front** (free plan is enough): it supplies the visitor's country for `BLOCKED_COUNTRIES` and
   absorbs floods. Set `TRUST_PROXY=2`, and either use a Cloudflare Tunnel (no open ports) or set `ORIGIN_SECRET` and
   add a Transform Rule that sends it as the `x-origin-secret` header, so the country header can't be faked by going
