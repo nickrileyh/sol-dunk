@@ -247,5 +247,5 @@ tools/             browser checks (Playwright + Chrome): flows.py plays every ru
 This repository is the source of truth for SOL DUNK. Start any new session from a fresh clone, and push when you're done, so every chat builds on the latest version.
 
 - Any change to `src/engine.cjs` (physics) needs `npm run sim` then `npm run calibrate` (`node sim/calibrate.cjs patterns.json --mode edge --write`), or the paytable no longer matches the game, and `npm run special` to re-measure the special courses, and `node sim/pots.cjs` to re-measure the pot challenges.
-- After a change, run `npm run build`, `npm test` and `python3 tools/flows.py` before publishing.
+- After a change, run `npm run build`, `npm test` (the unit suite; `tests/README.md` lists the rest), `npm run test:server` and `python3 tools/flows.py` before publishing.
 - `npm run check` confirms that `dist/` and the root `index.html` are the build of `src/` and that everything is pushed. Pass it a saved copy of the live demo (`npm run check -- live.html`) to check that too. CLAUDE.md lists the steps that keep the repo, GitHub Pages and the demo in sync.
