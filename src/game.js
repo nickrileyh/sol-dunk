@@ -4682,9 +4682,9 @@
     if (ball.fire > 0.02 && !ball.hidden) {
       // a streak lights the hall: the haze over the crowd takes the flame's colour, purple when the ball catches
       // fire, turning green at supernova, and goes out with the flame
-      const a = 0.1 * ball.fire, nv = ball.nova, cy = top - HAZE_H * 0.32;
+      const a = 0.12 * ball.fire, nv = ball.nova, cy = top - HAZE_H * 0.32;
       if (nv < 0.99) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '153,69,255', a * (1 - nv));
-      if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * 0.85 * nv);
+      if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * nv);
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
