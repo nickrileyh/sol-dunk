@@ -1885,6 +1885,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     {
       id: 'easy', name: 'Easy', blurb: 'Wide rings, steady pace',
       speed: 178, spacing: 281, maxWin: 100,
+      betCap: 0.5, // Easy's own top bet in SOL (the server's EASY_MAX_BET_LAMPORTS default; demo play uses it as is)
       hoopW:   [91, 90, 89, 88, 87, 86, 85, 84],
       dy:      [120, 128, 136, 144, 152, 160, 168, 176],
       moveP:   [0, 0.3, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95],
@@ -4966,12 +4967,15 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   };
 
   // ---------------------------------------------------------------- bank: demo (local) and server (real SOL)
+  // demo play's top bet on a mode: the build's limit, or lower where the mode has its own (Easy: the same cap the server uses)
+  const demoCap = (di) => { const c = (E.DIFFS[di] || {}).betCap; return c >= CFG.minBet ? Math.min(CFG.maxBet, c) : CFG.maxBet; };
   const LocalBank = {
     real: false,
     cur: null,
     balance() { return wallet.balance; },
     async start(di, bet) {
       if (!(bet >= CFG.minBet)) throw new Error('Minimum bet is ' + CFG.minBet + ' SOL');
+      if (bet > demoCap(di) + 1e-9) throw new Error('Maximum bet on ' + E.DIFFS[di].name + ' is ' + demoCap(di) + ' SOL');
       if (bet > wallet.balance + 1e-12) throw new Error('Not enough demo SOL for that bet.');
       wallet.balance = round9(wallet.balance - bet);
       DemoRake.add('run', bet);
@@ -6005,7 +6009,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // the amount's field is as wide as its digits, so the amount and its "SOL" sit centred as one
   function fitBet() { const inp = $('betInput'), v = inp.value, dots = (v.match(/[.,]/g) || []).length; inp.style.width = (Math.max(1, v.length - dots) * 1.04 + dots * 0.5 + 0.2).toFixed(2) + 'ch'; }
   // the biggest bet the picked mode takes: the build's limit, or with a server its live limit for that mode
-  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : CFG.maxBet);
+  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : demoCap(prefs.di));
   function setBet(v) {
     const max = Math.min(betCap(), Math.max(CFG.minBet, bank.balance()));
     prefs.bet = clamp(Math.round(v * 1e4) / 1e4, CFG.minBet, max);
