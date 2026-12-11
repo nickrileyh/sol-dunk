@@ -2407,7 +2407,7 @@
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -2446,6 +2446,22 @@
     const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
     const rows = L.map((r) => ({ who: esc(r.name), score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
     return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc"></span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+  }
+  // the week as a row of squares to send: a medal for a medal day, purple for a day flown, black for a day missed
+  const WEEK_EM = { gold: '🥇', silver: '🥈', bronze: '🥉' };
+  function dunkWeekText() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const hist = dunk.hist || {}, mh = dunk.mh || {}, n = days.filter((x) => x in hist).length;
+    const best = Math.max(0, ...days.map((x) => hist[x] || 0)), st = dunkStreak();
+    return ['SOL DUNK · my Daily Dunk week', days.map((x) => WEEK_EM[mh[x]] || (x in hist ? '🟪' : '⬛')).join(''),
+      n + ' of 7 days' + (st > 1 ? ' · ' + st + '-day streak' : '') + (best ? ' · best ' + pointsText(best) : ''), 'Fly today’s course: ' + shareBase()].join('\n');
+  }
+  async function dunkShareWeek() {
+    Sound.click();
+    const text = dunkWeekText();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your week. Paste it anywhere.' : 'Sharing isn’t available here.');
   }
   async function dunkShareMine() {
     const t = dunkToday(), m = t.mine;
@@ -2486,6 +2502,16 @@
   }
   // yesterday's counted try, for the card before today's is flown: its score and medal
   function dunkYesterday(t) {
+    if (new Date(t.day + 'T00:00:00Z').getUTCDay() === 1) { // a Monday: last week, Monday to Sunday
+      const hist = dunk.hist || {}, mh = dunk.mh || {}, days = []; let d = ddPrev(t.day);
+      for (let i = 0; i < 7; i++) { days.push(d); d = ddPrev(d); }
+      const n = days.filter((x) => x in hist).length;
+      if (n) {
+        const best = Math.max(0, ...days.map((x) => hist[x] || 0)), mc = {}; for (const x of days) if (mh[x]) mc[mh[x]] = (mc[mh[x]] || 0) + 1;
+        const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
+        return `Last week: ${n} of 7 days${best ? ', best ' + pointsText(best) : ''}${ml ? ', ' + ml : ''}. `;
+      }
+    }
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
     if (!sc) return '';
     const md = dunk.mh ? dunk.mh[y] : null;
@@ -2732,6 +2758,7 @@
     on('chDunkPace', () => startDunk(null, false, true));
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
     on('chDunkShare', () => dunkShareMine());
+    on('chDunkWeek', () => dunkShareWeek());
     wireStakes($('cBody'), () => renderChallenges(true));
   }
 
@@ -4375,6 +4402,11 @@
     for (const o of vis) drawRing(c, o, false);
     drawParts(c, false);
     drawTexts(c, dt);
+    // A miss: the lights go down around the ball while it carries on in slow motion, so the eye stays on what
+    // happened and the moment lands (missLights). Nothing is in play by then.
+    const lit = phase === 'over' && run.lost ? 1 : 0;
+    view.miss = (view.miss || 0) + (lit - (view.miss || 0)) * (1 - Math.exp(-dt * (lit ? 2.6 : 9)));
+    if (view.miss > 0.01 && !ball.hidden) missLights(c, view.miss);
     if (view.flash > 0.004) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       c.globalCompositeOperation = 'lighter';
@@ -4662,9 +4694,22 @@
       c.globalAlpha = 1;
     }
   }
+  // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
+  // edge, squashed and faint, flaring with the crowd like the board itself
+  function floorMirror(c, left, width, x0, w, F) {
+    const e = CROWD.e, k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
+    const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
+    c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
+    c.translate(0, F); c.scale(1, -k);
+    c.globalAlpha = a;
+    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, -(BOARD_H / 2 + 0.5), scale * dpr);
+    c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
+    c.restore();
+  }
   function drawCourt(c, left, width, S, bx, by, rings) {
     const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
     A.floor(c, x0, w, F, S, left + width / 2, width);
+    floorMirror(c, left, width, x0, w, F);
     // each ring casts a soft shadow on the boards below it, so the rings sit in the space
     if (rings) for (const o of rings) {
       const h = o.h, x = o.off + h.x, d = clamp((F - E.hoopY(h, o.t)) / 700, 0, 1);
@@ -4672,6 +4717,22 @@
       softGlow(c, x, F + 3, rx, rx * 0.13, '0,0,0', a, 0);
     }
     c.globalAlpha = 1;
+    // the rings' own light on the polished boards: the checkpoint ring's green always, faintly, and a ring the
+    // ball has just gone through flashes its light down for a moment. A pool is never wider than its ring, so it
+    // shows nothing of a ring before the ring itself is in view.
+    if (rings) {
+      c.globalCompositeOperation = 'lighter';
+      for (const o of rings) {
+        const h = o.h;
+        if (h.st === 2) continue;
+        const pop = h.st === 1 ? hoopVis(h).pop || 0 : 0, cp = h.cp && h.st === 0 ? 0.12 : 0;
+        const a = Math.max(cp, 0.36 * pop);
+        if (a < 0.01) continue;
+        const y = E.hoopY(h, o.t), d = clamp((F - y) / 700, 0, 1), rx = (h.v ? h.w / 2 * RING_RY : E.hoopW(h, o.t) / 2) * (0.9 - 0.25 * d);
+        softGlow(c, o.off + h.x, F + 5, rx, rx * 0.17, h.cp ? RING_GLOW.cp : RING_GLOW.ring, a * (1 - 0.45 * d), 0);
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    }
     if (!ball.hidden) {
       const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt);
       c.fillStyle = 'rgba(0,0,0,' + (0.55 * (1 - hgt) + 0.1).toFixed(3) + ')';
@@ -4778,6 +4839,20 @@
   // a breathing ring's sprites, one per unit of width, made when its level begins rather than in a frame
   function warmRings(def) {
     for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
+  }
+  // the lights going down after a miss: dark at the edges of the screen, clear round the ball. One gradient, made once
+  let missG = null;
+  function missLights(c, k) {
+    if (!missG) {
+      missG = c.createRadialGradient(0, 0, 0.16, 0, 0, 1);
+      missG.addColorStop(0, 'rgba(3,1,10,0)'); missG.addColorStop(0.45, 'rgba(3,1,10,0.55)'); missG.addColorStop(1, 'rgba(3,1,10,1)');
+    }
+    const x = view.bsx, y = view.bsy, R = Math.hypot(Math.max(x - stL, stL + stW - x), Math.max(y - stT, stT + stH - y)) * 1.05;
+    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.beginPath(); c.rect(stL, stT, stW, stH); c.clip(); // the stage: the screen, or the Play tab's window
+    c.translate(x, y); c.scale(R, R);
+    c.globalAlpha = 0.5 * Math.min(1, k); c.fillStyle = missG; c.fillRect(-1, -1, 2, 2);
+    c.restore();
   }
   // The rings light the ball: as it nears a ring, that ring's own glow falls on the side of the ball facing it, a
   // ring it flies through washes all of it, and the flare of a ring it just went through lights it up for a moment
