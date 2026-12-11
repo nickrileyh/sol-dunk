@@ -247,6 +247,8 @@ export class RpcChain {
   }
 
   latestBlockhash() { return this.conn.getLatestBlockhash('confirmed'); }
+  // the unix time (s) the chain stamped on its latest confirmed block, to check the server's clock against
+  async blockTime() { return this.conn.getBlockTime(await this.conn.getSlot('confirmed')); }
   // what recent blocks paid per compute unit to write the hot wallet (for feeFor), looked up at most every 10 s; on an
   // RPC error the last answer, or none (feeFor then uses the floor)
   async recentFees() {
@@ -329,6 +331,7 @@ export class MockChain {
   async depositMessage() { throw Object.assign(new Error('Deposits are disabled in mock mode. Use /api/dev/faucet.'), { status: 400 }); }
   async readTransfers() { throw Object.assign(new Error('Deposits are disabled in mock mode'), { status: 400 }); }
   async latestBlockhash() { return { blockhash: 'mock', lastValidBlockHeight: 0 }; }
+  async blockTime() { return null; }
   async recentFees() { return []; }
   signTransfer() { return { signature: 'mock' + crypto.randomBytes(30).toString('hex'), raw: null, lastValid: 0 }; }
   async broadcast() {}

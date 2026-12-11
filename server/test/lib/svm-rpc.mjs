@@ -5,6 +5,7 @@
 //   lose      land it but fail the HTTP answer (the server can't know it landed)
 //   hold      accept it and land it only when told (lands late)
 //   lag       answer status lookups like a node far behind the chain (nothing found, an old slot)
+//   skew      answer getBlockTime this many seconds off the real time (a server whose clock is wrong sees the same)
 // POST /ctl { airdrop: { address, lamports } | drop: n | lose: n | hold: n | land: true | advance: blocks }
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -20,7 +21,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
   const txs = new Map();                     // signature -> record
   const byAddress = new Map();               // address -> [signature...] oldest first
   const held = [];                           // accepted, not landed
-  const fault = { drop: 0, lose: 0, hold: 0, lag: false, genesis };
+  const fault = { drop: 0, lose: 0, hold: 0, lag: false, genesis, skew: 0 };
   let recentFees = [];                       // what getRecentPrioritizationFees answers (set with ctl { fees })
   let currentHash = null;
   const timer = setInterval(() => { height++; }, blockMs);
@@ -62,6 +63,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
     getRecentPrioritizationFees: () => recentFees.map((f, i) => ({ slot: Math.max(0, height - i), prioritizationFee: f })),
     getVersion: () => ({ 'solana-core': '2.2.0-litesvm', 'feature-set': 0 }),
     getSlot: () => height,
+    getBlockTime: () => Math.floor(Date.now() / 1000) + fault.skew,
     getBlockHeight: () => height,
     getEpochInfo: ([opts]) => { const h = opts && opts.commitment === 'finalized' ? Math.max(0, height - finalizeAfter) : height; return { absoluteSlot: h, blockHeight: h, epoch: 0, slotIndex: h, slotsInEpoch: 432000, transactionCount: txs.size }; },
     getBalance: ([addr]) => ({ context: { slot: height }, value: Number(svm.getBalance(new PublicKey(addr)) || 0n) }),
@@ -133,6 +135,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
         for (const k of ['drop', 'lose', 'hold']) if (msg[k]) fault[k] += msg[k];
         if (typeof msg.lag === 'boolean') fault.lag = msg.lag;
         if (typeof msg.genesis === 'string') fault.genesis = msg.genesis;
+        if (typeof msg.skew === 'number') fault.skew = msg.skew;
         if (Array.isArray(msg.fees)) recentFees = msg.fees.slice();
         if (msg.advance) height += msg.advance;
         const landed = [];

@@ -31,6 +31,7 @@ import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
 import { signInTx, checkSignInTx } from './lib/signin.mjs';
+import { createClock, driftText } from './lib/clock.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -97,6 +98,20 @@ export async function createServer(CFG, log) {
   if (!CFG.mock) {
     const wrong = await chain.rpc.checkAll();
     if (wrong.length) throw new Error(`Refusing to start: ${wrong.join('; ')}. Set ${CFG.rpcBackup && CFG.rpcBackup.length ? 'RPC_URL and RPC_URL_BACKUP to providers' : 'RPC_URL to a provider'} for ${CFG.network}.`);
+  }
+  // the server's clock (lib/clock.mjs): a level's time is measured on a clock that can't jump as well, and a clock
+  // far from the chain's is raised (on mainnet past CLOCK_DRIFT_MAX_S the server won't start: every pot, mission
+  // window and special would change over at the wrong time)
+  const clock = createClock(log);
+  async function checkClock() {
+    const bt = await chain.blockTime();
+    const d = clock.drift(bt), text = driftText(d, CFG.clockDriftAlertS);
+    if (text) log.alert('clock-drift', text, { level: 'error', everyMs: 60 * 60 * 1000 });
+    return d;
+  }
+  if (!CFG.mock) {
+    const d = await checkClock().catch((e) => { log.warn('clock check: no block time from the RPC provider', { err: e }); return null; });
+    if (CFG.mainnet && d != null && Math.abs(d) > CFG.clockDriftMaxS) throw new Error(`Refusing to start: the server's clock is ${Math.round(Math.abs(d))} s ${d > 0 ? 'ahead of' : 'behind'} the chain's (CLOCK_DRIFT_MAX_S is ${CFG.clockDriftMaxS}). Turn on time sync on the host (timedatectl set-ntp true, or chrony), then start again.`);
   }
 
   // pause switches (the operator's kill switches), cached briefly
@@ -644,7 +659,7 @@ export async function createServer(CFG, log) {
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,
-        serverSeed: p.seed, clientSeed: 'pot', nonce: 0, level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
+        serverSeed: p.seed, clientSeed: 'pot', nonce: 0, level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       await t.insertRun(run);
       await t.flush();
@@ -692,7 +707,7 @@ export async function createServer(CFG, log) {
         const p = await t.pot(run.day, { lock: true }), def = potCourse(p);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
         let f = DU.fly(def, taps), voided = null;
-        const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+        const tb = badTiming(f.ticks * E.DT * 1000, run);
         const e0 = tb || !p || p.settled ? null : await t.potEntry(run.day, u.address);
         const cp = !tb && p && !p.settled && POTS.better(f, e0 && e0.best) ? await potCopy(t, run.day, u.address, taps) : null;
         if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
@@ -718,6 +733,17 @@ export async function createServer(CFG, log) {
       })());
     });
   }));
+  if (CFG.devEndpoints) {
+    // tests: step the wall clock by ms, as time sync stepping it would (the monotonic clock doesn't move)
+    let shift = 0; const realNow = Date.now;
+    app.post('/api/dev/clock', wrap(async (req) => {
+      const ms = Math.floor(Number((req.body || {}).shift));
+      if (!Number.isFinite(ms) || Math.abs(ms) > 3_600_000) throw bad('shift: ms');
+      if (Date.now === realNow) Date.now = () => realNow.call(Date) + shift;
+      shift += ms; clock.sample();
+      return { ok: true, shift };
+    }));
+  }
   if (CFG.devEndpoints) {
     // tests: move the day clock on a day, closing today's pot
     app.post('/api/dev/pot/advance', wrap(async (req) => {
@@ -844,10 +870,13 @@ export async function createServer(CFG, log) {
   // A level's timing, from when its course was handed out: faster than the game runs is a bot; later than the game
   // runs plus the wait for the first tap and the network (CFG.maxLateMs, and CFG.lateRatio for a slow phone) is slow
   // motion or a pause, which the real-money page doesn't offer. Either one voids the level.
-  function badTiming(gameMs, startedAt) {
-    const elapsed = Date.now() - startedAt, down = startedAt < bootAt ? downMs : 0; // in flight across a restart
-    if (elapsed < gameMs * CFG.minRealtime - 250) return { why: 'too fast', gameMs, elapsed };
-    if (elapsed > gameMs * (1 + CFG.lateRatio) + CFG.maxLateMs + down) return { why: 'too late', gameMs, elapsed, down };
+  // The time is taken on the wall clock and on one that can't jump (lib/clock.mjs): a level is too fast only if both
+  // say so and too late only if both do, so a jump of the server's clock never voids an honest level.
+  function badTiming(gameMs, run) {
+    const startedAt = run.levelStartedAt, down = startedAt < bootAt ? downMs : 0; // in flight across a restart
+    const e = clock.elapsed(startedAt, run.levelMono);
+    if (e.fast < gameMs * CFG.minRealtime - 250) return { why: 'too fast', gameMs, elapsed: e.fast, wall: e.wall };
+    if (e.late > gameMs * (1 + CFG.lateRatio) + CFG.maxLateMs + down) return { why: 'too late', gameMs, elapsed: e.late, wall: e.wall, down };
     return null;
   }
   const timingText = (b, what) => b.why === 'too fast' ? `${what} submitted faster than real time.` : `${what} handed in too late: a real-money level can't be paused or slowed down.`;
@@ -958,7 +987,7 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'run', di, bet, exposure,
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
-        createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
+        createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       if (src) run.src = src;
       await t.insertRun(run);
@@ -982,7 +1011,7 @@ export async function createServer(CFG, log) {
         const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
         const r = E.replay(def, taps);
         // a real player can't finish a level faster than the game runs, or (on a page with no pause) much slower
-        const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+        const tb = badTiming(r.ticks * E.DT * 1000, run);
         if (tb) {
           run.flag = tb.why; await settle(t, u, run, 'void');
           await t.addReview('void', u.address, run.id, tb);
@@ -1027,7 +1056,7 @@ export async function createServer(CFG, log) {
     // the same Continue again (its answer was lost): the level it already opened, its clock left running
     if (run.status === 'playing' && from != null && Number(from) + 1 === run.level && run.levels.length === Number(from)) return { level: run.level, levelSeed: levelSeed(run, run.level), again: true };
     if (run.status !== 'checkpoint') throw bad('Nothing to continue');
-    run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.updatedAt = Date.now();
+    run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.levelMono = clock.mark(); run.updatedAt = Date.now();
     return { level: run.level, levelSeed: levelSeed(run, run.level) };
   })));
 
@@ -1120,7 +1149,7 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'special', slot, recipe: s.recipe.id, grade: s.g, rings: s.n, chance: s.chance,
         day, di: SP.GRADES[s.g][0], bet: fee, prize: s.prize, exposure: s.prize,
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
-        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
+        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       if (src) run.src = src;
       await t.insertRun(run);
@@ -1146,7 +1175,7 @@ export async function createServer(CFG, log) {
         const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
         const r = E.replay(def, taps);
-        const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+        const tb = badTiming(r.ticks * E.DT * 1000, run);
         if (tb) {
           run.flag = tb.why; await settle(t, u, run, 'void');
           await t.addReview('void', u.address, run.id, tb);
@@ -1258,7 +1287,7 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
         // a rival flies the mark's own course, so the seeds are the mark's
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
-        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
+        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
       await t.insertRun(run);
@@ -1285,7 +1314,7 @@ export async function createServer(CFG, log) {
         if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
         // a player already past a rival who's out stops there; a mark is always flown to its end
         let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
-        const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+        const tb = badTiming(f.ticks * E.DT * 1000, run);
         // the mark's flight was handed over as the ghost: a rival flight that replays it counts for nothing (DU.copied)
         const mk = run.mark ? await t.run(run.mark) : null, cp = mk ? DU.copied(mk.taps, taps) : null;
         if (tb) { // faster than real time, or slowed down: the flight counts for nothing
@@ -1349,7 +1378,7 @@ export async function createServer(CFG, log) {
     else if (run.kind === 'duel') ticks = duelDef(run).maxTicks;
     else if (run.kind === 'special') ticks = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings).maxTicks;
     const onTime = ticks * E.DT * 1000 * (1 + CFG.lateRatio) + CFG.maxLateMs + 30_000;
-    return Date.now() - run.levelStartedAt > Math.max(CFG.playingTimeoutMs, onTime);
+    return clock.elapsed(run.levelStartedAt, run.levelMono).late > Math.max(CFG.playingTimeoutMs, onTime); // a jump of the clock doesn't end a level in flight
   }
   async function sweepRuns() {
     const now = Date.now();
@@ -1437,6 +1466,8 @@ export async function createServer(CFG, log) {
     every(60_000, 'duel sweep', sweepDuels);
     every(10_000, 'owed total', () => tx((t) => t.compactOwed()));
     every(60_000, 'pot settlement', settlePots);
+    clock.watch();
+    if (!CFG.mock) every(10 * 60_000, 'clock check', checkClock);
     payments.start();
     if (CFG.heartbeatUrl) every(CFG.heartbeatMs, 'heartbeat', heartbeat);
     every(CFG.backupCheckMs, 'backups and disk', backups.check);
@@ -1455,7 +1486,7 @@ export async function createServer(CFG, log) {
     if (!r.ok) throw new Error('heartbeat ping answered ' + r.status);
   }
   async function close() {
-    jobs.stop();
+    jobs.stop(); clock.stop();
     payments.stop();
     await db.close();
     if (devPg) await devPg.stop();
