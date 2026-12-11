@@ -1160,6 +1160,11 @@ if (isMain) {
   const srv = s.app.listen(CFG.port, () => {
     log.info(`SOL DUNK server on :${CFG.port}`, { network: CFG.mock ? 'mock' : CFG.network, rpc: CFG.mock ? null : new URL(CFG.rpc).host, house: s.chain.address, cold: CFG.coldAddress || null, access: CFG.access });
   });
+  // A proxy (Caddy, a load balancer) keeps connections to the server open between requests. If the server closes an idle
+  // one just as the proxy sends on it, that request fails with a reset (a 502 for the player). Node's 5-second default is
+  // shorter than any proxy's; keep idle connections longer than the proxy does (Caddy: 2 minutes), so the proxy closes first.
+  srv.keepAliveTimeout = 125_000;
+  srv.headersTimeout = 126_000;
   let closing = false;
   const shutdown = (sig) => {
     if (closing) return;

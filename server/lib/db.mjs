@@ -333,13 +333,15 @@ export class Tx {
   // not yet sent (already taken off balances, but the SOL is still in the house wallet), rakeback set aside and mission
   // SOL waiting to be claimed
   async owed() {
-    const r = await this.q(`select
-      (select coalesce(sum(balance), 0) from users)::bigint as balances,
+    // the players' part in one pass over users (it runs under the bankroll lock on every bet, so its cost is every bet's)
+    const r = await this.q(`with p as (select coalesce(sum(balance), 0)::bigint as balances,
+        coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0)::bigint as rakeback,
+        coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0)::bigint as missions from users)
+      select p.balances, p.rakeback, p.missions,
       (select coalesce(sum(exposure), 0) from runs where status in ('playing', 'checkpoint', 'waiting', 'matched'))::bigint as runs,
       (select coalesce(sum(coalesce((doc->>'carryIn')::bigint, 0) + coalesce((doc->>'paidIn')::bigint, 0)), 0) from pots where not settled)::bigint as pots,
-      (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
-      (select coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0) from users)::bigint as rakeback,
-      (select coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0) from users)::bigint as missions`);
+      (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals
+      from p`);
     const o = r.rows[0];
     // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed
     return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions };
@@ -397,7 +399,9 @@ export class Tx {
 }
 
 export async function openDb(url, log) {
-  const pool = new pg.Pool({ connectionString: url, max: 20, idleTimeoutMillis: 30_000 });
+  // connectionTimeoutMillis: when every connection is busy, a request gives up after this long instead of waiting forever,
+  // so a burst can slow the server down but never freeze it (its transaction rolls back and frees its connection)
+  const pool = new pg.Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX) || 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: Number(process.env.DB_WAIT_MS) || 15_000 });
   pool.on('error', (e) => log.error('postgres pool error', { err: e }));
   // migrations, one server at a time
   const c = await pool.connect();
