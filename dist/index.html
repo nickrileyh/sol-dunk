@@ -4162,7 +4162,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     chrome: { name: 'Chrome', grad: ['#ffffff', '#c9ced8', '#7d8494', '#3a3f4b'], seam: 'rgba(16,20,28,0.55)', rim: 'rgba(255,255,255,0.75)', halo: '205,214,232', chrome: true, shine: true },
     galaxy: { name: 'Galaxy', grad: ['#9a6cff', '#5230b0', '#24125a', '#0c0626'], seam: '#ff86e6', glow: '#d65cff', rim: 'rgba(210,170,255,0.45)', halo: '191,90,242', stars: true },
     diamond: { name: 'Diamond', grad: ['#ffffff', '#dcf7ff', '#93daf6', '#3f90c6'], seam: null, rim: 'rgba(255,255,255,0.85)', halo: '170,230,255', facets: true, shine: true },
-    gold: { name: 'Gold', grad: ['#fff8d0', '#ffd84a', '#d9a300', '#7f5200'], seam: 'rgba(92,56,0,0.85)', rim: 'rgba(255,255,255,0.55)', halo: '255,214,10', shine: true }
+    gold: { name: 'Gold', grad: ['#fff8d0', '#ffd84a', '#d9a300', '#7f5200'], seam: 'rgba(92,56,0,0.85)', rim: 'rgba(255,255,255,0.55)', halo: '255,214,10', shine: true },
+    // Daily Dunk streak rewards, in Solana's purple and green
+    streak: { name: 'Streak', grad: ['#d2adff', '#9945ff', '#5a1fc0', '#240a5a'], seam: '#14f195', glow: '#14f195', rim: 'rgba(210,173,255,0.5)', halo: '153,69,255' }
   };
   // shape: feather (default), bat, bfly (butterfly) or mech. Every shape sits in the same short, compact span.
   const WINGS = {
@@ -4175,7 +4177,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     mech: { name: 'Mech', shape: 'mech', near: ['#eef1f7', '#a3acbe', '#5d6678'], far: ['#7f8799', '#454c5c'], hi: 'rgba(255,255,255,0.42)', vein: 'rgba(18,24,38,0.55)', edge: 'rgba(12,16,26,0.78)', farEdge: 'rgba(0,0,0,0.55)', rivets: true },
     neon: { name: 'Neon', near: ['#22325a', '#141d3a', '#0a1024'], far: ['#16203a', '#0a0f1f'], hi: 'rgba(95,243,255,0.1)', vein: 'rgba(95,243,255,0.4)', edge: 'rgba(110,246,255,0.95)', farEdge: 'rgba(95,243,255,0.45)', glow: '63,214,255' },
     phoenix: { name: 'Phoenix', near: ['#fff6b8', '#ffa22e', '#e2321a'], far: ['#e07a2c', '#8a200e'], hi: 'rgba(255,255,220,0.55)', vein: 'rgba(150,34,0,0.35)', edge: 'rgba(120,24,0,0.55)', farEdge: 'rgba(70,10,0,0.5)', glow: '255,140,40' },
-    gold: { name: 'Gold', near: ['#fff8d6', '#ffd84a', '#c99400'], far: ['#d6b04a', '#8a6a10'], hi: 'rgba(255,255,255,0.55)', vein: 'rgba(110,70,0,0.3)', edge: 'rgba(90,60,0,0.55)', farEdge: 'rgba(60,40,0,0.5)' }
+    gold: { name: 'Gold', near: ['#fff8d6', '#ffd84a', '#c99400'], far: ['#d6b04a', '#8a6a10'], hi: 'rgba(255,255,255,0.55)', vein: 'rgba(110,70,0,0.3)', edge: 'rgba(90,60,0,0.55)', farEdge: 'rgba(60,40,0,0.5)' },
+    streak: { name: 'Streak', near: ['#e9dcff', '#9945ff', '#4b16a8'], far: ['#6a2fd0', '#2c0a70'], hi: 'rgba(255,255,255,0.4)', vein: 'rgba(20,241,149,0.45)', edge: 'rgba(20,241,149,0.85)', farEdge: 'rgba(20,241,149,0.4)', glow: '20,241,149' }
   };
   // The flame: a base palette (on fire, 3-4 in a row) and a hotter "nova" palette (5+), edge to white-hot core.
   // Solana's colours: it burns purple, then green at full heat.
@@ -4191,7 +4194,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     sparkle: { name: 'Sparkle' },
     bubbles: { name: 'Bubbles' },
     pixel: { name: 'Pixel' },
-    rainbow: { name: 'Rainbow' }
+    rainbow: { name: 'Rainbow' },
+    aurora: { name: 'Aurora' }
   };
   // The rings: Solana purple steel (the checkpoint ring is green and a missed ring grey, see RING_PAL).
   const RIMS = {
@@ -4225,7 +4229,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     { t: 'wing', id: 'gold', ach: 'perfect', r: 3 },
     { t: 'trail', id: 'classic', lvl: 1, r: 0 }, { t: 'trail', id: 'none', lvl: 1, r: 0 }, { t: 'trail', id: 'sparkle', ch: 0, r: 1 },
     { t: 'trail', id: 'comet', ch: 1, r: 1 }, { t: 'trail', id: 'bubbles', lvl: 9, r: 1 }, { t: 'trail', id: 'pixel', lvl: 14, r: 2 },
-    { t: 'trail', id: 'rainbow', lvl: 21, r: 2 }
+    { t: 'trail', id: 'rainbow', lvl: 21, r: 2 },
+    // Daily Dunk streaks (dd: days in a row, at best)
+    { t: 'ball', id: 'streak', dd: 3, r: 1 }, { t: 'wing', id: 'streak', dd: 7, r: 2 }, { t: 'trail', id: 'aurora', dd: 30, r: 3 }
   ];
   const RARITY = ['Common', 'Rare', 'Epic', 'Legendary'];
   const UNLOCK_BY = Object.fromEntries(UNLOCKS.map((u) => [u.t + ':' + u.id, u]));
@@ -4257,8 +4263,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const ACH = TR.LIST.map((t) => ({ id: t.id, name: t.name, desc: t.desc, xp: t.xp, sol: TR.reward(t),
     test: (r) => t.test(Object.assign({}, r, { hard: r.di === NT - 1, totalSwish: profile.tot.swish, nl: NL })) }));
   const ACH_BY = Object.fromEntries(ACH.map((a) => [a.id, a]));
-  const unlockReq = (u) => (u.lvl ? 'Level ' + u.lvl : u.ach ? ACH_BY[u.ach].name : 'Chapter ' + (u.ch + 1));
-  const unlockHow = (u) => (u.lvl ? 'Reach level ' + u.lvl : u.ach ? ACH_BY[u.ach].desc : 'Finish career chapter ' + (u.ch + 1) + ', ' + CAREER[u.ch].name);
+  const unlockReq = (u) => (u.lvl ? 'Level ' + u.lvl : u.dd ? u.dd + '-day Daily Dunk streak' : u.ach ? ACH_BY[u.ach].name : 'Chapter ' + (u.ch + 1));
+  const unlockHow = (u) => (u.lvl ? 'Reach level ' + u.lvl : u.dd ? 'Fly the Daily Dunk ' + u.dd + ' days in a row' : u.ach ? ACH_BY[u.ach].desc : 'Finish career chapter ' + (u.ch + 1) + ', ' + CAREER[u.ch].name);
 
   // Daily missions: three a UTC day (easy, medium, hard), the same for everyone; weekly ones run from Monday 00:00
   // UTC. Their targets, XP and SOL rewards are in src/missions.cjs, shared with the server, which judges them from the
@@ -4356,7 +4362,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     for (const u of UNLOCKS) {
       const key = u.t + ':' + u.id;
       if (profile.owned.includes(key)) continue;
-      if ((u.lvl && L >= u.lvl) || (u.ach && profile.ach[u.ach]) || (u.ch != null && careerState().ch > u.ch)) { profile.owned.push(key); profile.fresh.push(key); got.push(u); }
+      if ((u.lvl && L >= u.lvl) || (u.ach && profile.ach[u.ach]) || (u.ch != null && careerState().ch > u.ch) || (u.dd && (dunk.top || 0) >= u.dd)) { profile.owned.push(key); profile.fresh.push(key); got.push(u); }
     }
     return got;
   }
@@ -5276,7 +5282,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // colour, Comet a longer bright one with sparks, Rainbow a striped ribbon; Sparkle, Bubbles and Pixel leave
   // particles behind instead (trailFx).
   const trail = [];
-  const trailT = () => { const k = eqTrail(); return k === 'comet' ? 0.26 : k === 'rainbow' ? 0.24 : 0.16; };
+  const trailT = () => { const k = eqTrail(); return k === 'comet' ? 0.26 : k === 'rainbow' || k === 'aurora' ? 0.24 : 0.16; };
   function pushTrail(x, y) {
     if (ball.hidden || ball.glide || REDUCED) { trail.length = 0; return; } // no streak while gliding into place
     const lastP = trail[trail.length - 1];
@@ -5288,7 +5294,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const RAINBOW = ['255,77,77', '255,160,40', '255,226,60', '70,214,110', '64,150,255', '160,90,255'];
   function drawTrail(c) {
     const kind = eqTrail(), n = trail.length;
-    if (kind !== 'classic' && kind !== 'comet' && kind !== 'rainbow') return;
+    if (kind !== 'classic' && kind !== 'comet' && kind !== 'rainbow' && kind !== 'aurora') return;
     if (n < 3 || ball.fire > 0.35) return;
     const head = trail[n - 1], tail = trail[0];
     const len = Math.hypot(head.x - tail.x, head.y - tail.y);
@@ -5312,6 +5318,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     };
     if (kind === 'rainbow') { for (let k = 0; k < 6; k++) band(k / 6, (k + 1) / 6 + 0.01, RAINBOW[k], 0.5); return; }
     if (kind === 'comet') { band(0, 1, '150,200,255', 0.34); band(0.28, 0.72, '235,246,255', 0.7); return; }
+    if (kind === 'aurora') { band(0, 1, '153,69,255', 0.4); band(0.3, 0.7, '20,241,149', 0.6); return; }
     band(0, 1, eqFlame().trail, 0.26);
   }
   const TFX = { acc: 0, lx: null, ly: null };
@@ -5691,7 +5698,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       const now = !!(st && !st.done && i === st.next);
       if (cl.contains('now') !== now) cl.toggle('now', now);
     }
-    const lv = run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
+    const lv = run.mode === 'dunk' ? 'Daily Dunk #' + run.dk.n : run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
     if (ui.level.textContent !== lv) { ui.level.textContent = lv; HUD_DIRTY.on = true; }
   }
   function setBalance() {
@@ -5924,11 +5931,20 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const ddNum = (day) => Math.floor((Date.parse(day + 'T00:00:00Z') - DD_EPOCH) / 864e5) + 1;
   const ddSeed = (day) => 'dailydunk|' + day;
   const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
-  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0 }, store.get('dunk', null) || {});
+  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
+  if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
-  const dunkStreak = () => (dunk.last === ddDay() || dunk.last === ddPrev(ddDay()) ? dunk.streak : 0);
+  // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
+  const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
+  const dunkStreak = () => {
+    const d = ddDay();
+    if (dunk.last === d || dunk.last === ddPrev(d)) return dunk.streak;
+    return dunk.last === ddPrev(ddPrev(d)) && saverReady(d) ? dunk.streak : 0; // one missed day, still savable today
+  };
+  // the next streak reward not owned yet
+  const dunkNextReward = () => UNLOCKS.filter((u) => u.dd && !isOwned(u.t, u.id)).sort((a, b) => a.dd - b.dd)[0] || null;
   // a challenge as a short code: the taps as gaps in base 36
   function dunkPack(seed, taps, name) {
     let p = 0;
@@ -5978,7 +5994,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function dunkPrompt() {
     const g = run.ghostOf, k = run.dk;
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
-    return k.counted ? 'Daily Dunk #' + k.n + '. Your first try today counts.' : 'Daily Dunk #' + k.n + ' · free';
+    return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
   function dunkLive() {
     const g = run.ghostOf;
@@ -5996,19 +6012,27 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
     run.prog = null;
+    // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
+    const warm = k.counted && you.rings === 0 && how !== 'clear';
+    if (warm) { setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
     if (k.counted) {
-      dunk.streak = dunk.last === ddPrev(k.day) ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
+      const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
+      if (skip) dunk.saved = k.day;
+      dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
+      dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
       dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
       dunk.mine = { score: you.score, rings: you.rings, swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') };
       dunkSave();
+      const got = grantUnlocks();
+      if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
     }
-    let title = how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed', cls = '', sub = ringsText(you.rings) + ' · best streak ' + run.best;
+    let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
       const d = you.score - g.score;
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.counted) sub += ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of a streak');
+    if (k.counted) sub += ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · share it to challenge a friend';
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
     setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
   }
@@ -6030,7 +6054,9 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function dunkCard() {
     const t = dunkToday(), m = t.mine, st = dunkStreak(), next = Date.parse(t.day + 'T00:00:00Z') + 864e5;
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
-    const line = m ? `Today’s try: ${ringsText(m.rings)} · best streak ${m.best}. Share it as a challenge.` : 'One course for everyone today. Your first try counts.';
+    const nr = dunkNextReward(), sv = saverReady(t.day);
+    const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
+    const line = m ? `Today’s try: ${ringsText(m.rings)}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
     return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div><div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
@@ -6249,7 +6275,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   function renderChallenges(keep) {
     const body = $('cBody'), y = body.scrollTop;
-    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}${dunkCard()}</div></div></div>`;
+    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
     if (keep) body.scrollTop = y;
     wireChallenges(); potCount(!keep); if (keep) riseIn($('vChallenges'), false);
     if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); }
@@ -8605,6 +8631,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (id === 'classic') ribbon(0, 1, eqFlame().trail, 0.55);
     else if (id === 'comet') { ribbon(0, 1, '150,200,255', 0.55); ribbon(0.28, 0.72, '235,246,255', 0.9); }
     else if (id === 'rainbow') for (let k = 0; k < 6; k++) ribbon(k / 6, (k + 1) / 6 + 0.02, RAINBOW[k], 0.85);
+    else if (id === 'aurora') { ribbon(0, 1, '153,69,255', 0.6); ribbon(0.3, 0.7, '20,241,149', 0.9); }
     else if (id !== 'none') for (let i = 0; i < 7; i++) {
       const u = i / 7, x = x0 + (bx - x0) * (0.15 + 0.75 * u), y = by + s * 0.06 * Math.sin(u * 3) + (rng() - 0.5) * r * 1.4, a = 0.3 + 0.7 * u, sz = s * (0.025 + 0.025 * u);
       g.globalAlpha = a;
