@@ -33,7 +33,7 @@ function returns(di, skill, n) {
 // the design doc's "Return at checkpoint 1 / 2 / 3" table (engine v15 to v17), and the CLAUDE.md caps
 const DESIGN = {
   easy: { average: [0.90, 0.79, 0.67], good: [0.98, 0.97, 0.97] },
-  hard: { average: [0.82, 0.60, 0.40], good: [0.99, 0.97, 0.97] }
+  hard: { average: [0.78, 0.51, 0.28], good: [0.94, 0.81, 0.65] } // pros capped on Hard since Dec 11 (owner's choice)
 };
 const CAP = { average: [0.90, null, null], good: [0.99, 0.97, 0.97] };
 
@@ -71,4 +71,11 @@ test('the duel course ends everyone: bots pass about as many rings as the design
   for (const k in want) assert.ok(Math.abs(got[k].median - want[k]) <= 2, `${k}: median ${got[k].median} rings, design ${want[k]}`);
   assert.ok(got.pro.all >= 0.2 && got.pro.all <= 0.5, `pro flies all of it ${(got.pro.all * 100).toFixed(0)}% of the time (design: about a third)`);
   assert.ok(got.perfect.all >= 0.75, `perfect play flies all of it ${(got.perfect.all * 100).toFixed(0)}%`);
+});
+
+test(`house edge, hard, pro player: about even at checkpoints 1-3, never ahead (${N} runs)`, () => {
+  const di = E.DIFFS.findIndex((d) => d.id === 'hard');
+  const r = returns(di, 'pro', N);
+  console.log(`  hard pro: ${r.map((x) => (x.m * 100).toFixed(1) + '%').join(' / ')}  (calibrated about 101%; uncapped it was 108 / 125 / 161%)`);
+  r.forEach((x, k) => assert.ok(x.m <= 1.02 + 3 * x.se, `checkpoint ${k + 1}: ${(x.m * 100).toFixed(1)}% is over the 102% the pro cap allows`));
 });
