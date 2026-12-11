@@ -1,7 +1,7 @@
 // The winner flag (server/lib/sharp.mjs): a steady edge is caught, one lucky deep run is not.
 const test = require('node:test');
 const assert = require('node:assert');
-const CFG = { sharpRtp: 1.08, sharpMinRuns: 150, sharpRunCap: 2, sharpZ: 4 };
+const CFG = { sharpRtp: 1.08, sharpMinRuns: 150, sharpRunCap: 2, sharpZ: 4.5, sharpZMinRuns: 75 };
 const L = 1_000_000_000, BET = 0.1 * L;
 let S;
 test.before(async () => { S = await import('../../server/lib/sharp.mjs'); });
@@ -36,4 +36,11 @@ test('accounts from before the evidence test start with no history and are judge
   assert.equal(S.sharpWhy(u, CFG), null);
   u.returned = 44 * L;
   assert.equal(S.sharpWhy(u, CFG), 'high return');
+});
+
+test('a pro going deep on Easy is caught well before 150 runs', () => {
+  const u = fresh();
+  while (!S.sharpWhy(u, CFG) && u.runs < 150) play(u, rnd() < 0.6 ? 3.5 : 0); // about 210%, like an Easy pro at checkpoint 6
+  assert.equal(S.sharpWhy(u, CFG), 'steady winner');
+  assert.ok(u.runs < 120, `flagged at run ${u.runs}`);
 });
