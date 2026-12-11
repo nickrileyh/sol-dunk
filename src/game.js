@@ -1187,7 +1187,7 @@
       },
       async finish(taps) {
         const j = await ServerBank.api('/api/pot/finish', { runId: ServerBank.potId, taps }, true);
-        return { you: j.you, improved: !!j.improved, late: !!j.late, best: j.best || null, place: j.place, pot: this.view(j.pot), serverSeed: j.serverSeed || '' };
+        return { you: j.you, improved: !!j.improved, late: !!j.late, voided: j.voided || null, best: j.best || null, place: j.place, pot: this.view(j.pot), serverSeed: j.serverSeed || '' };
       }
     }
   };
@@ -2183,7 +2183,7 @@
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
       const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
-      const sub = r.late ? 'The pot had closed before this flight came in' : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
+      const sub = r.late ? 'The pot had closed before this flight came in' : r.voided === 'copy' ? 'This flight repeats another player’s, so it doesn’t count' : r.voided ? 'This flight came in too fast or too slow to count' : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
       const title = r.improved ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
       if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top ? 700 : wait);

@@ -653,13 +653,28 @@ export async function createServer(CFG, log) {
       return { runId: run.id, seed: p.seed, theme: p.theme, feeLamports: p.fee, ghost, missions: { ready, view: missionView(u) }, pot: await potView(t, await t.pot(day), u), ...publicMe(u) };
     });
   }));
+  // The pot's course is the same for everyone, so one person with several accounts could hand the same good flight in
+  // on each: the copies tie and share their places (two accounts in the lead take four fifths of the pot, three all of
+  // it), and friends could pass a flight round to fill the board. A flight that would become a player's best but
+  // repeats another entrant's best counts for nothing, as a duel flight that replays the mark's does (DU.copied), in
+  // either direction: a copy cut short before its own end is still a copy. The first one handed in keeps its place.
+  // Honest flights of one pot course share at most about half their taps (bots on the pot's themed courses: no
+  // copy in about 410,000 pairs, 0.52 at most where 12 or more taps match; DU.COPY_SHARE is 0.6).
+  async function potCopy(t, day, address, taps) {
+    for (const e of await t.potEntries(day)) {
+      if (e.address === address || !e.best || !Array.isArray(e.best.taps)) continue;
+      const a = DU.copied(e.best.taps, taps), b = DU.copied(taps, e.best.taps), c = a.share >= b.share ? a : b;
+      if (c.copy) return { other: e.address, matched: c.matched, of: c.of, share: Math.round(c.share * 100) / 100 };
+    }
+    return null;
+  }
   // one attempt's flight, replayed: it becomes the player's best if it beats it (and the pot hasn't closed)
   async function potFinish(t, u, run, f, taps) {
     run.flight = { rings: f.rings, score: f.score, cleared: f.cleared }; run.status = 'done'; run.endedAt = Date.now();
     run.levels.push({ level: 1, taps: taps.length, outcomes: f.outcomes.join(''), result: f.result, ticks: f.ticks });
     u.runs++;
     const p = await t.pot(run.day), e = (await t.potEntry(run.day, u.address)) || { at: potNow(), attempts: 1, best: null };
-    const late = !p || p.settled, improved = !late && POTS.better(f, e.best);
+    const late = !p || p.settled, improved = !late && f.result !== 'void' && POTS.better(f, e.best); // a voided flight is never a best, not even a first one
     if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); }
     return { late, improved, best: e.best ? { rings: e.best.rings, score: e.best.score } : null };
   }
@@ -673,14 +688,23 @@ export async function createServer(CFG, log) {
       if (again) return again;
       return remember(run, rk, await (async () => {
         if (run.status !== 'playing') throw bad('This attempt is already over');
-        const p = await t.pot(run.day), def = potCourse(p);
+        // the pot row is locked, so two copies of one flight handed in at once can't both count (potCopy)
+        const p = await t.pot(run.day, { lock: true }), def = potCourse(p);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
-        let f = DU.fly(def, taps);
+        let f = DU.fly(def, taps), voided = null;
         const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+        const e0 = tb || !p || p.settled ? null : await t.potEntry(run.day, u.address);
+        const cp = !tb && p && !p.settled && POTS.better(f, e0 && e0.best) ? await potCopy(t, run.day, u.address, taps) : null;
         if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
           run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
           rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
-          f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
+          f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks }; voided = 'timing';
+        } else if (cp) { // another account's best, handed in again: it counts for nothing
+          run.flag = 'repeats another account\'s pot flight';
+          await t.addReview('void', u.address, run.id, { why: run.flag, other: cp.other, matched: cp.matched, of: cp.of, share: cp.share });
+          t.afterCommit(() => log.alert('pot-copy-' + u.address, `Account ${u.address} handed in a pot flight for ${run.day} that repeats the best flight of account ${cp.other} (${cp.matched} of ${cp.of} taps the same). It doesn't count. Two accounts flying the same taps are usually one person, or friends passing a flight round: look at both accounts (admin reviews).`, { level: 'warn' }));
+          rakePay(u, 'pot', run.bet);
+          f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks }; voided = 'copy';
         } else {
           u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
           await botCheck(t, u, def, taps, run.id);
@@ -690,7 +714,7 @@ export async function createServer(CFG, log) {
         await review(t, u);
         await t.flush();
         const v = await potView(t, await t.pot(run.day), u);
-        return { you: run.flight, ...r, place: v.me.place, pot: v, serverSeed: p.seed, ...publicMe(u) };
+        return { you: run.flight, ...r, voided, place: v.me.place, pot: v, serverSeed: p.seed, ...publicMe(u) };
       })());
     });
   }));
