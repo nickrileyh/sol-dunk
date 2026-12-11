@@ -4333,7 +4333,7 @@
   const RAFT_W = 480, RAFT_Y0 = -40, RAFT_H = 200, DECK_Y = 120; // the tile spans world y -40 to 160
   let raftEl = null, raftK = 0;
   function raftersTile() {
-    const k = Math.max(1, Math.round(scale * dpr * 2) / 2);
+    const k = Math.max(1, Math.round(scale * dpr) / 2); // soft light and specks only: half the screen's resolution is enough
     if (raftEl && raftK === k) return raftEl;
     const el = raftEl || document.createElement('canvas');
     el.width = Math.ceil(RAFT_W * k); el.height = Math.ceil(RAFT_H * k);
