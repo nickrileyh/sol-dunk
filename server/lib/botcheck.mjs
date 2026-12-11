@@ -53,3 +53,13 @@ export function botScore(s) {
   const score = Math.max(0, Math.min(1, (BOT.HUMAN_SD - sd) / (BOT.HUMAN_SD - BOT.BOT_SD)));
   return { score: Math.round(score * 1000) / 1000, sd: Math.round(sd * 1000) / 1000, n: Math.round(s.n), swishRate: Math.round((s.sw / s.n) * 1000) / 1000 };
 }
+
+// Swish rate: an account whose rings are nearly all clean swishes (over 97% of at least 120) is limited. It counts only
+// the rings since an operator last cleared the account (admin unflag), so a cleared player isn't limited again on their
+// next result by the same history, while one who keeps it up is limited again after another 120 rings.
+export const SWISH = { MIN_RINGS: 120, RATE: 0.97 };
+export function swishWhy(u) {
+  const b = u.swishBase || { hoops: 0, swishes: 0 }, h = (u.hoops || 0) - b.hoops, s = (u.swishes || 0) - b.swishes;
+  return h >= SWISH.MIN_RINGS && s / h > SWISH.RATE ? 'superhuman swish rate' : null;
+}
+export function swishReset(u) { u.swishBase = { hoops: u.hoops || 0, swishes: u.swishes || 0 }; }

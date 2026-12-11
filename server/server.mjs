@@ -24,7 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { levelSignals, addSignals, botScore } from './lib/botcheck.mjs';
+import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
@@ -372,6 +372,8 @@ export async function createServer(CFG, log) {
             await t.credit(u, won, 'pot_win', p.day);
             u.returned += won; u.potWon = (u.potWon || 0) + won; sharpPvp(u, 0, won);
             rakePay(u, 'pot', won); // a win nets against the pot attempts' losses
+            // the day's course is public, so a bot can plan its flight all day: a big pot win waits for a person, as a big run or duel win does
+            await bigWin(t, u, { id: 'pot:' + p.day, total: won / (p.fee * Math.max(1, raw.attempts || 1)), bet: p.fee * Math.max(1, raw.attempts || 1) }, won);
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
@@ -597,7 +599,7 @@ export async function createServer(CFG, log) {
     // limit accounts that keep beating the house (skilled players and bots)
     let why = null;
     if (!u.flagged) why = sharpWhy(u, CFG); // server/lib/sharp.mjs
-    if (!u.flagged && u.hoops >= 120 && u.swishes / u.hoops > 0.97) why = 'superhuman swish rate';
+    if (!u.flagged && swishWhy(u)) why = swishWhy(u); // server/lib/botcheck.mjs: rings since the last unflag
     if (why) {
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
