@@ -1332,7 +1332,7 @@ body.lobby-up #tabbar::after { display: none; }
 .ms-note { margin: 16px 4px 0; font-size: 13px; line-height: 1.4; color: var(--label-2); }
 .ms-note + .chlist { margin-top: 10px; }
 body.desk .ms-seg { display: none; }
-body.desk .ms-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 24px; align-items: start; margin-top: 16px; }
+body.desk .ms-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(296px, 1fr)); gap: 20px; align-items: start; margin-top: 16px; }
 body.desk .ms-panels .msp { display: block; }
 @media (hover: hover) and (pointer: fine) { .ms-seg button:hover { color: var(--label); } }
 /* a prize's five specials for the day, as five small segments under its key: lit for each one cleared */
