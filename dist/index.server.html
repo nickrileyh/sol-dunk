@@ -5925,7 +5925,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // optional SOL token icon next to amounts: set SOL_DUNK_CONFIG.solIconUrl to the official asset
   if (CFG.solIconUrl) document.querySelectorAll('.sol-ico').forEach((el) => { const im = new Image(); im.alt = ''; im.src = CFG.solIconUrl; el.appendChild(im); });
   function setHudMode(play) { document.body.classList.toggle('hud-play', play); document.body.classList.toggle('hud-lobby', !play); HUD_DIRTY.on = true; }
-  function show(el, on) { el.classList.toggle('hide', !on); }
+  // a hidden card, sheet or page fades out but stays in the page, so its buttons could still take the keyboard's focus
+  // and a screen reader would read them: inert takes them out of both while hidden (browsers without it are unchanged)
+  let pageOver = false; // a page is open: the Play sheet, the Locker, the pause card and the tab under it are covered
+  function show(el, on) { el.classList.toggle('hide', !on); el.inert = !on || (pageOver && UNDER_PAGE().includes(el)); }
+  const UNDER_PAGE = () => [ui.lobby, $('vLocker'), $('pauseCard'), $('vProfile'), $('vChallenges'), $('vMissions')].filter(Boolean);
+  function coverUnder(on) { pageOver = on; UNDER_PAGE().forEach((el) => { el.inert = on || el.classList.contains('hide'); }); }
+  [ui.cp, ui.res, ui.panel, $('tour'), ...UNDER_PAGE()].forEach((el) => { if (el && el.classList.contains('hide')) el.inert = true; }); // hidden from the start
   function armCard(el, ms) {
     el.classList.add('arming'); clearTimeout(el._arm);
     el._arm = setTimeout(() => el.classList.remove('arming'), REDUCED ? 250 : ms);
@@ -9311,6 +9317,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (phase === 'paused') resume();
   }
   cv.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  cv.addEventListener('contextmenu', (e) => e.preventDefault()); // a right click, or a stylus or finger held on the arena, opens no browser menu over the game
   window.addEventListener('pointerdown', (e) => {
     if (e.target.closest && e.target.closest('button, input, .sheet, .card, .panel, a, .scrim, .view, #tabbar')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -9816,7 +9823,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     renderPage();
     if (kind === 'trophies' && bank.real) bank.trophies.state().then(() => { if (nav.page === 'trophies') renderPage(true); }).catch(() => {}); // the server's word on what can be claimed
     $('pgBody').scrollTop = 0;
-    show(vPg, true); document.body.classList.add('page-open');
+    show(vPg, true); document.body.classList.add('page-open'); coverUnder(true);
     if (fresh) nav.cover = true;
     setTimeout(() => $('pgBack').focus({ preventScroll: true }), 30);
   }
@@ -9839,7 +9846,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function closePage(quiet) {
     if (!nav.page) return;
     nav.page = null;
-    show(vPg, false); document.body.classList.remove('page-open');
+    show(vPg, false); document.body.classList.remove('page-open'); coverUnder(false);
     nav.cover = nav.tab === 'profile' || nav.tab === 'challenges' || nav.tab === 'missions';
     if (phase === 'lobby') { // what the page changed (the wallet, an entry) shows on the tab underneath
       if (nav.tab === 'profile') renderProfileView();
