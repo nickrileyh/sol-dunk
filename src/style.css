@@ -287,6 +287,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .tour-ic svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #tour .card-title { margin-bottom: 8px; font-size: 23px; text-wrap: balance; }
 .tour-tx { max-width: 30ch; min-height: 4.4em; margin: 0 auto; font-size: 16px; line-height: 1.45; color: var(--label-2); text-wrap: pretty; }
+.tour-stack { display: grid; } /* the live step over hidden copies of every step: the card is the tallest one's height */
+.tour-stack > * { grid-area: 1 / 1; }
+.tour-sz { visibility: hidden; }
 .tour-dots { display: flex; justify-content: center; gap: 4px; margin: 18px 0 20px; } /* a lit meter: how far through the tour */
 .tour-dots i { width: 22px; height: 6px; border-radius: 1px; background: var(--track); transition: background 0.25s; }
 .tour-dots i.on { background: var(--green); }
@@ -1197,8 +1200,8 @@ body.lobby-up #tabbar::after { display: none; }
 }
 .hero { box-shadow: 0 0 0 100vmax var(--bg), inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 44px rgba(0, 0, 0, 0.45); }
 
-/* mission rounds: the window's five rounds side by side (done, open, locked), each with its SOL, and what finishing a
-   round opens. Five only fit a phone as their numbers, centred, with the open one named in full. */
+/* mission rounds: the window's six rounds side by side (done, open, locked), each with its SOL, and what finishing a
+   round opens. Six only fit a phone as their numbers, centred, with the open one named in full. */
 .rounds { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; padding: 12px 14px 0; }
 .rd { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 9px; border-radius: 8px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
 .rd span { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
@@ -1212,6 +1215,12 @@ body.lobby-up #tabbar::after { display: none; }
 .rd.wait span svg { color: var(--green); }
 .rd.lock { background: none; }
 .rd.lock span, .rd.lock b { color: var(--label-3); }
+@media (max-width: 429px) { /* phones: six rounds share the width, so they sit closer and their SOL a size down */
+  .rounds { gap: 4px; padding: 12px 8px 0; }
+  .rd { padding: 8px 1px 9px; }
+  .rd b { font-size: 12px; }
+}
+@media (max-width: 379px) { .rd span i { display: none; } } /* the smaller phones show the open round as its number */
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
 .mfoot span { flex: 1; min-width: 0; }
@@ -1447,6 +1456,7 @@ input { caret-color: var(--accent-hi); }
 @media (max-height: 620px) {
   .card { max-height: calc(100% - var(--safe-t) - var(--safe-b) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .card::-webkit-scrollbar { display: none; }
+  #checkpoint { overflow-x: hidden; overflow-y: auto; } /* its own overflow: hidden (for the band's corners) kept Cash out and Keep going cut off */
 }
 @media (max-height: 520px) {
   body:not(.desk) .home .hero { min-height: 0; margin: 8px 0; }

@@ -99,8 +99,8 @@ async def main():
         m3 = await mv()
         labels = await page.evaluate(f"[...document.querySelectorAll('{day} .rd')].map((e) => e.getAttribute('aria-label'))")
         now = await page.evaluate(f"(document.querySelector('{day} .rd.now') || {{}}).textContent || ''")
-        check(len(labels) == 5 and all(('Round %d, ' % (k + 1)) in labels[k] and ' SOL, ' in labels[k] for k in range(5)) and now.startswith('Round %d' % (m3['round']['day'] + 1)) and labels[m3['round']['day']].endswith(', open'),
-              'the daily missions on the Missions tab show their five rounds, each with its SOL, the open one named ' + json.dumps(labels))
+        check(len(labels) == 6 and all(('Round %d, ' % (k + 1)) in labels[k] and ' SOL, ' in labels[k] for k in range(6)) and now.startswith('Round %d' % (m3['round']['day'] + 1)) and labels[m3['round']['day']].endswith(', open'),
+              'the daily missions on the Missions tab show their six rounds, each with its SOL, the open one named ' + json.dumps(labels))
         # SOL ready on the open round's rows has a Claim key on each; a run that finished the whole round has already
         # opened the next, so its SOL isn't on any row and the ticket at the top of the tab claims it
         off = any(c['ready'] and c['round'] < m3['round']['day'] for c in m3['all']['day'])

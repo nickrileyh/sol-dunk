@@ -9,7 +9,7 @@
 // outcome on every level, for each skill), paid by the live tables, so it's quick. Each account is new: it starts at
 // level 1, where levels come quickly. --xp scales the XP a run earns (missions add XP too, and the more XP, the more
 // level ups, the shorter each level's window and the more a share of losses pays; 2 is about a player who finishes
-// their missions). Mission SOL and trophy SOL are counted at the most they can pay (0.5% of every bet; 0.2% of every
+// their missions). Mission SOL and trophy SOL are counted at the most they can pay (MS.RATE, 0.8%, of every bet; 0.2% of every
 // bet up to 0.085 SOL), so the house's real edge is a little better than printed. --flat counts every ring the same
 // in the rating, whatever its run's bet; --old plays the rakeback from before (20% of the house's cut of every bet).
 //
@@ -20,6 +20,8 @@ const PAY = require('../src/paytable.cjs');
 const LV = require('../src/levels.cjs');
 const SP = require('../src/special.cjs');
 const DATA = require('./out/patterns.json');
+const MS = require('../src/missions.cjs');
+const TR = require('../src/trophies.cjs');
 
 const args = process.argv.slice(2), nums = args.filter((a) => /^\d+$/.test(a));
 const ACCOUNTS = +(nums[0] || 400), RUNS = +(nums[1] || 300);
@@ -139,7 +141,7 @@ function account(key, way, rng) {
     if (w.stopAt && r.m >= w.stopAt) { st.i++; break; }
   }
   if (OLD) back = oldBack;
-  const ms = 0.005 * bets, tr = Math.min(0.002 * bets, 0.085);
+  const ms = MS.RATE * bets, tr = Math.min(TR.RATE * bets, 0.085);
   return { bets, pays, take, back, ms, tr, m: SP.regular(LV.recOf(rb)).m };
 }
 

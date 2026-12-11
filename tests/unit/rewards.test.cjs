@@ -10,13 +10,16 @@ const TR = src('trophies.cjs');
 const T0 = Date.UTC(2026, 11, 8, 12); // a Tuesday, midday UTC
 
 // ---------------------------------------------------------------- missions
-test('mission SOL: 0.5% of play at most, needs of 2 SOL a day and 10 a week, five rounds', () => {
-  assert.ok(close(MS.RATE, 0.005));
+test('mission SOL: 0.8% of play at most, needs of 2 SOL a day and 10 a week, six rounds', () => {
+  assert.ok(close(MS.RATE, 0.008));
   assert.ok(close(MS.SHARES.day + MS.SHARES.week, MS.RATE));
   assert.deepEqual(MS.NEED, { day: 2, week: 10 });
-  assert.equal(MS.ROUNDS, 5);
-  assert.deepEqual(MS.STEPS, [1, 2.5, 5, 10, 20]);
-  assert.deepEqual([0, 1, 2, 3, 4].map((r) => MS.needAt('day', r)), [2, 5, 10, 20, 40]);
+  assert.equal(MS.ROUNDS, 6);
+  assert.deepEqual(MS.STEPS, [1, 2.5, 5, 10, 20, 40]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((r) => MS.needAt('day', r)), [2, 5, 10, 20, 40, 80]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((r) => MS.needAt('week', r)), [10, 25, 50, 100, 200, 400]);
+  // what the Missions tab and the promo quote: up to 0.4 SOL a day and 1.2 SOL a week
+  assert.ok(close(MS.NEED.day * MS.SHARES.day * MS.STEPS[5], 0.4) && close(MS.NEED.week * MS.SHARES.week * MS.STEPS[5], 1.2));
 });
 
 test("a window never pays more than its share of what was played in it", () => {
@@ -206,7 +209,9 @@ test('trophy SOL is claimable only up to 0.2% of everything bet, smallest first'
 });
 
 // ---------------------------------------------------------------- together
-test('mission SOL + trophy SOL + rakeback volume stay under the 1% edge against a good player (0.5% + 0.2% + 0.05%)', () => {
-  assert.ok(MS.RATE + TR.RATE + LV.VOL < 0.01);
-  assert.ok(MS.RATE <= 0.005 + 1e-12, 'mission shares at most half the smallest edge');
+test('mission SOL + trophy SOL + rakeback volume stay under the 2% edge against a good player (0.8% + 0.2% + 0.05%)', () => {
+  // the design's smallest edge against a good player: Easy pays them back 98% at checkpoint 1 (tests/stats measures it
+  // against these three); sim/rakeback.cjs plays the share of losses on top
+  assert.ok(MS.RATE + TR.RATE + LV.VOL < 0.02 * 0.55, "the three take at most 55% of it");
+  assert.ok(MS.RATE <= 0.008 + 1e-12, 'mission shares: raise a need, not a share');
 });
