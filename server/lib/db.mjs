@@ -201,6 +201,11 @@ export class Tx {
     this.runs.set(run.id, run);
     return run;
   }
+  // the cover held by open runs and specials started from one network (run.src, a keyed hash of the address)
+  async openExposureFrom(src) {
+    const r = await this.q(`select coalesce(sum(exposure), 0)::bigint as e from runs where status in ('playing', 'checkpoint') and doc->>'src' = $1`, [src]);
+    return Number(r.rows[0].e);
+  }
   async insertRun(run) {
     await this.q(`insert into runs (id, address, kind, status, bet, exposure, doc) values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
       [run.id, run.address, run.kind || 'run', run.status, run.bet, run.exposure || 0, j(run)]);
