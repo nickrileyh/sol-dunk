@@ -1681,15 +1681,19 @@
 
   // big moments (streak tiers, perfect level, new best): one at a time, newest wins if they pile up
   const CALL = { el: $('callout'), t: $('callT'), s: $('callS'), q: [], busy: false };
-  function callout(t, s, cls) {
-    CALL.q.push({ t, s, cls });
-    if (CALL.q.length > 2) CALL.q.splice(0, CALL.q.length - 2);
+  const GOT_PENDING = {}; // FIRST_GOT callouts queued but not yet shown
+  // keep: a once-ever moment (FIRST_GOT), a function run when it is actually shown; a pile-up must not drop it, so the
+  // oldest other one goes instead. One cleared away unseen by a miss (clearCallouts) stays unspent for next time.
+  function callout(t, s, cls, keep) {
+    CALL.q.push({ t, s, cls, keep });
+    while (CALL.q.length > 2) { const i = CALL.q.findIndex((c) => !c.keep); CALL.q.splice(i < 0 ? 0 : i, 1); }
     if (!CALL.busy) nextCallout();
   }
   function nextCallout() {
     const c = CALL.q.shift();
     if (!c) { CALL.busy = false; return; }
     CALL.busy = true;
+    if (c.keep) c.keep();
     CALL.t.textContent = c.t; CALL.s.textContent = c.s || '';
     CALL.el.className = c.cls || '';
     const e = EASE_OUT;
@@ -1700,7 +1704,7 @@
         { opacity: 0, transform: 'translateY(-16px) scale(0.98)' }], { duration: 1300 });
     setTimeout(nextCallout, 800);
   }
-  function clearCallouts() { CALL.q.length = 0; }
+  function clearCallouts() { CALL.q.length = 0; for (const k in GOT_PENDING) delete GOT_PENDING[k]; }
 
   // Goals reached during a run (missions, achievements) get a small notice at the bottom the moment
   // they happen. They are awarded when the run ends, whatever happens next, as before.
@@ -3087,9 +3091,9 @@
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
-    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && has(h)) {
-      got[k] = 1; saveAll();
-      callout(t, s, 'gold'); Sound.cheer(0.3); buzz([8, 30, 8]);
+    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
+      GOT_PENDING[k] = 1; // spent once it is on screen, not when queued
+      callout(t, s, 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
       return;
     }
   }
