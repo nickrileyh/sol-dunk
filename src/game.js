@@ -5581,6 +5581,9 @@
     clearTimeout(cursorTimer); cursorTimer = setTimeout(hideCursor, 1800);
   }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
+  // On a computer, switching to another window often leaves the tab visible (no visibilitychange), so the ball kept
+  // falling behind the other window. Losing focus pauses too (pause() still refuses real SOL runs).
+  window.addEventListener('blur', () => { if (phase === 'play') pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
