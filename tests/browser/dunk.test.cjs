@@ -349,3 +349,49 @@ test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () =
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 11: share the week as squares, and the Monday recap of last week (on main since 8eec6b1)
+const catchShare = 'navigator.share = (d) => { window.__shared = d.text; return Promise.resolve(); };';
+test('daily dunk: "Share" on the week row sends the week as squares, a medal for a medal day', T, async () => {
+  const y = dayAgo(1), y2 = dayAgo(2), y3 = dayAgo(3);
+  const { ctx, page, errors } = await open(PHONE, catchShare + seed({ day: y, mine: null, streak: 3, last: y, best: 40, days: 3, top: 3, saved: '', hist: { [y]: 40, [y2]: 30, [y3]: 20, [dayAgo(9)]: 90 }, mh: { [y]: 'gold', [y2]: 'silver' } }));
+  try {
+    await toChallenges(page);
+    await page.waitForSelector('#chDunkWeek', { timeout: 5000 });
+    await page.click('#chDunkWeek');
+    await page.waitForFunction(() => !!window.__shared, null, { timeout: 5000 });
+    const lines = (await page.evaluate(() => window.__shared)).split('\n');
+    assert.equal(lines.length, 4);
+    assert.equal(lines[0], 'SOL DUNK · my Daily Dunk week');
+    assert.equal(lines[1], '⬛⬛⬛🟪🥈🥇⬛', 'oldest first: a day flown, silver, gold, and today not flown yet');
+    assert.equal(lines[2], '3 of 7 days · 3-day streak · best 40 points', 'the 90 from 9 days back is not this week');
+    assert.match(lines[3], /^Fly today’s course: https?:\/\//);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// the page's clock moved to noon UTC on a given day, before the game loads
+const atTime = (ms) => `(() => { const RD = Date, off = ${ms} - RD.now(); class D extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + off); } static now() { return RD.now() + off; } } window.Date = D; })();`;
+test('daily dunk: on a Monday the card sums up last week; on other days it shows yesterday', T, async () => {
+  let mon = new Date(); mon.setUTCHours(12, 0, 0, 0);
+  while (mon.getUTCDay() !== 1) mon = new Date(+mon + 864e5);
+  for (const [name, at] of [['Monday', +mon], ['Tuesday', +mon + 864e5]]) {
+    const ago = (n) => new Date(at - n * 864e5).toISOString().slice(0, 10), y = ago(1);
+    // flown yesterday only after a gap, so the streak is 1 and nothing is at risk; a gold yesterday, a silver 3 days
+    // back, and a 99 from 8 days back that Monday's "last week" leaves out
+    const { ctx, page, errors } = await open(PHONE, atTime(at) + seed({ day: y, mine: null, streak: 1, last: y, best: 99, days: 4, top: 3, saved: '', hist: { [y]: 40, [ago(3)]: 30, [ago(6)]: 20, [ago(8)]: 99 }, mh: { [y]: 'gold', [ago(3)]: 'silver', [ago(8)]: 'gold' } }));
+    try {
+      assert.equal(await page.evaluate(() => new Date().getUTCDay()), name === 'Monday' ? 1 : 2, name + ': the page sees the moved clock');
+      await toChallenges(page);
+      const t = await cardText(page);
+      if (name === 'Monday') {
+        assert.match(t, /Last week: 3 of 7 days, best 40 points, 1 gold, 1 silver\. /);
+        assert.doesNotMatch(t, /Yesterday:/);
+      } else {
+        assert.match(t, /Yesterday: 40 points, gold medal\. /);
+        assert.doesNotMatch(t, /Last week:/);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});

@@ -3265,7 +3265,10 @@
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
       const far = run.touch && run.touch.h === h ? run.touch.far : true;
-      return (far ? 'It caught the back of the rim' : 'It caught the front of the rim') + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
+      // on a tilted rim, say which end it was, the raised one or the low one, so the tilt reads as the thing to learn
+      const end = h && h.tilt ? ((far ? 1 : -1) * h.s < 0 ? 'raised ' : 'low ') : '';
+      const rim = h && h.tilt ? ' of the tilted rim' : ' of the rim';
+      return 'It caught the ' + end + (far ? 'back' : 'front') + rim + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
     }
     if (kind === 'over' && !up && over != null && over < OVER_JUST) return 'It skimmed just over the ring. Start dropping a touch sooner.';
     if (kind === 'over' && !up && over != null && over > OVER_WELL) return 'It flew well over the ring. Stop tapping sooner and let it fall.';
