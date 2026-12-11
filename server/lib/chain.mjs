@@ -162,9 +162,12 @@ export class RpcChain {
   async readTransfers(signature, commitment) {
     const tx = await this.conn.getTransaction(signature, { commitment, maxSupportedTransactionVersion: 0 });
     if (!tx) return { found: false };
-    if (!tx.meta || tx.meta.err) return { found: true, failed: true, slot: tx.slot };
     const msg = tx.transaction.message;
-    const keys = msg.getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses });
+    let keys = null;
+    try { keys = msg.getAccountKeys({ accountKeysFromLookups: tx.meta ? tx.meta.loadedAddresses : undefined }); } catch { keys = null; }
+    // who paid the fee: the first signer. The hot wallet pays for every transfer the server sends, and only those.
+    const payer = keys && keys.get(0) ? keys.get(0).toBase58() : null;
+    if (!tx.meta || tx.meta.err || !keys) return { found: true, failed: true, slot: tx.slot, payer, transfers: [] };
     const transfers = [];
     for (const ix of msg.compiledInstructions) {
       const program = keys.get(ix.programIdIndex);
@@ -177,7 +180,7 @@ export class RpcChain {
       if (!Number.isSafeInteger(lamports)) continue;
       transfers.push({ from: from.toBase58(), to: to.toBase58(), lamports });
     }
-    return { found: true, failed: false, slot: tx.slot, blockTime: tx.blockTime, transfers };
+    return { found: true, failed: false, slot: tx.slot, blockTime: tx.blockTime, payer, transfers };
   }
 
   latestBlockhash() { return this.conn.getLatestBlockhash('confirmed'); }

@@ -83,6 +83,7 @@ export function loadConfig(env = process.env) {
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player per UTC day, 0 = none
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),
     watchDeposits: env.WATCH_DEPOSITS !== '0',
+    pauseOnUnknownSend: env.PAUSE_ON_UNKNOWN_SEND !== '0', // the hot wallet signed something the server didn't send: pause withdrawals
 
     // withdrawals
     minWithdraw: num('MIN_WITHDRAW_LAMPORTS', 10_000_000),
@@ -199,6 +200,8 @@ export function loadConfig(env = process.env) {
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
     if (!CFG.blockedWalletsFile && !CFG.blockedWallets.length) warnings.push('BLOCKED_WALLETS_FILE is not set: no wallet is screened against a sanctions list (put the sanctioned Solana addresses, from OFAC\'s SDN list or a screening provider, one per line in a file)');
+    if (!CFG.watchDeposits) warnings.push('WATCH_DEPOSITS=0: deposits a player\'s page never confirmed aren\'t credited, and a transaction someone else signs with the hot wallet key goes unnoticed');
+    if (!CFG.pauseOnUnknownSend) warnings.push('PAUSE_ON_UNKNOWN_SEND=0: withdrawals keep going after the hot wallet signs a transaction the server didn\'t make');
     if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back (add a second provider)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');

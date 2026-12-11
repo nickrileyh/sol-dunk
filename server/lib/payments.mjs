@@ -191,16 +191,42 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     const cursor = await db.tx((t) => t.setting('depositCursor', null));
     const sigs = await chain.signaturesSince(cursor, 'confirmed');
     for (const s of sigs) {
-      if (!s.err) {
-        const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
-        if (!tr.found) break; // not at the deposit commitment yet: look again next time
-        if (!tr.failed) {
-          const r = await creditTransfers(s.signature, tr.transfers, tr.slot, 'watcher');
-          for (const x of r) if (x.credited) log.info('deposit credited by the watcher', { signature: s.signature, from: x.from, lamports: x.lamports });
-        }
+      const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
+      if (!tr.found) break; // not at the deposit commitment yet: look again next time
+      // signed by the hot wallet (it paid the fee, or SOL left it): it has to be one of the server's own sends
+      if (tr.payer === house || (tr.transfers || []).some((x) => x.from === house)) await checkOwnSend(s.signature, tr);
+      if (!tr.failed) {
+        const r = await creditTransfers(s.signature, tr.transfers, tr.slot, 'watcher');
+        for (const x of r) if (x.credited) log.info('deposit credited by the watcher', { signature: s.signature, from: x.from, lamports: x.lamports });
       }
       await db.tx((t) => t.putSetting('depositCursor', s.signature));
     }
+  }
+
+  // The server signs every transfer from the hot wallet itself and records its signature before sending it (a resend
+  // keeps the old one in history), so a transaction the hot wallet signed that isn't on record was made by someone
+  // else holding the key. The operator hears at once, and withdrawals pause (PAUSE_ON_UNKNOWN_SEND) so the server stops
+  // paying out of a wallet someone else can spend while the operator moves what's left and changes the key.
+  async function checkOwnSend(signature, tr) {
+    const known = await db.pool.query(`select 1 from withdrawals where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
+      union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text)) limit 1`, [signature]);
+    if (known.rowCount) return false;
+    const out = (tr.transfers || []).filter((x) => x.from === house);
+    const lamports = out.reduce((a, x) => a + x.lamports, 0);
+    const to = [...new Set(out.map((x) => x.to))];
+    const what = out.length ? `${(lamports / 1e9).toFixed(4)} SOL to ${to.join(', ')}` : 'a transaction that moved no SOL from it';
+    const paused = await db.tx(async (t) => {
+      await t.addReview('unknown_send', house, signature, { lamports, to, failed: !!tr.failed });
+      await t.audit('system', 'unknown-send', signature, { lamports, to });
+      if (!CFG.pauseOnUnknownSend) return false;
+      const cur = await t.setting('pause', {});
+      if (cur.withdrawals) return false;
+      await t.putSetting('pause', { ...cur, withdrawals: true });
+      await t.audit('system', 'pause', null, { ...cur, withdrawals: true, why: 'unknown send ' + signature });
+      return true;
+    });
+    log.alert('unknown-send-' + signature, `The hot wallet signed a transaction the server didn't make: ${what}${tr.failed ? ' (it failed on chain)' : ''} (${signature}). If nobody on your team sent it, the hot wallet's key is in someone else's hands: move what's left to the cold wallet, make a new hot wallet key and look at how it got out.${paused ? ' Withdrawals are paused until you resume them.' : ''}`, { level: 'error', everyMs: 0 });
+    return true;
   }
 
   // ---- sweeps: keep the hot wallet small; everything above HOT_MAX goes to the cold address
