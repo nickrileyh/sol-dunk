@@ -3183,7 +3183,10 @@
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
       const far = run.touch && run.touch.h === h ? run.touch.far : true;
-      return (far ? 'It caught the back of the rim' : 'It caught the front of the rim') + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
+      // on a tilted rim, say which end it was, the raised one or the low one, so the tilt reads as the thing to learn
+      const end = h && h.tilt ? ((far ? 1 : -1) * h.s < 0 ? 'raised ' : 'low ') : '';
+      const rim = h && h.tilt ? ' of the tilted rim' : ' of the rim';
+      return 'It caught the ' + end + (far ? 'back' : 'front') + rim + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
     }
     if (kind === 'over' && !up && over != null && over < OVER_JUST) return 'It skimmed just over the ring. Start dropping a touch sooner.';
     if (kind === 'over' && !up && over != null && over > OVER_WELL) return 'It flew well over the ring. Stop tapping sooner and let it fall.';
@@ -3789,7 +3792,10 @@
     // knocks closer together than this are one sound and one spray
     if (view.time - ball.lastRim < 0.07) return;
     ball.lastRim = view.time;
-    for (let i = 0; i < 6; i++) spawn({ x: ball.x - nx * P.R + rnd(-3, 3), y: ball.y - ny * P.R + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: '#ffb067', kind: 0 });
+    // sparks off the rim in the rim's own light (white and its colour), and a small flash of light where it was hit
+    const cx = ball.x - nx * P.R, cy = ball.y - ny * P.R, sc = h.cp ? '#aaffdc' : '#c9a8ff';
+    for (let i = 0; i < 6; i++) spawn({ x: cx + rnd(-3, 3), y: cy + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: i % 2 ? '#ffffff' : sc, kind: 0 });
+    if (!REDUCED) spawn({ x: cx, y: cy, kind: 13, life: 0.26, max: 0.26, size: 3, grow: 16 + clamp(p / 60, 0, 12), a: clamp(p / 1200, 0.18, 0.42), color: h.cp ? RING_GLOW.cp : '214,196,255' });
     if (!REDUCED) view.shake = Math.max(view.shake, clamp(p / 260, 0.5, 1.3));
     Sound.rim(p); buzz(8);
   }
