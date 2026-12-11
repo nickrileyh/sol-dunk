@@ -26,7 +26,7 @@ import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
@@ -197,7 +197,7 @@ export async function createServer(CFG, log) {
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
-  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + req.ip; };
+  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + netKey(req.ip); };
   app.use('/api', limit('ip', 600, 60_000));
   const geo = geoGate(CFG);
   // the database too busy to take a request now (a lock held past DB_LOCK_MS, a query past DB_STATEMENT_MS, every
@@ -777,7 +777,7 @@ export async function createServer(CFG, log) {
   // betting for little cost. So the open runs and specials from one network may hold at most NET_COVER_SHARE of the
   // cover nobody else is holding. The network is a keyed hash of the address (no raw IPs in the database). Behind a
   // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
-  const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + req.ip).slice(0, 24);
+  const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + netKey(req.ip)).slice(0, 24); // a whole IPv6 /64 is one network
   const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.network !== 'mainnet-beta');
   async function netCover(t, req, free, exposure) {
     if (!netLimitOn()) return null;

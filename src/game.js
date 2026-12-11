@@ -4814,6 +4814,13 @@
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
+    if (ball.fire > 0.02 && !ball.hidden) {
+      // a streak lights the hall: the haze over the crowd takes the flame's colour, purple when the ball catches
+      // fire, turning green at supernova, and goes out with the flame
+      const a = 0.12 * ball.fire, nv = ball.nova, cy = top - HAZE_H * 0.32;
+      if (nv < 0.99) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '153,69,255', a * (1 - nv));
+      if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * nv);
+    }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
     if (e > 0.01) {
@@ -5716,6 +5723,9 @@
     clearTimeout(cursorTimer); cursorTimer = setTimeout(hideCursor, 1800);
   }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
+  // On a computer, switching to another window often leaves the tab visible (no visibilitychange), so the ball kept
+  // falling behind the other window. Losing focus pauses too (pause() still refuses real SOL runs).
+  window.addEventListener('blur', () => { if (phase === 'play') pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
@@ -6742,4 +6752,5 @@
     equip: (t, id) => { if (COS[t] && COS[t][id]) profile.eq[t] = id; }, // test hook: try a ball, wings or trail without unlocking it
     thumb: (el, t, id) => drawThumb(el, t, id) // test hook: draw a locker picture into a canvas
   };
+  document.documentElement.classList.remove('boot'); // the page can take taps now (see html.boot in style.css)
 })();
