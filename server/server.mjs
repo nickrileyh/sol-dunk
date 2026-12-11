@@ -24,7 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { levelSignals, addSignals, botScore } from './lib/botcheck.mjs';
+import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
@@ -597,7 +597,7 @@ export async function createServer(CFG, log) {
     // limit accounts that keep beating the house (skilled players and bots)
     let why = null;
     if (!u.flagged) why = sharpWhy(u, CFG); // server/lib/sharp.mjs
-    if (!u.flagged && u.hoops >= 120 && u.swishes / u.hoops > 0.97) why = 'superhuman swish rate';
+    if (!u.flagged && swishWhy(u)) why = swishWhy(u); // server/lib/botcheck.mjs: rings since the last unflag
     if (why) {
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
