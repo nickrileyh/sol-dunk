@@ -1447,6 +1447,7 @@ input { caret-color: var(--accent-hi); }
 @media (max-height: 620px) {
   .card { max-height: calc(100% - var(--safe-t) - var(--safe-b) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .card::-webkit-scrollbar { display: none; }
+  #checkpoint { overflow-x: hidden; overflow-y: auto; } /* its own overflow: hidden (for the band's corners) kept Cash out and Keep going cut off */
 }
 @media (max-height: 520px) {
   body:not(.desk) .home .hero { min-height: 0; margin: 8px 0; }

@@ -1456,6 +1456,7 @@ input { caret-color: var(--accent-hi); }
 @media (max-height: 620px) {
   .card { max-height: calc(100% - var(--safe-t) - var(--safe-b) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .card::-webkit-scrollbar { display: none; }
+  #checkpoint { overflow-x: hidden; overflow-y: auto; } /* its own overflow: hidden (for the band's corners) kept Cash out and Keep going cut off */
 }
 @media (max-height: 520px) {
   body:not(.desk) .home .hero { min-height: 0; margin: 8px 0; }
@@ -4085,7 +4086,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Reduce Motion is read live: turning it on or off in the phone's settings applies at once, without a reload
+  const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)');
+  let REDUCED = !!(RM && RM.matches);
+  if (RM) { const f = (e) => { REDUCED = !!e.matches; }; if (RM.addEventListener) RM.addEventListener('change', f); else if (RM.addListener) RM.addListener(f); }
   const round9 = (x) => Math.round(x * 1e9) / 1e9;
   const FONT_ROUND = 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
   const FONT_DISPLAY = '"SD Display", ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif'; // canvas numbers and labels: the display face (style.css)
@@ -5623,17 +5627,20 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const COUNTS = [];
   function countUp(el, from, to, fmt, ms) {
     const id = (el._cu = (el._cu || 0) + 1);
-    if (REDUCED || !(Math.abs(to - from) > 1e-12)) { el.textContent = fmt(to); return; }
+    if (REDUCED || !(Math.abs(to - from) > 1e-12)) { el.textContent = fmt(to); busy(el, false); return; }
     COUNTS.push({ el, id, from, to, fmt, ms, t0: performance.now() });
-    el.textContent = fmt(from);
+    el.textContent = fmt(from); busy(el, true);
   }
+  // a number rolling inside a live region (the pot in the HUD) changes every frame: the region is marked busy
+  // while it rolls, so a screen reader reads the number once it lands instead of queueing twenty readings of it
+  function busy(el, on) { const r = el._live !== undefined ? el._live : (el._live = el.closest('[aria-live]')); if (!r) return; if (on) { r.setAttribute('aria-busy', 'true'); clearTimeout(r._bt); r._bt = setTimeout(() => r.removeAttribute('aria-busy'), 2500); /* never left busy if frames stop */ } else if (!COUNTS.some((u) => u.el._live === r && u.el._cu === u.id)) r.removeAttribute('aria-busy'); }
   function tickCounts(now) {
     for (let i = COUNTS.length - 1; i >= 0; i--) {
       const u = COUNTS[i];
-      if (u.el._cu !== u.id) { COUNTS.splice(i, 1); continue; } // replaced by a newer count, or set directly
+      if (u.el._cu !== u.id) { COUNTS.splice(i, 1); busy(u.el, false); continue; } // replaced by a newer count, or set directly
       const k = clamp((now - u.t0) / u.ms, 0, 1), e = 1 - Math.pow(1 - k, 3), txt = u.fmt(u.from + (u.to - u.from) * e);
       if (u.el.textContent !== txt) u.el.textContent = txt;
-      if (k >= 1) COUNTS.splice(i, 1);
+      if (k >= 1) { COUNTS.splice(i, 1); busy(u.el, false); }
     }
   }
   let potShown = 0, potUpTimer = 0;
