@@ -457,6 +457,8 @@
       streakBreak() { if (!on()) return; const t = ac.currentTime; tone(392, t, 0.24, 'triangle', 0.05, 185); hiss(t, 0.2, 1400, 380, 0.7, 0.05, 'lowpass'); },
       // a swish straight through the middle of the ring: one clean, high ting over the swish
       center() { if (!on()) return; const t = ac.currentTime + 0.05; tone(2093, t, 0.55, 'sine', 0.05); tone(3135.96, t + 0.02, 0.4, 'sine', 0.02); },
+      // a swish that only just missed the rim: a quick air rush past the ear
+      shave() { if (!on()) return; const t = ac.currentTime + 0.03; hiss(t, 0.28, 2400, 900, 1.4, 0.07, 'bandpass'); tone(1318.5, t + 0.05, 0.22, 'triangle', 0.025); },
       best() { if (!on()) return; const t = ac.currentTime; [783.99, 1046.5, 1567.98].forEach((f, i) => { tone(f, t + i * 0.07, 0.36, 'sine', 0.08); tone(f * 2, t + i * 0.07, 0.2, 'sine', 0.02); }); },
       perfect() {
         if (!on()) return; const t = ac.currentTime;
@@ -1398,7 +1400,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { rattles: 0, centers: 0, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { rattles: 0, centers: 0, shaves: 0, score: 0, cleared: 0, perfect: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -2245,7 +2247,7 @@
   }
   // Practice, after a miss: fly the same level again, from where the run stood when it began, racing the try before
   // as a pale ghost (the same course, so its taps fly the same path). Free practice only: nothing is at stake.
-  const LVL_KEYS = ['level', 'total', 'streak', 'best', 'hoops', 'swishes', 'rims', 'score', 'cleared', 'perfect', 'greens', 'rattles', 'centers', 'mov', 'tilt', 'fires', 'novas', 'levelSeed'];
+  const LVL_KEYS = ['level', 'total', 'streak', 'best', 'hoops', 'swishes', 'rims', 'score', 'cleared', 'perfect', 'greens', 'rattles', 'centers', 'shaves', 'mov', 'tilt', 'fires', 'novas', 'levelSeed'];
   const canRetry = () => practicing() && run.lost && !!run.lvlSnap && !!run.lastTry;
   function retryPractice() {
     if (run.busy || phase !== 'over' || !canRetry()) return;
@@ -2382,7 +2384,7 @@
     run.touch = { h, tick: st.tick, m: Math.abs(lx) - E.hoopW(h, t) / 2, far: lx > 0 };
   }
   // a rim hit that still went in after a scare: it came down right at the end of the opening, or sat on the rim a while
-  const RATTLE_EDGE = 4, RATTLE_SECS = 0.9, HAIR_EDGE = 3, CENTER_EDGE = 1.5;
+  const RATTLE_EDGE = 4, RATTLE_SECS = 0.9, HAIR_EDGE = 3, CENTER_EDGE = 1.5, CLOSE_EDGE = 2;
   const rattled = (h, st) => !!(run.touch && run.touch.h === h && !h.v && (Math.abs(run.touch.m) < RATTLE_EDGE || (st.tick - run.touch.tick) * DT > RATTLE_SECS));
 
   function onScore(o, h, st) {
@@ -2837,6 +2839,7 @@
     else if (run.fires) out.push(run.fires === 1 ? 'Caught fire' : 'Caught fire ' + run.fires + ' times');
     if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
     if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
+    if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
     return out.slice(0, 4);
   }
   // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
@@ -3060,7 +3063,10 @@
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
     // dead center: the ball's middle went through within CENTER_EDGE px of the ring's middle (about 1 swish in 10).
     // Read only for what the player is shown, like the rattle; the engine and the payouts never see it.
-    const b = st.ball, center = o === 'S' && Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s) < CENTER_EDGE;
+    const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
+    // a close shave: a swish that passed within CLOSE_EDGE px of the rim without touching it (about 1 swish in 20)
+    const shave = o === 'S' && !center && E.hoopW(h, st.tick * DT) / 2 - P.R - P.RP - lx < CLOSE_EDGE;
+    if (shave) run.shaves = (run.shaves || 0) + 1;
     if (center) run.centers = (run.centers || 0) + 1;
     if (o === 'S') {
       const nova = streak >= 5, hot = streak >= 3, pal = hot ? flameHex(nova) : null;
@@ -3078,6 +3084,7 @@
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
+      if (shave) { Sound.shave(); buzz([4, 20, 4]); }
       if (center) {
         Sound.center();
         if (!REDUCED) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; spawn({ x: hx, y: hy, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, life: 0.45, max: 0.45, size: 1.8, color: '#ffffff', kind: 0, drag: 3 }); }
@@ -3091,10 +3098,10 @@
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
-      const label = called ? '+' + pts : (center ? 'Dead center' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
+      const label = called ? '+' + pts : (center ? 'Dead center' : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
       const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
       // up and behind the ball's path, so the label never sits on the ball
-      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
+      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
     }
   }
