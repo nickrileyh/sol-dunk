@@ -52,6 +52,9 @@ function runConfig(env) {
   const weak = await runConfig({ NETWORK: 'devnet', ADMIN_TOKEN: 'short' });
   check(weak.code === 1 && /ADMIN_TOKEN must be at least 32/.test(weak.out), 'a short admin token is refused');
 
+  const trusting = loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: 'true' });
+  check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
+  check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
@@ -143,6 +146,24 @@ function runConfig(env) {
   const hu = await A5(`/users/${(await human.api('/api/me')).address}`);
   check(!humanHeld && hu.user.bot.n >= 80 && hu.user.bot.score < 0.5, 'a strong human-like player is not held: ' + JSON.stringify(hu.user.bot));
   s5.kill();
+
+  // ---- a new account taking out more than it put in, before the tap check can judge it, waits for review
+  const s6 = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_REVIEW_LAMPORTS: String(0.01 * SOL), BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
+  const nw = apiClient(s6.url), loser = apiClient(s6.url);
+  await nw.signIn(); await loser.signIn();
+  await nw.api('/api/dev/faucet', { lamports: 0.2 * SOL }); await loser.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+  let bal = 0;
+  for (let i = 0; i < 8 && bal < 0.24 * SOL; i++) { await playRun(nw, 0, 0.01 * SOL, 'perfect', 'nw' + i); bal = (await nw.api('/api/me')).balance; }
+  check(bal >= 0.24 * SOL, 'the new account is ahead: ' + bal);
+  const n1 = await nw.api('/api/withdraw', { lamports: 0.2 * SOL });
+  check(n1.status === 'sent', 'taking out what it put in goes out: ' + n1.status);
+  const n2 = await nw.api('/api/withdraw', { lamports: 0.02 * SOL });
+  const A6 = adminClient(s6.url, ADMIN);
+  const nr = (await A6('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === n2.id);
+  check(n2.status === 'review' && nr && nr.details.reasons.includes('new account ahead'), 'taking out winnings past the limit waits for review: ' + JSON.stringify([n2.status, nr && nr.details.reasons]));
+  const l1 = await loser.api('/api/withdraw', { lamports: 0.1 * SOL });
+  check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
+  s6.kill();
 
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
