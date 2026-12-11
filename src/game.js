@@ -85,7 +85,13 @@
   // ---------------------------------------------------------------- settings / stats / wallet
   const settings = Object.assign({ sound: true, haptics: true }, store.get('settings', {}));
   const stats = Object.assign({ runs: 0, wagered: 0, returned: 0, best: 0, hoops: 0, swishes: 0, deepest: 0, history: [] }, store.get('stats', {}));
-  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0; // bets on regular runs (the specials open at SP.UNLOCK entries)
+  // a damaged field (a hand-edited save, or one cut off by a bug) mustn't stop the game from opening: the history is read
+  // at boot, so a non-list there threw before the lobby drew, on every load after
+  if (!Array.isArray(stats.history)) stats.history = [];
+  stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
+  if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
   const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
   function saveAll() {
@@ -149,6 +155,7 @@
     store.set('modes', 2); saveAll();
   }
   if (!(prefs.di >= 0 && prefs.di < NT)) prefs.di = 0;
+  stats.history = stats.history.filter((h) => E.DIFFS[h.di]); // after the old four tiers have become the two modes
 
   // Flappy-Dunk-style points: rim +1, swish +2, every swish in a row +1 more (up to +6). Perfect level +10.
   const ringPoints = (o, streak) => (o === 'S' ? 1 + Math.min(streak, 5) : 1);
@@ -4352,8 +4359,7 @@
     // zoom: in the lobby the live arena shows through the page's rounded window, so the view zooms to fit
     // a span of the world into it: on Play the demo ball's flight and the floor line (world y 130 to 676), in
     // the Locker the flight alone (130 to 560) so the ball you're dressing shows bigger, except for courts.
-    // In a run it pulls back a little on faster levels, whose rings are spaced farther apart, so the next
-    // ring comes into view as early as on level 1.
+    // In a run it pulls back a little on faster levels, whose rings are spaced farther apart (levelZoom).
     let zoomT = 1, centreY = null, centreW = 0;
     const lk = nav.tab === 'locker', sheet = lk ? vL : ui.lobby;
     if (phase === 'lobby' && !sheet.classList.contains('hide')) {
@@ -4400,8 +4406,12 @@
     return SIDE_G;
   }
 
-  // how far the view pulls back on a level: rings spread out 4% a level, the view widens 3.5%
-  const levelZoom = (L) => 1 / (1 + 0.035 * (L - 1));
+  // how far the view pulls back on a level: rings spread out 4% a level, the view widens 2.5% (the owner asked for less
+  // pull-back than 3.5%, so the ball doesn't look as small deep in a run): at level 8 the view is 85% of level 1's
+  // (it was 80%), and the next ring comes fully into view a little later: 1.15 s before the ball gets there on Hard
+  // level 8, against 1.19 s on level 1 (1.30 against 1.35 on Easy; it was 1.23 and 1.39). Specials, duels, pots and
+  // the Daily Dunk fly at level 1's view.
+  const levelZoom = (L) => 1 / (1 + 0.025 * (L - 1));
 
   // Dust in the spotlight: a few faint motes drifting down through the beam, slower and dimmer the further away,
   // and sliding a little as the court scrolls, so the empty hall above the rings has air in it. Screen space,
