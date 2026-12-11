@@ -3,7 +3,7 @@
 import express from 'express';
 import { safeEqual, createLimiter } from './http.mjs';
 import { validAddress } from './chain.mjs';
-import { botScore } from './botcheck.mjs';
+import { botScore, swishReset } from './botcheck.mjs';
 
 export function mountAdmin(app, ctx) {
   const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe } = ctx;
@@ -110,7 +110,7 @@ export function mountAdmin(app, ctx) {
   userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
   userAction('release', async (t, u, b, req) => { u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
   userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u) => { u.flagged = null; });
+  userAction('unflag', async (t, u) => { u.flagged = null; swishReset(u); }); // the swish rate is judged afresh from here
   userAction('kyc', async (t, u, b) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     u.kyc = b.status;
