@@ -130,3 +130,33 @@ test('fun: free practice keeps the most rings passed in one run', FUN('function 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('perf: when frames are capped at 30 a second (Low Power Mode), the canvas ends up sharp again', PERF('perf.keep'), async () => {
+  // a phone that runs at 30 fps however little it draws: requestAnimationFrame fires every 33 ms
+  const { ctx, page, errors } = await open(PHONE, () => {
+    const raf = window.requestAnimationFrame.bind(window);
+    let last = 0;
+    window.requestAnimationFrame = (cb) => raf(function tick(t) { if (t - last < 32) return raf(tick); last = t; cb(t); });
+  });
+  const ratio = () => page.evaluate(() => { const c = document.getElementById('game'); return c.width / parseFloat(c.style.width); });
+  const sharp = await ratio();
+  await page.evaluate(() => document.querySelector('#diff0').click());
+  await page.click('#playBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+  let lowest = sharp;
+  const end = Date.now() + 25000; // the game tries lower resolutions 2 s at a time, then goes back when none helps
+  while (Date.now() < end) {
+    const ph = await page.evaluate(() => __solDunk.phase());
+    if (ph === 'checkpoint') { await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+    if (ph === 'over') break;
+    lowest = Math.min(lowest, await ratio());
+    await page.waitForTimeout(250);
+  }
+  await page.evaluate(() => __solDunk.autoplay(null));
+  const now = await ratio();
+  assert.ok(lowest < sharp, `the game tried a lower resolution (${sharp} -> ${lowest})`);
+  assert.equal(now, sharp, 'and went back to full sharpness, since a lower one ran no faster');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
