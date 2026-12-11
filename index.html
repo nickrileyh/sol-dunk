@@ -1585,6 +1585,11 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
   body:not(.desk):has(#checkpoint:not(.hide), #result:not(.hide), #pauseCard:not(.hide)) #hud { opacity: 0; pointer-events: none; }
   body:not(.desk).cp-up #hud, body:not(.desk).res-up #hud, body:not(.desk).pause-up #hud { opacity: 0; pointer-events: none; }
 }
+@media (max-height: 600px) { /* a short phone (320 x 568): the result card is taller than the room under the HUD, so the HUD steps back rather than peek out over its top */
+  body:not(.desk) #hud { transition: opacity 0.2s; }
+  body:not(.desk).res-up #hud { opacity: 0; pointer-events: none; }
+  body:not(.desk):has(#result:not(.hide)) #hud { opacity: 0; pointer-events: none; }
+}
 /* the result card: "Level up! You're level 5" pops as the meter refills */
 #xpLvl { display: inline-block; transform-origin: left center; }
 /* a desktop's reading column has room for the four records in a row */
@@ -6146,7 +6151,29 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const ddNum = (day) => Math.floor((Date.parse(day + 'T00:00:00Z') - DD_EPOCH) / 864e5) + 1;
   const ddSeed = (day) => 'dailydunk|' + day;
   const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
-  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
+  // a saved Daily Dunk record, made safe to use: a damaged or hand-edited save can't stop the game from opening or
+  // Challenges from drawing (fields of the wrong kind go back to empty; fields it doesn't know are kept)
+  function dunkClean(v) {
+    const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}, obj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+    const n = (x) => (typeof x === 'number' && isFinite(x) && x >= 0 ? Math.floor(x) : 0), day = (x) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x);
+    const map = (x, ok) => { const r = {}; if (obj(x)) for (const k of Object.keys(x)) if (day(k) && ok(x[k])) r[k] = x[k]; return r; };
+    for (const k of ['day', 'last', 'saved']) if (!day(o[k])) o[k] = '';
+    for (const k of ['streak', 'best', 'days', 'top']) o[k] = n(o[k]);
+    const m = o.mine;
+    if (obj(m) && typeof m.score === 'number' && isFinite(m.score)) {
+      for (const k of ['score', 'rings', 'swishes', 'best']) m[k] = n(m[k]);
+      if (!Array.isArray(m.taps) || !m.taps.every((t, i) => Number.isInteger(t) && t >= 0 && (!i || t > m.taps[i - 1]))) m.taps = [];
+      if (typeof m.log !== 'string') m.log = '';
+    } else o.mine = null;
+    if ('hist' in o) o.hist = map(o.hist, (x) => typeof x === 'number' && isFinite(x));
+    if ('mh' in o) o.mh = map(o.mh, (x) => x === 'bronze' || x === 'silver' || x === 'gold');
+    if ('medals' in o) { const md = {}; if (obj(o.medals)) for (const k of ['bronze', 'silver', 'gold']) if (n(o.medals[k])) md[k] = n(o.medals[k]); o.medals = md; }
+    if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
+    if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
+      ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => ({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) })).slice(-8) } : null;
+    return o;
+  }
+  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, dunkClean(store.get('dunk', null)));
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
   if (!dunk.hist) { // the days played, by score: filled in from the streak for saves made before it was kept
     dunk.hist = {};
@@ -6156,7 +6183,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
   // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
-  const dunkLoad = (v) => { if (v && typeof v === 'object' && (v.days || 0) >= (dunk.days || 0)) Object.assign(dunk, v); };
+  const dunkLoad = (v) => { if (v && typeof v === 'object' && !Array.isArray(v)) { v = dunkClean(v); if (v.days >= (dunk.days || 0)) Object.assign(dunk, v); } };
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
   // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
   const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
@@ -8358,7 +8385,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     drawParts(c, true);
     view.drawX = bx; view.drawY = by;
     if (ghost && phase !== 'lobby') drawGhost(c, alpha, dt);
-    if (!ball.hidden) drawBall(c, bx, by);
+    if (!ball.hidden) { ballLight(vis, bx, by); drawBall(c, bx, by); }
     for (const o of vis) drawRing(c, o, false);
     drawParts(c, false);
     drawTexts(c, dt);
@@ -8721,6 +8748,27 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function warmRings(def) {
     for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
   }
+  // The rings light the ball: as it nears a ring, that ring's own glow falls on the side of the ball facing it, a
+  // ring it flies through washes all of it, and the flare of a ring it just went through lights it up for a moment
+  // (green at the checkpoint ring). Light only, laid inside the ball's outline: the ball keeps its exact size, and
+  // nothing about a ring changes, so it is no easier or harder to see.
+  const BLIT = { a: 0, x: 0, y: 0, col: '153,69,255' };
+  function ballLight(vis, bx, by) {
+    BLIT.a = 0;
+    for (const o of vis) {
+      const h = o.h;
+      if (h.st === 2) continue; // a missed ring has gone out
+      const next = h === view.nextRing && h.st === 0, pop = hoopVis(h).pop || 0;
+      const glow = h.st === 1 ? 0.05 + 0.4 * pop : next ? 0.2 : 0.135 * (o.later || 1); // as bright as the ring's own glow
+      const dx = o.off + h.x - bx, dy = E.hoopY(h, o.t) - by, d = Math.hypot(dx, dy), reach = h.w * 0.85 + 40;
+      if (d >= reach) continue;
+      const f = 1 - d / reach, a = glow * f * f * 1.7;
+      if (a > BLIT.a) {
+        const in_ = Math.min(1, d / 24) / (d || 1); // inside the ring the light comes from all round
+        BLIT.a = a; BLIT.x = dx * in_; BLIT.y = dy * in_; BLIT.col = h.cp ? RING_GLOW.cp : RING_GLOW.ring;
+      }
+    }
+  }
   function drawRing(c, o, back) {
     const h = o.h, v = hoopVis(h);
     const x = o.off + h.x, y = E.hoopY(h, o.t);
@@ -9054,6 +9102,12 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       hg.addColorStop(0, rgba(Pl.inner, 0.5 * f * (0.8 + 0.2 * ball.flick))); hg.addColorStop(0.7, rgba(Pl.mid, 0.16 * f)); hg.addColorStop(1, rgba(Pl.outer, 0.04 * f));
       c.fillStyle = hg; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
       c.globalCompositeOperation = 'source-over';
+    }
+    if (BLIT.a > 0.004) { // the light of the rings nearby, on the side facing them (ballLight)
+      c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+      c.globalCompositeOperation = 'lighter';
+      softGlow(c, BLIT.x * r * 0.95, BLIT.y * r * 0.95, r * 1.45, r * 1.45, BLIT.col, Math.min(0.42, BLIT.a), 0);
+      c.restore();
     }
     c.restore();
     c.save(); c.rotate(ball.tilt); c.translate(-r * 0.16, -r * 0.42); drawWing(c, r, a, false); c.restore();
