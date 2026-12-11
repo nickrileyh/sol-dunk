@@ -2830,6 +2830,7 @@
       $('lobbyErr').textContent = '';
     } catch (e) {
       $('lobbyErr').textContent = e.message; run.busy = false;
+      if (!bank.real && bank.balance() < CFG.minBet) refreshLobby(true); // out of demo SOL: keep the line with its Reset button, not just the error
       if (ui.lobby.classList.contains('hide') || inWin) { toast(e.message); backToLobby(); }
       return;
     }
