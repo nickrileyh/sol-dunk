@@ -153,6 +153,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #prompt .ring { position: relative; width: 46px; height: 46px; margin: 0 auto 12px; }  /* a touch point that presses, with a ripple going out */
 #prompt .ring::before { content: ''; position: absolute; inset: 16px; border-radius: 50%; background: #fff; animation: tapDot 1.3s ease-in-out infinite; }
 #prompt .ring::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.85); animation: tapHint 1.3s ease-out infinite; }
+#prompt:not(.show) .ring::before, #prompt:not(.show) .ring::after { animation-play-state: paused; }  /* no ticking while hidden */
 @keyframes tapHint { 0% { transform: scale(0.36); opacity: 0.95; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes tapDot { 0%, 100% { transform: scale(1); } 9% { transform: scale(0.7); } 26% { transform: scale(1); } }
 #banner {
@@ -1049,7 +1050,9 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 #heatFrame.nova { opacity: 0.55; box-shadow: inset 0 0 110px 2px rgba(var(--nova), 0.4), inset 0 0 24px rgba(var(--nova), 0.3); }
 #heatPulse { box-shadow: inset 0 0 150px 14px rgba(var(--heat), 0.7); }
 #heatPulse.nova { box-shadow: inset 0 0 140px 8px rgba(var(--nova), 0.5); }
-.hud-lobby #heatFrame, .hud-lobby #heatPulse, body:has(#result:not(.hide)) #heatFrame { opacity: 0; }
+.hud-lobby #heatFrame, .hud-lobby #heatPulse { opacity: 0; }
+body:has(#result:not(.hide)) #heatFrame { opacity: 0; } /* on its own: a browser without :has() (iOS before 15.4) drops the whole rule it is in */
+body.res-up #heatFrame { opacity: 0; } /* the same without :has(): the game sets res-up, card-up, cp-up, pause-up and lobby-up only there */
 /* windows wider than the play column (tablets, desktops): the court fades out at the column's sides, so the frame does
    too, and only its top and bottom glow, instead of drawing a lit box round the column */
 @media (min-aspect-ratio: 11/20) {
@@ -1058,6 +1061,7 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 /* the court dims behind a card, so the card is the lit thing */
 #dim { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; background: radial-gradient(120% 78% at 50% 44%, rgba(3, 2, 8, 0.36), rgba(3, 2, 8, 0.82)); }
 body.hud-play:has(.card:not(.hide)) #dim { opacity: 1; }
+body.hud-play.card-up #dim { opacity: 1; }
 
 /* the HUD: capsules catch the light from above; lit segments and the multiplier glow */
 .hud-play .glass, .hud-play .streak { background: linear-gradient(180deg, rgba(36, 28, 58, 0.84), rgba(12, 8, 20, 0.82)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px var(--glass-line); }
@@ -1104,7 +1108,9 @@ body.hud-play:has(.card:not(.hide)) #dim { opacity: 1; }
 /* ---------- tidy-ups (the owner asked for a cleaner, more organized, sleeker UI) ---------- */
 /* a scrolling page fades out above the tab bar, as it does under the top bar, instead of being cut by it */
 #tabbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.92)); }
-body.desk #tabbar::after, body:has(#lobby:not(.hide)) #tabbar::after { display: none; } /* not on the Play tab, which doesn't scroll */
+body.desk #tabbar::after { display: none; }
+body:has(#lobby:not(.hide)) #tabbar::after { display: none; } /* not on the Play tab, which doesn't scroll */
+body.lobby-up #tabbar::after { display: none; }
 /* the daily missions: a card under a band, like the specials and the pot above it */
 .ms-cc .mneed { box-shadow: inset 0 -1px 0 var(--sep); }
 .ms-cc .mneed + .mrow { box-shadow: none; }
@@ -1392,6 +1398,7 @@ input { caret-color: var(--accent-hi); }
 @media (max-height: 719px) {
   .hud-left .lvl, #potCap { transition: opacity 0.2s; }
   .hud-play:has(#result:not(.hide)) .hud-left .lvl, .hud-play:has(#result:not(.hide)) #potCap, .hud-play:has(#result:not(.hide)) #potDelta { opacity: 0; }
+  .hud-play.res-up .hud-left .lvl, .hud-play.res-up #potCap, .hud-play.res-up #potDelta { opacity: 0; }
 }
 /* the smallest phones (320 wide): a special's name and twist wrap in full instead of being cut off */
 @media (max-width: 359px) {
@@ -1531,6 +1538,7 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
 @media (max-height: 520px) {
   body:not(.desk) #hud { transition: opacity 0.2s; }
   body:not(.desk):has(#checkpoint:not(.hide), #result:not(.hide), #pauseCard:not(.hide)) #hud { opacity: 0; pointer-events: none; }
+  body:not(.desk).cp-up #hud, body:not(.desk).res-up #hud, body:not(.desk).pause-up #hud { opacity: 0; pointer-events: none; }
 }
 /* the result card: "Level up! You're level 5" pops as the meter refills */
 #xpLvl { display: inline-block; transform-origin: left center; }
