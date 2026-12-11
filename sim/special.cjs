@@ -4,6 +4,7 @@
 //    the chance of passing n rings (kept in sim/out/special_curves.json), then fits ln S(n) = a + b n + c n^2 over the
 //    lengths a course can have. 2. Reads the per-ring miss rate of every regular level for each bot from the main
 //    simulation (sim/out/patterns.json, so run sim/run.cjs first). 3. With --write, puts both in src/special.cjs.
+// (sim/hardest.cjs measures the hardest course with the flawless bot: run it after --write.)
 // 4. Checks the courses: for each prize, the course set for a player at each skill's level, and the one for someone
 //    new, played by every bot. 5. Checks the staircase: new players of each skill play one special over and over,
 //    each attempt on the course set for their level, which then moves; with and without regular runs first, and good

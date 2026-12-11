@@ -1209,8 +1209,8 @@ body.lobby-up #tabbar::after { display: none; }
 }
 .hero { box-shadow: 0 0 0 100vmax var(--bg), inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 44px rgba(0, 0, 0, 0.45); }
 
-/* mission rounds: the window's five rounds side by side (done, open, locked), each with its SOL, and what finishing a
-   round opens. Five only fit a phone as their numbers, centred, with the open one named in full. */
+/* mission rounds: the window's six rounds side by side (done, open, locked), each with its SOL, and what finishing a
+   round opens. Six only fit a phone as their numbers, centred, with the open one named in full. */
 .rounds { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; padding: 12px 14px 0; }
 .rd { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 9px; border-radius: 8px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
 .rd span { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
@@ -1224,6 +1224,12 @@ body.lobby-up #tabbar::after { display: none; }
 .rd.wait span svg { color: var(--green); }
 .rd.lock { background: none; }
 .rd.lock span, .rd.lock b { color: var(--label-3); }
+@media (max-width: 429px) { /* phones: six rounds share the width, so they sit closer and their SOL a size down */
+  .rounds { gap: 4px; padding: 12px 8px 0; }
+  .rd { padding: 8px 1px 9px; }
+  .rd b { font-size: 12px; }
+}
+@media (max-width: 379px) { .rd span i { display: none; } } /* the smaller phones show the open round as its number */
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
 .mfoot span { flex: 1; min-width: 0; }
@@ -1459,6 +1465,7 @@ input { caret-color: var(--accent-hi); }
 @media (max-height: 620px) {
   .card { max-height: calc(100% - var(--safe-t) - var(--safe-b) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .card::-webkit-scrollbar { display: none; }
+  #checkpoint { overflow-x: hidden; overflow-y: auto; } /* its own overflow: hidden (for the band's corners) kept Cash out and Keep going cut off */
 }
 @media (max-height: 520px) {
   body:not(.desk) .home .hero { min-height: 0; margin: 8px 0; }
@@ -2633,12 +2640,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 </script>
 <script>/* SOL DUNK daily and weekly missions: shared by the browser, the server and the simulator.
  *
- * Missions come in rounds of three (easy, medium, hard): five rounds a day and five a week, the same for everyone in
+ * Missions come in rounds of three (easy, medium, hard): six rounds a day and six a week, the same for everyone in
  * a window. Finishing all three of a round opens the next one, with new missions and more SOL. Days are UTC days and
  * weeks start on Monday 00:00 UTC, so the server can judge them. Every run counts toward them, whatever the bet: they
  * are about how you play (swishes, streaks, clears, points). Each pays XP when done, and SOL too. Rounds 4 and 5 are
  * for the players who play the most (the owner asked for more mission rounds): they ask for twice and four times
- * round 3's play, and pay for it at the same rate.
+ * round 3's play, and pay for it at the same rate. Round 6 (the owner asked for bigger rewards and more missions, Dec 11)
+ * asks for eight times round 3's play.
  *
  * SOL. A round's SOL rewards are released once the player has played that round's need in the window (bets on runs
  * plus special level entries): NEED for round 1, then NEED × STEPS for the later rounds. A reward is released at once if
@@ -2646,12 +2654,14 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
  * claim (claim): it waits in `ready` until they tap Claim, and stays there after its window ends. A reward still
  * waiting for play when its window ends is gone.
  *
- * The house's edge. A round's rewards add up to the window's share (SHARE: 0.3% a day, 0.2% a week) of the play its
+ * The house's edge. A round's rewards add up to the window's share (SHARE: 0.5% a day, 0.3% a week) of the play its
  * need adds on top of the round before, so however far a player gets, what a window has paid is never more than that
  * share of what they played in it. Later rounds pay more only because they ask for more play; the shares never rise,
- * so more rounds don't raise RATE. RATE, days and weeks together, is half the house's smallest edge against a good
- * player (1%: Hard pays a good player back 99% at checkpoint 1), so a good player who plays just enough to collect
- * everything still loses on average, and the house keeps its edge however the player bets. Amounts are in whatever
+ * so more rounds don't raise RATE. RATE, days and weeks together (0.8%), plus trophy SOL (0.2%) and rakeback's volume
+ * part (0.05%), stays under the house's smallest edge against a good player (Easy pays a good player back 98% at
+ * checkpoint 1; tests/stats checks the tables still leave room for all three), and sim/rakeback.cjs plays every way of
+ * betting it has, a player who bets just enough to collect everything included, so the house keeps its edge however
+ * a novice to good player bets. Raise a need to raise a reward; don't raise the shares without both checks. Amounts are in whatever
  * unit NEED is in (SOL here, lamports on the server).
  *
  * Progress is judged from a run's verified ring outcomes per level, so the server decides it from the taps it replays.
@@ -2666,16 +2676,16 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
   const DAY_MS = 86400000, WEEK_MS = 7 * DAY_MS, HOOPS = 6, PERFECT_BONUS = 10;
   const NEED = { day: 2, week: 10 };                                  // SOL played in the window before round 1's rewards pay
-  const ROUNDS = 5;                                                   // rounds of three missions in a window
-  const STEPS = [1, 2.5, 5, 10, 20];                                  // a round's rewards pay at NEED × its step (2, 5, 10, 20, 40 SOL a day)
-  const SHARE = { day: [0.0005, 0.001, 0.0015], week: [0.0004, 0.0006, 0.001] }; // reward per slot, as a share of the play a round adds
-  // the most the rewards can add to a player's return: 0.3% of a day's play, and 0.2% of a week's on top
+  const ROUNDS = 6;                                                   // rounds of three missions in a window
+  const STEPS = [1, 2.5, 5, 10, 20, 40];                              // a round's rewards pay at NEED × its step (2, 5, 10, 20, 40, 80 SOL a day)
+  const SHARE = { day: [0.0008, 0.0017, 0.0025], week: [0.0006, 0.0009, 0.0015] }; // reward per slot, as a share of the play a round adds
+  // the most the rewards can add to a player's return: 0.5% of a day's play, and 0.3% of a week's on top
   const RATE = SHARE.day.reduce((a, b) => a + b, 0) + SHARE.week.reduce((a, b) => a + b, 0);
   const SHARES = { day: SHARE.day.reduce((a, b) => a + b, 0), week: SHARE.week.reduce((a, b) => a + b, 0) };
   // Later rounds ask for more: totals that add up over the window grow by GROW (a day's from round 2, a week's from
   // round 4), and every daily mission pays XP_STEP more XP a round. Targets that have to happen within one run stay as
   // they are (a round can't ask for a longer streak).
-  const GROW = { day: [1, 1.5, 2, 2.5, 3], week: [1, 1, 1, 1.5, 2] }, XP_STEP = { day: 20, week: 0 };
+  const GROW = { day: [1, 1.5, 2, 2.5, 3, 3.5], week: [1, 1, 1, 1.5, 2, 2.5] }, XP_STEP = { day: 20, week: 0 };
 
   // Daily missions: [target, XP] for the easy, medium and hard slot. "sum" missions add up over the day; the others
   // have to happen within one run. Keys are run facts (see facts).
@@ -2706,7 +2716,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   ];
   // Every week ties the days together: "finish a daily round on N days" sits in weekly round 1 (medium slot), round 2
   // and round 5 (hard slot). It counts days of this week, so the days before its round opened count too. Round 5's
-  // leaves a day off; it's the last round, so a week that can't make it still has everything before it.
+  // leaves a day off, so a week that can't make it still has everything before it. Round 6 came later and has none
+  // (rounds 1 to 5 draw just as they did, so a week already under way keeps its missions).
   const WEEK_DAYS = [{ slot: 1, k: 'days', n: 3, xp: 180 }, { slot: 2, k: 'days', n: 5, xp: 260 }, null, null, { slot: 2, k: 'days', n: 6, xp: 280 }];
   const DAILY_BY = Object.fromEntries(DAILY.map((d) => [d.k, d]));
   const WEEKLY_BY = Object.fromEntries(WEEKLY.map((d) => [d.k, d]));
@@ -3172,6 +3183,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // hides their skill in regular runs starts a new stake at START and wins more than 90% while that stake's level climbs
   // to them (sim/stakes.cjs), so that head start grows with the stake; raise it once accounts are verified.
   const STAKES = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1], MAX_STAKE = 0.2;
+
+  // @@HARDEST@@ written by node sim/hardest.cjs --write. Don't edit by hand. How often the flawless bot clears each
+  // twist's hardest course (the last grade, N_MAX rings): what a level past that course is shown as its chance, at most.
+  const HARDEST = { gauntlet: 0.054, tilt: 0.169, zigzag: 0.133, needle: 0.605, wave: 0.05, express: 0.003, stairs: 0.331, ripple: 0.045, squeeze: 0.058, biglittle: 0.02, lifts: 0.2, slowmo: 0.354, walls: 0.208, hurdles: 0.066, fortress: 0.058, side: 0.263, switch: 0.273, pulse: 0.146, rush: 0.205, hop: 0, falls: 0.039, high: 0.193, mix: 0.18 };
 
   // @@TABLES@@ written by node sim/special.cjs --write, for each bot on the ANCHORS. Don't edit by hand.
   // reg[tier][level - 1] = ln(per-ring miss rate) per anchor; sp[recipe][grade] = [a, b, c] per anchor, with
@@ -3796,15 +3811,20 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       const c = clearP(recipe, g, n, d), score = Math.abs(n - N_IDEAL) + 40 * (goal - c) / goal;
       if (!best || score < best.score) best = { g, n, c, score };
     }
-    if (!best) { const g = GRADES.length - 1; best = { g, n: N_MAX, c: clearP(recipe, g, N_MAX, d) }; }
-    return { g: best.g, n: best.n, chance: Math.round(best.c * 1e4) / 1e4, rtp: Math.round(best.c * x * 1e4) / 1e4 };
+    if (!best) { // no course is hard enough: the hardest, whose fitted chance runs past what was measured (sim/hardest.cjs)
+      const g = GRADES.length - 1, c = clearP(recipe, g, N_MAX, d), top = HARDEST[recipe];
+      best = top != null && top < c ? { g, n: N_MAX, c: top, capped: true } : { g, n: N_MAX, c };
+    }
+    const out = { g: best.g, n: best.n, chance: Math.round(best.c * 1e4) / 1e4, rtp: Math.round(best.c * x * 1e4) / 1e4 };
+    if (best.capped) out.capped = true; // the chance is the flawless bot's on this course: no player clears it more often
+    return out;
   }
   // the day's three for a player (or for someone new): each course set for the player's level in that special; chance
   // is how often a player at that level clears it
   function todayFor(Rt, day, wins, stake, stakes) {
     return specialsFor(day, wins).map(({ slot, x, recipe, at, of, done, next }) => {
       const d = levelOf(Rt, slot, stake), c = courseFor(d, recipe.id, x);
-      return { slot, x, recipe: recipe.id, g: c.g, n: c.n, chance: c.chance, rtp: c.rtp, level: Math.round(d * 100) / 100, levelName: levelName(d), at, of, done, next: next ? next.id : null,
+      return { slot, x, recipe: recipe.id, g: c.g, n: c.n, chance: c.chance, capped: !!c.capped, rtp: c.rtp, level: Math.round(d * 100) / 100, levelName: levelName(d), at, of, done, next: next ? next.id : null,
         tiers: tiersFor(Rt, slot, recipe.id, x, stakes) };
     });
   }
@@ -3812,13 +3832,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function tiersFor(Rt, slot, recipe, x, stakes) {
     return (stakes || STAKES).map((st) => {
       const d = levelOf(Rt, slot, st), c = courseFor(d, recipe, x);
-      return { stake: st, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, levelName: levelName(d) };
+      return { stake: st, g: c.g, n: c.n, chance: c.chance, capped: !!c.capped, level: Math.round(d * 100) / 100, levelName: levelName(d) };
     });
   }
 
   return {
     ENTRY, DAY_MS, START_Y, SLOTS, TARGET, N_MIN, N_MAX, N_IDEAL, GRADES, RECIPES, BY, ANCHORS, LEVEL_NAMES, GRID,
-    D_MIN, D_MAX, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
+    D_MIN, D_MAX, HARDEST, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
     config, generate, gradeText, dayKey, dayStart, closesAt, specialsFor, queuesFor, CYCLE, PER_DAY, PER_SLOT, W_MIN, PLAIN, OBST, FX, LAY, LAYS, WALLS, WALL_W, GATE_W, PULSE, walls,
     blank, addLevel, regular, startFor, levelOf, addSpecial, up, down, levelName, rating, courseFor, todayFor, missReg, clearP
   };
@@ -4100,7 +4120,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Reduce Motion is read live: turning it on or off in the phone's settings applies at once, without a reload
+  const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)');
+  let REDUCED = !!(RM && RM.matches);
+  if (RM) { const f = (e) => { REDUCED = !!e.matches; }; if (RM.addEventListener) RM.addEventListener('change', f); else if (RM.addListener) RM.addListener(f); }
   const round9 = (x) => Math.round(x * 1e9) / 1e9;
   const FONT_ROUND = 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
   const FONT_DISPLAY = '"SD Display", ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif'; // canvas numbers and labels: the display face (style.css)
@@ -4851,8 +4874,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         specials: SP.todayFor(profile.skill, day, t.wins, this.fee, list).map((c) => {
           const R = SP.BY[c.recipe], N = c.next && !c.done ? SP.BY[c.next] : null;
           return { slot: c.slot, x: c.x, prize: round9(this.fee * c.x), recipe: { id: R.id, name: R.name, blurb: R.blurb }, at: c.at, of: c.of, done: c.done, next: N ? { id: N.id, name: N.name } : null,
-            course: { grade: c.g, rings: c.n, chance: c.chance, level: c.level, levelName: c.levelName }, me: { tries: t.tries[c.slot] || 0, wins: t.wins[c.slot] || 0 },
-            tiers: c.tiers.map((k) => ({ stake: k.stake, prize: round9(k.stake * c.x), course: { grade: k.g, rings: k.n, chance: k.chance, level: k.level, levelName: k.levelName } })) };
+            course: { grade: c.g, rings: c.n, chance: c.chance, capped: c.capped, level: c.level, levelName: c.levelName }, me: { tries: t.tries[c.slot] || 0, wins: t.wins[c.slot] || 0 },
+            tiers: c.tiers.map((k) => ({ stake: k.stake, prize: round9(k.stake * c.x), course: { grade: k.g, rings: k.n, chance: k.chance, capped: k.capped, level: k.level, levelName: k.levelName } })) };
         }),
         me: { blocked: false, skill: SP.rating(profile.skill), locked: unlock.played + 1e-9 < unlock.need }
       };
@@ -5645,17 +5668,20 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   const COUNTS = [];
   function countUp(el, from, to, fmt, ms) {
     const id = (el._cu = (el._cu || 0) + 1);
-    if (REDUCED || !(Math.abs(to - from) > 1e-12)) { el.textContent = fmt(to); return; }
+    if (REDUCED || !(Math.abs(to - from) > 1e-12)) { el.textContent = fmt(to); busy(el, false); return; }
     COUNTS.push({ el, id, from, to, fmt, ms, t0: performance.now() });
-    el.textContent = fmt(from);
+    el.textContent = fmt(from); busy(el, true);
   }
+  // a number rolling inside a live region (the pot in the HUD) changes every frame: the region is marked busy
+  // while it rolls, so a screen reader reads the number once it lands instead of queueing twenty readings of it
+  function busy(el, on) { const r = el._live !== undefined ? el._live : (el._live = el.closest('[aria-live]')); if (!r) return; if (on) { r.setAttribute('aria-busy', 'true'); clearTimeout(r._bt); r._bt = setTimeout(() => r.removeAttribute('aria-busy'), 2500); /* never left busy if frames stop */ } else if (!COUNTS.some((u) => u.el._live === r && u.el._cu === u.id)) r.removeAttribute('aria-busy'); }
   function tickCounts(now) {
     for (let i = COUNTS.length - 1; i >= 0; i--) {
       const u = COUNTS[i];
-      if (u.el._cu !== u.id) { COUNTS.splice(i, 1); continue; } // replaced by a newer count, or set directly
+      if (u.el._cu !== u.id) { COUNTS.splice(i, 1); busy(u.el, false); continue; } // replaced by a newer count, or set directly
       const k = clamp((now - u.t0) / u.ms, 0, 1), e = 1 - Math.pow(1 - k, 3), txt = u.fmt(u.from + (u.to - u.from) * e);
       if (u.el.textContent !== txt) u.el.textContent = txt;
-      if (k >= 1) COUNTS.splice(i, 1);
+      if (k >= 1) { COUNTS.splice(i, 1); busy(u.el, false); }
     }
   }
   let potShown = 0, potUpTimer = 0;
@@ -5937,7 +5963,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // optional SOL token icon next to amounts: set SOL_DUNK_CONFIG.solIconUrl to the official asset
   if (CFG.solIconUrl) document.querySelectorAll('.sol-ico').forEach((el) => { const im = new Image(); im.alt = ''; im.src = CFG.solIconUrl; el.appendChild(im); });
   function setHudMode(play) { document.body.classList.toggle('hud-play', play); document.body.classList.toggle('hud-lobby', !play); HUD_DIRTY.on = true; }
-  function show(el, on) { el.classList.toggle('hide', !on); }
+  // a hidden card, sheet or page fades out but stays in the page, so its buttons could still take the keyboard's focus
+  // and a screen reader would read them: inert takes them out of both while hidden (browsers without it are unchanged)
+  let pageOver = false; // a page is open: the Play sheet, the Locker, the pause card and the tab under it are covered
+  function show(el, on) { el.classList.toggle('hide', !on); el.inert = !on || (pageOver && UNDER_PAGE().includes(el)); }
+  const UNDER_PAGE = () => [ui.lobby, $('vLocker'), $('pauseCard'), $('vProfile'), $('vChallenges'), $('vMissions')].filter(Boolean);
+  function coverUnder(on) { pageOver = on; UNDER_PAGE().forEach((el) => { el.inert = on || el.classList.contains('hide'); }); }
+  [ui.cp, ui.res, ui.panel, $('tour'), ...UNDER_PAGE()].forEach((el) => { if (el && el.classList.contains('hide')) el.inert = true; }); // hidden from the start
   function armCard(el, ms) {
     el.classList.add('arming'); clearTimeout(el._arm);
     el._arm = setTimeout(() => el.classList.remove('arming'), REDUCED ? 250 : ms);
@@ -6664,7 +6696,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       <div class="sec-h"><h3>Set for you</h3></div>
       <div class="group sp-odds">
         <div class="row"><span>Your level at ${fmtBet(st)} SOL</span><b>${k.course.levelName || SP.levelName(k.course.level)}</b></div>
-        <div class="row"><span>Players at your level clear it</span><b>${oneIn(k.course.chance)}</b></div>
+        <div class="row"><span>${k.course.capped ? 'Our hardest course: perfect play clears it, at most' : 'Players at your level clear it'}</span><b>${oneIn(k.course.chance)}</b></div>
       </div>
       <p class="foot">Clear it and the next course is harder. Miss and it gets a little easier.</p>
       ${rulesHtml([
@@ -7176,6 +7208,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
+    CPSHOW.t = 0; // the hall lights up green (drawCpShow)
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     if (run.lvlSw === NH) {
@@ -8610,7 +8643,51 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       CROWD.up.push({ u: view.camX - up - 40 + Math.random() * span, y: DECK_Y - 28 + Math.random() * 30, d: 0.1 + Math.random() * 0.9 * a, life: 0.2 + Math.random() * 0.2 });
     }
   }
+  // Clearing a checkpoint lights the hall: two spotlights high at either side of the view swing in from wide and
+  // meet on the ball, and the haze over the crowd turns green, then all of it fades as the card comes up. Play has
+  // stopped by then (the ball floats up out of the level), so nothing here is on top of a ring in play.
+  // Reduced motion keeps the beams still (they only fade in on the ball).
+  const CPSHOW = { t: -1 }, CP_SHOW_T = 1.9;
+  let beamEl = null;
+  function beamSprite() { // a long beam of light, narrow at the lamp and wide where it lands, with soft edges
+    if (beamEl) return beamEl;
+    const w = 96, h = 512, el = newCanvas(w, h), g = el.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, 'rgba(236,255,246,1)'); gr.addColorStop(0.12, 'rgba(178,255,222,0.7)'); gr.addColorStop(1, 'rgba(20,241,149,0.08)'); // white at the lamp, green where it lands
+    g.fillStyle = gr;
+    for (let i = 0; i < 6; i++) { // nested, each wider and fainter: an edge that fades out instead of a hard line
+      const k = 0.35 + i * 0.13, top = 1.5 + i * 0.8, bot = (w / 2) * k;
+      g.globalAlpha = 0.17;
+      g.beginPath(); g.moveTo(w / 2 - top, 0); g.lineTo(w / 2 + top, 0); g.lineTo(w / 2 + bot, h); g.lineTo(w / 2 - bot, h); g.closePath(); g.fill();
+    }
+    return (beamEl = el);
+  }
+  function drawCpShow(c) {
+    const t = CPSHOW.t;
+    if (t < 0) return;
+    const env = Math.min(1, t / 0.12) * (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / (CP_SHOW_T - 0.8)));
+    if (env <= 0.002) return;
+    const L = view.wl != null ? view.wl : view.camX, R = view.wr != null ? view.wr : view.camX + VIEW_W;
+    const tx = view.drawX != null ? view.drawX : (L + R) / 2, ty = W.FLOOR - 40;
+    const sw = REDUCED ? 0 : Math.pow(Math.max(0, 1 - t / 0.45), 3); // the swing in: wide at first, on the ball before the card comes up
+    softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 120, '20,241,149', 0.13 * env); // the haze over the crowd goes green
+    const sp = beamSprite();
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const side of [-1, 1]) {
+      const sx = side < 0 ? L + 26 : R - 26, sy = VIEW_TOP - 30;
+      const aimX = tx + side * 260 * sw, dx = aimX - sx, dy = ty - sy, len = Math.hypot(dx, dy);
+      c.save();
+      c.translate(sx, sy); c.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+      c.globalAlpha = 0.17 * env;
+      c.drawImage(sp, -len * 0.13, 0, len * 0.26, len); // the pool where it lands is about a quarter of its length wide
+      c.restore();
+      softGlow(c, sx, sy + 14, 26, 26, '226,255,242', 0.3 * env, 0.1); // the lamp itself, just inside the top
+    }
+    c.restore();
+  }
   function crowdTick(dt) {
+    if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
@@ -8629,6 +8706,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
+    drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
     if (e > 0.01) {
       // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
@@ -9406,6 +9484,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (phase === 'paused') resume();
   }
   cv.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  cv.addEventListener('contextmenu', (e) => e.preventDefault()); // a right click, or a stylus or finger held on the arena, opens no browser menu over the game
   window.addEventListener('pointerdown', (e) => {
     if (e.target.closest && e.target.closest('button, input, .sheet, .card, .panel, a, .scrim, .view, #tabbar')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -9919,7 +9998,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     renderPage();
     if (kind === 'trophies' && bank.real) bank.trophies.state().then(() => { if (nav.page === 'trophies') renderPage(true); }).catch(() => {}); // the server's word on what can be claimed
     $('pgBody').scrollTop = 0;
-    show(vPg, true); document.body.classList.add('page-open');
+    show(vPg, true); document.body.classList.add('page-open'); coverUnder(true);
     if (fresh) nav.cover = true;
     setTimeout(() => $('pgBack').focus({ preventScroll: true }), 30);
   }
@@ -9942,7 +10021,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   function closePage(quiet) {
     if (!nav.page) return;
     nav.page = null;
-    show(vPg, false); document.body.classList.remove('page-open');
+    show(vPg, false); document.body.classList.remove('page-open'); coverUnder(false);
     nav.cover = nav.tab === 'profile' || nav.tab === 'challenges' || nav.tab === 'missions';
     if (phase === 'lobby') { // what the page changed (the wallet, an entry) shows on the tab underneath
       if (nav.tab === 'profile') renderProfileView();
@@ -10021,7 +10100,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // what one round of a window pays in all
   const roundSol = (mv, win, r) => mv.base[win] * MS.SHARES[win] * (MS.STEPS[r == null ? mv.round[win] : r] - ((r == null ? mv.round[win] : r) ? MS.STEPS[(r == null ? mv.round[win] : r) - 1] : 0));
   // The rounds of a window, side by side: done (its SOL claimed, ready to claim, or waiting for play), open, or locked,
-  // each with what it pays in all. Five fit a phone's width only as their number, so only the open one says "Round"
+  // each with what it pays in all. Six fit a phone's width only as their number, so only the open one says "Round"
   // (not on the smallest phones).
   const RD_SAYS = { paid: 'done and claimed', ready: 'done, SOL ready to claim', wait: 'done, SOL waiting for bets', now: 'open', lock: 'locked' };
   function roundsRow(mv, win) {

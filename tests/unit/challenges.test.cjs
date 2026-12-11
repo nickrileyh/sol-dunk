@@ -267,3 +267,18 @@ test('perfect play clears the easiest grade of every twist most of the time', ()
     assert.ok(won >= 4, `${R.id}: perfect cleared ${won}/6 at grade 0`);
   }
 });
+
+test("past the hardest special course, the chance shown is never above a flawless player's (sim/hardest.cjs)", () => {
+  // rush at the top level used to read about 1 in 1 (the fit run past the bots), where the flawless bot clears about 1 in 5
+  assert.deepEqual(Object.keys(SP.HARDEST).sort(), SP.RECIPES.map((r) => r.id).sort(), 'every twist has its hardest course measured');
+  let capped = 0;
+  for (const R of SP.RECIPES) for (const x of SP.SLOTS) for (const d of [3, 4, 4.5, SP.D_MAX]) {
+    const c = SP.courseFor(d, R.id, x), hardest = c.g === SP.GRADES.length - 1 && c.n === SP.N_MAX;
+    if (c.capped) { capped++; assert.ok(hardest && c.chance <= SP.HARDEST[R.id] + 1e-9, `${R.id} ${x}x at ${d}: ${JSON.stringify(c)}`); }
+    if (hardest) assert.ok(c.chance <= SP.HARDEST[R.id] + 1e-9 || !c.capped && c.chance <= SP.TARGET / x + 1e-9, `${R.id} ${x}x at ${d} reads ${c.chance}`);
+    else assert.ok(!c.capped && c.chance <= SP.TARGET / x + 1e-9, `${R.id} ${x}x at ${d}: ${JSON.stringify(c)}`);
+  }
+  assert.ok(capped > 0, 'some twist reaches its hardest course at the top level');
+  const rush = SP.courseFor(SP.D_MAX, 'rush', 2);
+  assert.ok(rush.capped && rush.chance <= 0.25, 'rush at the top level: ' + JSON.stringify(rush));
+});
