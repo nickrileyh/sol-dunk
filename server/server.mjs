@@ -92,6 +92,12 @@ export async function createServer(CFG, log) {
   // the key is in the wallet now: a child process or anything that dumps the environment won't find it there again
   delete process.env.HOUSE_SECRET;
   const chain = CFG.mock ? new MockChain(CFG, house) : new RpcChain(CFG, house, log);
+  // an RPC provider on the wrong cluster stops the start: free test SOL against a mainnet hot wallet, or real money on
+  // a test cluster (a provider that doesn't answer yet is checked before its first use instead)
+  if (!CFG.mock) {
+    const wrong = await chain.rpc.checkAll();
+    if (wrong.length) throw new Error(`Refusing to start: ${wrong.join('; ')}. Set ${CFG.rpcBackup && CFG.rpcBackup.length ? 'RPC_URL and RPC_URL_BACKUP to providers' : 'RPC_URL to a provider'} for ${CFG.network}.`);
+  }
 
   // pause switches (the operator's kill switches), cached briefly
   let pauseCache = { at: 0, v: null };

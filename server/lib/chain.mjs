@@ -78,6 +78,24 @@ export function noAnswer(e) {
 // a provider named by its host alone: the path or query of an RPC address often holds an API key
 export function rpcHost(u) { try { return new URL(u).host; } catch { return 'an RPC provider'; } }
 
+// Which cluster an RPC provider serves, from its genesis hash. An RPC_URL copied from the wrong .env (provider URLs for
+// mainnet and devnet differ by a word) would put a test server's free test SOL against a hot wallet on mainnet, where
+// withdrawals pay real SOL, or a real-money server on a cluster whose SOL is free. Every provider is checked before
+// its first use, and one on the wrong cluster is never used.
+export const GENESIS = {
+  'mainnet-beta': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+  devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+  testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
+};
+// null when a provider with this genesis hash (null: it wouldn't say) fits NETWORK; otherwise the cluster it is on
+export function networkMismatch(network, genesis) {
+  const on = Object.keys(GENESIS).find((k) => GENESIS[k] === genesis) || (genesis ? 'a private or local cluster' : 'a cluster it won\'t name');
+  if (network === 'mainnet-beta') return genesis === GENESIS['mainnet-beta'] ? null : on;
+  if (genesis === GENESIS['mainnet-beta']) return 'mainnet-beta'; // never test or develop against real SOL
+  if (GENESIS[network] && GENESIS[on] && on !== network) return on;
+  return null; // devnet, testnet or localnet on a cluster of its own (solana-test-validator, the tests' LiteSVM)
+}
+
 // RPC_URL with RPC_URL_BACKUP behind it: each call goes to the provider in use and, if that one doesn't answer (see
 // noAnswer), to the next. After moving off RPC_URL the server tries it again every RPC_RETRY_PRIMARY_MS. Every call
 // is a read, or a send of a transaction already signed: sending one again through another provider can't pay twice,
@@ -97,6 +115,31 @@ export class RpcFailover {
     };
     this.conns = this.urls.map((u) => make(u, opts));
     this.cur = 0; this.since = 0;
+    this.net = this.urls.map(() => null); // 'ok' once its cluster is checked and fits NETWORK, or the cluster it's wrongly on
+  }
+  // the provider's cluster, checked once before its first use; throws (wrongNetwork) for one on the wrong cluster
+  async checkNet(i) {
+    if (this.net[i] === 'ok') return;
+    if (!this.net[i]) {
+      let g = null;
+      const c = this.conns[i];
+      if (typeof c.getGenesisHash === 'function') try { g = await c.getGenesisHash(); } catch (e) { if (noAnswer(e)) throw e; } // no such method: unnamed
+      const on = networkMismatch(this.CFG.network, g);
+      this.net[i] = on || 'ok';
+      if (!on) return;
+    }
+    const which = i === 0 ? 'RPC_URL' : 'RPC_URL_BACKUP', host = rpcHost(this.urls[i]);
+    this.log.alert('rpc-wrong-network-' + i, `${which} (${host}) serves ${this.net[i]}, but NETWORK is ${this.CFG.network}. The server won't use it: no deposit is credited and no withdrawal is sent through it. Fix ${which} and restart.`, { level: 'error', everyMs: 60 * 60 * 1000 });
+    throw Object.assign(new Error(`${which} (${host}) serves ${this.net[i]}, not ${this.CFG.network}`), { wrongNetwork: true });
+  }
+  // at start-up: every provider that answers is checked now (one that doesn't is checked before its first use)
+  async checkAll(ms = 8000) {
+    const wrong = [];
+    await Promise.race([
+      Promise.all(this.urls.map((_, i) => this.checkNet(i).catch((e) => { if (e.wrongNetwork) wrong.push(e.message); }))),
+      new Promise((r) => setTimeout(r, ms).unref()),
+    ]);
+    return wrong;
   }
   order() {
     const n = this.conns.length, start = this.cur;
@@ -108,15 +151,17 @@ export class RpcFailover {
     return { out, retry };
   }
   async call(name, args) {
-    if (this.conns.length === 1) return this.conns[0][name](...args);
+    if (this.conns.length === 1) { await this.checkNet(0); return this.conns[0][name](...args); }
     const { out, retry } = this.order();
     let last;
     for (const i of out) {
       try {
+        await this.checkNet(i);
         const r = await this.conns[i][name](...args);
         this.use(i);
         return r;
       } catch (e) {
+        if (e.wrongNetwork) { last = e; continue; } // never used: try the next
         if (!noAnswer(e)) { this.use(i); throw e; }
         last = e;
         if (i === 0 && retry) this.since = Date.now(); // RPC_URL is still down: wait another RPC_RETRY_PRIMARY_MS

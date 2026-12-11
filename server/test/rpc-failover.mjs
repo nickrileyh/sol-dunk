@@ -9,7 +9,7 @@ import nacl from 'tweetnacl';
 import { Keypair, Connection, Message, Transaction } from '@solana/web3.js';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 import { startSvmRpc } from './lib/svm-rpc.mjs';
-import { RpcFailover, noAnswer, rpcHost } from '../lib/chain.mjs';
+import { RpcFailover, noAnswer, rpcHost, GENESIS, networkMismatch } from '../lib/chain.mjs';
 import { loadConfig } from '../lib/config.mjs';
 
 const SOL = 1e9, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +51,44 @@ try {
   const solo = new RpcFailover({ rpc: 'https://only.example/' }, fakeLog, () => ({ ping: async () => { throw new TypeError('fetch failed'); } }));
   err = null; try { await solo.proxy().ping(); } catch (e) { err = e.message; }
   check(err === 'fetch failed', 'with no backup a call fails as before');
+
+  // ---- the cluster each provider serves, from its genesis hash
+  const G = GENESIS, rnd = 'LocalGenesis1111111111111111111111111111111';
+  check(networkMismatch('mainnet-beta', G['mainnet-beta']) === null, 'mainnet on a mainnet provider is fine');
+  check(networkMismatch('mainnet-beta', G.devnet) === 'devnet', 'mainnet on a devnet provider is refused (real money on free SOL)');
+  check(networkMismatch('mainnet-beta', rnd) === 'a private or local cluster', 'mainnet on a local cluster is refused');
+  check(networkMismatch('mainnet-beta', null) === 'a cluster it won\'t name', 'mainnet on a provider that won\'t say is refused');
+  check(networkMismatch('devnet', G['mainnet-beta']) === 'mainnet-beta', 'devnet on a mainnet provider is refused (free balances against real SOL)');
+  check(networkMismatch('localnet', G['mainnet-beta']) === 'mainnet-beta', 'localnet on a mainnet provider is refused');
+  check(networkMismatch('devnet', G.testnet) === 'testnet', 'devnet on a testnet provider is refused');
+  check(networkMismatch('devnet', G.devnet) === null && networkMismatch('testnet', G.testnet) === null, 'devnet and testnet on their own providers are fine');
+  check(networkMismatch('localnet', rnd) === null && networkMismatch('devnet', null) === null, 'a local test cluster, or a test provider that won\'t say, is fine off mainnet');
+
+  alerts.length = 0;
+  const calls = { main: 0, backup: 0 };
+  const gen = { main: G['mainnet-beta'], backup: G.devnet };
+  const mkNet = (network, want) => new RpcFailover({ network, rpc: 'https://main.example/?api-key=' + SECRET, rpcBackup: ['https://backup.example/'], rpcTimeoutMs: 1000, rpcRetryPrimaryMs: 200 },
+    fakeLog, (url) => { const k = url.includes('main') ? 'main' : 'backup'; return { getGenesisHash: async () => { if (gen[k] instanceof Error) throw gen[k]; return gen[k]; }, getBalance: async () => { calls[k]++; return want[k]; } }; });
+  const dv = mkNet('devnet', { main: 999, backup: 5 });
+  check(await dv.proxy().getBalance() === 5 && calls.main === 0, 'devnet with RPC_URL on mainnet: the call goes to the backup and RPC_URL is never asked');
+  check(alerts.some(([k, t]) => k === 'rpc-wrong-network-0' && /RPC_URL \(main\.example\) serves mainnet-beta, but NETWORK is devnet/.test(t)), 'the operator hears which provider is on which cluster: ' + JSON.stringify(alerts));
+  check(!JSON.stringify(alerts).includes(SECRET), 'naming it by host alone');
+  check(await dv.proxy().getBalance() === 5 && calls.main === 0, 'and it stays unused');
+  const dvWrong = await mkNet('devnet', { main: 1, backup: 1 }).checkAll();
+  check(dvWrong.length === 1 && /RPC_URL \(main\.example\) serves mainnet-beta/.test(dvWrong[0]), 'at start-up the check names it: ' + JSON.stringify(dvWrong));
+  calls.main = calls.backup = 0;
+  gen.main = G.devnet; gen.backup = G.devnet;
+  const solo2 = new RpcFailover({ network: 'mainnet-beta', rpc: 'https://only.example/' }, fakeLog, () => ({ getGenesisHash: async () => G.devnet, getBalance: async () => { calls.main++; return 7; } }));
+  err = null; try { await solo2.proxy().getBalance(); } catch (e) { err = e; }
+  check(err && err.wrongNetwork && calls.main === 0, 'mainnet with its only provider on devnet: the call fails and the provider is never asked: ' + (err && err.message));
+  gen.main = new TypeError('fetch failed');
+  const late = mkNet('devnet', { main: 3, backup: 4 });
+  check((await late.checkAll()).length === 0, 'a provider down at start-up doesn\'t stop the start');
+  gen.main = G['mainnet-beta'];
+  check(await late.proxy().getBalance() === 4 && calls.main === 0, 'it is checked before its first use instead, and skipped when it proves wrong');
+  gen.main = G.devnet; gen.backup = G.devnet;
+  const ok = mkNet('devnet', { main: 3, backup: 4 });
+  check(await ok.proxy().getBalance() === 3 && (await ok.checkAll()).length === 0, 'providers on the right cluster are used as before');
 
   // ---- settings
   const cfg = (env) => loadConfig({ NETWORK: 'devnet', MOCK_CHAIN: '1', ...env });
@@ -143,6 +181,17 @@ try {
   const health = await fetch(srv.url + '/readyz').then((r) => r.status).catch(() => 0);
   check(health === 200, 'health is fine throughout');
   srv.kill(); rpc.close();
+
+  // ---- a test server whose RPC_URL answers as mainnet won't start
+  const fakeMain = await startSvmRpc({ genesis: GENESIS['mainnet-beta'] });
+  let refused = null;
+  try {
+    const bad = await bootServer({ MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: fakeMain.url, HOUSE_SECRET: bs58.encode(Keypair.generate().secretKey),
+      COLD_ADDRESS: Keypair.generate().publicKey.toBase58(), ADMIN_TOKEN: ADM, WATCH_DEPOSITS: '0' });
+    bad.kill();
+  } catch (e) { refused = String(e && (e.message || e)); }
+  check(!!refused && /Refusing to start: RPC_URL \(127\.0\.0\.1:\d+\) serves mainnet-beta, not localnet/.test(refused), 'NETWORK=localnet with RPC_URL on mainnet: the server refuses to start: ' + String(refused).slice(0, 300));
+  fakeMain.close();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 for (const s of servers) s.close();
 await stopAll();

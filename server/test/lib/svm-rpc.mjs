@@ -6,19 +6,21 @@
 //   hold      accept it and land it only when told (lands late)
 //   lag       answer status lookups like a node far behind the chain (nothing found, an old slot)
 // POST /ctl { airdrop: { address, lamports } | drop: n | lose: n | hold: n | land: true | advance: blocks }
+import crypto from 'node:crypto';
 import http from 'node:http';
 import bs58 from 'bs58';
 import { LiteSVM } from 'litesvm';
 import { PublicKey, VersionedTransaction } from '@solana/web3.js';
 
-export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks = 150 } = {}) {
+// genesis: the hash getGenesisHash answers (a private cluster's by default; GENESIS['mainnet-beta'] to pose as mainnet)
+export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks = 150, genesis = bs58.encode(crypto.randomBytes(32)) } = {}) {
   const svm = new LiteSVM().withSigverify(true).withBlockhashCheck(false).withTransactionHistory(0n);
   let height = 1;
   const hashes = new Map();                  // blockhash -> last valid block height
   const txs = new Map();                     // signature -> record
   const byAddress = new Map();               // address -> [signature...] oldest first
   const held = [];                           // accepted, not landed
-  const fault = { drop: 0, lose: 0, hold: 0, lag: false };
+  const fault = { drop: 0, lose: 0, hold: 0, lag: false, genesis };
   let recentFees = [];                       // what getRecentPrioritizationFees answers (set with ctl { fees })
   let currentHash = null;
   const timer = setInterval(() => { height++; }, blockMs);
@@ -56,6 +58,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
 
   const methods = {
     getHealth: () => 'ok',
+    getGenesisHash: () => fault.genesis,
     getRecentPrioritizationFees: () => recentFees.map((f, i) => ({ slot: Math.max(0, height - i), prioritizationFee: f })),
     getVersion: () => ({ 'solana-core': '2.2.0-litesvm', 'feature-set': 0 }),
     getSlot: () => height,
@@ -128,6 +131,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
         if (msg.airdrop) svm.airdrop(new PublicKey(msg.airdrop.address), BigInt(msg.airdrop.lamports));
         for (const k of ['drop', 'lose', 'hold']) if (msg[k]) fault[k] += msg[k];
         if (typeof msg.lag === 'boolean') fault.lag = msg.lag;
+        if (typeof msg.genesis === 'string') fault.genesis = msg.genesis;
         if (Array.isArray(msg.fees)) recentFees = msg.fees.slice();
         if (msg.advance) height += msg.advance;
         const landed = [];
