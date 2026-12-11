@@ -389,7 +389,13 @@
       if (now || NAP_OK[phase]) { napped = true; ac.suspend().catch(() => {}); } else napTimer = setTimeout(nap, 30000);
     }
     function awake() { napped = false; clearTimeout(napTimer); napTimer = setTimeout(nap, 30000); }
-    function unlock() { const c = ctx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); if (c) awake(); }
+    // a phone call, Siri or another app's audio stops the context from outside: Safari marks it 'interrupted' (or
+    // 'suspended' with no nap of ours) and often doesn't start it again, so the sound stayed off until the next run,
+    // or for good. A tap brings it back (Safari resumes a context inside a tap), without waking one of our naps.
+    const stopped = () => ac && (ac.state === 'interrupted' || (ac.state === 'suspended' && !napped));
+    function unlock() { const c = ctx(); if (c && (c.state === 'suspended' || c.state === 'interrupted')) c.resume().catch(() => {}); if (c) awake(); }
+    const revive = () => { if (settings.sound && stopped()) ac.resume().catch(() => {}); };
+    window.addEventListener('pointerdown', revive, { capture: true, passive: true }); window.addEventListener('keydown', revive, true);
     let rendering = false;
     function on() {
       if (rendering) return true;
@@ -2275,14 +2281,17 @@
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
       const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
+      // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
+      const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
       for (let i = 0; i < 40; i++) {
+        if (i % 2 === 0) await gap();
         let u = r(), k = 0;
         while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
         const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes));
-        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
       }
       ddField.list = out;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
@@ -2603,7 +2612,12 @@
   }
   function renderChallenges(keep) {
     const body = $('cBody'), y = body.scrollTop;
-    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    const html = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    // the special, the duel and the pot each answer after the tab opens and each redraws it: when an answer changes
+    // nothing on the page, keep the page as it is (rebuilding it cost 7 to 20 ms a time on a phone-sized screen, three
+    // or four times per open, and restarted the blocks' rise)
+    if (keep && body._html === html && body.firstElementChild) { if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); } return; }
+    body.innerHTML = body._html = html;
     if (keep) body.scrollTop = y;
     wireChallenges(); potCount(!keep); if (keep) riseIn($('vChallenges'), false);
     if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); }
@@ -3374,7 +3388,10 @@
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
     const nosh = !!(dk && (run.dk.warm || run.dk.from)); // a warm-up, or a try that started part way: nothing to challenge anyone with
     ui.res.classList.toggle('noshare', nosh); if (nosh) run.share = '';
-    run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
+    // the share picture replays the whole flight and draws a 1200x630 image (70 to 90 ms): build it once the card has
+    // settled and its buttons are live (armCard below), not in the middle of the card's fade-in, where it showed as a hitch
+    run.pic = null; clearTimeout(run.picT);
+    if (dk && run.share) { const want = run.taps; run.picT = setTimeout(() => { const go = () => { if (run.taps !== want || run.mode !== 'dunk' || run.pic) return; Promise.resolve().then(dunkPicture).then((f) => { if (run.taps === want && run.mode === 'dunk') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
@@ -5324,7 +5341,20 @@
   $('tourNext').addEventListener('click', () => { Sound.click(); if (tourAt < TOUR.length - 1) showTour(tourAt + 1); else { closeTour(); startPractice(); } });
   $('tourSkip').addEventListener('click', () => { Sound.click(); closeTour(); });
   // locker thumbnails, drawn with the same code as the game
+  // Locker pictures, drawn once each and copied after that: the Locker redraws its shelf on every tap (22 pictures,
+  // 10 to 25 ms on a phone-sized screen), and a picture only changes with its item (and a trail's with the ball worn)
+  const thumbs = new Map();
   function drawThumb(el, t, id) {
+    const s = el.width, key = t + '|' + id + '|' + s + '|' + (t === 'trail' ? wear('ball') : '');
+    let pic = thumbs.get(key);
+    if (!pic) {
+      pic = document.createElement('canvas'); pic.width = pic.height = s; paintThumb(pic, t, id);
+      if (thumbs.size > 120) thumbs.clear(); // a few dozen items in two sizes; a bound in case the ball worn keeps changing
+      thumbs.set(key, pic);
+    }
+    const g = el.getContext('2d'); g.clearRect(0, 0, s, el.height); g.drawImage(pic, 0, 0);
+  }
+  function paintThumb(el, t, id) {
     const g = el.getContext('2d'), s = el.width;
     g.clearRect(0, 0, s, s); g.save();
     g.translate(s / 2, s / 2);
