@@ -1611,6 +1611,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #result.noshare .pair { grid-template-columns: minmax(0, 1fr); }
 /* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
 .cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
-.dd-fell { display: block; margin: 10px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
+.dd-fell { display: block; margin: 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
 .dd-course { width: calc(100% - 34px); height: 84px; margin: 12px 16px 0 18px; border-radius: 10px; }
 .dd-cap { margin-top: 6px; padding: 0 16px 0 18px; }
+.dd-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: -4px 16px 10px 18px; }
+.dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
+.dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
+.dd-month + .recs { margin-top: 10px; }

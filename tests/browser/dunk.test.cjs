@@ -218,3 +218,57 @@ test('challenges: after every answer is in, the tab still works and shows today\
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 9: the Daily Dunk card's sketch of today's course and yesterday's result (on main since 2ce0dcd)
+test('daily dunk: the card sketches today\'s rings, names yesterday\'s result, and marks where today\'s try went out', T, async () => {
+  const y = dayAgo(1);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 31, days: 1, top: 1, saved: '', hist: { [y]: 31 }, mh: { [y]: 'gold' } }));
+  try {
+    await toChallenges(page);
+    assert.match(await cardText(page), /Yesterday: 31 points, gold medal\./, 'yesterday\'s counted try');
+    const cap = () => page.evaluate(() => { const c = document.getElementById('ddCourse'), k = document.querySelector('.dd-cap'); return c && { w: c.width, h: c.height, cap: k ? k.textContent : '' }; });
+    await page.waitForFunction(() => { const c = document.getElementById('ddCourse'); return c && c.width > 0; }, null, { timeout: 5000 });
+    const a = await cap();
+    assert.ok(a.w > 100 && a.h > 40, 'the sketch is drawn, ' + a.w + 'x' + a.h);
+    assert.match(a.cap, /^(The first 12 of today’s \d+ rings|Today’s \d+ rings)$/);
+    const N = +a.cap.match(/(\d+) rings/)[1];
+    const r = await fly(page, 'good');
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForFunction(() => { const c = document.getElementById('ddCourse'); return c && c.width > 0; }, null, { timeout: 5000 });
+    const b = await cap();
+    if (r.mine && r.mine.rings < N) assert.equal(b.cap, 'Your try went out at ring ' + (r.mine.rings + 1) + ' of ' + N);
+    else if (r.mine) assert.match(b.cap, /^(The first \d+ of today’s \d+ rings|Today’s \d+ rings)$/);
+    if (r.mine) assert.doesNotMatch(await cardText(page), /Yesterday:/, 'yesterday gives way to today\'s try');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 9: the checkpoint card's own record on the next level, from the third try on (on main since ecb917a)
+test('checkpoint: the card shows your record on the next level from the third try, and nothing before', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    const at = async (rec) => {
+      await page.evaluate((r) => { __solDunk.profile.lv[0][1] = r.slice(); }, rec);
+      await page.evaluate(() => document.querySelector('#diff0').click());
+      await page.click('#playBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+      await page.waitForFunction(() => __solDunk.phase() === 'checkpoint' || __solDunk.phase() === 'over', null, { timeout: 120000, polling: 200 });
+      assert.equal(await page.evaluate(() => __solDunk.phase()), 'checkpoint', 'a perfect bot clears level 1 on Easy');
+      const txt = await page.evaluate(() => document.getElementById('cpRec').textContent);
+      await page.evaluate(() => __solDunk.autoplay(null));
+      await page.waitForTimeout(700); // the card's buttons go live
+      await page.click('#cashBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 15000 });
+      await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+      await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+      return txt;
+    };
+    assert.equal(await at([4, 1]), 'You’ve cleared level 2 in 1 of 4 tries');
+    assert.equal(await at([3, 0]), 'You haven’t cleared level 2 yet in 3 tries');
+    assert.equal(await at([2, 2]), '', 'two tries are too few to show');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
