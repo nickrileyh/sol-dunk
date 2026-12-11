@@ -31,13 +31,22 @@ export function sharpPvp(u, bet, won) {
   return s;
 }
 
+// an operator cleared the flag (admin unflag): from here the account is judged only on what it does next, so an
+// honest player who was flagged isn't flagged again on their very next result by the same history
+export function sharpReset(u) {
+  const s = state(u);
+  u.sharpBase = { n: s.n, dev: s.dev, sq: s.sq, over: s.over, pb: s.pb || 0, pw: s.pw || 0, wagered: u.wagered, returned: u.returned, runs: u.runs };
+}
+
 // the reason to limit this account, or null
 export function sharpWhy(u, cfg) {
-  const s = u.sharp || { n: 0, dev: 0, sq: 0, over: 0 };
-  const pb = s.pb || 0, bet = u.wagered - pb, back = u.returned - (s.pw || 0) - s.over;
+  const t = u.sharp || { n: 0, dev: 0, sq: 0, over: 0 }, b = u.sharpBase;
+  const s = b ? { n: t.n - b.n, dev: t.dev - b.dev, sq: t.sq - b.sq, over: t.over - b.over, pb: (t.pb || 0) - b.pb, pw: (t.pw || 0) - b.pw } : t;
+  const wagered = u.wagered - (b ? b.wagered : 0), returned = u.returned - (b ? b.returned : 0), played = u.runs - (b ? b.runs : 0);
+  const pb = s.pb || 0, bet = wagered - pb, back = returned - (s.pw || 0) - s.over;
   // an account from before this (no duel or pot stakes kept) is judged on its runs as before; one that plays duels or
   // pots needs that many runs and specials of its own, so its rewards from player games can't tip a few house bets
-  const runs = pb ? s.n : u.runs;
+  const runs = pb ? s.n : played;
   if (runs >= cfg.sharpMinRuns && bet > 0 && back / bet > cfg.sharpRtp) return 'high return';
   if (s.n >= cfg.sharpZMinRuns && s.dev > 0 && s.dev > cfg.sharpZ * Math.sqrt(s.sq)) return 'steady winner';
   return null;

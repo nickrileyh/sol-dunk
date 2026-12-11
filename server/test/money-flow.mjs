@@ -28,7 +28,7 @@ async function waitFor(fn, ms = 8000, step = 150) {
     MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
     ADMIN_TOKEN: ADMIN, HOT_MIN_LAMPORTS: String(1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(4 * SOL),
     DEPOSIT_COMMITMENT: 'finalized', DEPOSIT_WAIT_MS: '5000', WITHDRAW_WAIT_MS: '3000', WITHDRAW_REVIEW_LAMPORTS: String(2 * SOL),
-    PRIORITY_FEE_MICROLAMPORTS: '1000', RESEND_GAP_MS: '300', WATCH_DEPOSITS: '0', RISK_FRACTION: '1', MAX_BET_LAMPORTS: String(10 * SOL)
+    PRIORITY_FEE_MICROLAMPORTS: '1000', RESEND_GAP_MS: '300', WATCH_DEPOSITS: '0', RISK_FRACTION: '1', MAX_BET_LAMPORTS: String(10 * SOL), EASY_MAX_BET_LAMPORTS: String(0.05 * SOL) // below the bankroll's Easy limit here, so the cap shows
   });
   const A = adminClient(srv.url, ADMIN);
   const hotAddr = house.publicKey.toBase58();
@@ -236,6 +236,9 @@ async function waitFor(fn, ms = 8000, step = 150) {
   check(free > 0 && ov.bankroll.owed.balances === (await bal(p1)) + (await bal(p2)) + (await bal(rich)) + (await sc.api('/api/me')).balance, 'owed is every player balance');
   const want1 = Math.min(10 * SOL, Math.floor(Math.floor(1 * free) / E.DIFFS[1].maxWin));
   check(Math.abs(cfg.difficulties[1].maxBet - want1) <= want1 * 0.02 + 1, `Hard's max bet follows the bankroll: ${cfg.difficulties[1].maxBet} vs ${want1}`);
+  check(Math.floor(Math.floor(1 * free) / E.DIFFS[0].maxWin) > 0.05 * SOL && cfg.difficulties[0].maxBet === 0.05 * SOL, `Easy's max bet stops at EASY_MAX_BET_LAMPORTS when the bankroll would allow more: ${cfg.difficulties[0].maxBet}`);
+  const easyOver = await rich.c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL + 1_000_000, clientSeed: 'easybig' });
+  check(easyOver.status === 400 && /Maximum bet on Easy is 0\.05 SOL/.test(easyOver.error || ''), 'an Easy bet over the Easy cap is refused: ' + easyOver.error);
   const over = await rich.c.api('/api/run/start', { difficulty: 1, lamports: cfg.difficulties[1].maxBet * 3 + 1000, clientSeed: 'toobig' });
   check(over.status === 400 && /Maximum bet/.test(over.error), 'a bet whose top win is too much for the bankroll is refused: ' + over.error);
 
