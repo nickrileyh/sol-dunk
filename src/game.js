@@ -786,7 +786,8 @@
       const ready = DemoMissions.play(bet);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       saveAll();
-      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [] };
+      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly' };
+      this.keep();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready } };
     },
     // Re-verifies the level by replaying the taps, exactly as the server does.
@@ -803,10 +804,24 @@
       let payout = 0, missions = null;
       if (status === 'maxwin' || status === 'final') payout = this._pay();
       if (status !== 'checkpoint') { missions = DemoMissions.run(c.levels); saveAll(); } // the run is over
+      c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
-    async next() { const c = this.cur; c.level++; return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    async next() { const c = this.cur; c.level++; c.at = 'fly'; this.keep(); return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
+    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    // the run in progress is kept in storage, so a reload can settle it the way the server settles an abandoned run
+    keep(on) { store.set('run', on === false ? null : this.cur); },
+    // after a reload: a run waiting at a checkpoint is cashed out for the player, a level left mid-flight is lost
+    recover() {
+      const c = store.get('run', null);
+      store.set('run', null);
+      if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
+      this.cur = c;
+      const cp = c.at === 'cp', payout = cp ? this._pay() : 0;
+      DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
+      this.cur = null;
+      return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
+    },
     _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
     pot: {
       async state() { return DemoPot.view(); },
@@ -1834,7 +1849,7 @@
   }
   // a pot attempt: the entry goes into the pot, and the leader's best flight (or your own, if you lead) flies beside you
   async function startPot() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2122,8 +2137,12 @@
   }
 
   // ---------------------------------------------------------------- run flow
+  // a new run, special, duel, pot attempt or practice starts only from the lobby, or from the last run's result card once
+  // it's up: while a run that just ended settles (phase 'over', no card yet) nothing starts behind it
+  let resultUp = false;
+  const canStart = () => !run.busy && (phase === 'lobby' || (phase === 'over' && resultUp));
   async function startRun() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const bet = prefs.bet;
     run.busy = true;
@@ -2144,7 +2163,7 @@
   }
   // a special level attempt: the entry up front, one long level, the prize for clearing every ring
   async function startSpecial(slot) {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2166,7 +2185,7 @@
   }
   // a duel: the entry up front, one course that gets harder ring by ring, and the rival's flight on it as a ghost
   async function startDuel() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2188,7 +2207,7 @@
   }
   // a free practice run on the picked mode: the bet is only there to show what a real run would have paid
   async function startPractice() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const r = await PracticeBank.start(prefs.di);
     Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
@@ -2197,6 +2216,10 @@
     enterRun(null);
   }
   function enterRun(missions) {
+    resultUp = false;
+    // the button that started the run keeps the keyboard's focus otherwise: Space and Enter would press it again (a
+    // second bet, behind the first run's result card) instead of flying, and C and Enter wouldn't reach the checkpoint
+    const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur();
     closePage(true); endTry(); show(ui.res, false); show(ui.cp, false);
     // on a desktop a run from the Play tab plays in its window, with the sidebar and the bet left in place (quiet);
     // specials and duels, and a window too small for the cards, take the screen
@@ -2658,6 +2681,7 @@
 
   function showResult(title, amount, cls, sub, rollTo) {
     const pr = run.prog, nb = !!(pr && pr.newBest && run.score > 0);
+    resultUp = true;
     $('resTitle').textContent = title;
     if (rollTo != null) countUp($('resNum'), 0, rollTo, (x) => '+' + fmtAmt(x), 800); else { $('resNum')._cu = ($('resNum')._cu || 0) + 1; $('resNum').textContent = amount; }
     $('resAmount').className = 'big ' + cls;
@@ -4318,7 +4342,8 @@
 
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
-  const again = () => { show(ui.res, false); if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) startPractice(); else startRun(); };
+  const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) startPractice(); else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
   $('shareBtn').addEventListener('click', shareRun);
@@ -5035,6 +5060,16 @@
       if (snap.profile) fixProfile(Object.assign(profile, snap.profile));
     }
     if (!(wallet.balance >= 0)) wallet.balance = CFG.demoStart;
+    if (snap && typeof snap.balance === 'number') store.set('run', null); // the snapshot already refunded the run in progress
+    const left = LocalBank.recover();
+    if (left) {
+      stats.returned = round9(stats.returned + left.payout); stats.deepest = Math.max(stats.deepest, left.level);
+      if (left.payout > 0) stats.best = Math.max(stats.best, left.total);
+      stats.history.unshift({ t: Date.now(), di: left.di, bet: left.bet, payout: left.payout, level: left.level, mult: left.payout > 0 ? left.total : 0, result: left.cashed ? 'cashout' : 'bust', seedHash: left.seedHash, serverSeed: left.serverSeed, clientSeed: left.clientSeed, nonce: left.nonce });
+      stats.history.length = Math.min(stats.history.length, 30);
+      saveAll();
+      setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
+    }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
     setInterval(() => { if (phase === 'lobby' && !document.hidden) { refreshPot(); if (nav.tab === 'challenges') { refreshSpecial(); refreshDuel(); } if (nav.tab === 'missions' && !nav.page) renderMissions(true); } }, 30000); // entrants, pot and time left move on
     attract.wait = 0;
