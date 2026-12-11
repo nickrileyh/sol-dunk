@@ -463,9 +463,9 @@ export async function createServer(CFG, log) {
       const p = await t.pot(run.day), def = potCourse(p);
       if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
       let f = DU.fly(def, taps);
-      const gameMs = f.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) { // faster than real time: the attempt counts for nothing
-        run.flag = 'too fast'; await t.addReview('void', u.address, run.id, { gameMs, elapsed });
+      const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
+        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
         rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
@@ -600,6 +600,16 @@ export async function createServer(CFG, log) {
       await hold(t, u, 'big win', { ref: run.id, payoutLamports: payout, total: run.total, bet: run.bet });
     }
   }
+  // A level's timing, from when its course was handed out: faster than the game runs is a bot; later than the game
+  // runs plus the wait for the first tap and the network (CFG.maxLateMs, and CFG.lateRatio for a slow phone) is slow
+  // motion or a pause, which the real-money page doesn't offer. Either one voids the level.
+  function badTiming(gameMs, startedAt) {
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < gameMs * CFG.minRealtime - 250) return { why: 'too fast', gameMs, elapsed };
+    if (elapsed > gameMs * (1 + CFG.lateRatio) + CFG.maxLateMs) return { why: 'too late', gameMs, elapsed };
+    return null;
+  }
+  const timingText = (b, what) => b.why === 'too fast' ? `${what} submitted faster than real time.` : `${what} handed in too late: a real-money level can't be paused or slowed down.`;
   async function botCheck(t, u, def, taps, ref) {
     u.bot = addSignals(u.bot, levelSignals(def, taps));
     const b = botScore(u.bot);
@@ -684,14 +694,14 @@ export async function createServer(CFG, log) {
       if (!E.validTaps(taps)) throw bad('Invalid tap data');
       const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
       const r = E.replay(def, taps);
-      // a real player can't finish a level faster than the game runs
-      const gameMs = r.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) {
-        run.flag = 'too fast'; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, { gameMs, elapsed });
+      // a real player can't finish a level faster than the game runs, or (on a page with no pause) much slower
+      const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) {
+        run.flag = tb.why; await settle(t, u, run, 'void');
+        await t.addReview('void', u.address, run.id, tb);
         // the void and its review are committed; the player gets the refusal
-        t.afterCommit(() => log.warn('run voided: submitted faster than real time', { address: u.address, run: run.id }));
-        return { __refuse: 'Level submitted faster than real time. The run was voided.' };
+        t.afterCommit(() => log.warn('run voided: level ' + tb.why, { address: u.address, run: run.id }));
+        return { __refuse: timingText(tb, 'Level') + ' The run was voided.' };
       }
       const pt = PAY.PAYTABLE[run.di][run.level - 1];
       const a = E.applyLevel(pt, r.outcomes, run.total, E.DIFFS[run.di].maxWin, run.streak);
@@ -837,11 +847,11 @@ export async function createServer(CFG, log) {
       const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
       if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
       const r = E.replay(def, taps);
-      const gameMs = r.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) {
-        run.flag = 'too fast'; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, { gameMs, elapsed });
-        return { __refuse: 'Level submitted faster than real time. The attempt was voided.' };
+      const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) {
+        run.flag = tb.why; await settle(t, u, run, 'void');
+        await t.addReview('void', u.address, run.id, tb);
+        return { __refuse: timingText(tb, 'Level') + ' The attempt was voided.' };
       }
       const won = r.result === 'clear';
       u.hoops += r.outcomes.length; u.swishes += r.outcomes.filter((o) => o === 'S').length;
@@ -896,7 +906,7 @@ export async function createServer(CFG, log) {
       run.status = c > 0 ? 'won' : c < 0 ? 'lost' : 'draw'; run.exposure = 0; run.payout = amount; run.total = amount / run.bet; run.settledAt = Date.now(); run.rival = other.id;
       if (amount) await t.credit(u, amount, 'duel_prize', run.id);
       u.returned += amount; u.wagered += run.bet;
-      if (run.flag !== 'too fast') { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
+      if (!run.flag) { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
       missionPlay(t, u, run.bet); // may release mission SOL, which waits for the player's claim
       if (c > 0) xpAdd(u, LV.specialXp(0, true)); // the win bonus, as for a cleared special
       const d = duelDay(u); d[c > 0 ? 'w' : c < 0 ? 'l' : 'd']++;
@@ -965,9 +975,9 @@ export async function createServer(CFG, log) {
       if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
       // a player already past a rival who's out stops there; a mark is always flown to its end
       let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
-      const gameMs = f.ticks * E.DT * 1000, elapsed = Date.now() - run.levelStartedAt;
-      if (elapsed < gameMs * CFG.minRealtime - 250) { // faster than real time: the flight counts for nothing
-        run.flag = 'too fast'; await t.addReview('void', u.address, run.id, { gameMs, elapsed });
+      const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+      if (tb) { // faster than real time, or slowed down: the flight counts for nothing
+        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;

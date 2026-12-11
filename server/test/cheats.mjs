@@ -1,6 +1,6 @@
 // Cheats that have been closed, kept as checks so they stay closed (server/SECURITY.md, "What an attacker wants"):
-// copying the pot leader's flight from the ghost to tie for first, and dodging the per-player rate limits by signing
-// in more than once.
+// copying the pot leader's flight from the ghost to tie for first, dodging the per-player rate limits by signing in
+// more than once, and playing a level in slow motion.
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 
@@ -69,6 +69,28 @@ const flyPot = (seed, skill, salt) => {
   }
   check(refused >= 10, 'rate limits: one wallet\'s calls are counted together across its tokens (' + refused + ' of 40 refused, limit 30 a minute)');
   rl.kill();
+
+  // ---- slow motion: a level handed in far later than it takes to fly is void (the real-money page has no pause)
+  const sm = await bootServer({ MIN_REALTIME: '0.9', MAX_LATE_MS: '1000', LATE_RATIO: '0' });
+  const S = apiClient(sm.url); await S.signIn(); await S.api('/api/dev/faucet', { lamports: 1e9 });
+  const flyLevel = (seed) => {
+    const st = E.createState(E.generateLevel(seed, 0, 1)), bot = B.createBot('good', E.makeRng('slow')), taps = [0];
+    let tap = true;
+    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+    return { taps, ms: st.tick * E.DT * 1000 };
+  };
+  const ok1 = await S.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'ontime1' }), f1 = flyLevel(ok1.levelSeed);
+  await new Promise((r) => setTimeout(r, f1.ms));
+  const r1 = await S.api('/api/run/level', { runId: ok1.runId, level: 1, taps: f1.taps });
+  check(r1.outcomes && !r1.error, 'slow motion: a level handed in on time counts ' + JSON.stringify([r1.status, r1.error]));
+  if (r1.status === 'checkpoint') await S.api('/api/run/cashout', { runId: ok1.runId });
+  const sl = await S.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'slowmo1' }), f2 = flyLevel(sl.levelSeed);
+  const bal0 = (await S.api('/api/me')).balance;
+  await new Promise((r) => setTimeout(r, f2.ms * 1.5 + 1500));
+  const r2 = await S.api('/api/run/level', { runId: sl.runId, level: 1, taps: f2.taps });
+  check(r2.status === 400 && /too late/.test(r2.error), 'slow motion: a level handed in 1.5x slower than it flies is voided ' + JSON.stringify([r2.status, r2.error]));
+  check((await S.api('/api/me')).balance === bal0 && (await S.api('/api/run/' + sl.runId)).status === 'void', 'slow motion: the voided run pays nothing');
+  sm.kill();
 
   await stopAll();
   if (failed()) { console.log(`cheats: ${failed()} check(s) failed`); process.exit(1); }
