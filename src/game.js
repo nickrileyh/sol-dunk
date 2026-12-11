@@ -2025,6 +2025,7 @@
     }
     let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
+      if (k.beat) dunkRival(g.name, g.score, you.score, k.day);
       const d = you.score - g.score;
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
@@ -2033,12 +2034,30 @@
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
     setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
   }
-  function dunkLines(day, score, rings, log, taps) {
-    const st = day === ddDay() ? dunkStreak() : 0;
-    return ['SOL DUNK · Daily Dunk #' + ddNum(day), pointsText(score) + ' · ' + ringsText(rings) + (st > 1 ? ' · ' + st + '-day streak' : ''),
-      log.map((o) => SHARE_EM[o] || '').join(''), 'Beat my score: ' + shareBase() + '#beat=' + dunkPack(ddSeed(day), taps, playerName())].join('\n');
+  // vs: the friend whose link this flight raced, so the share goes back to them as a reply
+  function dunkLines(day, score, rings, log, taps, vs) {
+    const st = day === ddDay() ? dunkStreak() : 0, link = shareBase() + '#beat=' + dunkPack(ddSeed(day), taps, playerName());
+    const head = vs ? 'I flew your Daily Dunk #' + ddNum(day) + ': ' + pointsText(score) + ' to your ' + vs.score : pointsText(score) + ' · ' + ringsText(rings) + (st > 1 ? ' · ' + st + '-day streak' : '');
+    return ['SOL DUNK · Daily Dunk #' + ddNum(day), head, log.map((o) => SHARE_EM[o] || '').join(''),
+      (vs ? (score > vs.score ? 'Your move: ' : 'Watch me fly it: ') : 'Beat my score: ') + link].join('\n');
   }
-  const dunkShareText = (score) => dunkLines(run.dk.day, score, run.hoops, run.log[0] || [], run.taps);
+  const dunkShareText = (score) => { const g = run.ghostOf; return dunkLines(run.dk.day, score, run.hoops, run.log[0] || [], run.taps, run.dk.beat && g && !g.mine ? { score: g.score } : null); };
+  // rivals: the friends whose links you raced today, with their score and your best against them (kept on this device)
+  const dunkRivals = () => (dunk.rivals && dunk.rivals.day === ddDay() ? dunk.rivals.list : []);
+  function dunkRival(name, theirs, mine, day) {
+    if (!dunk.rivals || dunk.rivals.day !== day) dunk.rivals = { day, list: [] };
+    const L = dunk.rivals.list, key = String(name).toLowerCase(), r = L.find((x) => x.name.toLowerCase() === key);
+    if (r) { r.score = Math.max(r.score, theirs); r.mine = Math.max(r.mine, mine); } else L.push({ name, score: theirs, mine });
+    if (L.length > 8) L.splice(0, L.length - 8);
+    dunkSave();
+  }
+  function rivalsHtml() {
+    const L = dunkRivals();
+    if (!L.length) return '';
+    const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
+    const rows = L.map((r) => ({ who: esc(r.name), score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
+    return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc"></span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+  }
   async function dunkShareMine() {
     const t = dunkToday(), m = t.mine;
     if (!m) return;
@@ -2056,7 +2075,7 @@
     const line = m ? `Today’s try: ${ringsText(m.rings)}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div><div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
   }
   function beatCard() {
     const b = dunkBeat;
@@ -2837,6 +2856,7 @@
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
     run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
