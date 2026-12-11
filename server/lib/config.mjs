@@ -76,6 +76,7 @@ export function loadConfig(env = process.env) {
     depositCommitment: env.DEPOSIT_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'),
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player per UTC day, 0 = none
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),
+    depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
     watchDeposits: env.WATCH_DEPOSITS !== '0',
 
     // withdrawals
