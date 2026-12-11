@@ -171,8 +171,9 @@ test('special prizes, stakes and the staircase ratio match CLAUDE.md', () => {
   assert.equal(SP.PER_DAY, 3);
   for (const x of SP.SLOTS) {
     const p = SP.TARGET / x;
-    assert.ok(close(SP.up(x) / SP.DOWN, (1 - p) / p), 'up / down = (1 - p) / p for p = 90% / prize');
+    assert.ok(close(SP.up(x) / SP.down(x), (1 - p) / p), 'up / down = (1 - p) / p for p = 90% / prize');
   }
+  assert.deepEqual(SP.SLOTS.map((x) => SP.down(x)), [SP.DOWN, SP.DOWN, SP.DOWN / 2], 'the 5x steps are half size');
 });
 
 test('a stake opens at ten of it in regular-run bets, at least 0.5 SOL', () => {
@@ -193,13 +194,22 @@ test("one stake's attempts never move another stake's level", () => {
   assert.equal(SP.levelAt(R, 1, 0.2), at02, 'playing 0.1 left 0.2 alone');
 });
 
-test('a clear raises the level by up(prize), a miss lowers it by DOWN', () => {
+test('missing on purpose at a small stake cannot lower where a bigger stake starts', () => {
+  let R = SP.blank();
+  for (let i = 0; i < 6; i++) R = SP.addSpecial(R, 2, true, 12, 0.05); // climbs at 0.05
+  const top = SP.levelAt(R, 2, 0.05);
+  for (let i = 0; i < 12; i++) R = SP.addSpecial(R, 2, false, 1, 0.05); // then misses on purpose
+  assert.ok(SP.levelAt(R, 2, 0.05) < top - 1, 'the 0.05 level came down');
+  assert.ok(SP.levelOf(R, 2, 0.2) >= Math.min(SP.D_MAX, top) - SP.PEAK_MARGIN - 1e-9, 'a new 0.2 stake starts near the top level played');
+});
+
+test('a clear raises the level by up(prize), a miss lowers it by down(prize)', () => {
   let R = SP.blank();
   const d0 = SP.levelOf(R, 2);
   R = SP.addSpecial(R, 2, true, 10);
   assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5))) < 1e-4);
   R = SP.addSpecial(R, 2, false, 3);
-  assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5) - SP.DOWN)) < 1e-4);
+  assert.ok(Math.abs(SP.levelAt(R, 2) - (d0 + SP.up(5) - SP.down(5))) < 1e-4);
 });
 
 test("each day has five specials a prize, no twist twice, the same for everyone", () => {

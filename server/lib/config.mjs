@@ -89,7 +89,7 @@ export function loadConfig(env = process.env) {
     minRealtime: num('MIN_REALTIME', 0.9),
     maxLateMs: num('MAX_LATE_MS', 10_000),                     // a level handed in later than its game time plus this is void (slow motion, pauses)
     lateRatio: num('LATE_RATIO', 0.1),                         // ... plus this share of its game time, for a phone that drops frames
-    sharpRtp: num('SHARP_RTP', 1.15),
+    sharpRtp: num('SHARP_RTP', 1.05),
     sharpMinRuns: num('SHARP_MIN_RUNS', 150),
     bigWin: num('BIG_WIN_LAMPORTS', 5 * LAMPORTS),             // a payout this big holds withdrawals until reviewed
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier
