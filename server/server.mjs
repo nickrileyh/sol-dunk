@@ -95,7 +95,7 @@ export async function createServer(CFG, log) {
   let limitCache = { at: 0, v: null };
   async function bankroll({ fresh = false } = {}) {
     if (!fresh && limitCache.v && Date.now() - limitCache.at < 10_000) return limitCache.v;
-    const [res, owed] = await Promise.all([chain.reserves(), tx((t) => t.owed())]);
+    const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
     const v = { reserves: res, owed, free: res.total - owed.total };
     limitCache = { at: Date.now(), v };
     return v;
@@ -577,6 +577,8 @@ export async function createServer(CFG, log) {
   // SOL that the player claims. Claims never pass TR.RATE (0.2%) of everything the player has bet (u.wagered: run bets
   // and special entries), so trophy SOL stays inside the house's edge and a fresh account can't farm the easy ones.
   const TR_UNIT = Math.round(TR.UNIT * 1e9); // lamports per XP of a trophy
+  // trophy SOL earned and not yet claimed, in lamports: counted as owed (db owed()) as far as the player's bets cover it
+  const trOpen = (u) => TR.view(u.tro, u.wagered, TR_UNIT).list.filter((x) => x.earned && !x.claimed).reduce((a, x) => a + x.reward, 0);
   function trophyView(u) {
     const v = TR.view(u.tro, u.wagered, TR_UNIT);
     return { rate: v.rate, playedLamports: v.played, claimedLamports: v.claimed, open: v.open,
@@ -587,7 +589,7 @@ export async function createServer(CFG, log) {
     const u = await auth(t, req);
     const id = String((req.body || {}).id || '');
     const r = TR.claim(u.tro, id, u.wagered, TR_UNIT);
-    u.tro = r.s;
+    u.tro = r.s; u.trOpen = trOpen(u);
     if (r.error === 'unknown') throw new HttpError(404, 'Trophy not found');
     if (r.error === 'locked') throw bad('Earn this trophy first');
     if (r.error === 'claimed') throw bad('Already claimed');
@@ -674,7 +676,7 @@ export async function createServer(CFG, log) {
       xpAdd(u, LV.runXp(r.facts) + r.done.reduce((a, d) => a + d.xp, 0)); // the XP the server can vouch for; a level up releases rakeback
       // trophies are earned from the same verified levels; their SOL is claimed separately (/api/trophies/claim)
       const tr = TR.run(u.tro, verifiedLevels(run), { paid: payout > 0, total: run.total, hard: run.di === E.DIFFS.length - 1, nl: E.LEVELS }, Date.now());
-      u.tro = tr.s; run.trophies = tr.earned;
+      u.tro = tr.s; u.trOpen = trOpen(u); run.trophies = tr.earned;
     }
     await review(t, u);
     if (payout) await bigWin(t, u, run, payout);
@@ -699,7 +701,7 @@ export async function createServer(CFG, log) {
       if (await t.openRun(u.address)) throw bad('You already have a run in progress');
       if (bet > u.balance) throw bad('Not enough balance for that bet');
       await t.bankrollLock(); // one bet at a time from here: the cover check sees every other open bet
-      const owed = await t.owed(), free = reserves.total - owed.total;
+      const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       const max = maxBetFor(u, di, free);
       if (bet > max) throw bad(max >= CFG.minBet ? `Maximum bet on ${E.DIFFS[di].name} is ${solText(max)} SOL right now` : 'The house can’t take bets right now. Try again later.');
       const exposure = bet * E.DIFFS[di].maxWin;
@@ -805,7 +807,7 @@ export async function createServer(CFG, log) {
       list: SP.specialsFor(day, wins).map(({ slot, x, recipe, at, of, done, next }) => {
         const R = forced || recipe, d = SP.levelOf(u && u.skill, slot, stake / LAMPORTS), c = SP.courseFor(d, R.id, x);
         const tiers = SP.tiersFor(u && u.skill, slot, R.id, x, CFG.specialStakes.map((st) => st / LAMPORTS)).map((c2, i) => ({ ...c2, stake: CFG.specialStakes[i], prize: Math.floor(CFG.specialStakes[i] * x) }));
-        return { slot, x, recipe: R, g: c.g, n: c.n, chance: c.chance, level: Math.round(d * 100) / 100, levelName: SP.levelName(d), prize: Math.floor(stake * x), tiers, at, of, done, next: done ? null : forced && next ? forced : next };
+        return { slot, x, recipe: R, g: c.g, n: c.n, chance: c.chance, capped: !!c.capped, level: Math.round(d * 100) / 100, levelName: SP.levelName(d), prize: Math.floor(stake * x), tiers, at, of, done, next: done ? null : forced && next ? forced : next };
       })
     };
   }
@@ -822,8 +824,8 @@ export async function createServer(CFG, log) {
       specials: list.map((s) => ({
         slot: s.slot, x: s.x, prizeLamports: s.prize, recipe: { id: s.recipe.id, name: s.recipe.name, blurb: s.recipe.blurb },
         at: s.at, of: s.of, done: s.done, next: s.next ? { id: s.next.id, name: s.next.name } : null,
-        course: { grade: s.g, rings: s.n, chance: s.chance, level: s.level, levelName: s.levelName } /* named from the unrounded level, as each stake's course is: 4.4996 is Pro there and must not read Elite here */, me: tl ? { tries: tl.tries[s.slot] || 0, wins: tl.wins[s.slot] || 0 } : { tries: 0, wins: 0 },
-        tiers: s.tiers.map((c) => ({ stakeLamports: c.stake, prizeLamports: c.prize, course: { grade: c.g, rings: c.n, chance: c.chance, level: c.level, levelName: c.levelName } }))
+        course: { grade: s.g, rings: s.n, chance: s.chance, capped: s.capped, level: s.level, levelName: s.levelName } /* named from the unrounded level, as each stake's course is: 4.4996 is Pro there and must not read Elite here */, me: tl ? { tries: tl.tries[s.slot] || 0, wins: tl.wins[s.slot] || 0 } : { tries: 0, wins: 0 },
+        tiers: s.tiers.map((c) => ({ stakeLamports: c.stake, prizeLamports: c.prize, course: { grade: c.g, rings: c.n, chance: c.chance, capped: c.capped, level: c.level, levelName: c.levelName } }))
       }))
     };
     if (u) out.me = { blocked: !!u.flagged, skill: SP.rating(u.skill), playedLamports: played, locked: played < CFG.specialUnlock };
@@ -849,7 +851,7 @@ export async function createServer(CFG, log) {
       if (s.done) throw bad(`You’ve cleared all ${s.of} of today’s ${s.x}× specials. New ones come at midnight UTC.`);
       if (u.balance < fee) throw bad('Not enough balance for that stake');
       await t.bankrollLock();
-      const owed = await t.owed(), free = reserves.total - owed.total;
+      const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's
       if (s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       if (free - s.prize + fee < 0) throw bad('The house can’t cover the prize right now. Try again later.');
