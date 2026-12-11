@@ -162,7 +162,8 @@ export async function createServer(CFG, log) {
   app.use(express.json({ limit: '64kb' }));
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
-  const who = (req) => { const h = req.get('authorization') || ''; return h.slice(-16) || req.ip; };
+  // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
+  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + req.ip; };
   app.use('/api', limit('ip', 600, 60_000));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
@@ -371,8 +372,8 @@ export async function createServer(CFG, log) {
     }
   }
   // The pot as a player sees it: the course (seed and theme), the pot and what each place would take now, the board
-  // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's taps
-  // for the ghost, and the player's own best.
+  // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
+  // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
     const list = await potStandings(t, p.day), pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
     const out = {
@@ -381,8 +382,11 @@ export async function createServer(CFG, log) {
       entrants: list.length, attempts: p.attempts || 0, closesAt: POTS.closesAt(p.day) - potClock, cutoffMs: POTS.CUTOFF_MS, simulated: false,
       board: list.slice(0, 10).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, me: !!(u && e.id === u.address) })),
       marks: list.slice(0, 300).map((e) => [e.rings, e.score]),
-      leader: list.length ? { rings: list[0].rings, score: list[0].score, taps: list[0].taps || [], me: !!(u && list[0].id === u.address) } : null
+      // the leader's taps only ever go to the leader: the course is the same for everyone, so another player could hand
+      // the same taps in and tie for first (two accounts of one person would take two thirds of the pot)
+      leader: list.length ? { rings: list[0].rings, score: list[0].score, me: !!(u && list[0].id === u.address) } : null
     };
+    if (out.leader && out.leader.me) out.leader.taps = list[0].taps || [];
     if (u) {
       const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
@@ -405,8 +409,8 @@ export async function createServer(CFG, log) {
       return { ...(await potView(t, p, u)), last: await lastPot(t, u) };
     });
   }));
-  // an attempt: the entry goes into the pot, and the player gets the day's course and the leader's flight (their own
-  // best, if they lead) to race as a ghost
+  // an attempt: the entry goes into the pot, and the player gets the day's course and their own best flight to race
+  // as a ghost
   app.post('/api/pot/start', geo, limit('runs', 120, 60_000, who), wrap(async (req) => {
     await pausedPlay();
     await settlePots();
@@ -434,7 +438,8 @@ export async function createServer(CFG, log) {
       };
       await t.insertRun(run);
       await t.flush();
-      const L = v0.leader, ghost = L && !L.me ? { name: 'Leader', taps: L.taps, rings: L.rings, score: L.score } : v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
+      // the ghost is the player's own best: nobody gets another player's flight while the pot is open (potView)
+      const ghost = v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
       return { runId: run.id, seed: p.seed, theme: p.theme, feeLamports: p.fee, ghost, missions: { ready, view: missionView(u) }, pot: await potView(t, await t.pot(day), u), ...publicMe(u) };
     });
   }));
