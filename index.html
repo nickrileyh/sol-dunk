@@ -6566,7 +6566,15 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // Shown while a player is new (and in practice), and whenever the miss was close. Worked out from what the ball
   // did; it changes nothing in the run.
   const TIP_RUNS = 40;
-  function bustTip(kind, h, hair) {
+  // A ball that flew over a ring: how far above the ring's plane it passed the far side, in ball radii. Bots put the
+  // middle of these at about 2.6 radii; about 1 in 8 pass within 0.8 (a "So close") and 1 in 5 beyond 5. Read only for
+  // what the player is shown; the engine never sees it.
+  const OVER_CLOSE = 0.8, OVER_JUST = 1.5, OVER_WELL = 5;
+  function overBy(h, st) {
+    const b = st.ball, dx = b.x - h.x, dy = b.y - E.hoopY(h, st.tick * DT);
+    return Math.abs(-dx * h.s + dy * h.c) / E.PHYS.R;
+  }
+  function bustTip(kind, h, hair, over) {
     if (!(hair || practicing() || stats.runs <= TIP_RUNS)) return '';
     const up = h && h.v; // an upright ring is a gate: over and under are about height
     if (kind === 'rimout') {
@@ -6574,6 +6582,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       const far = run.touch && run.touch.h === h ? run.touch.far : true;
       return (far ? 'It caught the back of the rim' : 'It caught the front of the rim') + (hair ? ', by a hair. ' : '. ') + (far ? 'Drop a touch sooner.' : 'Drop a touch later.');
     }
+    if (kind === 'over' && !up && over != null && over < OVER_JUST) return 'It skimmed just over the ring. Start dropping a touch sooner.';
+    if (kind === 'over' && !up && over != null && over > OVER_WELL) return 'It flew well over the ring. Stop tapping sooner and let it fall.';
     if (kind === 'over') return up ? 'It went over the gate. Fly a little lower.' : 'It flew over the ring. Start dropping a little sooner.';
     if (kind === 'under') return up ? 'It went under the gate. Fly a little higher.' : 'It went under the ring. Stay a little higher.';
     if (kind === 'floor') return 'It fell to the floor. Tap a little more often.';
@@ -6604,9 +6614,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
     const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
-    run.tip = bustTip(kind, h, hair);
+    const over = kind === 'over' && h && !h.v && run.st ? overBy(h, run.st) : null;
+    run.tip = bustTip(kind, h, hair, over);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
-    if (hair) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
+    if (hair || (over != null && over < OVER_CLOSE)) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
     if (kind === 'rimout' && !REDUCED && h && !h.v && run.touch && run.touch.h === h) {
       const t = run.st.tick * DT, sd = run.touch.far ? 1 : -1, half = E.hoopW(h, t) / 2;
