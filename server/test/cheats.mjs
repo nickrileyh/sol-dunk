@@ -4,12 +4,13 @@
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
 const B = require('../../src/bot.cjs');
 const POTS = require('../../src/pots.cjs');
+const DU = require('../../src/duel.cjs');
 
 const flyPot = (seed, skill, salt) => {
   const st = E.createState(POTS.course(seed, 'doors')), bot = B.createBot(skill, E.makeRng(salt)), taps = [0];
@@ -106,6 +107,32 @@ const flyPot = (seed, skill, salt) => {
   const v2 = await G.api('/api/auth/verify', { address: victim, signature: good });
   check(!v2.token && v2.status === 400, 'sign-in: a signed message works once ' + JSON.stringify([v2.status, v2.error]));
   sm.kill();
+
+  // ---- a held account can't pass its balance to a partner by losing duels on purpose or by entering the pot
+  const ADM = 'hold-test-admin-token-0123456789';
+  const sh = await bootServer({ ADMIN_TOKEN: ADM });
+  const H = apiClient(sh.url), T = apiClient(sh.url), AH = admin(sh.url, ADM);
+  const hme = await H.signIn(); await T.signIn();
+  await H.api('/api/dev/faucet', { lamports: 1e9 }); await T.api('/api/dev/faucet', { lamports: 1e9 });
+  await AH(`/users/${hme.address}/hold`, { reason: 'test' });
+  check((await H.api('/api/me')).hold === true, 'held: the account is on hold');
+  const hd = await H.api('/api/duel/start', { clientSeed: 'heldmark1' });
+  if (hd.runId) { // the hole, before the fix: a mark that crashes at once, for the partner to take
+    await H.api('/api/duel/finish', { runId: hd.runId, taps: [0] });
+    const td = await T.api('/api/duel/start', { clientSeed: 'partner1' });
+    const st = E.createState(DU.generate(td.seed)), bot = B.createBot('perfect', E.makeRng('pt')), tt = [0];
+    let tap = true;
+    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tt.push(st.tick); }
+    const tr = await T.api('/api/duel/finish', { runId: td.runId, taps: tt });
+    console.log('  held account lost a duel on purpose; partner', tr.status, 'paid', tr.payoutLamports);
+  }
+  check(hd.status === 400, 'held: no duels while the account waits for review ' + JSON.stringify([hd.status, hd.error]));
+  const hp = await H.api('/api/pot/start', {});
+  check(hp.status === 400, 'held: no pot entries while the account waits for review ' + JSON.stringify([hp.status, hp.error]));
+  await AH(`/users/${hme.address}/release`, {});
+  const hd2 = await H.api('/api/duel/start', { clientSeed: 'heldmark2' });
+  check(hd2.status === 200 && hd2.runId, 'released: duels open again ' + JSON.stringify([hd2.status, hd2.error]));
+  sh.kill();
 
   await stopAll();
   if (failed()) { console.log(`cheats: ${failed()} check(s) failed`); process.exit(1); }

@@ -430,6 +430,7 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('The pot isn’t available on this account');
+      if (u.hold) throw bad('The pot isn’t available while your account is waiting for a quick review');
       const day = POTS.dayKey(potNow()), p = await potFor(t, day);
       if (p.goal) throw bad('Today’s pot is a challenge pot from before the update. The new pot opens at midnight UTC.');
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
@@ -949,6 +950,9 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
       if (u.flagged) throw bad('Duels aren’t available on this account');
+      // a hold keeps money in the account until a person has looked: losing a duel or a pot entry on purpose would
+      // pass it to another player
+      if (u.hold) throw bad('Duels aren’t available while your account is waiting for a quick review');
       if (u.balance < stake) throw bad('Not enough balance for that stake');
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
       const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
