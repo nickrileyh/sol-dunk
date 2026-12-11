@@ -33,8 +33,9 @@ async function fly(page, skill) {
   }
   await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 15000 });
   await page.evaluate(() => __solDunk.autoplay(null));
-  // the result card comes up after the miss plays out (the death cam), and takes its buttons' presses only once armed
+  // the result card arms its buttons a moment after it shows; a press before that is ignored, so wait for it
   await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 15000 });
+  await page.waitForTimeout(100);
 }
 const OPTS = { skip, timeout: 240000 };
 
