@@ -60,6 +60,9 @@ export function loadConfig(env = process.env) {
     hotTarget: num('HOT_TARGET_LAMPORTS', sol(5)),   // a sweep leaves this much
     hotMax: num('HOT_MAX_LAMPORTS', sol(10)),        // sweep the excess above this to the cold address
     priorityFee: num('PRIORITY_FEE_MICROLAMPORTS', mainnet ? 20_000 : 0), // compute-unit price for house transactions
+    // the most it follows a busy network up to (what recent blocks paid, doubled for each send that expired unlanded);
+    // 0 keeps the fixed price above. 2,000,000 at the 1,000 units a transfer reserves is 2,000 lamports a send
+    priorityFeeMax: num('PRIORITY_FEE_MAX_MICROLAMPORTS', mainnet ? 2_000_000 : 0),
 
     // bets and the bankroll
     minBet: num('MIN_BET_LAMPORTS', 1_000_000),
@@ -156,6 +159,9 @@ export function loadConfig(env = process.env) {
   if (!(Number.isInteger(CFG.minAge) && CFG.minAge >= 18 && CFG.minAge <= 21)) errors.push('MIN_AGE must be a whole number from 18 to 21');
   if (CFG.termsVersion && !/^[\w.-]{1,32}$/.test(CFG.termsVersion)) errors.push('TERMS_VERSION must be up to 32 letters, digits, dots, dashes or underscores');
   if (CFG.termsVersion && CFG.termsUrl && !/^https?:\/\//.test(CFG.termsUrl)) errors.push('TERMS_URL must be an http(s) address');
+  if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
+  if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
+  if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (mainnet) {

@@ -19,6 +19,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
   const byAddress = new Map();               // address -> [signature...] oldest first
   const held = [];                           // accepted, not landed
   const fault = { drop: 0, lose: 0, hold: 0, lag: false };
+  let recentFees = [];                       // what getRecentPrioritizationFees answers (set with ctl { fees })
   let currentHash = null;
   const timer = setInterval(() => { height++; }, blockMs);
   timer.unref();
@@ -54,6 +55,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
 
   const methods = {
     getHealth: () => 'ok',
+    getRecentPrioritizationFees: () => recentFees.map((f, i) => ({ slot: Math.max(0, height - i), prioritizationFee: f })),
     getVersion: () => ({ 'solana-core': '2.2.0-litesvm', 'feature-set': 0 }),
     getSlot: () => height,
     getBlockHeight: () => height,
@@ -125,6 +127,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
         if (msg.airdrop) svm.airdrop(new PublicKey(msg.airdrop.address), BigInt(msg.airdrop.lamports));
         for (const k of ['drop', 'lose', 'hold']) if (msg[k]) fault[k] += msg[k];
         if (typeof msg.lag === 'boolean') fault.lag = msg.lag;
+        if (Array.isArray(msg.fees)) recentFees = msg.fees.slice();
         if (msg.advance) height += msg.advance;
         const landed = [];
         if (msg.land) {

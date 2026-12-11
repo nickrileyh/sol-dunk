@@ -14,6 +14,19 @@ const SYSTEM = SystemProgram.programId.toBase58();
 // A transfer that would leave the account below the rent minimum fails on chain.
 export const TX_FEE_MARGIN = 1_000_000;
 
+// the compute-unit price for a house transfer. With PRIORITY_FEE_MAX_MICROLAMPORTS set it follows the network: the
+// 75th percentile of what recent blocks paid to write the hot wallet, never below PRIORITY_FEE_MICROLAMPORTS, doubled
+// for each earlier send of this transfer that expired before it landed, and never above the max, so a busy network
+// can't leave a withdrawal stuck. Without a max it is the fixed PRIORITY_FEE_MICROLAMPORTS, as before.
+export function feeFor(recent, attempts, CFG) {
+  const min = CFG.priorityFee || 0, max = CFG.priorityFeeMax || 0;
+  if (!(max > 0)) return min;
+  const xs = (recent || []).filter((x) => Number.isFinite(x) && x >= 0).sort((a, b) => a - b);
+  const p75 = xs.length ? xs[Math.floor(0.75 * (xs.length - 1))] : 0;
+  const bumped = Math.max(min, p75) * 2 ** Math.min(Math.max(0, attempts | 0), 10);
+  return Math.min(max, Math.round(bumped));
+}
+
 export function validAddress(a) {
   try { return typeof a === 'string' && a.length >= 32 && a.length <= 44 && PublicKey.isOnCurve(new PublicKey(a).toBytes()); } catch { return false; }
 }
@@ -89,12 +102,26 @@ export class RpcChain {
   }
 
   latestBlockhash() { return this.conn.getLatestBlockhash('confirmed'); }
+  // what recent blocks paid per compute unit to write the hot wallet (for feeFor), looked up at most every 10 s; on an
+  // RPC error the last answer, or none (feeFor then uses the floor)
+  async recentFees() {
+    if (!(this.CFG.priorityFeeMax > 0)) return [];
+    if (this.fees && Date.now() - this.fees.at < 10_000) return this.fees.v;
+    try {
+      const r = await this.conn.getRecentPrioritizationFees({ lockedWritableAccounts: [this.house.publicKey] });
+      this.fees = { at: Date.now(), v: r.map((x) => x.prioritizationFee) };
+    } catch (e) {
+      this.log.warn('priority fees: lookup failed, using the last known', { err: e });
+      this.fees = { at: Date.now(), v: this.fees ? this.fees.v : [] };
+    }
+    return this.fees.v;
+  }
   // sign a transfer from the hot wallet; nothing is sent yet
-  signTransfer(to, lamports, { blockhash, lastValidBlockHeight }) {
+  signTransfer(to, lamports, { blockhash, lastValidBlockHeight }, fee = this.CFG.priorityFee) {
     const tx = new Transaction({ feePayer: this.house.publicKey, blockhash, lastValidBlockHeight });
-    if (this.CFG.priorityFee > 0) {
+    if (fee > 0) {
       tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_000 }));
-      tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: this.CFG.priorityFee }));
+      tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: fee }));
     }
     tx.add(SystemProgram.transfer({ fromPubkey: this.house.publicKey, toPubkey: new PublicKey(to), lamports }));
     tx.sign(this.house);
@@ -155,6 +182,7 @@ export class MockChain {
   async depositMessage() { throw Object.assign(new Error('Deposits are disabled in mock mode. Use /api/dev/faucet.'), { status: 400 }); }
   async readTransfers() { throw Object.assign(new Error('Deposits are disabled in mock mode'), { status: 400 }); }
   async latestBlockhash() { return { blockhash: 'mock', lastValidBlockHeight: 0 }; }
+  async recentFees() { return []; }
   signTransfer() { return { signature: 'mock' + crypto.randomBytes(30).toString('hex'), raw: null, lastValid: 0 }; }
   async broadcast() {}
   async statuses(sigs) { return sigs.map(() => ({ status: 'finalized', err: null })); }

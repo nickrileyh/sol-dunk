@@ -15,7 +15,7 @@
 // (/api/deposit/confirm) and a watcher also scans the hot wallet's history, so a deposit is credited even if the
 // player closed the page. A deposit is keyed by (signature, sender), so it is credited once whichever path sees it.
 import crypto from 'node:crypto';
-import { TX_FEE_MARGIN } from './chain.mjs';
+import { TX_FEE_MARGIN, feeFor } from './chain.mjs';
 
 const TABLES = new Set(['withdrawals', 'transfers']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,7 +47,7 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
       // read before the transaction: a check that needs a second database connection while this one is held can use up
       // the pool when many withdrawals send at once, and every request then waits forever (found by test/load.mjs)
       if (table === 'withdrawals' && await isPaused('withdrawals')) return null;
-      const [hot, out, bh] = await Promise.all([chain.balance(house), pendingOut(), chain.latestBlockhash()]);
+      const [hot, out, bh, recent] = await Promise.all([chain.balance(house), pendingOut(), chain.latestBlockhash(), chain.recentFees()]);
       const available = hot - out.ws - out.ts; // count what's already on its way out as gone
       const job = await db.tx(async (t) => {
         const w = (await t.q(`select * from ${table} where id = $1 for update`, [id])).rows[0];
@@ -64,7 +64,7 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
           t.afterCommit(() => log.alert('hot-low', `The hot wallet (${(hot / 1e9).toFixed(3)} SOL) can't pay a queued ${table === 'withdrawals' ? 'withdrawal' : 'transfer'} of ${(w.lamports / 1e9).toFixed(3)} SOL. Top it up from the cold wallet.`, { everyMs: 15 * 60 * 1000 }));
           return null;
         }
-        const s = chain.signTransfer(table === 'withdrawals' ? w.address : w.to_address, w.lamports, bh);
+        const s = chain.signTransfer(table === 'withdrawals' ? w.address : w.to_address, w.lamports, bh, feeFor(recent, w.attempts, CFG));
         await set(t, table, id, { status: 'sending', signature: s.signature, last_valid: s.lastValid, attempts: w.attempts + 1, error: null });
         return s;
       });
