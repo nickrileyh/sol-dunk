@@ -2047,7 +2047,29 @@
   const ddNum = (day) => Math.floor((Date.parse(day + 'T00:00:00Z') - DD_EPOCH) / 864e5) + 1;
   const ddSeed = (day) => 'dailydunk|' + day;
   const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
-  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
+  // a saved Daily Dunk record, made safe to use: a damaged or hand-edited save can't stop the game from opening or
+  // Challenges from drawing (fields of the wrong kind go back to empty; fields it doesn't know are kept)
+  function dunkClean(v) {
+    const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}, obj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+    const n = (x) => (typeof x === 'number' && isFinite(x) && x >= 0 ? Math.floor(x) : 0), day = (x) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x);
+    const map = (x, ok) => { const r = {}; if (obj(x)) for (const k of Object.keys(x)) if (day(k) && ok(x[k])) r[k] = x[k]; return r; };
+    for (const k of ['day', 'last', 'saved']) if (!day(o[k])) o[k] = '';
+    for (const k of ['streak', 'best', 'days', 'top']) o[k] = n(o[k]);
+    const m = o.mine;
+    if (obj(m) && typeof m.score === 'number' && isFinite(m.score)) {
+      for (const k of ['score', 'rings', 'swishes', 'best']) m[k] = n(m[k]);
+      if (!Array.isArray(m.taps) || !m.taps.every((t, i) => Number.isInteger(t) && t >= 0 && (!i || t > m.taps[i - 1]))) m.taps = [];
+      if (typeof m.log !== 'string') m.log = '';
+    } else o.mine = null;
+    if ('hist' in o) o.hist = map(o.hist, (x) => typeof x === 'number' && isFinite(x));
+    if ('mh' in o) o.mh = map(o.mh, (x) => x === 'bronze' || x === 'silver' || x === 'gold');
+    if ('medals' in o) { const md = {}; if (obj(o.medals)) for (const k of ['bronze', 'silver', 'gold']) if (n(o.medals[k])) md[k] = n(o.medals[k]); o.medals = md; }
+    if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
+    if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
+      ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => ({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) })).slice(-8) } : null;
+    return o;
+  }
+  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, dunkClean(store.get('dunk', null)));
   if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
   if (!dunk.hist) { // the days played, by score: filled in from the streak for saves made before it was kept
     dunk.hist = {};
@@ -2057,7 +2079,7 @@
   let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
   const dunkSave = () => store.set('dunk', dunk);
   // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
-  const dunkLoad = (v) => { if (v && typeof v === 'object' && (v.days || 0) >= (dunk.days || 0)) Object.assign(dunk, v); };
+  const dunkLoad = (v) => { if (v && typeof v === 'object' && !Array.isArray(v)) { v = dunkClean(v); if (v.days >= (dunk.days || 0)) Object.assign(dunk, v); } };
   function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
   // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
   const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
