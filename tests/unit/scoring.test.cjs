@@ -78,12 +78,12 @@ function bestWin(di) {
   return { total, capped: false };
 }
 
-test('best possible win: Easy 88x (its 100x cap never reached), Hard the 1000x cap (design doc)', () => {
+test('best possible win: Easy 88x (its 100x cap never reached), Hard 468x since pros are capped there (owner, Dec 11)', () => {
   const easy = bestWin(0), hard = bestWin(1);
   assert.equal(easy.capped, false);
   assert.equal(Math.floor(easy.total), 88);
-  assert.equal(hard.capped, true);
-  assert.equal(hard.total, 1000);
+  assert.equal(hard.capped, false);
+  assert.equal(Math.floor(hard.total), 468);
 });
 
 test('the tables were calibrated in edge mode with the caps CLAUDE.md gives', () => {
@@ -92,7 +92,9 @@ test('the tables were calibrated in edge mode with the caps CLAUDE.md gives', ()
   assert.equal(M.target, 0.9);
   assert.equal(M.cap1Good, 0.99);
   assert.equal(M.capGood, 0.97);
-  assert.equal(M.capPro, null, 'pros are not capped by default');
+  assert.equal(M.capPro, 1, 'pros gain nothing after checkpoint 1 on Hard');
+  assert.equal(M.cap1Pro, 1.01);
+  assert.deepEqual(M.capProTiers, ['hard'], 'pros are capped on Hard only, so Easy keeps its 88x');
 });
 
 test("the calibration's average player: at most 90% back at checkpoint 1, and at least 10% lost on every later level", () => {
@@ -102,10 +104,10 @@ test("the calibration's average player: at most 90% back at checkpoint 1, and at
     assert.ok(rtp[0] <= 0.9 + 1e-9, `mode ${di} checkpoint 1: ${rtp[0]}`);
     for (let L = 1; L < rtp.length; L++) assert.ok(rtp[L] <= rtp[L - 1] * 0.9 + 1e-4, `mode ${di} checkpoint ${L + 1}: ${rtp[L]} vs ${rtp[L - 1]}`);
   }
-  // the design doc's table: Easy 90 / 79 / 67 / 6%, Hard 82 / 60 / 40 / 1%
+  // the design doc's table: Easy 90 / 79 / 67 / 6%; Hard 78 / 51 / 28 / 0% since pros are capped there (was 82 / 60 / 40 / 1%)
   const pct = (x) => Math.round(x * 100);
   assert.deepEqual([0, 1, 2, 7].map((i) => pct(PAY.AVG_RTP[0][i])), [90, 79, 67, 6]);
-  assert.deepEqual([0, 1, 2, 7].map((i) => pct(PAY.AVG_RTP[1][i])), [82, 60, 40, 1]);
+  assert.deepEqual([0, 1, 2, 7].map((i) => pct(PAY.AVG_RTP[1][i])), [78, 51, 28, 0]);
 });
 
 test('over whole bot runs the total never falls, never passes the cap, and a cash-out pays floor(bet x total)', () => {
