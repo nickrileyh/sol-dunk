@@ -186,7 +186,7 @@ function playTaps(seed, di, L, skill, salt) {
   const M = client_(8802); await M.signIn(); await M.api('/api/dev/faucet', { lamports: 3e9 });
   const m0 = await M.api('/api/missions');
   check(m0.daily.length === 3 && m0.weekly.length === 3 && m0.playedLamports.day === 0 && m0.needLamports.day === NEED.day, 'missions: three a day, three a week, nothing played');
-  check(m0.rounds === MS.ROUNDS && MS.ROUNDS === 5 && m0.round.day === 0 && m0.round.week === 0 && m0.all.day.length === 3 && m0.baseNeedLamports.week === NEED.week, 'missions: round 1 of five is open');
+  check(m0.rounds === MS.ROUNDS && MS.ROUNDS === 6 && m0.round.day === 0 && m0.round.week === 0 && m0.all.day.length === 3 && m0.baseNeedLamports.week === NEED.week, 'missions: round 1 of six is open');
   const LV = require(path.join(root, 'src/levels.cjs'));
   const rb0 = (await M.api('/api/me')).rakeback;
   check(rb0 && rb0.accLamports === 0 && rb0.readyLamports === 0 && rb0.level === 1, 'rakeback: nothing set aside before the first bet ' + JSON.stringify(rb0));
@@ -432,27 +432,27 @@ function playTaps(seed, di, L, skill, salt) {
       for (const [rounds, by] of [[dr, MS.DAILY_BY], [wr, MS.WEEKLY_BY]]) {
         const ks = rounds.map((r) => r.map((m) => m.k).filter((k) => k !== 'days')), seen = {};
         ks.flat().forEach((k) => { seen[k] = (seen[k] || 0) + 1; });
-        if (rounds.length !== MS.ROUNDS || rounds.some((r) => r.length !== 3) || ks.some((r) => new Set(r).size !== r.length) || ks.some((r, i) => i && r.some((k) => ks[i - 1].includes(k))) || Object.values(seen).some((n) => n > 2) || ks.flat().some((k) => !by[k])) { ok = false; why = day; }
+        if (rounds.length !== MS.ROUNDS || rounds.some((r) => r.length !== 3) || ks.some((r) => new Set(r).size !== r.length) || ks.some((r, i) => i && r.some((k) => ks[i - 1].includes(k))) || Object.values(seen).some((n) => n > 3) || ks.flat().some((k) => !by[k])) { ok = false; why = day; }
         // rounds 1 to 3 never repeat a kind (they draw as they did with three rounds)
         if (new Set(ks.slice(0, 3).flat()).size !== ks.slice(0, 3).flat().length) { ok = false; why = day + ' first three'; }
       }
       if (wr[0][1].k !== 'days' || wr[0][1].n !== 3 || wr[1][2].k !== 'days' || wr[1][2].n !== 5 || wr[4][2].k !== 'days' || wr[4][2].n !== 6) { ok = false; why = day + ' days'; }
       if (dr.flat().some((m) => m.n < MS.DAILY_BY[m.k].n[m.slot][0]) || wr.flat().some((m) => m.k !== 'days' && m.n < MS.WEEKLY_BY[m.k].n[m.slot][0])) { ok = false; why = day + ' targets'; }
     }
-    check(ok, 'missions: five rounds of three a day and a week, no kind twice in a round or in two rounds in a row, a days mission in weekly rounds 1, 2 and 5 ' + why);
+    check(ok, 'missions: six rounds of three a day and a week, no kind twice in a round or in two rounds in a row or more than three times a window, a days mission in weekly rounds 1, 2 and 5 ' + why);
     const RS = MS.STEPS.map((x, r) => r);
     for (const win of ['day', 'week']) {
       const total = RS.reduce((a, r) => a + [0, 1, 2].reduce((b, s) => b + MS.reward(win, s, null, r), 0), 0);
       check(Math.abs(total - MS.NEED[win] * MS.SHARES[win] * MS.STEPS[MS.ROUNDS - 1]) < 1e-12 && RS.every((r) => Math.abs([0, 1, 2].reduce((b, s) => b + MS.reward(win, s, null, r), 0) - MS.SHARES[win] * (MS.needAt(win, r) - (r ? MS.needAt(win, r - 1) : 0))) < 1e-12), `missions: each ${win} round pays its share of the play its need adds`);
     }
-    check(Math.abs(MS.RATE - 0.005) < 1e-12 && MS.RATE + LV.VOL <= 0.0056 && LV.LOSS + LV.VOL + MS.RATE < Math.min(POTS.RAKE, 1 - SP.TARGET) && LV.LOSS_TOP + LV.VOL + MS.RATE < 0.03,
-      'missions and rakeback: the volume part and mission SOL stay under the 1% the house keeps from a good player, every bet\'s worth of challenge losses back stays under their 10%, and a good player\'s share of a deep run under its 3% (sim/rakeback.cjs plays the rest)');
-    // a player who swishes everything, a week of 45 runs a day at 1.25 SOL: rounds open one at a time, later rounds wait
+    check(Math.abs(MS.RATE - 0.008) < 1e-12 && MS.RATE + LV.VOL <= 0.0086 && LV.LOSS + LV.VOL + MS.RATE < Math.min(POTS.RAKE, 1 - SP.TARGET) && LV.LOSS_TOP + LV.VOL + MS.RATE < 0.03,
+      'missions and rakeback: the volume part and mission SOL stay under the 2% the house keeps from a good player on Easy, every bet\'s worth of challenge losses back stays under their 10%, and a good player\'s share of a deep run under its 3% (sim/rakeback.cjs plays the rest)');
+    // a player who swishes everything, a week of 70 runs a day at 1.25 SOL: rounds open one at a time, later rounds wait
     // for more play, and a window never pays more than its share of what was played in it
     let s = null, opened = 0, maxDay = 0, days = 0;
     const t0 = Date.parse('2027-01-04T10:00:00Z'), all = [lv('SSSSSS', true, '010101'), lv('SSSSSS', true, '111111'), lv('SSSSSS', true, '101010'), lv('SSSSSS', true, '111111'), lv('SSSSSS', true, '111111')];
     for (let d = 0; d < 7; d++) {
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < 70; i++) {
         const ts = t0 + d * MS.DAY_MS + i * 60000;
         s = MS.play(s, 1.25, ts).s;
         const before = s.d.length, r = MS.run(s, all, ts); s = r.s;
@@ -468,13 +468,13 @@ function playTaps(seed, di, L, skill, salt) {
       const v = MS.view(s, t0 + d * MS.DAY_MS + 3600000);
       maxDay = Math.max(maxDay, v.paid.day); days = v.days;
       if (v.round.day !== MS.ROUNDS - 1 || !v.daily.every((m) => m.done && m.paid) || v.next.day !== null || Math.abs(v.paid.day - v.max.day) > 1e-9) { ok = false; why = 'day ' + d + ' ' + JSON.stringify([v.round, v.paid, v.max]); }
-      if (d === 0) check(v.round.day === MS.ROUNDS - 1 && v.daily.every((m) => m.done && m.paid) && v.next.day === null && Math.abs(v.paid.day - v.max.day) < 1e-9 && v.days === 1, 'missions: a strong day finishes all five daily rounds and collects the whole day ' + JSON.stringify([v.round, v.paid, v.max, v.days]));
+      if (d === 0) check(v.round.day === MS.ROUNDS - 1 && v.daily.every((m) => m.done && m.paid) && v.next.day === null && Math.abs(v.paid.day - v.max.day) < 1e-9 && v.days === 1, 'missions: a strong day finishes all six daily rounds and collects the whole day ' + JSON.stringify([v.round, v.paid, v.max, v.days]));
       if (d === 2) check(v.all.week[1].k === 'days' && v.all.week[1].done, 'missions: three days with a daily round finish the week\'s first days mission');
     }
     const topStep = MS.STEPS[MS.ROUNDS - 1];
     check(ok && opened === 8 * (MS.ROUNDS - 1) && days === 7 && Math.abs(maxDay - MS.NEED.day * MS.SHARES.day * topStep) < 1e-9, 'missions: rounds open one at a time, a strong player finishes every round, and no window pays more than its share of the play ' + why + ' ' + opened);
     // nothing was claimed in that week: everything released is still ready, the days' SOL that rolled over included
-    // (a whole week of a strong player: 0.12 SOL a day and 0.4 SOL for the week)
+    // (a whole week of a strong player: 0.4 SOL a day and 1.2 SOL for the week)
     const full = 7 * MS.NEED.day * MS.SHARES.day * topStep + MS.NEED.week * MS.SHARES.week * topStep;
     const vw = MS.view(s, t0 + 6 * MS.DAY_MS + 7200000);
     check(Math.abs(s.ready - full) < 1e-9 && Math.abs(vw.readyAll - full) < 1e-9 && Math.abs(vw.earlier - (full - vw.ready.day - vw.ready.week)) < 1e-9 && vw.ready.week > 0, 'missions: released SOL waits to be claimed, earlier days\' too ' + JSON.stringify([s.ready, full]));
@@ -517,7 +517,7 @@ function playTaps(seed, di, L, skill, salt) {
     const r1 = TRr.run(null, [{ outcomes: 'SSSSSS', clear: true, mov: '010000', tilt: '000100' }, { outcomes: 'SSSS', clear: false }], { paid: false, total: 0, hard: false, nl: 8 }, 7);
     check(r1.earned.join() === 'swish1,cp1,fire3,moving,nova5,perfect,tilted,score50,streak10' && r1.s.sw === 10, 'trophies: judged from ring outcomes ' + r1.earned.join());
     check(TRr.run(null, [{ outcomes: 'RRRRRR', clear: true }], { paid: true, total: 2.2, hard: true, nl: 8 }, 7).earned.join() === 'cp1,double,legend', 'trophies: a 2x cash-out and a Hard clear');
-    check(TRr.LIST.reduce((n, t) => n + TRr.reward(t), 0) < 0.1 && TRr.RATE + require(path.join(root, 'src/missions.cjs')).RATE + require(path.join(root, 'src/levels.cjs')).VOL < 0.01, 'trophies: rewards are small, and with mission SOL and rakeback they stay under the 1% edge against a good player');
+    check(TRr.LIST.reduce((n, t) => n + TRr.reward(t), 0) < 0.1 && TRr.RATE + require(path.join(root, 'src/missions.cjs')).RATE + require(path.join(root, 'src/levels.cjs')).VOL < 0.011, 'trophies: rewards are small, and with mission SOL and rakeback\'s volume part they take at most 55% of the 2% edge against a good player on Easy');
     // each prize's specials for a day: PER_SLOT of them in order, every twist somewhere, no twist under two prizes;
     // one prize a day opens with a course with walls, the next with new rings and the last with a new layout, each
     // with the day's ring twist next in line, and no opener comes back the next day

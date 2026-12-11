@@ -5750,7 +5750,7 @@
   // what one round of a window pays in all
   const roundSol = (mv, win, r) => mv.base[win] * MS.SHARES[win] * (MS.STEPS[r == null ? mv.round[win] : r] - ((r == null ? mv.round[win] : r) ? MS.STEPS[(r == null ? mv.round[win] : r) - 1] : 0));
   // The rounds of a window, side by side: done (its SOL claimed, ready to claim, or waiting for play), open, or locked,
-  // each with what it pays in all. Five fit a phone's width only as their number, so only the open one says "Round"
+  // each with what it pays in all. Six fit a phone's width only as their number, so only the open one says "Round"
   // (not on the smallest phones).
   const RD_SAYS = { paid: 'done and claimed', ready: 'done, SOL ready to claim', wait: 'done, SOL waiting for bets', now: 'open', lock: 'locked' };
   function roundsRow(mv, win) {

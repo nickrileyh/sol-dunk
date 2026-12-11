@@ -7,6 +7,11 @@ const assert = require('node:assert/strict');
 const { E, src, playBot } = require('../helpers.cjs');
 const PAY = src('paytable.cjs');
 const DU = src('duel.cjs');
+const MS = src('missions.cjs');
+const TR = src('trophies.cjs');
+const LV = src('levels.cjs');
+// what rewards add to every bet's return at most: mission SOL, trophy SOL and rakeback's volume part
+const REWARDS = MS.RATE + TR.RATE + LV.VOL;
 
 const N = +process.env.SOL_DUNK_RUNS || 3000;
 const DEPTH = 3;
@@ -48,6 +53,9 @@ for (let di = 0; di < E.DIFFS.length; di++) for (const skill of ['average', 'goo
       assert.ok(Math.abs(x.m - DESIGN[mode][skill][k]) <= tol, `checkpoint ${k + 1}: ${(x.m * 100).toFixed(1)}% vs design ${DESIGN[mode][skill][k] * 100}% (±${(tol * 100).toFixed(1)})`);
       const cap = CAP[skill][k];
       if (cap != null) assert.ok(x.m <= cap + 3 * x.se, `checkpoint ${k + 1}: ${(x.m * 100).toFixed(1)}% is over the ${cap * 100}% cap`);
+      // with every reward at its most on top, the player still gets back less than they bet (sim/rakeback.cjs adds
+      // the share of losses)
+      assert.ok(x.m + 3 * x.se + REWARDS < 1, `checkpoint ${k + 1}: ${(x.m * 100).toFixed(1)}% plus ${(REWARDS * 100).toFixed(2)}% of rewards leaves the house nothing`);
     });
     // the average player loses at least 10% on every level after the first
     if (skill === 'average') for (let k = 1; k < DEPTH; k++) assert.ok(r[k].m <= r[k - 1].m * 0.9 + 3 * (r[k].se + r[k - 1].se), `level ${k + 1}`);
