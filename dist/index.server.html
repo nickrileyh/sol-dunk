@@ -1919,6 +1919,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     {
       id: 'easy', name: 'Easy', blurb: 'Wide rings, steady pace',
       speed: 178, spacing: 281, maxWin: 100,
+      betCap: 0.5, // Easy's own top bet in SOL (the server's EASY_MAX_BET_LAMPORTS default; demo play uses it as is)
       hoopW:   [91, 90, 89, 88, 87, 86, 85, 84],
       dy:      [120, 128, 136, 144, 152, 160, 168, 176],
       moveP:   [0, 0.3, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95],
@@ -2696,7 +2697,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
  * unit NEED is in (SOL here, lamports on the server).
  *
  * Progress is judged from a run's verified ring outcomes per level, so the server decides it from the taps it replays.
- * One weekly mission counts something else the server knows: the days on which the player finished a daily round.
+ * The days on which the player finished a daily round are still counted (days), for show.
  */
 (function (root, factory) {
   const M = factory(root.DunkEngine || (typeof require === 'function' ? require('./engine.cjs') : null));
@@ -2745,11 +2746,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     { k: 'greens', sum: true, n: [[8, 120], [14, 180], [22, 260]] },
     { k: 'runs', sum: true, n: [[15, 120], [25, 180], [40, 260]] }
   ];
-  // Every week ties the days together: "finish a daily round on N days" sits in weekly round 1 (medium slot), round 2
-  // and round 5 (hard slot). It counts days of this week, so the days before its round opened count too. Round 5's
-  // leaves a day off, so a week that can't make it still has everything before it. Round 6 came later and has none
-  // (rounds 1 to 5 draw just as they did, so a week already under way keeps its missions).
-  const WEEK_DAYS = [{ slot: 1, k: 'days', n: 3, xp: 180 }, { slot: 2, k: 'days', n: 5, xp: 260 }, null, null, { slot: 2, k: 'days', n: 6, xp: 280 }];
+  // Three weekly missions are fixed: "swish N in a row" (in one run) sits in weekly round 1 (medium slot), round 2 and
+  // round 5 (hard slot). They took the place of "finish a daily round on N days" (the owner didn't like it), in the
+  // same slots, so the other missions draw just as they did and a week under way keeps them. Round 6 has none.
+  const WEEK_FIXED = [{ slot: 1, k: 'best', n: 7, xp: 180 }, { slot: 2, k: 'best', n: 9, xp: 260 }, null, null, { slot: 2, k: 'best', n: 12, xp: 280 }];
   const DAILY_BY = Object.fromEntries(DAILY.map((d) => [d.k, d]));
   const WEEKLY_BY = Object.fromEntries(WEEKLY.map((d) => [d.k, d]));
 
@@ -2782,7 +2782,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     return rounds;
   }
   const dailyRounds = (day) => pick(DAILY, DAILY_BY, 'daily|' + day, null, 'day');
-  const weeklyRounds = (wk) => pick(WEEKLY, WEEKLY_BY, 'weekly|' + wk, WEEK_DAYS, 'week');
+  const weeklyRounds = (wk) => pick(WEEKLY, WEEKLY_BY, 'weekly|' + wk, WEEK_FIXED, 'week');
   const daily = (day, round) => dailyRounds(day)[round | 0];
   const weekly = (wk, round) => weeklyRounds(wk)[round | 0];
   // what a round's rewards wait for, and what a mission pays: its slot's share of the play its round adds
@@ -2878,8 +2878,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     advance(s, 'day', f, done, opened);
     // a day counts for the week once its first daily round is finished
     if (s.d.length > 3 || s.d.every((m) => m.done)) { if (s.wdd !== s.day) { s.wd++; s.wdd = s.day; } }
-    // a weekly round opened by this run only takes the days so far, not this run's rings
-    if (advance(s, 'week', Object.assign({}, f, { days: s.wd }), done, opened)) advance(s, 'week', { days: s.wd }, done, opened);
+    // a weekly round opened by this run starts at the next run
+    advance(s, 'week', f, done, opened);
     return { s, facts: f, done, opened, ready: collect(s, needOf(need)) };
   }
   // Claim released SOL: one mission (win 'day' or 'week' and its index in that window's list) or, with no win,
@@ -2935,7 +2935,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     return shape({ day: s.day, week: s.week, dayEnds: dayEnd(ts), weekEnds: weekEnd(ts), base: need, played: { day: s.dp, week: s.wp }, days: s.wd, readyAll: s.ready, all: { day: one('day', s.d), week: one('week', s.w) } });
   }
 
-  return { DAY_MS, WEEK_MS, NEED, ROUNDS, STEPS, GROW, XP_STEP, SHARE, SHARES, RATE, DAILY, WEEKLY, WEEK_DAYS, DAILY_BY, WEEKLY_BY, dayKey, dayEnd, weekKey, weekEnd, daily, weekly, dailyRounds, weeklyRounds, needAt, reward, facts, roll, collect, play, run, claim, isReady, isClaimed, shape, view };
+  return { DAY_MS, WEEK_MS, NEED, ROUNDS, STEPS, GROW, XP_STEP, SHARE, SHARES, RATE, DAILY, WEEKLY, WEEK_FIXED, DAILY_BY, WEEKLY_BY, dayKey, dayEnd, weekKey, weekEnd, daily, weekly, dailyRounds, weeklyRounds, needAt, reward, facts, roll, collect, play, run, claim, isReady, isClaimed, shape, view };
 });
 </script>
 <script>/* SOL DUNK trophies: shared by the browser, the server and the demo.
@@ -3189,7 +3189,13 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // the skill scale, the regular-run rating and the staircase
   const ANCHORS = ['novice', 'casual', 'average', 'good', 'pro'];
   const LEVEL_NAMES = ['Novice', 'Casual', 'Average', 'Good', 'Pro', 'Elite'];  // what a level reads as (Elite: past pro)
-  const D_MIN = -1, D_MAX = 5;                                                // the scale runs a step past the bots
+  const D_MIN = -1, D_FIT = 5;                                                // the bots' curves are fitted up to a step past pro
+  // past D_FIT the courses keep getting harder, to the hardest (the last grade, N_MAX rings) at D_TOP, and the scale runs
+  // on to D_MAX on that course. With the scale stopping at D_FIT a flawless player sat at the top on a course the fit
+  // thought hard enough and got back 105% to 310% (sim/flawless.cjs, round 17 of payouts): a clear at the top can't
+  // raise the level, so the misses pulled it down onto easier courses with nothing to balance them. The room above
+  // D_TOP keeps that from happening: ending the scale at D_TOP still gave a flawless player 119% at Tilt alley 5x.
+  const D_TOP = 7, D_MAX = 9;
   const GRID = Array.from({ length: 61 }, (_, i) => Math.round(i - 10) / 10);  // -1, -0.9, ... 5, for the rating
   const PRIOR_MU = 1.8, PRIOR_SD = 0.9;   // someone new: most likely between casual and average
   const START = 1.8;                      // where a level starts for someone who hasn't shown more
@@ -3690,6 +3696,25 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
     return a;
   }
+  // The day's ring twists, one a prize, from the cycle's order. One a prize can't have (dealt) swaps with another
+  // prize's, or failing that makes way for one later in the cycle's order that the prize can have and that isn't a
+  // ring twist the day before (as that day settled its own, looking back at most `depth` days) or the day after.
+  function ringsFor(k, depth) {
+    const mod = (v, m) => ((v % m) + m) % m, ok = (R, slot) => dealt(R.id, SLOTS[slot]);
+    const base = (kk) => { const p = mod(kk, CYCLE); return order(Math.floor(kk / CYCLE)).slice(p * PER_DAY, p * PER_DAY + PER_DAY); };
+    const pos = mod(k, CYCLE), a = order(Math.floor(k / CYCLE)), ring = base(k);
+    let near = null;
+    for (let slot = SLOTS.length - 1; slot >= 0; slot--) {
+      if (ok(ring[slot], slot)) continue;
+      const t = SLOTS.findIndex((x, u) => u !== slot && ok(ring[slot], u) && ok(ring[u], slot));
+      if (t >= 0) { const v = ring[t]; ring[t] = ring[slot]; ring[slot] = v; continue; }
+      if (!near) near = new Set([...base(k + 1), ...(depth > 0 ? ringsFor(k - 1, depth - 1) : base(k - 1))]);
+      const later = Array.from({ length: a.length - 1 }, (x, j) => a[mod(pos * PER_DAY + PER_DAY + j, a.length)]);
+      const R = later.find((Z) => ok(Z, slot) && !ring.includes(Z) && !near.has(Z)) || later.find((Z) => ok(Z, slot) && !ring.includes(Z));
+      if (R) ring[slot] = R;
+    }
+    return ring;
+  }
   // Each prize's specials for a day, in order: PER_SLOT of them, the same for everyone. A player sees the first;
   // clearing it brings up the next (the owner asked for a cleared special to lock or make way for a new one), and
   // after the last that prize is done until tomorrow. One prize a day (they take turns) opens with a course with
@@ -3697,21 +3722,58 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // each has the day's ring twist from the cycle above next in line. The rest are every other twist, shuffled for
   // the day and dealt round, so fifteen come up each day and no two prizes ever show the same one.
   function queuesFor(day) {
-    const k = Math.floor((dayStart(day) - EPOCH) / DAY_MS), pos = ((k % CYCLE) + CYCLE) % CYCLE;
-    const a = order(Math.floor(k / CYCLE)), mod = (v, m) => ((v % m) + m) % m;
-    const q = SLOTS.map((x, slot) => [a[pos * PER_DAY + slot]]);
-    if (OBST.length) { const s = mod(k + Math.floor(k / OBST.length), SLOTS.length); q[s].unshift(OBST[mod(k, OBST.length)]); }
-    // and the next prize along opens with one of the new-ring courses (engine v17), also in turn
-    if (FX.length) { const s = mod(k + Math.floor(k / OBST.length) + 1, SLOTS.length); q[s].unshift(FX[mod(k, FX.length)]); }
-    // and the last one with one of the new layouts (LAY), also in turn
-    if (LAY.length) { const s = mod(k + Math.floor(k / OBST.length) + 2, SLOTS.length); q[s].unshift(LAY[mod(k, LAY.length)]); }
+    const k = Math.floor((dayStart(day) - EPOCH) / DAY_MS), pos = ((k % CYCLE) + CYCLE) % CYCLE, mod = (v, m) => ((v % m) + m) % m;
+    const ok = (R, slot) => dealt(R.id, SLOTS[slot]);
+    // the day's ring twists, one a prize (ringsFor)
+    const ring = ringsFor(k, 40);
+    // the openers: one prize a day opens with a wall course, the next one along with one of the new rings (engine
+    // v17) and the last with one of the new layouts, each kind in turn. Where a prize can't have its opener, the kinds
+    // change prizes (the first order of them that every prize can have); failing every order, one kind's opener makes
+    // way for another of its kind that doesn't open the day before or after.
+    const kinds = [OBST, FX, LAY].filter((L) => L.length), s0 = mod(k + Math.floor(k / OBST.length), SLOTS.length);
+    const PERMS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].filter((pm) => pm.length >= kinds.length);
+    const place = (ops) => {
+      for (const pm of PERMS) { const at = ops.map((R, i) => mod(s0 + pm[i], SLOTS.length)); if (ops.every((R, i) => ok(R, at[i]))) return at; }
+      return null;
+    };
+    let ops = kinds.map((L) => L[mod(k, L.length)]), at = place(ops);
+    for (let i = kinds.length - 1; i >= 0 && !at; i--) {
+      const L = kinds[i];
+      for (let j = 1; j < L.length && !at; j++) {
+        const R = L[mod(k + j, L.length)];
+        if (R === L[mod(k - 1, L.length)] || R === L[mod(k + 1, L.length)]) continue;
+        const o = ops.slice(); o[i] = R;
+        const w = place(o);
+        if (w) { ops = o; at = w; }
+      }
+    }
+    const q = SLOTS.map((x, slot) => [ring[slot]]);
+    if (at) ops.forEach((R, i) => q[at[i]].unshift(R));
     const used = new Set([].concat(...q)), rest = RECIPES.filter((r) => !used.has(r)), r = E.makeRng('specialnext|' + k);
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = rest[i]; rest[i] = rest[j]; rest[j] = t; }
+    // the rest dealt round, each to the next prize along that has room and can have it
     let s = 0;
+    const left = [];
     for (const R of rest) {
-      for (let n = 0; n < SLOTS.length && q[s].length >= PER_SLOT; n++) s = (s + 1) % SLOTS.length;
-      if (q[s].length >= PER_SLOT) break;
+      let n = 0;
+      while (n < SLOTS.length && (q[s].length >= PER_SLOT || !ok(R, s))) { s = (s + 1) % SLOTS.length; n++; }
+      if (n === SLOTS.length) { left.push(R); continue; }
       q[s].push(R); s = (s + 1) % SLOTS.length;
+    }
+    // a prize still short (the others took what it can have) takes one of theirs, and they take one left over
+    for (let u = 0; u < SLOTS.length; u++) {
+      while (q[u].length < PER_SLOT) {
+        let moved = false;
+        for (let t = 0; t < SLOTS.length && !moved; t++) {
+          if (t === u) continue;
+          for (let i = q[t].length - 1; i >= 2 && !moved; i--) {
+            const R = q[t][i], L = left.findIndex((Z) => ok(Z, t));
+            if (!ok(R, u) || L < 0) continue;
+            q[u].push(R); q[t][i] = left.splice(L, 1)[0]; moved = true;
+          }
+        }
+        if (!moved) { const L = left.findIndex((Z) => ok(Z, u)); if (L < 0) break; q[u].push(left.splice(L, 1)[0]); }
+      }
     }
     return q;
   }
@@ -3834,6 +3896,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // that one; one below the easiest, shortest course gets that one.
   function courseFor(d, recipe, x) {
     const goal = TARGET / x;
+    if (d > D_FIT) return pastFit(d, recipe, x, goal);
     let best = null;
     for (let g = 0; g < GRADES.length; g++) {
       let n = N_MIN;
@@ -3850,6 +3913,28 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     if (best.capped) out.capped = true; // the chance is the flawless bot's on this course: no player clears it more often
     return out;
   }
+  // past D_FIT: the last grade, from the shortest course the fit puts at the goal for a D_FIT player up to N_MAX rings at
+  // D_TOP and above; the chance shown is the fit's for a D_FIT player, at most the goal (the staircase brings anyone to it) and
+  // at most the flawless bot's on the hardest course
+  function pastFit(d, recipe, x, goal) {
+    const g = GRADES.length - 1;
+    let n0 = N_MIN;
+    while (n0 < N_MAX && clearP(recipe, g, n0, D_FIT) > goal) n0++;
+    const t = Math.min(1, (d - D_FIT) / (D_TOP - D_FIT)), n = Math.max(n0, Math.min(N_MAX, Math.round(n0 + (N_MAX - n0) * t)));
+    let c = Math.min(clearP(recipe, g, n, D_FIT), goal), capped = false;
+    if (n === N_MAX && HARDEST[recipe] != null && HARDEST[recipe] < c) { c = HARDEST[recipe]; capped = true; }
+    const out = { g, n, chance: Math.round(c * 1e4) / 1e4, rtp: Math.round(c * x * 1e4) / 1e4 };
+    if (capped) out.capped = true;
+    return out;
+  }
+  // A twist is dealt to a prize only if the flawless bot clears its hardest course at most DEALT_MAX / prize of the time:
+  // past that the staircase has no course hard enough for a flawless player. At 90% (the house's own TARGET) a
+  // flawless player still got back 103% at Tilt alley 5x and 96% at Obstacle course 5x (sim/flawless.cjs: HARDEST is
+  // measured on 1,000 courses, and the staircase leans a little high near the top), so the line is 80%. Needle's
+  // hardest course is cleared 60% of the time, so it isn't dealt at all; Stairway and Slow motion only at 2x;
+  // Switchback at 2x; Elevators, The wall, Side doors, Gate rush, High wire, Tilt alley and Obstacle course not at 5x.
+  const DEALT_MAX = 0.8;
+  const dealt = (id, x) => HARDEST[id] == null || HARDEST[id] * x <= DEALT_MAX + 1e-9;
   // the day's three for a player (or for someone new): each course set for the player's level in that special; chance
   // is how often a player at that level clears it
   function todayFor(Rt, day, wins, stake, stakes) {
@@ -3869,8 +3954,8 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
   return {
     ENTRY, DAY_MS, START_Y, SLOTS, TARGET, N_MIN, N_MAX, N_IDEAL, GRADES, RECIPES, BY, ANCHORS, LEVEL_NAMES, GRID,
-    D_MIN, D_MAX, HARDEST, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
-    config, generate, gradeText, dayKey, dayStart, closesAt, specialsFor, queuesFor, CYCLE, PER_DAY, PER_SLOT, W_MIN, PLAIN, OBST, FX, LAY, LAYS, WALLS, WALL_W, GATE_W, PULSE, walls,
+    D_MIN, D_FIT, D_TOP, D_MAX, HARDEST, DEALT_MAX, dealt, PRIOR_MU, PRIOR_SD, START, DOWN, DOWN5, FAST_TRIES, SLOT_MARGIN, PEAK_MARGIN, UNLOCK, TABLES, STAKES, MAX_STAKE, skey, unlockFor, levelAt, tiersFor,
+    config, generate, gradeText, dayKey, dayStart, closesAt, specialsFor, queuesFor, ringsFor, CYCLE, PER_DAY, PER_SLOT, W_MIN, PLAIN, OBST, FX, LAY, LAYS, WALLS, WALL_W, GATE_W, PULSE, walls,
     blank, addLevel, regular, startFor, levelOf, addSpecial, up, down, levelName, rating, courseFor, todayFor, missReg, clearP
   };
 });
@@ -4709,8 +4794,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     fires: (n) => (n === 1 ? 'Catch fire' : `Catch fire ${n} times`),
     novas: (n) => (n === 1 ? 'Swish 5 in a row' : `Swish 5 in a row ${n} times`),
     greens: (n) => (n === 1 ? 'Swish a green ring' : `Swish ${n} green rings`),
-    runs: (n) => `Play ${n} runs`,
-    days: (n) => `Finish a daily round on ${n} days`
+    runs: (n) => `Play ${n} runs`
   };
   const weeklySet = () => mview().weekly;
   const weeklyText = (c) => MTEXT[c.k](c.n, true);
@@ -5253,12 +5337,15 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   };
 
   // ---------------------------------------------------------------- bank: demo (local) and server (real SOL)
+  // demo play's top bet on a mode: the build's limit, or lower where the mode has its own (Easy: the same cap the server uses)
+  const demoCap = (di) => { const c = (E.DIFFS[di] || {}).betCap; return c >= CFG.minBet ? Math.min(CFG.maxBet, c) : CFG.maxBet; };
   const LocalBank = {
     real: false,
     cur: null,
     balance() { return wallet.balance; },
     async start(di, bet) {
       if (!(bet >= CFG.minBet)) throw new Error('Minimum bet is ' + CFG.minBet + ' SOL');
+      if (bet > demoCap(di) + 1e-9) throw new Error('Maximum bet on ' + E.DIFFS[di].name + ' is ' + demoCap(di) + ' SOL');
       if (bet > wallet.balance + 1e-12) throw new Error('Not enough demo SOL for that bet.');
       wallet.balance = round9(wallet.balance - bet);
       DemoRake.add('run', bet);
@@ -6376,7 +6463,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   // the amount's field is as wide as its digits, so the amount and its "SOL" sit centred as one
   function fitBet() { const inp = $('betInput'), v = inp.value, dots = (v.match(/[.,]/g) || []).length; inp.style.width = (Math.max(1, v.length - dots) * 1.04 + dots * 0.5 + 0.2).toFixed(2) + 'ch'; }
   // the biggest bet the picked mode takes: the build's limit, or with a server its live limit for that mode
-  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : CFG.maxBet);
+  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : demoCap(prefs.di));
   function setBet(v) {
     const max = Math.min(betCap(), Math.max(CFG.minBet, bank.balance()));
     prefs.bet = clamp(Math.round(v * 1e4) / 1e4, CFG.minBet, max);
@@ -6781,7 +6868,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.pace) sub = 'A free race · ' + sub + (you.score > g.score ? ' · as good as gold today' : '');
+    if (k.pace) sub = 'A free race · ' + sub + (you.score >= g.score ? ' · as good as gold today' : ''); // the pace is the day's lowest gold score, so a tie is gold too
     if (k.from) { const past = you.rings > k.from.ring; title = how === 'clear' ? 'Course cleared' : past ? 'Past where you fell' : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' further than today’s try' : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
@@ -6992,7 +7079,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
     }
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
-    if (!sc) return '';
+    if (!sc) return ''; // a counted try scores at least 1; 0 marks a day filled in from an old save, score unknown
     const md = dunk.mh ? dunk.mh[y] : null;
     return `Yesterday: ${pointsText(sc)}${md ? ', ' + md + ' medal' : ''}. `;
   }
@@ -8276,7 +8363,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     // knocks closer together than this are one sound and one spray
     if (view.time - ball.lastRim < 0.07) return;
     ball.lastRim = view.time;
-    for (let i = 0; i < 6; i++) spawn({ x: ball.x - nx * P.R + rnd(-3, 3), y: ball.y - ny * P.R + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: '#ffb067', kind: 0 });
+    // sparks off the rim in the rim's own light (white and its colour), and a small flash of light where it was hit
+    const cx = ball.x - nx * P.R, cy = ball.y - ny * P.R, sc = h.cp ? '#aaffdc' : '#c9a8ff';
+    for (let i = 0; i < 6; i++) spawn({ x: cx + rnd(-3, 3), y: cy + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: i % 2 ? '#ffffff' : sc, kind: 0 });
+    if (!REDUCED) spawn({ x: cx, y: cy, kind: 13, life: 0.26, max: 0.26, size: 3, grow: 16 + clamp(p / 60, 0, 12), a: clamp(p / 1200, 0.18, 0.42), color: h.cp ? RING_GLOW.cp : '214,196,255' });
     if (!REDUCED) view.shake = Math.max(view.shake, clamp(p / 260, 0.5, 1.3));
     Sound.rim(p); buzz(8);
   }

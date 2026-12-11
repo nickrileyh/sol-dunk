@@ -320,8 +320,7 @@
     fires: (n) => (n === 1 ? 'Catch fire' : `Catch fire ${n} times`),
     novas: (n) => (n === 1 ? 'Swish 5 in a row' : `Swish 5 in a row ${n} times`),
     greens: (n) => (n === 1 ? 'Swish a green ring' : `Swish ${n} green rings`),
-    runs: (n) => `Play ${n} runs`,
-    days: (n) => `Finish a daily round on ${n} days`
+    runs: (n) => `Play ${n} runs`
   };
   const weeklySet = () => mview().weekly;
   const weeklyText = (c) => MTEXT[c.k](c.n, true);
@@ -864,12 +863,15 @@
   };
 
   // ---------------------------------------------------------------- bank: demo (local) and server (real SOL)
+  // demo play's top bet on a mode: the build's limit, or lower where the mode has its own (Easy: the same cap the server uses)
+  const demoCap = (di) => { const c = (E.DIFFS[di] || {}).betCap; return c >= CFG.minBet ? Math.min(CFG.maxBet, c) : CFG.maxBet; };
   const LocalBank = {
     real: false,
     cur: null,
     balance() { return wallet.balance; },
     async start(di, bet) {
       if (!(bet >= CFG.minBet)) throw new Error('Minimum bet is ' + CFG.minBet + ' SOL');
+      if (bet > demoCap(di) + 1e-9) throw new Error('Maximum bet on ' + E.DIFFS[di].name + ' is ' + demoCap(di) + ' SOL');
       if (bet > wallet.balance + 1e-12) throw new Error('Not enough demo SOL for that bet.');
       wallet.balance = round9(wallet.balance - bet);
       DemoRake.add('run', bet);
@@ -1987,7 +1989,7 @@
   // the amount's field is as wide as its digits, so the amount and its "SOL" sit centred as one
   function fitBet() { const inp = $('betInput'), v = inp.value, dots = (v.match(/[.,]/g) || []).length; inp.style.width = (Math.max(1, v.length - dots) * 1.04 + dots * 0.5 + 0.2).toFixed(2) + 'ch'; }
   // the biggest bet the picked mode takes: the build's limit, or with a server its live limit for that mode
-  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : CFG.maxBet);
+  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : demoCap(prefs.di));
   function setBet(v) {
     const max = Math.min(betCap(), Math.max(CFG.minBet, bank.balance()));
     prefs.bet = clamp(Math.round(v * 1e4) / 1e4, CFG.minBet, max);
@@ -2392,7 +2394,7 @@
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.pace) sub = 'A free race · ' + sub + (you.score > g.score ? ' · as good as gold today' : '');
+    if (k.pace) sub = 'A free race · ' + sub + (you.score >= g.score ? ' · as good as gold today' : ''); // the pace is the day's lowest gold score, so a tie is gold too
     if (k.from) { const past = you.rings > k.from.ring; title = how === 'clear' ? 'Course cleared' : past ? 'Past where you fell' : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' further than today’s try' : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
@@ -2603,7 +2605,7 @@
       }
     }
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
-    if (!sc) return '';
+    if (!sc) return ''; // a counted try scores at least 1; 0 marks a day filled in from an old save, score unknown
     const md = dunk.mh ? dunk.mh[y] : null;
     return `Yesterday: ${pointsText(sc)}${md ? ', ' + md + ' medal' : ''}. `;
   }
@@ -3887,7 +3889,10 @@
     // knocks closer together than this are one sound and one spray
     if (view.time - ball.lastRim < 0.07) return;
     ball.lastRim = view.time;
-    for (let i = 0; i < 6; i++) spawn({ x: ball.x - nx * P.R + rnd(-3, 3), y: ball.y - ny * P.R + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: '#ffb067', kind: 0 });
+    // sparks off the rim in the rim's own light (white and its colour), and a small flash of light where it was hit
+    const cx = ball.x - nx * P.R, cy = ball.y - ny * P.R, sc = h.cp ? '#aaffdc' : '#c9a8ff';
+    for (let i = 0; i < 6; i++) spawn({ x: cx + rnd(-3, 3), y: cy + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: i % 2 ? '#ffffff' : sc, kind: 0 });
+    if (!REDUCED) spawn({ x: cx, y: cy, kind: 13, life: 0.26, max: 0.26, size: 3, grow: 16 + clamp(p / 60, 0, 12), a: clamp(p / 1200, 0.18, 0.42), color: h.cp ? RING_GLOW.cp : '214,196,255' });
     if (!REDUCED) view.shake = Math.max(view.shake, clamp(p / 260, 0.5, 1.3));
     Sound.rim(p); buzz(8);
   }

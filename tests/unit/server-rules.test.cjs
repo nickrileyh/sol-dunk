@@ -105,3 +105,12 @@ test('bot check: no score before 80 rings, and a flawless bot scores well above 
   assert.ok(human.score < 0.5, `a human-like player should not look like a bot (score ${human.score}, spread ${human.sd})`);
   assert.ok(perfect.maxSwishOff <= 1.05 && human.maxSwishOff <= 1.05, 'a swish crosses inside the rim');
 });
+
+test('Easy has one top bet, 0.5 SOL, shared by the server and demo play', async () => {
+  const { loadConfig, LAMPORTS } = await load('config.mjs');
+  const easy = E.DIFFS.find((d) => d.id === 'easy');
+  assert.equal(easy.betCap, 0.5);
+  assert.equal(loadConfig({}).CFG.easyMaxBet, 0.5 * LAMPORTS, 'the server\'s default comes from the engine');
+  assert.equal(loadConfig({ EASY_MAX_BET_LAMPORTS: '200000000' }).CFG.easyMaxBet, 200_000_000, 'the setting still overrides it');
+  for (const d of E.DIFFS) if (d.id !== 'easy') assert.equal(d.betCap, undefined, d.name + ' has no cap of its own');
+});

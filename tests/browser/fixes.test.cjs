@@ -214,3 +214,22 @@ test('bugs: a demo duel cut off by a reload is finished at boot and kept in the 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('bugs: demo play caps Easy bets at 0.5 SOL, like the server', BUGS('const demoCap = (di)'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await page.evaluate(() => document.querySelector('#diff1').click()); // Hard first, with a bet above Easy's cap
+    await page.fill('#betInput', '2'); await page.dispatchEvent('#betInput', 'blur');
+    assert.equal(await page.inputValue('#betInput'), '2', 'Hard takes 2 SOL');
+    await page.evaluate(() => document.querySelector('#diff0').click());
+    assert.equal(await page.inputValue('#betInput'), '0.5', 'switching to Easy brings the bet down to its cap');
+    await page.fill('#betInput', '3'); await page.dispatchEvent('#betInput', 'input'); await page.dispatchEvent('#betInput', 'blur');
+    assert.equal(await page.inputValue('#betInput'), '0.5', 'a typed bet above the cap comes back to it');
+    assert.ok(await page.evaluate(() => document.querySelector('#betUp').disabled), 'the + button stops at the cap');
+    const before = await bal(page);
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.ok(Math.abs(before - await bal(page) - 0.5) < 1e-9, 'the run takes 0.5 SOL');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

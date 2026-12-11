@@ -25,7 +25,7 @@
  * unit NEED is in (SOL here, lamports on the server).
  *
  * Progress is judged from a run's verified ring outcomes per level, so the server decides it from the taps it replays.
- * One weekly mission counts something else the server knows: the days on which the player finished a daily round.
+ * The days on which the player finished a daily round are still counted (days), for show.
  */
 (function (root, factory) {
   const M = factory(root.DunkEngine || (typeof require === 'function' ? require('./engine.cjs') : null));
@@ -74,11 +74,10 @@
     { k: 'greens', sum: true, n: [[8, 120], [14, 180], [22, 260]] },
     { k: 'runs', sum: true, n: [[15, 120], [25, 180], [40, 260]] }
   ];
-  // Every week ties the days together: "finish a daily round on N days" sits in weekly round 1 (medium slot), round 2
-  // and round 5 (hard slot). It counts days of this week, so the days before its round opened count too. Round 5's
-  // leaves a day off, so a week that can't make it still has everything before it. Round 6 came later and has none
-  // (rounds 1 to 5 draw just as they did, so a week already under way keeps its missions).
-  const WEEK_DAYS = [{ slot: 1, k: 'days', n: 3, xp: 180 }, { slot: 2, k: 'days', n: 5, xp: 260 }, null, null, { slot: 2, k: 'days', n: 6, xp: 280 }];
+  // Three weekly missions are fixed: "swish N in a row" (in one run) sits in weekly round 1 (medium slot), round 2 and
+  // round 5 (hard slot). They took the place of "finish a daily round on N days" (the owner didn't like it), in the
+  // same slots, so the other missions draw just as they did and a week under way keeps them. Round 6 has none.
+  const WEEK_FIXED = [{ slot: 1, k: 'best', n: 7, xp: 180 }, { slot: 2, k: 'best', n: 9, xp: 260 }, null, null, { slot: 2, k: 'best', n: 12, xp: 280 }];
   const DAILY_BY = Object.fromEntries(DAILY.map((d) => [d.k, d]));
   const WEEKLY_BY = Object.fromEntries(WEEKLY.map((d) => [d.k, d]));
 
@@ -111,7 +110,7 @@
     return rounds;
   }
   const dailyRounds = (day) => pick(DAILY, DAILY_BY, 'daily|' + day, null, 'day');
-  const weeklyRounds = (wk) => pick(WEEKLY, WEEKLY_BY, 'weekly|' + wk, WEEK_DAYS, 'week');
+  const weeklyRounds = (wk) => pick(WEEKLY, WEEKLY_BY, 'weekly|' + wk, WEEK_FIXED, 'week');
   const daily = (day, round) => dailyRounds(day)[round | 0];
   const weekly = (wk, round) => weeklyRounds(wk)[round | 0];
   // what a round's rewards wait for, and what a mission pays: its slot's share of the play its round adds
@@ -207,8 +206,8 @@
     advance(s, 'day', f, done, opened);
     // a day counts for the week once its first daily round is finished
     if (s.d.length > 3 || s.d.every((m) => m.done)) { if (s.wdd !== s.day) { s.wd++; s.wdd = s.day; } }
-    // a weekly round opened by this run only takes the days so far, not this run's rings
-    if (advance(s, 'week', Object.assign({}, f, { days: s.wd }), done, opened)) advance(s, 'week', { days: s.wd }, done, opened);
+    // a weekly round opened by this run starts at the next run
+    advance(s, 'week', f, done, opened);
     return { s, facts: f, done, opened, ready: collect(s, needOf(need)) };
   }
   // Claim released SOL: one mission (win 'day' or 'week' and its index in that window's list) or, with no win,
@@ -264,5 +263,5 @@
     return shape({ day: s.day, week: s.week, dayEnds: dayEnd(ts), weekEnds: weekEnd(ts), base: need, played: { day: s.dp, week: s.wp }, days: s.wd, readyAll: s.ready, all: { day: one('day', s.d), week: one('week', s.w) } });
   }
 
-  return { DAY_MS, WEEK_MS, NEED, ROUNDS, STEPS, GROW, XP_STEP, SHARE, SHARES, RATE, DAILY, WEEKLY, WEEK_DAYS, DAILY_BY, WEEKLY_BY, dayKey, dayEnd, weekKey, weekEnd, daily, weekly, dailyRounds, weeklyRounds, needAt, reward, facts, roll, collect, play, run, claim, isReady, isClaimed, shape, view };
+  return { DAY_MS, WEEK_MS, NEED, ROUNDS, STEPS, GROW, XP_STEP, SHARE, SHARES, RATE, DAILY, WEEKLY, WEEK_FIXED, DAILY_BY, WEEKLY_BY, dayKey, dayEnd, weekKey, weekEnd, daily, weekly, dailyRounds, weeklyRounds, needAt, reward, facts, roll, collect, play, run, claim, isReady, isClaimed, shape, view };
 });
