@@ -145,8 +145,16 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     const r = await fly(page, 'perfect');
     assert.ok(r.mine && r.mine.rings > 0, 'a counted flight');
     assert.equal(r.streak, 4, 'the streak goes on');
+    // the record must be in storage before the reload: once it shows there, a reload that reads it back older is a
+    // storage problem, and a record that never shows there is a save bug in the game (it failed once this way, Dec 11)
+    const saved = () => page.evaluate(() => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return { streak: d.streak, last: d.last, day: d.day, mine: !!d.mine }; } catch (e) { return null; } });
+    await page.waitForFunction((t) => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return d.streak === 4 && d.last === t && !!d.mine; } catch (e) { return false; } }, dayAgo(0), { timeout: 3000 })
+      .catch(async () => assert.fail('the counted try was never saved: ' + JSON.stringify(await saved())));
+    await page.waitForTimeout(500);
     await page.reload();
-    await page.waitForFunction(() => typeof __solDunk !== 'undefined', null, { timeout: 10000 });
+    await page.waitForFunction(() => typeof __solDunk !== 'undefined' && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    const back = await page.evaluate(() => { const d = __solDunk.dunk(); return { streak: d.store.streak, last: d.store.last, flown: !!d.today.mine }; });
+    assert.deepEqual(back, { streak: 4, last: dayAgo(0), flown: true }, 'the record read back after the reload (in storage: ' + JSON.stringify(await saved()) + ')');
     const s2 = await dunkDot(page);
     assert.equal(s2.on, false, 'no dot once today is flown: ' + JSON.stringify(s2));
     await toChallenges(page);
