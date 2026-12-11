@@ -921,6 +921,7 @@ export async function createServer(CFG, log) {
       u.returned += amount; u.wagered += run.bet;
       if (!run.flag) { rakeAdd(u, 'duel', run.bet); rakePay(u, 'duel', amount); } // stake and payout count together, when the duel settles; a voided flight counts for nothing
       missionPlay(t, u, run.bet); // may release mission SOL, which waits for the player's claim
+      if (run.flag !== 'too fast') xpAdd(u, LV.specialXp(run.flight.score, false)); // the flight's XP, once the duel settles
       if (c > 0) xpAdd(u, LV.specialXp(0, true)); // the win bonus, as for a cleared special
       const d = duelDay(u); d[c > 0 ? 'w' : c < 0 ? 'l' : 'd']++;
       d.last = { status: run.status, you: { rings: run.flight.rings, score: run.flight.score }, rival: { rings: other.flight.rings, score: other.flight.score }, payoutLamports: amount, t: Date.now() };
@@ -997,8 +998,7 @@ export async function createServer(CFG, log) {
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
-        await botCheck(t, u, def, taps, run.id);
-        xpAdd(u, LV.specialXp(f.score, false));
+        await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
       }
       await duelFinish(t, u, run, f, taps);
       await t.flush(); // the view below reads the runs table
