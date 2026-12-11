@@ -2484,7 +2484,7 @@
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -2523,6 +2523,22 @@
     const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
     const rows = L.map((r) => ({ who: esc(r.name), score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
     return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc"></span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+  }
+  // the week as a row of squares to send: a medal for a medal day, purple for a day flown, black for a day missed
+  const WEEK_EM = { gold: '🥇', silver: '🥈', bronze: '🥉' };
+  function dunkWeekText() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const hist = dunk.hist || {}, mh = dunk.mh || {}, n = days.filter((x) => x in hist).length;
+    const best = Math.max(0, ...days.map((x) => hist[x] || 0)), st = dunkStreak();
+    return ['SOL DUNK · my Daily Dunk week', days.map((x) => WEEK_EM[mh[x]] || (x in hist ? '🟪' : '⬛')).join(''),
+      n + ' of 7 days' + (st > 1 ? ' · ' + st + '-day streak' : '') + (best ? ' · best ' + pointsText(best) : ''), 'Fly today’s course: ' + shareBase()].join('\n');
+  }
+  async function dunkShareWeek() {
+    Sound.click();
+    const text = dunkWeekText();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your week. Paste it anywhere.' : 'Sharing isn’t available here.');
   }
   async function dunkShareMine() {
     const t = dunkToday(), m = t.mine;
@@ -2563,6 +2579,16 @@
   }
   // yesterday's counted try, for the card before today's is flown: its score and medal
   function dunkYesterday(t) {
+    if (new Date(t.day + 'T00:00:00Z').getUTCDay() === 1) { // a Monday: last week, Monday to Sunday
+      const hist = dunk.hist || {}, mh = dunk.mh || {}, days = []; let d = ddPrev(t.day);
+      for (let i = 0; i < 7; i++) { days.push(d); d = ddPrev(d); }
+      const n = days.filter((x) => x in hist).length;
+      if (n) {
+        const best = Math.max(0, ...days.map((x) => hist[x] || 0)), mc = {}; for (const x of days) if (mh[x]) mc[mh[x]] = (mc[mh[x]] || 0) + 1;
+        const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
+        return `Last week: ${n} of 7 days${best ? ', best ' + pointsText(best) : ''}${ml ? ', ' + ml : ''}. `;
+      }
+    }
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
     if (!sc) return '';
     const md = dunk.mh ? dunk.mh[y] : null;
@@ -2809,6 +2835,7 @@
     on('chDunkPace', () => startDunk(null, false, true));
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
     on('chDunkShare', () => dunkShareMine());
+    on('chDunkWeek', () => dunkShareWeek());
     wireStakes($('cBody'), () => renderChallenges(true));
   }
 

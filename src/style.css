@@ -1640,3 +1640,5 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
 .dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
 .dd-month + .recs { margin-top: 10px; }
+.dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
+.dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
