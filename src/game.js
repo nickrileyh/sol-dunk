@@ -3780,18 +3780,36 @@
   // Walls (special courses): a slab standing on the court, drawn at exactly its collision size. A dark purple body
   // with its near side catching the light, a bright cap, and a soft light over its top so it reads against the dark
   // hall; the one the ball hit flashes white.
+  // A wall is a lit panel of the hall, drawn at exactly its collision size: a purple cap on top with a bright edge,
+  // a body that darkens toward the floor in faint panel seams, light down its near edge, shade down the far one, and a
+  // soft contact shadow and the cap's light on the boards at its foot. Touched, the cap goes white and flares.
+  const WALL_G = { body: null, edge: null };
   function drawWalls(c, st, left, width) {
+    if (!WALL_G.body) { // unit gradients, top (0) to the floor (1), stretched to each wall's height
+      WALL_G.body = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.body.addColorStop(0, '#3b2b6e'); WALL_G.body.addColorStop(0.35, '#2a1d50'); WALL_G.body.addColorStop(1, '#130c27');
+      WALL_G.edge = c.createLinearGradient(0, 0, 0, 1);
+      WALL_G.edge.addColorStop(0, '#7a5fd0'); WALL_G.edge.addColorStop(1, '#2c2052');
+    }
+    const F = W.FLOOR;
     for (const w of st.walls) {
-      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = W.FLOOR - w.y0;
+      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = F - w.y0;
       if (x + wd < left - 60 || x > left + width + 60) continue;
+      softGlow(c, x + wd / 2, F + 3, wd * 0.9 + 10, 5, '0,0,0', 0.5, 0); // where it stands on the boards
       c.globalCompositeOperation = 'lighter';
       softGlow(c, x + wd / 2, w.y0, 44, 30, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.5 : 0.15, 0.3);
-      c.globalCompositeOperation = 'source-over';
-      c.fillStyle = '#31245a'; c.fillRect(x, w.y0, wd, hgt);
-      c.fillStyle = '#5a45a0'; c.fillRect(x, w.y0, 3, hgt);
+      softGlow(c, x + wd / 2, F + 4, wd * 0.8 + 8, 4, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.3 : 0.1, 0); // the cap's light on the floor
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+      c.save(); c.translate(x, w.y0); c.scale(1, hgt);
+      c.fillStyle = WALL_G.body; c.fillRect(0, 0, wd, 1);
+      c.fillStyle = WALL_G.edge; c.fillRect(0, 0, 3, 1);
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,0.035)'; // panel seams
+      for (let y = w.y0 + 30; y < F - 8; y += 30) c.fillRect(x + 3, y, wd - 7, 1);
       c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(x + wd - 4, w.y0, 4, hgt);
       c.fillStyle = w.hit ? '#ffffff' : '#9945ff'; c.fillRect(x, w.y0, wd, 5);
       c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(x, w.y0, wd, 1.2);
+      if (!w.hit) { c.fillStyle = 'rgba(214,196,255,0.22)'; c.fillRect(x, w.y0 + 5, wd, 1); } // the cap's lit underside
     }
   }
   function drawGuide(c, bx, by) {
@@ -4722,6 +4740,13 @@
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
+    if (ball.fire > 0.02 && !ball.hidden) {
+      // a streak lights the hall: the haze over the crowd takes the flame's colour, purple when the ball catches
+      // fire, turning green at supernova, and goes out with the flame
+      const a = 0.12 * ball.fire, nv = ball.nova, cy = top - HAZE_H * 0.32;
+      if (nv < 0.99) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '153,69,255', a * (1 - nv));
+      if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * nv);
+    }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
     if (e > 0.01) {
@@ -5624,6 +5649,9 @@
     clearTimeout(cursorTimer); cursorTimer = setTimeout(hideCursor, 1800);
   }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
+  // On a computer, switching to another window often leaves the tab visible (no visibilitychange), so the ball kept
+  // falling behind the other window. Losing focus pauses too (pause() still refuses real SOL runs).
+  window.addEventListener('blur', () => { if (phase === 'play') pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
@@ -6520,4 +6548,5 @@
     equip: (t, id) => { if (COS[t] && COS[t][id]) profile.eq[t] = id; }, // test hook: try a ball, wings or trail without unlocking it
     thumb: (el, t, id) => drawThumb(el, t, id) // test hook: draw a locker picture into a canvas
   };
+  document.documentElement.classList.remove('boot'); // the page can take taps now (see html.boot in style.css)
 })();
