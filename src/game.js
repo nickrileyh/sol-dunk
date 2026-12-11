@@ -3226,8 +3226,20 @@
     const b = st.ball, dx = b.x - h.x, dy = b.y - E.hoopY(h, st.tick * DT);
     return Math.abs(-dx * h.s + dy * h.c) / E.PHYS.R;
   }
+  // The same kind of miss again and again is a habit, and worth naming even after the first TIP_RUNS runs, when tips
+  // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
+  // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
+  const MISS_RUN = { k: '', n: 0 };
+  const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
-    if (!(hair || practicing() || stats.runs <= TIP_RUNS)) return '';
+    const up = h && h.v, far = run.touch && run.touch.h === h ? run.touch.far : true;
+    const k = up ? '' : kind === 'rimout' ? (far ? 'long' : 'short') : kind === 'over' ? 'long' : kind === 'under' ? 'under' : '';
+    MISS_RUN.n = k && k === MISS_RUN.k ? MISS_RUN.n + 1 : k ? 1 : 0; MISS_RUN.k = k;
+    const tip = missTip(kind, h, hair, over);
+    if (MISS_RUN.n >= 3 && tip) return 'Your last ' + Math.min(MISS_RUN.n, 9) + ' misses all ' + MISS_HABIT[k] + '. ' + tip;
+    return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
+  }
+  function missTip(kind, h, hair, over) {
     const up = h && h.v; // an upright ring is a gate: over and under are about height
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
