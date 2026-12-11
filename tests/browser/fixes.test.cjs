@@ -244,3 +244,14 @@ test('bugs: a save that equips a ball the game doesn\'t have still opens the loc
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('bugs: a damaged run history in the save still opens the game and its Stats', BUGS('the Runs list reads these'), async () => {
+  // a history that wasn't a list threw at boot, before the lobby drew, on every load
+  const { ctx, page, errors } = await open(PHONE, () => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 2, best: [null], history: { x: 1 } })); sessionStorage.setItem('seeded', '1'); } });
+  try {
+    assert.ok(await page.evaluate(() => __solDunk.phase() === 'lobby'), 'the lobby opens');
+    await page.evaluate(() => document.querySelector('#tabbar [data-tab="profile"]').click());
+    await page.evaluate(() => document.querySelector('[data-page="stats"]').click());
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

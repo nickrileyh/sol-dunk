@@ -1668,6 +1668,11 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 html.boot button, html.boot #tabbar { pointer-events: none; }
 html.boot #lobby button, html.boot #tabbar { opacity: 0.45; }
 html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right: 0; top: 26%; text-align: center; color: rgba(255, 255, 255, 0.6); font: 600 14px/1 system-ui, sans-serif; letter-spacing: 0.04em; pointer-events: none; }
+/* a phone on its side: a page's title sits in the bar beside Back, as iOS does there, so the page starts at the top (the Locker's title already does) */
+@media (max-height: 470px) and (orientation: landscape) {
+  body .view.page .vscroll { padding-top: calc(var(--safe-t) + 10px); }
+  body .view.page .vtitle { position: sticky; top: 0; z-index: 3; height: 40px; margin: 0 0 8px; padding: 0 108px; font-family: var(--font-title); font-size: 16px; line-height: 40px; text-align: center; white-space: nowrap; text-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+}
 </style>
 </head>
 <body class="hud-lobby">
@@ -4331,7 +4336,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // ---------------------------------------------------------------- settings / stats / wallet
   const settings = Object.assign({ sound: true, haptics: true }, store.get('settings', {}));
   const stats = Object.assign({ runs: 0, wagered: 0, returned: 0, best: 0, hoops: 0, swishes: 0, deepest: 0, history: [] }, store.get('stats', {}));
-  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0; // bets on regular runs (the specials open at SP.UNLOCK entries)
+  // a damaged field (a hand-edited save, or one cut off by a bug) mustn't stop the game from opening: the history is read
+  // at boot, so a non-list there threw before the lobby drew, on every load after
+  if (!Array.isArray(stats.history)) stats.history = [];
+  stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
+  if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
   const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
   function saveAll() {
@@ -4395,6 +4406,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     store.set('modes', 2); saveAll();
   }
   if (!(prefs.di >= 0 && prefs.di < NT)) prefs.di = 0;
+  stats.history = stats.history.filter((h) => E.DIFFS[h.di]); // after the old four tiers have become the two modes
 
   // Flappy-Dunk-style points: rim +1, swish +2, every swish in a row +1 more (up to +6). Perfect level +10.
   const ringPoints = (o, streak) => (o === 'S' ? 1 + Math.min(streak, 5) : 1);
