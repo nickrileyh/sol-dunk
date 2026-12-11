@@ -160,7 +160,14 @@ const flyPot = (seed, skill, salt) => {
       await mk.api('/api/duel/finish', { runId: d.runId, taps: tp }); // a short mark: refunded by the sweep or taken later; fly another
       await sc_sweep();
     }
-    const r = await rv.api('/api/duel/start', { clientSeed: 'rival' + k });
+    // marks are taken oldest first, and a short mark flown above stays waiting until its wait runs out: the rival
+    // takes those on with honest flights until it meets the long one
+    let r = null;
+    for (let j = 0; j < 20; j++) {
+      r = await rv.api('/api/duel/start', { clientSeed: 'rival' + k + 'y' + j });
+      if (r.seed === ms) break;
+      await rv.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 'good', 's' + k + j) });
+    }
     check(r.rival && Array.isArray(r.rival.taps) && r.seed === ms, 'copy: the rival flies the mark\'s course and gets its flight for the ghost');
     const mf = DU.fly(DU.generate(r.seed), r.rival.taps);
     const tp = copy ? fly(r.seed, 'perfect', 'c' + k, r.rival.taps, Math.max(1, mf.ticks - 240)) : fly(r.seed, 'good', 'h' + k);
