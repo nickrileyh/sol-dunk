@@ -87,12 +87,16 @@ export function loadConfig(env = process.env) {
 
     // abuse
     minRealtime: num('MIN_REALTIME', 0.9),
+    maxLateMs: num('MAX_LATE_MS', 10_000),                     // a level handed in later than its game time plus this is void (slow motion, pauses)
+    lateRatio: num('LATE_RATIO', 0.1),                         // ... plus this share of its game time, for a phone that drops frames
     sharpRtp: num('SHARP_RTP', 1.15),
     sharpMinRuns: num('SHARP_MIN_RUNS', 150),
     bigWin: num('BIG_WIN_LAMPORTS', 5 * LAMPORTS),             // a payout this big holds withdrawals until reviewed
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier
     bigWinXMin: num('BIG_WIN_X_MIN_LAMPORTS', sol(0.5)),       // ... when it pays at least this
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
+    newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
+                                                               // this beyond what it put in waits for review (0 = off)
 
     // access
     access: env.ACCESS || 'open',                              // open | allowlist (closed beta)
@@ -149,6 +153,8 @@ export function loadConfig(env = process.env) {
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
     if (!/^https:\/\//.test(publicUrl)) errors.push('PUBLIC_URL must be the https:// address players use');
     if (CFG.minRealtime < 0.8) errors.push('MIN_REALTIME can\'t be below 0.8 on mainnet');
+    if (!(CFG.maxLateMs <= 30_000) || !(CFG.lateRatio <= 0.5)) errors.push('MAX_LATE_MS can\'t be above 30000, or LATE_RATIO above 0.5, on mainnet (they bound slow-motion play)');
+    if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy, 2 with Cloudflare)');
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
