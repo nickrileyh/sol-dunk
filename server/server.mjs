@@ -73,6 +73,13 @@ export async function createServer(CFG, log) {
     });
   }
   // the day clock (pots, missions, specials) is real time; in development /api/dev/pot/advance moves it on a day
+  // A restart (an update, a crash) stops the server for a moment. A level that was in flight then reaches the server
+  // late through no fault of the player's, so it gets the time the server was down on top of the usual allowance for a
+  // late level (at most CFG.restartGraceMs). The server notes it's alive every few seconds; the gap from the last note
+  // to this start is how long it was down. A player can't make the server go down, so this can't buy slow motion.
+  const bootAt = Date.now(), lastAlive = Number(await tx((t) => t.setting('alive', 0))) || 0;
+  const downMs = lastAlive && lastAlive < bootAt ? Math.min(bootAt - lastAlive, CFG.restartGraceMs) : 0;
+  if (downMs) log.info('back after a restart', { downMs });
   let potClock = CFG.devEndpoints ? Number(await tx((t) => t.setting('potClock', 0))) || 0 : 0;
   const potNow = () => Date.now() + potClock;
 
@@ -159,6 +166,7 @@ export async function createServer(CFG, log) {
     const v = termsView(u);
     if (v && !v.accepted) throw Object.assign(new HttpError(403, `Confirm you're ${v.minAge} or older and accept the terms first.`), { code: 'terms' });
   };
+  const ME_KEYS = ['address', 'balance', 'flagged', 'hold', 'kyc', 'rakeback', 'terms']; // what publicMe sends
   const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u) });
 
   // ---------------------------------------------------------------- app
@@ -507,25 +515,29 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       const run = await t.run(String(runId || ''));
       if (!run || run.address !== u.address || run.kind !== 'pot') throw new HttpError(404, 'Run not found');
-      if (run.status !== 'playing') throw bad('This attempt is already over');
-      const p = await t.pot(run.day), def = potCourse(p);
-      if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
-      let f = DU.fly(def, taps);
-      const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
-      if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
-        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
-        rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
-        f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
-      } else {
-        u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
-        await botCheck(t, u, def, taps, run.id);
-        xpAdd(u, LV.specialXp(f.score, false));
-      }
-      const r = await potFinish(t, u, run, f, taps);
-      await review(t, u);
-      await t.flush();
-      const v = await potView(t, await t.pot(run.day), u);
-      return { you: run.flight, ...r, place: v.me.place, pot: v, serverSeed: p.seed, ...publicMe(u) };
+      const rk = replyKey('pot', req.body), again = replayed(run, rk, u);
+      if (again) return again;
+      return remember(run, rk, await (async () => {
+        if (run.status !== 'playing') throw bad('This attempt is already over');
+        const p = await t.pot(run.day), def = potCourse(p);
+        if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
+        let f = DU.fly(def, taps);
+        const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+        if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
+          run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+          rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
+          f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
+        } else {
+          u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
+          await botCheck(t, u, def, taps, run.id);
+          xpAdd(u, LV.specialXp(f.score, false));
+        }
+        const r = await potFinish(t, u, run, f, taps);
+        await review(t, u);
+        await t.flush();
+        const v = await potView(t, await t.pot(run.day), u);
+        return { you: run.flight, ...r, place: v.me.place, pot: v, serverSeed: p.seed, ...publicMe(u) };
+      })());
     });
   }));
   if (CFG.devEndpoints) {
@@ -652,9 +664,9 @@ export async function createServer(CFG, log) {
   // runs plus the wait for the first tap and the network (CFG.maxLateMs, and CFG.lateRatio for a slow phone) is slow
   // motion or a pause, which the real-money page doesn't offer. Either one voids the level.
   function badTiming(gameMs, startedAt) {
-    const elapsed = Date.now() - startedAt;
+    const elapsed = Date.now() - startedAt, down = startedAt < bootAt ? downMs : 0; // in flight across a restart
     if (elapsed < gameMs * CFG.minRealtime - 250) return { why: 'too fast', gameMs, elapsed };
-    if (elapsed > gameMs * (1 + CFG.lateRatio) + CFG.maxLateMs) return { why: 'too late', gameMs, elapsed };
+    if (elapsed > gameMs * (1 + CFG.lateRatio) + CFG.maxLateMs + down) return { why: 'too late', gameMs, elapsed, down };
     return null;
   }
   const timingText = (b, what) => b.why === 'too fast' ? `${what} submitted faster than real time.` : `${what} handed in too late: a real-money level can't be paused or slowed down.`;
@@ -679,6 +691,22 @@ export async function createServer(CFG, log) {
   }
 
   // ---------------------------------------------------------------- runs
+  // A request that comes again (its answer was lost to a dropped connection or a restart, and the page asks again) gets
+  // the answer it already had, not an error: the run keeps the last answer it gave, keyed by the request's taps. The
+  // player's balance and the rest of publicMe are read fresh. Nothing is played or paid twice: the run has moved on.
+  const replyKey = (kind, b) => kind + ':' + crypto.createHash('sha256').update(JSON.stringify([b && b.level != null ? Number(b.level) : null, b && b.taps, b && b.stop != null ? b.stop : null])).digest('base64url').slice(0, 22);
+  function replayed(run, key, u) {
+    const r = run.reply;
+    if (!r || r.k !== key) return null;
+    if (run.status === 'playing' && r.lv === run.level) return null; // still waiting for this one: play it
+    return r.refuse ? { __refuse: r.refuse } : { ...r.body, ...publicMe(u), again: true };
+  }
+  function remember(run, key, out) {
+    const body = { ...out };
+    for (const k of ME_KEYS) delete body[k];
+    run.reply = out.__refuse ? { k: key, lv: run.level, refuse: out.__refuse } : { k: key, lv: run.level, body };
+    return out;
+  }
   async function getRun(t, u, runId) {
     const r = await t.run(String(runId || ''));
     if (!r || r.address !== u.address || (r.kind && r.kind !== 'run')) throw new HttpError(404, 'Run not found'); // specials and duels have their own routes
@@ -755,53 +783,59 @@ export async function createServer(CFG, log) {
     return tx(async (t) => {
       const u = await auth(t, req);
       const run = await getRun(t, u, runId);
-      if (run.status !== 'playing') throw bad('This run is not waiting for a level');
-      if (Number(level) !== run.level) throw bad('Wrong level');
-      if (!E.validTaps(taps)) throw bad('Invalid tap data');
-      const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
-      const r = E.replay(def, taps);
-      // a real player can't finish a level faster than the game runs, or (on a page with no pause) much slower
-      const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
-      if (tb) {
-        run.flag = tb.why; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, tb);
-        // the void and its review are committed; the player gets the refusal
-        t.afterCommit(() => log.warn('run voided: level ' + tb.why, { address: u.address, run: run.id }));
-        return { __refuse: timingText(tb, 'Level') + ' The run was voided.' };
-      }
-      const pt = PAY.PAYTABLE[run.di][run.level - 1];
-      const a = E.applyLevel(pt, r.outcomes, run.total, E.DIFFS[run.di].maxWin, run.streak);
-      const counted = a.capped ? a.capIndex + 1 : r.outcomes.length;
-      u.hoops += counted; u.swishes += r.outcomes.slice(0, counted).filter((o) => o === 'S').length;
-      run.total = a.total; run.streak = a.streak; run.updatedAt = Date.now();
-      run.levels.push({ level: run.level, taps: taps.length, outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks, counted, capped: a.capped,
-        mov: r.outcomes.slice(0, counted).map((o, k) => (def.hoops[k].amp ? '1' : '0')).join(''),
-        tilt: r.outcomes.slice(0, counted).map((o, k) => (def.hoops[k].tilt ? '1' : '0')).join('') });
-      // the special levels' skill rating learns from every verified level (src/special.cjs)
-      u.skill = SP.addLevel(u.skill, run.di, run.level, counted, !a.capped && r.result !== 'clear');
-      rakeRings(u, run, counted, !a.capped && r.result !== 'clear');
-      await botCheck(t, u, def, taps, run.id);
-      let status;
-      if (a.capped) status = 'maxwin';
-      else if (r.result !== 'clear') status = 'bust';
-      else if (run.level >= E.LEVELS) status = 'final';
-      else status = 'checkpoint';
-      let payout = 0;
-      if (status === 'checkpoint') run.status = 'checkpoint';
-      else payout = await settle(t, u, run, status);
-      return {
-        status, total: run.total, outcomes: r.outcomes.slice(0, counted), streak: run.streak,
-        potLamports: Math.floor(run.bet * run.total), payoutLamports: payout,
-        missions: run.missions ? { ...run.missions, view: missionView(u) } : undefined,
-        trophies: status === 'checkpoint' ? undefined : trophyView(u),
-        serverSeed: status === 'checkpoint' ? undefined : run.serverSeed, ...publicMe(u)
-      };
+      const rk = replyKey('level', req.body), again = replayed(run, rk, u);
+      if (again) return again;
+      return remember(run, rk, await (async () => {
+        if (run.status !== 'playing') throw bad('This run is not waiting for a level');
+        if (Number(level) !== run.level) throw bad('Wrong level');
+        if (!E.validTaps(taps)) throw bad('Invalid tap data');
+        const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
+        const r = E.replay(def, taps);
+        // a real player can't finish a level faster than the game runs, or (on a page with no pause) much slower
+        const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+        if (tb) {
+          run.flag = tb.why; await settle(t, u, run, 'void');
+          await t.addReview('void', u.address, run.id, tb);
+          // the void and its review are committed; the player gets the refusal
+          t.afterCommit(() => log.warn('run voided: level ' + tb.why, { address: u.address, run: run.id }));
+          return { __refuse: timingText(tb, 'Level') + ' The run was voided.' };
+        }
+        const pt = PAY.PAYTABLE[run.di][run.level - 1];
+        const a = E.applyLevel(pt, r.outcomes, run.total, E.DIFFS[run.di].maxWin, run.streak);
+        const counted = a.capped ? a.capIndex + 1 : r.outcomes.length;
+        u.hoops += counted; u.swishes += r.outcomes.slice(0, counted).filter((o) => o === 'S').length;
+        run.total = a.total; run.streak = a.streak; run.updatedAt = Date.now();
+        run.levels.push({ level: run.level, taps: taps.length, outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks, counted, capped: a.capped,
+          mov: r.outcomes.slice(0, counted).map((o, k) => (def.hoops[k].amp ? '1' : '0')).join(''),
+          tilt: r.outcomes.slice(0, counted).map((o, k) => (def.hoops[k].tilt ? '1' : '0')).join('') });
+        // the special levels' skill rating learns from every verified level (src/special.cjs)
+        u.skill = SP.addLevel(u.skill, run.di, run.level, counted, !a.capped && r.result !== 'clear');
+        rakeRings(u, run, counted, !a.capped && r.result !== 'clear');
+        await botCheck(t, u, def, taps, run.id);
+        let status;
+        if (a.capped) status = 'maxwin';
+        else if (r.result !== 'clear') status = 'bust';
+        else if (run.level >= E.LEVELS) status = 'final';
+        else status = 'checkpoint';
+        let payout = 0;
+        if (status === 'checkpoint') run.status = 'checkpoint';
+        else payout = await settle(t, u, run, status);
+        return {
+          status, total: run.total, outcomes: r.outcomes.slice(0, counted), streak: run.streak,
+          potLamports: Math.floor(run.bet * run.total), payoutLamports: payout,
+          missions: run.missions ? { ...run.missions, view: missionView(u) } : undefined,
+          trophies: status === 'checkpoint' ? undefined : trophyView(u),
+          serverSeed: status === 'checkpoint' ? undefined : run.serverSeed, ...publicMe(u)
+        };
+      })());
     }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
 
   app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
-    const run = await getRun(t, u, (req.body || {}).runId);
+    const run = await getRun(t, u, (req.body || {}).runId), from = (req.body || {}).from;
+    // the same Continue again (its answer was lost): the level it already opened, its clock left running
+    if (run.status === 'playing' && from != null && Number(from) + 1 === run.level && run.levels.length === Number(from)) return { level: run.level, levelSeed: levelSeed(run, run.level), again: true };
     if (run.status !== 'checkpoint') throw bad('Nothing to continue');
     run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.updatedAt = Date.now();
     return { level: run.level, levelSeed: levelSeed(run, run.level) };
@@ -810,6 +844,9 @@ export async function createServer(CFG, log) {
   app.post('/api/run/cashout', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
     const run = await getRun(t, u, (req.body || {}).runId);
+    // the same Cash out again (its answer was lost), or the run was cashed out for the player after the checkpoint waited
+    // too long: what it paid, not an error
+    if (run.status === 'cashout') return { payoutLamports: run.payout || 0, total: run.total, serverSeed: run.serverSeed, missions: run.missions ? { ...run.missions, view: missionView(u) } : undefined, trophies: trophyView(u), again: true, ...publicMe(u) };
     if (run.status !== 'checkpoint') throw bad('You can only cash out at a checkpoint');
     const payout = await settle(t, u, run, 'cashout');
     return { payoutLamports: payout, total: run.total, serverSeed: run.serverSeed, missions: { ...run.missions, view: missionView(u) }, trophies: trophyView(u), ...publicMe(u) };
@@ -912,35 +949,39 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       const run = await t.run(String(runId || ''));
       if (!run || run.address !== u.address || run.kind !== 'special') throw new HttpError(404, 'Run not found');
-      if (run.status !== 'playing') throw bad('This attempt is already over');
-      const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
-      if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
-      const r = E.replay(def, taps);
-      const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
-      if (tb) {
-        run.flag = tb.why; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, tb);
-        return { __refuse: timingText(tb, 'Level') + ' The attempt was voided.' };
-      }
-      const won = r.result === 'clear';
-      u.hoops += r.outcomes.length; u.swishes += r.outcomes.filter((o) => o === 'S').length;
-      u.skill = SP.addSpecial(u.skill, run.slot, won, r.outcomes.length, run.bet / LAMPORTS); // that special's level at that stake moves: up after a clear, down after a miss
-      await botCheck(t, u, def, taps, run.id);
-      run.levels.push({ level: 1, taps: taps.length, outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks });
-      run.total = won ? run.prize / run.bet : 0;
-      const status = won ? 'won' : 'lost';
-      run.status = status; run.endedAt = Date.now(); run.exposure = 0;
-      const payout = won ? run.prize : 0;
-      run.payout = payout;
-      if (payout) { await t.credit(u, payout, 'special_prize', run.id); }
-      u.returned += payout; u.runs++;
-      sharpAdd(u, run.bet, payout, false, CFG);
-      rakePay(u, 'special', payout);
-      if (won && u.special && u.special.day === run.day && Array.isArray(u.special.wins)) u.special.wins[run.slot]++;
-      xpAdd(u, LV.specialXp(MS.facts([{ outcomes: r.outcomes.join(''), clear: false }]).points, won));
-      await review(t, u);
-      if (payout) await bigWin(t, u, run, payout);
-      return { status, outcomes: r.outcomes, result: r.result, payoutLamports: payout, serverSeed: run.serverSeed, special: await specialView(t, u), ...publicMe(u) };
+      const rk = replyKey('special', req.body), again = replayed(run, rk, u);
+      if (again) return again;
+      return remember(run, rk, await (async () => {
+        if (run.status !== 'playing') throw bad('This attempt is already over');
+        const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
+        if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
+        const r = E.replay(def, taps);
+        const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
+        if (tb) {
+          run.flag = tb.why; await settle(t, u, run, 'void');
+          await t.addReview('void', u.address, run.id, tb);
+          return { __refuse: timingText(tb, 'Level') + ' The attempt was voided.' };
+        }
+        const won = r.result === 'clear';
+        u.hoops += r.outcomes.length; u.swishes += r.outcomes.filter((o) => o === 'S').length;
+        u.skill = SP.addSpecial(u.skill, run.slot, won, r.outcomes.length, run.bet / LAMPORTS); // that special's level at that stake moves: up after a clear, down after a miss
+        await botCheck(t, u, def, taps, run.id);
+        run.levels.push({ level: 1, taps: taps.length, outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks });
+        run.total = won ? run.prize / run.bet : 0;
+        const status = won ? 'won' : 'lost';
+        run.status = status; run.endedAt = Date.now(); run.exposure = 0;
+        const payout = won ? run.prize : 0;
+        run.payout = payout;
+        if (payout) { await t.credit(u, payout, 'special_prize', run.id); }
+        u.returned += payout; u.runs++;
+        sharpAdd(u, run.bet, payout, false, CFG);
+        rakePay(u, 'special', payout);
+        if (won && u.special && u.special.day === run.day && Array.isArray(u.special.wins)) u.special.wins[run.slot]++;
+        xpAdd(u, LV.specialXp(MS.facts([{ outcomes: r.outcomes.join(''), clear: false }]).points, won));
+        await review(t, u);
+        if (payout) await bigWin(t, u, run, payout);
+        return { status, outcomes: r.outcomes, result: r.result, payoutLamports: payout, serverSeed: run.serverSeed, special: await specialView(t, u), ...publicMe(u) };
+      })());
     }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
 
@@ -1045,27 +1086,31 @@ export async function createServer(CFG, log) {
       const u = await auth(t, req);
       const run = await t.run(String(runId || ''));
       if (!run || run.address !== u.address || run.kind !== 'duel') throw new HttpError(404, 'Run not found');
-      if (run.status !== 'playing') throw bad('This duel is already over');
-      const def = duelDef(run);
-      if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
-      if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
-      // a player already past a rival who's out stops there; a mark is always flown to its end
-      let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
-      const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
-      if (tb) { // faster than real time, or slowed down: the flight counts for nothing
-        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
-        f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
-      } else {
-        u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
-        await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
-      }
-      await duelFinish(t, u, run, f, taps);
-      await t.flush(); // the view below reads the runs table
-      const a = run.mark ? await t.run(run.mark) : null;
-      return {
-        status: run.status, you: run.flight, rival: a ? { rings: a.flight.rings, score: a.flight.score } : null, payoutLamports: run.payout || 0,
-        serverSeed: run.serverSeed, missions: { view: missionView(u) }, duel: await duelView(t, u), ...publicMe(u)
-      };
+      const rk = replyKey('duel', req.body), again = replayed(run, rk, u);
+      if (again) return again;
+      return remember(run, rk, await (async () => {
+        if (run.status !== 'playing') throw bad('This duel is already over');
+        const def = duelDef(run);
+        if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
+        if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
+        // a player already past a rival who's out stops there; a mark is always flown to its end
+        let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
+        const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+        if (tb) { // faster than real time, or slowed down: the flight counts for nothing
+          run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+          f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
+        } else {
+          u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
+          await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
+        }
+        await duelFinish(t, u, run, f, taps);
+        await t.flush(); // the view below reads the runs table
+        const a = run.mark ? await t.run(run.mark) : null;
+        return {
+          status: run.status, you: run.flight, rival: a ? { rings: a.flight.rings, score: a.flight.score } : null, payoutLamports: run.payout || 0,
+          serverSeed: run.serverSeed, missions: { view: missionView(u) }, duel: await duelView(t, u), ...publicMe(u)
+        };
+      })());
     });
   }));
   if (CFG.devEndpoints) app.post('/api/dev/duel/sweep', wrap(async () => { await sweepDuels(); return { ok: true }; })); // tests: refund old marks now
@@ -1147,6 +1192,7 @@ export async function createServer(CFG, log) {
     h.unref(); timers.push(h);
   };
   function startBackground() {
+    every(5_000, 'alive', () => tx((t) => t.putSetting('alive', Date.now())));
     every(15_000, 'run sweep', sweepRuns);
     every(60_000, 'duel sweep', sweepDuels);
     every(10_000, 'owed total', () => tx((t) => t.compactOwed()));

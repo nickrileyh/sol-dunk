@@ -68,7 +68,7 @@ function playTaps(seed, di, L, skill, salt) {
           check(co.payoutLamports === Math.floor(bet * total), 'cash-out amount');
           expected += co.payoutLamports; ended = 'cashout'; revealed = co.serverSeed;
           const again = await c.api('/api/run/cashout', { runId: s.runId });
-          check(again.status === 400, 'second cash-out is refused');
+          check(again.again === true && again.payoutLamports === co.payoutLamports && again.balance === co.balance, 'a second cash-out (its answer lost) gets the same answer and pays nothing more');
         }
       } else {
         ended = r.status; expected += r.payoutLamports; revealed = r.serverSeed;
@@ -126,7 +126,11 @@ function playTaps(seed, di, L, skill, salt) {
   check((await A.api('/api/run/level', { runId: a1.runId, level: 1, taps: [0] })).status === 404 && (await A.api('/api/pot/start', {})).status === 400, 'pot: an attempt can\'t be played as a run, and one is open at a time');
   const fa1 = flyPot(p0.seed, 'good', 'pa1'), ra1 = await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps });
   check(ra1.status === 200 && ra1.you.rings === fa1.rings && ra1.you.score === fa1.score && ra1.improved && ra1.place === 1 && ra1.pot.entrants === 1 && ra1.pot.board[0].me && ra1.pot.board[0].rings === fa1.rings, 'pot: the flight is replayed on the day\'s course and becomes the best ' + JSON.stringify([ra1.you, fa1.rings]));
-  check((await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps })).status === 400, 'pot: a second finish is refused');
+  { // the same finish again (its answer was lost) gets the same answer and adds nothing; other taps are refused
+    const again = await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps });
+    check(again.again === true && again.you.rings === ra1.you.rings && again.balance === ra1.balance && again.pot.attempts === ra1.pot.attempts, 'pot: the same finish again gets the same answer and adds nothing');
+    check((await A.api('/api/pot/finish', { runId: a1.runId, taps: [0] })).status === 400, 'pot: a second finish with other taps is refused');
+  }
   const a2 = await A.api('/api/pot/start', {});
   check(a2.ghost && a2.ghost.name === 'Your best' && a2.ghost.rings === fa1.rings && JSON.stringify(a2.ghost.taps) === JSON.stringify(fa1.taps), 'pot: the leader races their own best as the ghost');
   const ra2 = await A.api('/api/pot/finish', { runId: a2.runId, taps: [0] });
@@ -328,7 +332,9 @@ function playTaps(seed, di, L, skill, salt) {
     check(f.status === (won ? 'won' : 'lost') && f.payoutLamports === (won ? s.prizeLamports : 0), `special ${k}: server ${f.status} vs local ${st.result}`);
     check(f.balance === s.balance + (won ? s.prizeLamports : 0), `special ${k}: balance after`);
     check(client.hex(client.sha256(client.utf8(f.serverSeed))) === s.serverSeedHash && client.deriveLevelSeed(f.serverSeed, 'spec' + k + 'x', s.nonce, 'special') === s.seed, `special ${k}: provably fair seed`);
-    check((await M.api('/api/special/finish', { runId: s.runId, taps })).status === 400, `special ${k}: a second finish is refused`);
+    const f2 = await M.api('/api/special/finish', { runId: s.runId, taps });
+    check(f2.again === true && f2.status === f.status && f2.payoutLamports === f.payoutLamports && f2.balance === f.balance, `special ${k}: the same finish again gets the same answer and pays nothing more`);
+    check((await M.api('/api/special/finish', { runId: s.runId, taps: taps.concat([taps[taps.length - 1] + 7]) })).status === 400, `special ${k}: a second finish with other taps is refused`);
   };
   for (const [k, slot, skill] of [[0, 2, 'perfect'], [1, 2, 'perfect'], [2, 0, 'novice'], [3, 1, 'perfect'], [4, 2, 'perfect']]) await playSpecial(k, slot, skill);
   // clears push the next course up a grade and misses bring it down, and about half the courses past grade 7 can't be
@@ -609,7 +615,9 @@ function playTaps(seed, di, L, skill, salt) {
     const ra = await X.api('/api/duel/finish', { runId: a.runId, taps: fa.taps });
     check(ra.status === 'waiting' && ra.you.rings === fa.rings && ra.you.score === fa.score && ra.payoutLamports === 0 && ra.duel.waiting.length === 1 && ra.duel.waiting[0].rings === fa.rings, 'duel: the flight is replayed and waits as the mark ' + JSON.stringify([ra.status, ra.you, fa.rings, fa.score]));
     check(client.deriveLevelSeed(ra.serverSeed, a.clientSeed, a.nonce, 'duel') === a.seed && client.hex(client.sha256(client.utf8(ra.serverSeed))) === a.serverSeedHash, 'duel: the course comes from the committed seed');
-    check((await X.api('/api/duel/finish', { runId: a.runId, taps: fa.taps })).status === 400, 'duel: a second finish is refused');
+    const ra2 = await X.api('/api/duel/finish', { runId: a.runId, taps: fa.taps });
+    check(ra2.again === true && ra2.status === ra.status && ra2.you.rings === ra.you.rings && ra2.balance === ra.balance, 'duel: the same finish again gets the same answer');
+    check((await X.api('/api/duel/finish', { runId: a.runId, taps: [0] })).status === 400, 'duel: a second finish with other taps is refused');
     const pub = await (await fetch(servers.get(8812).url + '/api/run/' + a.runId)).json();
     check(pub.status === 'waiting' && pub.serverSeed === undefined, 'duel: a waiting mark\'s seed stays shut to everyone else');
     // X can't race their own mark: a second entry sets another mark

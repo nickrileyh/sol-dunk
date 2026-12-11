@@ -909,12 +909,27 @@
     real: true, token: null, address: null, bal: 0, runId: null, specId: null, mv: null, modeMax: null, rb: { acc: 0, ready: 0, paid: 0, loss: 0, bet: 0, share: LV.LOSS },
     // the most each mode takes right now: the server sets it from the house's bankroll
     async betLimits() { const c = await this.api('/api/config'); this.modeMax = (c.difficulties || []).map((d) => d.maxBet / 1e9); },
-    async api(path, body) {
-      const res = await fetch(CFG.serverUrl.replace(/\/$/, '') + path, {
+    // retry: for requests the server answers the same way twice (a level's taps, Continue, Cash out, a finish): when the
+    // connection drops or the server is restarting, ask again for up to half a minute instead of losing the run
+    async send(path, body, retry) {
+      const go = () => fetch(CFG.serverUrl.replace(/\/$/, '') + path, {
         method: body ? 'POST' : 'GET',
         headers: Object.assign({ 'content-type': 'application/json' }, this.token ? { authorization: 'Bearer ' + this.token } : {}),
         body: body ? JSON.stringify(body) : undefined
       });
+      if (!retry) return go();
+      const t0 = Date.now();
+      for (let n = 0; ; n++) {
+        let res = null, err = null;
+        try { res = await go(); } catch (e) { err = e; }
+        const down = err ? err instanceof TypeError : res.status === 502 || res.status === 503 || res.status === 504;
+        if (!down || Date.now() - t0 > 30000) { if (err) throw new Error('Couldn’t reach the server. Check your connection and try again.'); return res; }
+        if (n === 0) toast('Connection lost. Trying again…');
+        await new Promise((r) => setTimeout(r, Math.min(4000, 500 * 2 ** n)));
+      }
+    },
+    async api(path, body, retry) {
+      const res = await this.send(path, body, retry);
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
         // the server asks for the age and terms tick first: it lives on the Wallet page
@@ -999,11 +1014,11 @@
       return { seedHash: j.serverSeedHash, clientSeed, nonce: j.nonce, levelSeed: j.levelSeed, missions: this.mfrom(j.missions) };
     },
     async level(L, taps) {
-      const j = await this.api('/api/run/level', { runId: this.runId, level: L, taps });
+      const j = await this.api('/api/run/level', { runId: this.runId, level: L, taps }, true);
       return { status: j.status, total: j.total, payout: (j.payoutLamports || 0) / 1e9, serverSeed: j.serverSeed || null, missions: this.mfrom(j.missions) };
     },
-    async next() { return this.api('/api/run/continue', { runId: this.runId }); },
-    async cashout() { const j = await this.api('/api/run/cashout', { runId: this.runId }); return { payout: j.payoutLamports / 1e9, serverSeed: j.serverSeed, missions: this.mfrom(j.missions) }; },
+    async next(from) { return this.api('/api/run/continue', { runId: this.runId, from }, true); },
+    async cashout() { const j = await this.api('/api/run/cashout', { runId: this.runId }, true); return { payout: j.payoutLamports / 1e9, serverSeed: j.serverSeed, missions: this.mfrom(j.missions) }; },
     // the server's missions in SOL; keeps its latest view for the Missions page
     mconv(v) {
       const L = 1e9, one = (m) => Object.assign({}, m, { reward: m.rewardLamports / L, need: m.needLamports / L }), sol = (o) => ({ day: o.day / L, week: o.week / L });
@@ -1054,7 +1069,7 @@
         return { seedHash: j.serverSeedHash, clientSeed, nonce: j.nonce, seed: j.seed, slot: j.slot, recipe: j.recipe, grade: j.grade, rings: j.rings, chance: j.chance, x: j.prizeLamports / j.feeLamports, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, missions: ServerBank.mfrom(j.missions), special: this.view(j.special) };
       },
       async finish(taps) {
-        const j = await ServerBank.api('/api/special/finish', { runId: ServerBank.specId, taps });
+        const j = await ServerBank.api('/api/special/finish', { runId: ServerBank.specId, taps }, true);
         return { status: j.status, payout: j.payoutLamports / 1e9, serverSeed: j.serverSeed, outcomes: j.outcomes, special: this.view(j.special) };
       }
     },
@@ -1072,7 +1087,7 @@
         return { seedHash: j.serverSeedHash, clientSeed: j.clientSeed, nonce: j.nonce, seed: j.seed, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, rival: j.rival || null, missions: ServerBank.mfrom(j.missions), duel: this.view(j.duel) };
       },
       async finish(taps, stop) {
-        const j = await ServerBank.api('/api/duel/finish', { runId: ServerBank.duelId, taps, stop: stop == null ? undefined : stop });
+        const j = await ServerBank.api('/api/duel/finish', { runId: ServerBank.duelId, taps, stop: stop == null ? undefined : stop }, true);
         return { status: j.status, payout: (j.payoutLamports || 0) / 1e9, you: j.you, rival: j.rival || null, serverSeed: j.serverSeed || '', duel: this.view(j.duel) };
       }
     },
@@ -1093,7 +1108,7 @@
         return { seed: j.seed, theme: j.theme, fee: j.feeLamports / 1e9, ghost: j.ghost || null, missions: ServerBank.mfrom(j.missions), pot: this.view(j.pot) };
       },
       async finish(taps) {
-        const j = await ServerBank.api('/api/pot/finish', { runId: ServerBank.potId, taps });
+        const j = await ServerBank.api('/api/pot/finish', { runId: ServerBank.potId, taps }, true);
         return { you: j.you, improved: !!j.improved, late: !!j.late, best: j.best || null, place: j.place, pot: this.view(j.pot), serverSeed: j.serverSeed || '' };
       }
     }
@@ -3312,7 +3327,7 @@
     if (phase !== 'checkpoint' || run.busy || !armed(ui.cp)) return;
     run.busy = true;
     try {
-      const r = await runBank().next();
+      const r = await runBank().next(run.level);
       run.levelSeed = r.levelSeed;
       run.busy = false;
     } catch (e) { run.busy = false; netFail(e); return; }

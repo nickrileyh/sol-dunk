@@ -142,6 +142,15 @@ Raise one thing at a time, a week apart, watching the same numbers: `ACCESS=open
 thresholds. Before `ACCESS=open`, have the security review below done and the licence's requirements (identity
 checks via `KYC_WITHDRAW_LAMPORTS` and `npm run admin -- kyc`, deposit limits, self-exclusion) in place.
 
+## Updating the server
+
+`docker compose up -d --build app` while players are on. A run in progress isn't lost: runs live in the database,
+Caddy holds requests for up to 30 seconds while the app restarts, the page asks again for up to 30 seconds after a
+dropped connection, and the app answers a level, Continue, cash-out or finish it already handled with the same answer
+(nothing is played or paid twice). A level that was in flight while the app was down gets the downtime on top of the
+late-level allowance (`RESTART_GRACE_MS`, 2 minutes by default), so it isn't voided. Withdrawals mid-send are settled
+from the chain after the restart. For anything slower than a quick restart (a database move), pause play first.
+
 ## When something goes wrong
 
 | What you see | What to do |

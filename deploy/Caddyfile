@@ -6,5 +6,11 @@
 # app then refuses anything that didn't come through Cloudflare, so nobody can fake the country header.
 {$DOMAIN} {
 	encode gzip
-	reverse_proxy app:8787
+	# While the app restarts (an update), hold requests for up to 30 s and send them once it's back, instead of
+	# answering 502. Caddy only retries a request the app never received, so a level or a cash-out is never sent twice;
+	# the app also answers a repeated level, Continue or cash-out with the answer it already gave.
+	reverse_proxy app:8787 {
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
 }

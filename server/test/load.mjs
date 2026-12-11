@@ -55,10 +55,11 @@ try {
         const lv = await api('/api/run/level', { runId: s.runId, level: L, taps: taps(seed, di, L, ['average', 'good', 'pro'][i % 3], `${i}:${k}:${L}`) });
         if (lv.status === 'checkpoint') {
           if (L < 2) { const n = await api('/api/run/continue', { runId: s.runId }); L = n.level; seed = n.levelSeed; continue; }
-          // every tenth player tries to cash out twice at the same moment: exactly one may pay
+          // every tenth player tries to cash out twice at the same moment: exactly one pays, the other gets the same
+          // answer marked as a repeat (it pays nothing); the balances at the end show nobody was paid twice
           const tries = i % 10 === 0 ? await Promise.all([api('/api/run/cashout', { runId: s.runId }), api('/api/run/cashout', { runId: s.runId })]) : [await api('/api/run/cashout', { runId: s.runId })];
-          const good = tries.filter((x) => x.payoutLamports > 0);
-          if (good.length > 1) doubles++;
+          const good = tries.filter((x) => x.payoutLamports > 0 && !x.again);
+          if (good.length > 1 || (tries.length > 1 && tries.filter((x) => x.again).length !== 1)) doubles++;
           paid += good.reduce((n, x) => n + x.payoutLamports, 0);
           break;
         }
