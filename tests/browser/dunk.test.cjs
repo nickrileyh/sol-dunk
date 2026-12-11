@@ -108,6 +108,16 @@ const seed = (d) => `if (!localStorage.getItem('soldunk.dunk')) localStorage.set
 const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
 const badgeOn = (page) => page.evaluate(() => document.getElementById('badgeC').classList.contains('on'));
 const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
+// The Challenges dot also lights for a new special until it's been seen on the tab. Today's special can arrive while a
+// flight is on screen, and then nothing marks it seen; so before reading the dot, see the special on the tab, then go to
+// Play, and the dot is down to the Daily Dunk alone.
+async function onPlayTab(page) {
+  await page.waitForFunction(() => !!__solDunk.special(), null, { timeout: 10000 }).catch(() => {});
+  await toChallenges(page);
+  await page.waitForFunction(() => { const s = __solDunk.special(); return !s || __solDunk.prefs.specSeen === s.day; }, null, { timeout: 10000 });
+  await toTab(page, 'tabPlay');
+  await page.waitForTimeout(200);
+}
 
 test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying today clears both', DD7, async () => {
   const y = dayAgo(1), y2 = dayAgo(2), y3 = dayAgo(3);
@@ -118,8 +128,7 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     assert.match(t, /Fly today to keep your 3-day streak/, 'the nudge names the streak');
     assert.doesNotMatch(t, /saver covers yesterday/, 'flown yesterday, so no saver is needed');
     assert.match(t, /Last 7 days · 1 gold, 2 silver/, 'the week row counts the medals, best first');
-    await toTab(page, 'tabPlay');
-    await page.waitForTimeout(200);
+    await onPlayTab(page);
     assert.equal(await badgeOn(page), true, 'the Challenges tab shows a dot while the streak is at risk');
     await toChallenges(page);
     const r = await fly(page, 'perfect');
@@ -127,7 +136,7 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     assert.equal(r.streak, 4, 'the streak goes on');
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined', null, { timeout: 10000 });
-    await page.waitForTimeout(300);
+    await onPlayTab(page);
     assert.equal(await badgeOn(page), false, 'no dot once today is flown');
     await toChallenges(page);
     assert.doesNotMatch(await cardText(page), /Fly today to keep/, 'no nudge once today is flown');
@@ -148,8 +157,7 @@ test('daily dunk: a missed day the saver covers still nudges, and a one-day or b
       await toChallenges(page);
       const t = await cardText(page);
       if (c.nudge) assert.match(t, c.nudge, c.name); else assert.doesNotMatch(t, /Fly today to keep/, c.name);
-      await toTab(page, 'tabPlay');
-      await page.waitForTimeout(200);
+      await onPlayTab(page);
       assert.equal(await badgeOn(page), !!c.nudge, c.name + ': dot');
       assert.deepEqual(errors, [], c.name);
     } finally { await ctx.close(); }
@@ -195,6 +203,7 @@ test('challenges: after every answer is in, the tab still works and shows today\
   try {
     await toChallenges(page);
     await page.waitForTimeout(2500); // the special, duel and pot answer and redraw (or now skip the redraw)
+    await page.waitForFunction(() => { const s = __solDunk.special(); return !s || __solDunk.prefs.specSeen === s.day; }, null, { timeout: 10000 });
     assert.equal(await page.evaluate(() => document.getElementById('badgeC').classList.contains('on')), false, 'today\'s special marked seen');
     await toTab(page, 'tabPlay');
     await toChallenges(page);
