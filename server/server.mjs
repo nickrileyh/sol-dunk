@@ -1025,8 +1025,14 @@ export async function createServer(CFG, log) {
       // a player already past a rival who's out stops there; a mark is always flown to its end
       let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
       const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
+      // the mark's flight was handed over as the ghost: a rival flight that replays it counts for nothing (DU.copied)
+      const mk = run.mark ? await t.run(run.mark) : null, cp = mk ? DU.copied(mk.taps, taps) : null;
       if (tb) { // faster than real time, or slowed down: the flight counts for nothing
         run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+        f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
+      } else if (cp && cp.copy) {
+        run.flag = 'copied the rival\'s flight';
+        await t.addReview('void', u.address, run.id, { why: run.flag, matched: cp.matched, of: cp.of, share: Math.round(cp.share * 100) / 100, mark: mk.id });
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;

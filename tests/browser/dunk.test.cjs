@@ -106,7 +106,6 @@ const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10
 // a saved streak, written once before the game loads (a reload keeps what the game saved since)
 const seed = (d) => `if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))});`;
 const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
-const badgeOn = (page) => page.evaluate(() => document.getElementById('badgeC').classList.contains('on'));
 const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
 // The Challenges dot also lights for a new special until it's been seen on the tab. Today's special can arrive while a
 // flight is on screen, and then nothing marks it seen; so before reading the dot, see the special on the tab, then go to
@@ -118,6 +117,18 @@ async function onPlayTab(page) {
   await toTab(page, 'tabPlay');
   await page.waitForTimeout(200);
 }
+// The dot as the Daily Dunk alone lights it: on the Play tab, with today's special seen. A special can still land
+// after the tab was left (a late reply refreshes it), so read again until none is unseen; the reading carries what
+// the dot was made of, so a failure says which part lit it.
+async function dunkDot(page) {
+  let s;
+  for (let i = 0; i < 4; i++) {
+    await onPlayTab(page);
+    s = await page.evaluate(() => { const sp = __solDunk.special(), d = __solDunk.dunk(); return { on: document.getElementById('badgeC').classList.contains('on'), unseen: !!sp && __solDunk.prefs.specSeen !== sp.day, special: sp && sp.day, seen: __solDunk.prefs.specSeen, tab: __solDunk.nav.tab, today: d.today.day, flown: !!d.today.mine, streak: d.store.streak, last: d.store.last }; });
+    if (!s.unseen) return s;
+  }
+  return s;
+}
 
 test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying today clears both', DD7, async () => {
   const y = dayAgo(1), y2 = dayAgo(2), y3 = dayAgo(3);
@@ -128,16 +139,16 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     assert.match(t, /Fly today to keep your 3-day streak/, 'the nudge names the streak');
     assert.doesNotMatch(t, /saver covers yesterday/, 'flown yesterday, so no saver is needed');
     assert.match(t, /Last 7 days · 1 gold, 2 silver/, 'the week row counts the medals, best first');
-    await onPlayTab(page);
-    assert.equal(await badgeOn(page), true, 'the Challenges tab shows a dot while the streak is at risk');
+    const s1 = await dunkDot(page);
+    assert.equal(s1.on, true, 'the Challenges tab shows a dot while the streak is at risk: ' + JSON.stringify(s1));
     await toChallenges(page);
     const r = await fly(page, 'perfect');
     assert.ok(r.mine && r.mine.rings > 0, 'a counted flight');
     assert.equal(r.streak, 4, 'the streak goes on');
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined', null, { timeout: 10000 });
-    await onPlayTab(page);
-    assert.equal(await badgeOn(page), false, 'no dot once today is flown');
+    const s2 = await dunkDot(page);
+    assert.equal(s2.on, false, 'no dot once today is flown: ' + JSON.stringify(s2));
     await toChallenges(page);
     assert.doesNotMatch(await cardText(page), /Fly today to keep/, 'no nudge once today is flown');
     assert.deepEqual(errors, []);
@@ -157,8 +168,8 @@ test('daily dunk: a missed day the saver covers still nudges, and a one-day or b
       await toChallenges(page);
       const t = await cardText(page);
       if (c.nudge) assert.match(t, c.nudge, c.name); else assert.doesNotMatch(t, /Fly today to keep/, c.name);
-      await onPlayTab(page);
-      assert.equal(await badgeOn(page), !!c.nudge, c.name + ': dot');
+      const s = await dunkDot(page);
+      assert.equal(s.on, !!c.nudge, c.name + ': dot ' + JSON.stringify(s));
       assert.deepEqual(errors, [], c.name);
     } finally { await ctx.close(); }
   }
@@ -269,6 +280,72 @@ test('checkpoint: the card shows your record on the next level from the third tr
     assert.equal(await at([4, 1]), 'You’ve cleared level 2 in 1 of 4 tries');
     assert.equal(await at([3, 0]), 'You haven’t cleared level 2 yet in 3 tries');
     assert.equal(await at([2, 2]), '', 'two tries are too few to show');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 10: race the gold pace after today's try, and the last 35 days on Stats (on main since 544ae04)
+test('daily dunk: after today\'s try, a free race against the gold pace changes nothing and says so', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'average');
+    if (!r.mine) { await fly(page, 'good'); } // a warm-up: fly once more for the counted try
+    const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    // the field (and so the pace) is worked out between frames after the tab opens
+    const has = await page.waitForSelector('#chDunkPace', { timeout: 8000 }).then(() => true).catch(() => false);
+    if (!has) { // no pace offered: only right after a gold try
+      assert.match(await cardText(page), /gold medal/, 'the pace is offered unless today\'s try is gold');
+      return;
+    }
+    const label = await page.$eval('#chDunkPace', (b) => b.textContent);
+    const want = +label.match(/(\d+) points?/)[1];
+    await page.click('#chDunkPace');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    const g = await page.evaluate(() => ({ pace: __solDunk.run.dk.pace, counted: __solDunk.run.dk.counted, gh: __solDunk.run.ghostOf && { name: __solDunk.run.ghostOf.name, score: __solDunk.run.ghostOf.score, taps: __solDunk.run.ghostOf.taps.length } }));
+    assert.equal(g.pace, true);
+    assert.ok(!g.counted, 'the race is never the counted try');
+    assert.equal(g.gh.name, 'Gold pace');
+    assert.equal(g.gh.score, want, 'the button names the pace\'s points');
+    assert.ok(g.gh.taps > 0);
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#result', (e) => e.textContent), /A free race/);
+    const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
+    assert.equal(after, before, 'the race changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () => {
+  const d30 = dayAgo(30), d40 = dayAgo(40), y = dayAgo(1);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'good');
+    if (!r.mine) await fly(page, 'pro');
+    const h = await page.evaluate(() => ({ hist: Object.keys(__solDunk.dunk().store.hist), mh: Object.keys(__solDunk.dunk().store.mh || {}) }));
+    assert.ok(h.hist.includes(d30) && h.mh.includes(d30), '30 days back is kept');
+    assert.ok(!h.hist.includes(d40) && !h.mh.includes(d40), '40 days back is dropped');
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toTab(page, 'tabProfile');
+    await page.waitForSelector('[data-page="stats"]', { timeout: 5000 });
+    await page.click('[data-page="stats"]');
+    await page.waitForSelector('.dd-month', { timeout: 5000 });
+    const s = await page.$eval('.dd-month', (e) => ({ text: e.textContent, on: e.querySelectorAll('i.on').length, md: e.querySelectorAll('i.md').length, all: e.querySelectorAll('i').length }));
+    assert.equal(s.all, 35);
+    assert.equal(s.on, 3, 'yesterday, today and 30 days back');
+    assert.match(s.text, /Last 35 days · the brighter days earned a medal/);
+    assert.match(s.text, /3 flown/);
+    assert.ok(s.md >= 1, 'the silver day is brighter');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });

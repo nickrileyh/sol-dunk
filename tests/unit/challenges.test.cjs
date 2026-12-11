@@ -101,6 +101,18 @@ test('duel constants: stakes up to 1 SOL, 10% rake, 30 rings', () => {
   assert.equal(DU.RINGS, 30);
 });
 
+test('duel copy check: a replay of the mark\'s taps is a copy; a few shared taps, or a short mark, are not', () => {
+  const mark = [0]; for (let t = 30; t < 30 * 40; t += 30) mark.push(t);
+  assert.equal(DU.copied(mark, mark).copy, true);
+  assert.equal(DU.copied(mark, mark.map((t, i) => (i ? t + 2 : 0))).copy, true); // within COPY_TICKS
+  assert.equal(DU.copied(mark, mark.map((t, i) => (i ? t + 3 : 0))).copy, false); // past it: only the first tap matches
+  assert.equal(DU.copied(mark, mark.slice(0, Math.ceil(mark.length * 0.6))).copy, true); // the first 60%, then its own way
+  assert.equal(DU.copied(mark, mark.slice(0, Math.floor(mark.length * 0.5))).copy, false);
+  assert.equal(DU.copied(mark.slice(0, 11), mark.slice(0, 11)).copy, false); // under COPY_MIN taps: too little to judge
+  assert.equal(DU.copied(null, mark).copy, false);
+  assert.equal(DU.copied(mark, 'nope').copy, false);
+});
+
 test('duel score: a rim hit 1, a swish 2 plus 1 for each swish in a row before it, up to 6', () => {
   const S = (s) => DU.score(s.split(''));
   assert.equal(S(''), 0);
