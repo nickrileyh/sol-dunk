@@ -1558,3 +1558,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
 .pnext svg { flex: none; width: 13px; height: 13px; }
 .pnext span { min-width: 0; margin: 0; font-size: 12px; color: inherit; text-wrap: balance; }
+
+/* Daily Dunk and challenge links (ideas prototype): a free score course's card, and a friend's challenge above the specials */
+.cc-open.dd-open:active { transform: none; }
+.dd-acts { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+.cc.dunk .cc-v svg { width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; color: var(--accent); }
+.cc.beat { box-shadow: inset 0 0 0 1px rgba(153, 69, 255, 0.55), 0 0 24px rgba(153, 69, 255, 0.16); }
+.dd-x { display: grid; place-items: center; width: 28px; height: 28px; margin-right: -6px; border-radius: 14px; font-size: 20px; line-height: 1; color: var(--label-2); background: rgba(255, 255, 255, 0.06); }
