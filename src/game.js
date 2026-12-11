@@ -320,8 +320,7 @@
     fires: (n) => (n === 1 ? 'Catch fire' : `Catch fire ${n} times`),
     novas: (n) => (n === 1 ? 'Swish 5 in a row' : `Swish 5 in a row ${n} times`),
     greens: (n) => (n === 1 ? 'Swish a green ring' : `Swish ${n} green rings`),
-    runs: (n) => `Play ${n} runs`,
-    days: (n) => `Finish a daily round on ${n} days`
+    runs: (n) => `Play ${n} runs`
   };
   const weeklySet = () => mview().weekly;
   const weeklyText = (c) => MTEXT[c.k](c.n, true);
@@ -864,12 +863,15 @@
   };
 
   // ---------------------------------------------------------------- bank: demo (local) and server (real SOL)
+  // demo play's top bet on a mode: the build's limit, or lower where the mode has its own (Easy: the same cap the server uses)
+  const demoCap = (di) => { const c = (E.DIFFS[di] || {}).betCap; return c >= CFG.minBet ? Math.min(CFG.maxBet, c) : CFG.maxBet; };
   const LocalBank = {
     real: false,
     cur: null,
     balance() { return wallet.balance; },
     async start(di, bet) {
       if (!(bet >= CFG.minBet)) throw new Error('Minimum bet is ' + CFG.minBet + ' SOL');
+      if (bet > demoCap(di) + 1e-9) throw new Error('Maximum bet on ' + E.DIFFS[di].name + ' is ' + demoCap(di) + ' SOL');
       if (bet > wallet.balance + 1e-12) throw new Error('Not enough demo SOL for that bet.');
       wallet.balance = round9(wallet.balance - bet);
       DemoRake.add('run', bet);
@@ -1903,7 +1905,7 @@
   // the amount's field is as wide as its digits, so the amount and its "SOL" sit centred as one
   function fitBet() { const inp = $('betInput'), v = inp.value, dots = (v.match(/[.,]/g) || []).length; inp.style.width = (Math.max(1, v.length - dots) * 1.04 + dots * 0.5 + 0.2).toFixed(2) + 'ch'; }
   // the biggest bet the picked mode takes: the build's limit, or with a server its live limit for that mode
-  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : CFG.maxBet);
+  const betCap = () => (bank.modeMax && bank.modeMax[prefs.di] >= CFG.minBet ? Math.min(CFG.maxBet, bank.modeMax[prefs.di]) : demoCap(prefs.di));
   function setBet(v) {
     const max = Math.min(betCap(), Math.max(CFG.minBet, bank.balance()));
     prefs.bet = clamp(Math.round(v * 1e4) / 1e4, CFG.minBet, max);
@@ -2298,7 +2300,7 @@
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
-    if (k.pace) sub = 'A free race · ' + sub + (you.score > g.score ? ' · as good as gold today' : '');
+    if (k.pace) sub = 'A free race · ' + sub + (you.score >= g.score ? ' · as good as gold today' : ''); // the pace is the day's lowest gold score, so a tie is gold too
     if (k.from) { const past = you.rings > k.from.ring; title = how === 'clear' ? 'Course cleared' : past ? 'Past where you fell' : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' further than today’s try' : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
@@ -2509,7 +2511,7 @@
       }
     }
     const y = ddPrev(t.day), sc = dunk.hist ? dunk.hist[y] : null;
-    if (!sc) return '';
+    if (!sc) return ''; // a counted try scores at least 1; 0 marks a day filled in from an old save, score unknown
     const md = dunk.mh ? dunk.mh[y] : null;
     return `Yesterday: ${pointsText(sc)}${md ? ', ' + md + ' medal' : ''}. `;
   }
@@ -2973,7 +2975,7 @@
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
-    if (run.level > 1) { banner('Level ' + run.level, hot || goalLine(), 1400); liveGoals(); }
+    if (run.level > 1) { banner('Level ' + run.level, hot || goalLine(), 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
@@ -4635,8 +4637,30 @@
     }
     c.restore();
   }
+  // A new level: a bar of light runs along the LED board from the left edge of the view to the right, lighting the
+  // letters as it passes (and their reflection in the floor). It's on the board, under the court's edge, so it
+  // never crosses a ring. Reduced motion leaves it out.
+  const BSWEEP = { t: -1 }, SWEEP_T = 1.15;
+  function sweepAt(left, width) { // where the bar is (world x) and how bright, or null when there is none
+    const t = BSWEEP.t;
+    if (t < 0 || REDUCED) return null;
+    const u = Math.min(1, t / SWEEP_T), e = u * u * (3 - 2 * u);
+    return { x: left - 70 + (width + 140) * e, a: Math.min(1, t / 0.08, (SWEEP_T - t) / 0.25) };
+  }
+  function drawSweep(c, left, width, top, sp, k) { // k: 1 on the board, the reflection's strength in the floor
+    const sw = sweepAt(left, width);
+    if (!sw || sw.a <= 0) return;
+    c.globalCompositeOperation = 'lighter';
+    softGlow(c, sw.x, top + BOARD_H / 2, 64, BOARD_H * 0.95, '20,241,149', 0.55 * sw.a * k, 0);
+    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) {
+      const n = 1 - Math.abs(x - sw.x) / 95;
+      if (n > 0) { c.globalAlpha = n * n * sw.a * k; drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr); }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
+    if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
@@ -4692,6 +4716,7 @@
       for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
       c.globalAlpha = 1;
     }
+    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, sp, 1); c.restore(); }
   }
   // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
   // edge, squashed and faint, flaring with the crowd like the board itself
@@ -4703,6 +4728,8 @@
     c.globalAlpha = a;
     for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, -(BOARD_H / 2 + 0.5), scale * dpr);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
+    c.globalAlpha = 1;
+    if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, sp, 0.45);
     c.restore();
   }
   function drawCourt(c, left, width, S, bx, by, rings) {

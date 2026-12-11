@@ -78,6 +78,7 @@
     {
       id: 'easy', name: 'Easy', blurb: 'Wide rings, steady pace',
       speed: 178, spacing: 281, maxWin: 100,
+      betCap: 0.5, // Easy's own top bet in SOL (the server's EASY_MAX_BET_LAMPORTS default; demo play uses it as is)
       hoopW:   [91, 90, 89, 88, 87, 86, 85, 84],
       dy:      [120, 128, 136, 144, 152, 160, 168, 176],
       moveP:   [0, 0.3, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95],
