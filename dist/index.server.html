@@ -671,6 +671,14 @@ button.gain { font: inherit; font-size: 12px; font-weight: 600; color: var(--lab
 #tabbar .badge { position: absolute; top: 6px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 4px; background: var(--green); box-shadow: 0 0 0 2px #000; display: none; }
 #tabbar .badge.on { display: block; }
 .hud-play #tabbar { transform: translateY(100%); opacity: 0; pointer-events: none; }
+/* a phone on its side: a compact bar like iOS's in landscape, each tab's icon beside its name, so a page keeps more
+   of its short height (390 tall: the bar was an eighth of it) */
+@media (max-height: 470px) and (orientation: landscape) {
+  :root { --tab-h: 40px; }
+  #tabbar button { flex-direction: row; justify-content: center; align-items: center; gap: 7px; padding-top: 0; font-size: 12px; }
+  #tabbar svg { width: 21px; height: 21px; }
+  #tabbar .badge { position: static; flex: none; order: 3; width: 7px; height: 7px; margin-left: -2px; box-shadow: none; } /* a dot after the name */
+}
 
 /* ---------- Play and Locker: black pages with the live arena showing through a rounded window ---------- */
 .home {
