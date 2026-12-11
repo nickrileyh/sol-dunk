@@ -32,7 +32,7 @@ const W = {
   level: (R, slot) => SP.levelOf(R, slot),
   add(R, slot, won, stake) {
     const w = Math.min(1.25, stake / W.ref(R, slot)), d = SP.levelOf(R, slot);
-    R.d[slot] = Math.max(SP.D_MIN, Math.min(SP.D_MAX, d + w * (won ? SP.up(SP.SLOTS[slot]) : -SP.DOWN)));
+    R.d[slot] = Math.max(SP.D_MIN, Math.min(SP.D_MAX, d + w * (won ? SP.up(SP.SLOTS[slot]) : -SP.down(SP.SLOTS[slot]))));
     R.wref = R.wref || [0, 0, 0]; R.wref[slot] = Math.max(R.wref[slot], stake);
   }
 };

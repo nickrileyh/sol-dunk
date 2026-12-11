@@ -90,8 +90,11 @@ export function loadConfig(env = process.env) {
     minRealtime: num('MIN_REALTIME', 0.9),
     maxLateMs: num('MAX_LATE_MS', 10_000),                     // a level handed in later than its game time plus this is void (slow motion, pauses)
     lateRatio: num('LATE_RATIO', 0.1),                         // ... plus this share of its game time, for a phone that drops frames
-    sharpRtp: num('SHARP_RTP', 1.15),
+    sharpRtp: num('SHARP_RTP', 1.08),
     sharpMinRuns: num('SHARP_MIN_RUNS', 150),
+    sharpRunCap: num('SHARP_RUN_CAP', 2),                      // a regular run counts at most this x its bet toward SHARP_RTP
+    sharpZ: num('SHARP_Z', 4.5),                               // ... and an account this many standard errors ahead is flagged too
+    sharpZMinRuns: num('SHARP_Z_MIN_RUNS', 75),                // ... once it has this many results
     bigWin: num('BIG_WIN_LAMPORTS', 5 * LAMPORTS),             // a payout this big holds withdrawals until reviewed
     bigWinX: num('BIG_WIN_X', 200),                            // ... or a run that reaches this multiplier
     bigWinXMin: num('BIG_WIN_X_MIN_LAMPORTS', sol(0.5)),       // ... when it pays at least this

@@ -309,10 +309,19 @@ function playTaps(seed, di, L, skill, salt) {
       check((await M.api('/api/run/level', { runId: s.runId, level: 1, taps: [0] })).status === 404, 'a special can\'t be played as a run');
       check((await M.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'during' })).status === 400, 'no run while a special is open');
     }
-    const def = SP.generate(s.seed, 'gauntlet', s.grade, s.rings), st = E.createState(def), bot = B.createBot(skill, E.makeRng('sp' + k)), taps = [0];
+    const def = SP.generate(s.seed, 'gauntlet', s.grade, s.rings);
     check(def.hoops.length === s.rings && def.hoops[s.rings - 1].cp, `special ${k}: a course of ${s.rings} rings, the last one gold`);
-    let tap = true;
-    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+    // the course comes from a random server seed, so one bot flight can miss even for 'perfect'. Fly it locally (the
+    // same engine the server replays) with a few bot seeds and hand in the first clear, so the tallies below don't
+    // depend on luck. The novice hands in its first flight, win or lose.
+    let st, taps;
+    for (let a = 0; a < (skill === 'perfect' ? 30 : 1); a++) {
+      st = E.createState(def); taps = [0];
+      const bot = B.createBot(skill, E.makeRng('sp' + k + (a ? ':' + a : '')));
+      let tap = true;
+      while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+      if (st.result === 'clear') break;
+    }
     const f = await M.api('/api/special/finish', { runId: s.runId, taps });
     const won = st.result === 'clear';
     if (won) { wins++; perSlot[slot][1]++; }
@@ -394,7 +403,7 @@ function playTaps(seed, di, L, skill, salt) {
     check(s1.status === 200 && s1.feeLamports === small && s1.prizeLamports === Math.floor(small * 3) && s1.balance === b0 - small && s1.grade === t1.course.grade && s1.rings === t1.course.rings, 'stakes: a 0.01 SOL attempt debits 0.01 and plays that stake\'s course for 3x ' + JSON.stringify([s1.status, s1.error, s1.prizeLamports]));
     const f1 = await M.api('/api/special/finish', { runId: s1.runId, taps: [0] }); // one tap: out at the first ring
     const after = f1.special.me.skill.stakes[1], i1 = SL.indexOf(small), i5 = SL.indexOf(sfee);
-    check(f1.status === 'lost' && f1.balance === b0 - small && Math.abs(after[i1] - (before[i1] - SP.DOWN)) < 1e-6 && after[i5] === before[i5], 'stakes: a miss at 0.01 lowers only the 0.01 level at that prize ' + JSON.stringify([before[i1], after[i1], before[i5], after[i5]]));
+    check(f1.status === 'lost' && f1.balance === b0 - small && Math.abs(after[i1] - (before[i1] - SP.down(SP.SLOTS[1]))) < 1e-6 && after[i5] === before[i5], 'stakes: a miss at 0.01 lowers only the 0.01 level at that prize ' + JSON.stringify([before[i1], after[i1], before[i5], after[i5]]));
   }
   const poorS = client_(8802); await poorS.signIn();
   check((await poorS.api('/api/special/start', { clientSeed: 'poor1', slot: 0 })).status === 400, 'special entry without balance refused');

@@ -160,3 +160,55 @@ test('perf: when frames are capped at 30 a second (Low Power Mode), the canvas e
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// ---------------------------------------------------------------- round 5: the bug agent's newest fixes
+test('bugs: two demo tabs share one wallet, so a run played in one shows in the other', BUGS('two tabs on one demo wallet'), async () => {
+  const { ctx, page: a, errors } = await open(PHONE);
+  try {
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push('pageerror (tab 2): ' + e.message));
+    await b.goto(a.url());
+    await b.waitForFunction(() => window.__solDunk && window.__solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    const runs0 = await a.evaluate(() => __solDunk.stats.runs);
+    // a paid demo run in the first tab: one tap and the ball falls
+    await a.evaluate(() => document.querySelector('#diff0').click());
+    await a.click('#playBtn');
+    await a.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await a.evaluate(() => __solDunk.tap());
+    await a.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 30000 });
+    const want = await bal(a);
+    await b.waitForFunction((w) => Math.abs(__solDunk.bal() - w) < 1e-9, want, { timeout: 5000 }).catch(() => {});
+    assert.equal(await bal(b), want, 'the second tab shows the first tab\'s balance');
+    assert.equal(await b.evaluate(() => __solDunk.stats.runs), runs0 + 1, 'the second tab counts the run');
+    // the second tab saving something of its own must not put the old balance back
+    await b.evaluate(() => { __solDunk.prefs.sound = __solDunk.prefs.sound; localStorage.setItem('soldunk.touch', '1'); });
+    await a.reload();
+    await a.waitForFunction(() => window.__solDunk && window.__solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    assert.equal(await bal(a), want, 'the balance survives a reload with the second tab open');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('bugs: a demo duel cut off by a reload is finished at boot and kept in the history', BUGS('recoverLive() {'), async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await page.evaluate(() => { const t = [...document.querySelectorAll('[role=tab]')].find((e) => /Challenges/.test(e.textContent)); t.click(); });
+    await page.waitForSelector('#chDuel', { state: 'visible', timeout: 10000 });
+    const h0 = await page.evaluate(() => __solDunk.stats.history.length);
+    const before = await bal(page);
+    await page.click('#chDuel');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'duel', null, { timeout: 10000 });
+    const fee = await page.evaluate(() => __solDunk.run.bet);
+    assert.ok(await page.evaluate(() => !!JSON.parse(localStorage.getItem('soldunk.live'))), 'the duel in flight is kept');
+    await page.reload();
+    await page.waitForFunction(() => window.__solDunk && window.__solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.waitForFunction((h) => __solDunk.stats.history.length > h, h0, { timeout: 5000 }).catch(() => {});
+    const h = await page.evaluate(() => ({ n: __solDunk.stats.history.length, top: __solDunk.stats.history[0], live: JSON.parse(localStorage.getItem('soldunk.live')) }));
+    assert.equal(h.n, h0 + 1, 'the cut-off duel is in the history');
+    assert.equal(h.top.kind, 'duel');
+    assert.equal(h.live, null, 'nothing is left in flight');
+    const after = await bal(page);
+    assert.ok(after >= before - fee - 1e-9 && after <= before - fee + h.top.payout + 1e-9, 'the balance is the fee out and the payout in: ' + [before, fee, h.top.payout, after].join(' '));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

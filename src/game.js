@@ -159,7 +159,9 @@
     chrome: { name: 'Chrome', grad: ['#ffffff', '#c9ced8', '#7d8494', '#3a3f4b'], seam: 'rgba(16,20,28,0.55)', rim: 'rgba(255,255,255,0.75)', halo: '205,214,232', chrome: true, shine: true },
     galaxy: { name: 'Galaxy', grad: ['#9a6cff', '#5230b0', '#24125a', '#0c0626'], seam: '#ff86e6', glow: '#d65cff', rim: 'rgba(210,170,255,0.45)', halo: '191,90,242', stars: true },
     diamond: { name: 'Diamond', grad: ['#ffffff', '#dcf7ff', '#93daf6', '#3f90c6'], seam: null, rim: 'rgba(255,255,255,0.85)', halo: '170,230,255', facets: true, shine: true },
-    gold: { name: 'Gold', grad: ['#fff8d0', '#ffd84a', '#d9a300', '#7f5200'], seam: 'rgba(92,56,0,0.85)', rim: 'rgba(255,255,255,0.55)', halo: '255,214,10', shine: true }
+    gold: { name: 'Gold', grad: ['#fff8d0', '#ffd84a', '#d9a300', '#7f5200'], seam: 'rgba(92,56,0,0.85)', rim: 'rgba(255,255,255,0.55)', halo: '255,214,10', shine: true },
+    // Daily Dunk streak rewards, in Solana's purple and green
+    streak: { name: 'Streak', grad: ['#d2adff', '#9945ff', '#5a1fc0', '#240a5a'], seam: '#14f195', glow: '#14f195', rim: 'rgba(210,173,255,0.5)', halo: '153,69,255' }
   };
   // shape: feather (default), bat, bfly (butterfly) or mech. Every shape sits in the same short, compact span.
   const WINGS = {
@@ -172,7 +174,8 @@
     mech: { name: 'Mech', shape: 'mech', near: ['#eef1f7', '#a3acbe', '#5d6678'], far: ['#7f8799', '#454c5c'], hi: 'rgba(255,255,255,0.42)', vein: 'rgba(18,24,38,0.55)', edge: 'rgba(12,16,26,0.78)', farEdge: 'rgba(0,0,0,0.55)', rivets: true },
     neon: { name: 'Neon', near: ['#22325a', '#141d3a', '#0a1024'], far: ['#16203a', '#0a0f1f'], hi: 'rgba(95,243,255,0.1)', vein: 'rgba(95,243,255,0.4)', edge: 'rgba(110,246,255,0.95)', farEdge: 'rgba(95,243,255,0.45)', glow: '63,214,255' },
     phoenix: { name: 'Phoenix', near: ['#fff6b8', '#ffa22e', '#e2321a'], far: ['#e07a2c', '#8a200e'], hi: 'rgba(255,255,220,0.55)', vein: 'rgba(150,34,0,0.35)', edge: 'rgba(120,24,0,0.55)', farEdge: 'rgba(70,10,0,0.5)', glow: '255,140,40' },
-    gold: { name: 'Gold', near: ['#fff8d6', '#ffd84a', '#c99400'], far: ['#d6b04a', '#8a6a10'], hi: 'rgba(255,255,255,0.55)', vein: 'rgba(110,70,0,0.3)', edge: 'rgba(90,60,0,0.55)', farEdge: 'rgba(60,40,0,0.5)' }
+    gold: { name: 'Gold', near: ['#fff8d6', '#ffd84a', '#c99400'], far: ['#d6b04a', '#8a6a10'], hi: 'rgba(255,255,255,0.55)', vein: 'rgba(110,70,0,0.3)', edge: 'rgba(90,60,0,0.55)', farEdge: 'rgba(60,40,0,0.5)' },
+    streak: { name: 'Streak', near: ['#e9dcff', '#9945ff', '#4b16a8'], far: ['#6a2fd0', '#2c0a70'], hi: 'rgba(255,255,255,0.4)', vein: 'rgba(20,241,149,0.45)', edge: 'rgba(20,241,149,0.85)', farEdge: 'rgba(20,241,149,0.4)', glow: '20,241,149' }
   };
   // The flame: a base palette (on fire, 3-4 in a row) and a hotter "nova" palette (5+), edge to white-hot core.
   // Solana's colours: it burns purple, then green at full heat.
@@ -188,7 +191,8 @@
     sparkle: { name: 'Sparkle' },
     bubbles: { name: 'Bubbles' },
     pixel: { name: 'Pixel' },
-    rainbow: { name: 'Rainbow' }
+    rainbow: { name: 'Rainbow' },
+    aurora: { name: 'Aurora' }
   };
   // The rings: Solana purple steel (the checkpoint ring is green and a missed ring grey, see RING_PAL).
   const RIMS = {
@@ -222,7 +226,9 @@
     { t: 'wing', id: 'gold', ach: 'perfect', r: 3 },
     { t: 'trail', id: 'classic', lvl: 1, r: 0 }, { t: 'trail', id: 'none', lvl: 1, r: 0 }, { t: 'trail', id: 'sparkle', ch: 0, r: 1 },
     { t: 'trail', id: 'comet', ch: 1, r: 1 }, { t: 'trail', id: 'bubbles', lvl: 9, r: 1 }, { t: 'trail', id: 'pixel', lvl: 14, r: 2 },
-    { t: 'trail', id: 'rainbow', lvl: 21, r: 2 }
+    { t: 'trail', id: 'rainbow', lvl: 21, r: 2 },
+    // Daily Dunk streaks (dd: days in a row, at best)
+    { t: 'ball', id: 'streak', dd: 3, r: 1 }, { t: 'wing', id: 'streak', dd: 7, r: 2 }, { t: 'trail', id: 'aurora', dd: 30, r: 3 }
   ];
   const RARITY = ['Common', 'Rare', 'Epic', 'Legendary'];
   const UNLOCK_BY = Object.fromEntries(UNLOCKS.map((u) => [u.t + ':' + u.id, u]));
@@ -254,8 +260,8 @@
   const ACH = TR.LIST.map((t) => ({ id: t.id, name: t.name, desc: t.desc, xp: t.xp, sol: TR.reward(t),
     test: (r) => t.test(Object.assign({}, r, { hard: r.di === NT - 1, totalSwish: profile.tot.swish, nl: NL })) }));
   const ACH_BY = Object.fromEntries(ACH.map((a) => [a.id, a]));
-  const unlockReq = (u) => (u.lvl ? 'Level ' + u.lvl : u.ach ? ACH_BY[u.ach].name : 'Chapter ' + (u.ch + 1));
-  const unlockHow = (u) => (u.lvl ? 'Reach level ' + u.lvl : u.ach ? ACH_BY[u.ach].desc : 'Finish career chapter ' + (u.ch + 1) + ', ' + CAREER[u.ch].name);
+  const unlockReq = (u) => (u.lvl ? 'Level ' + u.lvl : u.dd ? u.dd + '-day Daily Dunk streak' : u.ach ? ACH_BY[u.ach].name : 'Chapter ' + (u.ch + 1));
+  const unlockHow = (u) => (u.lvl ? 'Reach level ' + u.lvl : u.dd ? 'Fly the Daily Dunk ' + u.dd + ' days in a row' : u.ach ? ACH_BY[u.ach].desc : 'Finish career chapter ' + (u.ch + 1) + ', ' + CAREER[u.ch].name);
 
   // Daily missions: three a UTC day (easy, medium, hard), the same for everyone; weekly ones run from Monday 00:00
   // UTC. Their targets, XP and SOL rewards are in src/missions.cjs, shared with the server, which judges them from the
@@ -353,7 +359,7 @@
     for (const u of UNLOCKS) {
       const key = u.t + ':' + u.id;
       if (profile.owned.includes(key)) continue;
-      if ((u.lvl && L >= u.lvl) || (u.ach && profile.ach[u.ach]) || (u.ch != null && careerState().ch > u.ch)) { profile.owned.push(key); profile.fresh.push(key); got.push(u); }
+      if ((u.lvl && L >= u.lvl) || (u.ach && profile.ach[u.ach]) || (u.ch != null && careerState().ch > u.ch) || (u.dd && (dunk.top || 0) >= u.dd)) { profile.owned.push(key); profile.fresh.push(key); got.push(u); }
     }
     return got;
   }
@@ -554,6 +560,7 @@
       const ready = DemoMissions.play(this.fee);
       s.me.attempts++;
       this.cur = { key: s.key, seed: s.seed, theme: s.theme };
+      store.set('live', { kind: 'pot', cur: this.cur });
       this.save(); saveAll();
       const L = v.leader, ghost = L && !L.me ? { name: 'Leader', taps: L.taps, rings: L.rings, score: L.score } : v.me.best ? { name: 'Your best', taps: v.me.best.taps, rings: v.me.best.rings, score: v.me.best.score } : null;
       return { seed: s.seed, theme: s.theme, fee: this.fee, ghost, missions: { ready }, pot: await this.view() };
@@ -562,7 +569,7 @@
     async finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No attempt in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       await this.roll();
       const s = this.load(), f = DU.fly(POTS.course(c.seed, c.theme), taps), late = s.key !== c.key, improved = !late && POTS.better(f, s.me.best);
       if (improved) s.me.best = { rings: f.rings, score: f.score, taps: taps.slice(), at: Date.now() };
@@ -702,13 +709,14 @@
       const t = this.tally(); t.tries[slot]++; store.set('special', t);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       const c = this.cur = { serverSeed, clientSeed, nonce, slot, recipe: sp.recipe.id, g: tier.course.grade, n: tier.course.rings, fee: st, prize: tier.prize, day: v.day, seed: deriveLevelSeed(serverSeed, clientSeed, nonce, 'special') };
+      store.set('live', { kind: 'special', cur: c }); // a reload mid-flight is finished at boot, as the server does
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed: c.seed, slot, recipe: c.recipe, grade: c.g, rings: c.n, chance: tier.course.chance, x: sp.x, fee: st, prize: c.prize, missions: { ready }, special: this.view() };
     },
     finish(taps) {
       const c = this.cur;
       if (!c) throw new Error('No special level in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const r = E.replay(SP.generate(c.seed, c.recipe, c.g, c.n), taps), won = r.result === 'clear';
       if (won) {
         wallet.balance = round9(wallet.balance + c.prize);
@@ -754,13 +762,14 @@
       while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
       const f = DU.flight(st);
       this.cur = { serverSeed, clientSeed, nonce, seed, fee: v.fee, rival: { name: 'Rival', taps, rings: f.rings, score: f.score, cleared: f.cleared } };
+      store.set('live', { kind: 'duel', cur: this.cur });
       saveAll();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, seed, fee: v.fee, prize: v.prize, rival: this.cur.rival, missions: { ready }, duel: this.view() };
     },
     finish(taps, stop) {
       const c = this.cur;
       if (!c) throw new Error('No duel in progress');
-      this.cur = null;
+      this.cur = null; store.set('live', null);
       const you = DU.fly(DU.generate(c.seed), taps, stop), cmp = DU.compare(you, c.rival);
       const payout = DU.payouts(Math.round(c.fee * 1e9), cmp).a / 1e9;
       wallet.balance = round9(wallet.balance + payout);
@@ -786,7 +795,8 @@
       const ready = DemoMissions.play(bet);
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       saveAll();
-      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [] };
+      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly' };
+      this.keep();
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready } };
     },
     // Re-verifies the level by replaying the taps, exactly as the server does.
@@ -803,10 +813,38 @@
       let payout = 0, missions = null;
       if (status === 'maxwin' || status === 'final') payout = this._pay();
       if (status !== 'checkpoint') { missions = DemoMissions.run(c.levels); saveAll(); } // the run is over
+      c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
-    async next() { const c = this.cur; c.level++; return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    async next() { const c = this.cur; c.level++; c.at = 'fly'; this.keep(); return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
+    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    // the run in progress is kept in storage, so a reload can settle it the way the server settles an abandoned run
+    keep(on) { store.set('run', on === false ? null : this.cur); },
+    // after a reload: a run waiting at a checkpoint is cashed out for the player, a level left mid-flight is lost
+    recover() {
+      const c = store.get('run', null);
+      store.set('run', null);
+      if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
+      this.cur = c;
+      const cp = c.at === 'cp', payout = cp ? this._pay() : 0;
+      DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
+      this.cur = null;
+      return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
+    },
+    // a special, duel or pot flight cut off by a reload: the server finishes an abandoned one as a flight of no rings
+    // (a special as a miss), so the demo does the same here, at boot, and says so
+    async recoverLive() {
+      const L = store.get('live', null);
+      store.set('live', null);
+      const c = L && L.cur;
+      if (!c || typeof c !== 'object') return null;
+      try {
+        if (L.kind === 'special' && c.seed && c.recipe != null) { DemoSpecial.cur = c; const r = DemoSpecial.finish([]); return { kind: 'special', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'duel' && c.seed && c.rival) { DemoDuel.cur = c; const r = DemoDuel.finish([], 0); return { kind: 'duel', c, payout: r.payout, status: r.status }; }
+        if (L.kind === 'pot' && c.seed && c.key) { DemoPot.cur = c; const r = await DemoPot.finish([]); return { kind: 'pot', c, payout: 0, status: 'done', place: r.place, fee: DemoPot.fee }; }
+      } catch (e) { DemoSpecial.cur = DemoDuel.cur = DemoPot.cur = null; }
+      return null;
+    },
     _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
     pot: {
       async state() { return DemoPot.view(); },
@@ -1046,7 +1084,7 @@
   };
   const runBank = () => (run.mode === 'practice' ? PracticeBank : bank); // the bank the run in progress talks to
   const practicing = () => run.mode === 'practice';
-  const course = () => run.mode === 'special' || run.mode === 'duel' || run.mode === 'pot'; // one long course with no checkpoints
+  const course = () => run.mode === 'special' || run.mode === 'duel' || run.mode === 'pot' || run.mode === 'dunk'; // one long course with no checkpoints
 
   // ---------------------------------------------------------------- canvas & view
   // The client shows a 352-unit-wide window of the 400-unit world (a little zoomed in),
@@ -1212,9 +1250,9 @@
   // shows up as a hitch right when something scores.
   const TXT = new Map();
   const newCanvas = (w, h) => { const el = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : document.createElement('canvas'); el.width = w; el.height = h; return el; };
-  function textSprite(text, weight, px, family, color) { // px: font size in device pixels
+  function textSprite(text, weight, px, family, color, halo) { // px: font size in device pixels; halo: a soft dark shadow behind it
     px = Math.max(4, Math.round(px));
-    const key = text + '|' + weight + '|' + px + '|' + color + '|' + family;
+    const key = text + '|' + weight + '|' + px + '|' + color + '|' + family + '|' + (halo || '');
     let t = TXT.get(key);
     if (t) return t;
     const font = weight + ' ' + px + 'px ' + family, pad = Math.ceil(px * 0.25) + 2;
@@ -1223,6 +1261,7 @@
     const tw = g.measureText(text).width, w = Math.ceil(tw) + pad * 2, h = Math.ceil(px * 1.3) + pad * 2;
     el.width = w; el.height = h; g = el.getContext('2d'); // resizing resets the context
     g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color;
+    if (halo) { g.shadowColor = halo; g.shadowBlur = px * 0.32; g.fillText(text, w / 2, h / 2); g.shadowBlur = 0; g.shadowColor = 'transparent'; }
     g.fillText(text, w / 2, h / 2);
     t = { el, w, h, tw, px };
     if (TXT.size > 96) TXT.delete(TXT.keys().next().value); // the oldest goes first
@@ -1315,7 +1354,7 @@
   // colour, Comet a longer bright one with sparks, Rainbow a striped ribbon; Sparkle, Bubbles and Pixel leave
   // particles behind instead (trailFx).
   const trail = [];
-  const trailT = () => { const k = eqTrail(); return k === 'comet' ? 0.26 : k === 'rainbow' ? 0.24 : 0.16; };
+  const trailT = () => { const k = eqTrail(); return k === 'comet' ? 0.26 : k === 'rainbow' || k === 'aurora' ? 0.24 : 0.16; };
   function pushTrail(x, y) {
     if (ball.hidden || ball.glide || REDUCED) { trail.length = 0; return; } // no streak while gliding into place
     const lastP = trail[trail.length - 1];
@@ -1327,7 +1366,7 @@
   const RAINBOW = ['255,77,77', '255,160,40', '255,226,60', '70,214,110', '64,150,255', '160,90,255'];
   function drawTrail(c) {
     const kind = eqTrail(), n = trail.length;
-    if (kind !== 'classic' && kind !== 'comet' && kind !== 'rainbow') return;
+    if (kind !== 'classic' && kind !== 'comet' && kind !== 'rainbow' && kind !== 'aurora') return;
     if (n < 3 || ball.fire > 0.35) return;
     const head = trail[n - 1], tail = trail[0];
     const len = Math.hypot(head.x - tail.x, head.y - tail.y);
@@ -1351,6 +1390,7 @@
     };
     if (kind === 'rainbow') { for (let k = 0; k < 6; k++) band(k / 6, (k + 1) / 6 + 0.01, RAINBOW[k], 0.5); return; }
     if (kind === 'comet') { band(0, 1, '150,200,255', 0.34); band(0.28, 0.72, '235,246,255', 0.7); return; }
+    if (kind === 'aurora') { band(0, 1, '153,69,255', 0.4); band(0.3, 0.7, '20,241,149', 0.6); return; }
     band(0, 1, eqFlame().trail, 0.26);
   }
   const TFX = { acc: 0, lx: null, ly: null };
@@ -1481,14 +1521,22 @@
   let potShown = 0, potUpTimer = 0;
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
-    ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot');
-    ui.potCap.classList.toggle('rank', run.mode === 'pot'); // a pot attempt shows where it would place, not an amount
+    const lostRun = !!run.lost && (run.mode === 'run' || run.mode === 'practice'); // a lost run's numbers go grey (a pot or Dunk attempt's score still counts)
+    ui.mult.classList.toggle('lost', lostRun); ui.potCap.classList.toggle('lost', lostRun);
+    ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
+    ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
     if (practicing()) { ui.mult.textContent = fmtMult(run.total); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       ui.mult.textContent = String(run.score);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
+      return;
+    }
+    if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
+      const g = run.ghostOf, d = g ? run.score - g.score : 0;
+      ui.mult.textContent = String(run.score);
+      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = g ? (d > 0 ? d + ' ahead' : pointsText(g.score) + ' to beat') : run.dk.counted ? 'Today’s try' : 'Free'; potShown = 0;
       return;
     }
     if (run.mode === 'duel') { // rings against rings: yours, then the rival's so far
@@ -1678,9 +1726,11 @@
     return m ? m.text + ' · ' + m.p + '/' + m.n : '';
   }
 
+  const SHARE_EM = { S: '🏀', F: '🔥', N: '💥', R: '⚪', X: '❌' };
+  const shareBase = () => CFG.shareUrl || (/^https?:/.test(location.protocol) && !/claude|usercontent|localhost/.test(location.host) ? location.origin + location.pathname : 'https://nickrileyh.github.io/sol-dunk/');
   function shareText(head) {
-    const em = { S: '🏀', F: '🔥', N: '💥', R: '⚪', X: '❌' };
-    const url = CFG.shareUrl || (/^https?:/.test(location.protocol) && !/claude|usercontent|localhost/.test(location.host) ? location.origin + location.pathname : 'https://nickrileyh.github.io/sol-dunk/');
+    const em = SHARE_EM;
+    const url = shareBase();
     return [run.mode === 'pot' ? 'SOL DUNK · Daily pot: ' + (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : '') : run.mode === 'duel' ? 'SOL DUNK · Duel' : run.mode === 'special' ? `SOL DUNK · Special: ${SP.BY[run.recipe].name}` : `SOL DUNK · ${E.DIFFS[run.di].name}`, head, `Score ${run.score} · best streak ${run.best}`, ...(run.log || []).map((lv) => lv.map((o) => em[o]).join('')), url].join('\n');
   }
   async function copyText(t) {
@@ -1694,6 +1744,9 @@
   async function shareRun() {
     if (!run.share || !armed(ui.res)) return;
     Sound.click();
+    if (navigator.share && run.mode === 'dunk' && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
+      try { await navigator.share({ text: run.share, files: [run.pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
     if (navigator.share) { try { await navigator.share({ text: run.share }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     toast((await copyText(run.share)) ? 'Run copied. Paste it anywhere to share.' : 'Sharing isn\'t available here.');
   }
@@ -1722,7 +1775,7 @@
       const now = !!(st && !st.done && i === st.next);
       if (cl.contains('now') !== now) cl.toggle('now', now);
     }
-    const lv = run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
+    const lv = run.mode === 'dunk' ? 'Daily Dunk #' + run.dk.n : run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
     if (ui.level.textContent !== lv) { ui.level.textContent = lv; HUD_DIRTY.on = true; }
   }
   function setBalance() {
@@ -1852,7 +1905,7 @@
   // the board: the best ten (and you, if you're further down)
   function potBoard(p, n) {
     const rows = p.board.slice(0, n), mine = p.me && p.me.best && !rows.some((b) => b.me) ? { who: 'You', rings: p.me.best.rings, score: p.me.best.score, place: p.me.place, me: true } : null;
-    const li = (b) => `<li class="${b.me ? 'me' : ''}${b.place <= 3 ? ' top' : ''}"><span class="pl">${ordinal(b.place)}</span><span class="who">${b.me ? 'You' : b.who}</span><span class="sc">${ringsText(b.rings)}</span><b class="num">${b.score}</b></li>`;
+    const li = (b) => `<li class="${b.me ? 'me' : ''}${b.place <= 3 ? ' top' : ''}"><span class="pl">${ordinal(b.place)}</span><span class="who">${b.me ? 'You' : esc(b.who)}</span><span class="sc">${ringsText(b.rings)}</span><b class="num">${b.score}</b></li>`;
     return rows.length ? `<ol class="pboard">${rows.map(li).join('')}${mine ? '<li class="gap" aria-hidden="true">···</li>' + li(mine) : ''}</ol>` : '';
   }
   function potHtml() {
@@ -1865,7 +1918,7 @@
       : `<button class="btn btn-primary" id="potPlay">${me.attempts ? 'Fly again' : 'Fly'} for ${fmtBet(p.fee)} SOL</button><div class="err" id="potErr" role="alert"></div>`;
     const mine = me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' : 'Get into the top three to win a share.'}</span></div></div>` : '';
     const L = p.last;
-    const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + L.theme : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + r.who + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
+    const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + esc(L.theme) : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + esc(r.who) + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
     return `<div class="pot-goal"><span class="pot-ic">${ICON.trophy}</span><div><b>${T ? T.name : 'Today’s course'}</b><span>${T ? T.blurb : ''} · ${p.rings} rings</span></div></div>
       <div class="sp-card"><canvas class="sp-course" id="potCourse" aria-hidden="true"></canvas><div class="sp-cap">The first 16 rings of today’s course. It’s the same for everyone, all day.</div></div>
       <div class="sp-prize pot"><span class="k">In the pot</span><div class="big"><span class="num">${fmtAmt(p.pool)}</span><span class="unit">SOL</span></div></div>
@@ -1886,7 +1939,7 @@
   }
   // a pot attempt: the entry goes into the pot, and the leader's best flight (or your own, if you lead) flies beside you
   async function startPot() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -1951,6 +2004,262 @@
     if (LV.stepsOf(profile.xp) > steps) bank.rakeback.levelUp();
     run.prog = { xp, runXp: xp, before, after: lvlOf(profile.xp), newBest: false, prevBest: 0, achs: [], dailies: [], weeklies: [], careers: [], chapter: null, unlocks: grantUnlocks(), paid: [] };
     saveAll(); setBalance();
+  }
+
+  // ---------------------------------------------------------------- Daily Dunk and challenge links: free score courses
+  // (ideas prototype) One free course a UTC day, the same for everyone: the duel's escalating course from the day's
+  // seed, so it ends everyone. The first try of the day counts and keeps a day streak; later tries are free and change
+  // nothing. Nothing is bet, paid or earned here (no SOL, XP, missions, trophies, rakeback or stats). A result can be
+  // shared as a link that carries the course's seed, the player card's name and the flight's taps: whoever opens it flies
+  // the same course for free with that flight beside them as a ghost. The ghost's points come from replaying its taps
+  // here, never from the link's word, so a link can't claim a score its taps don't fly.
+  const DD_EPOCH = Date.UTC(2026, 11, 1), DD_RE = /^dailydunk\|(\d{4}-\d\d-\d\d)$/;
+  const ddDay = (t) => new Date(t == null ? Date.now() : t).toISOString().slice(0, 10);
+  const ddNum = (day) => Math.floor((Date.parse(day + 'T00:00:00Z') - DD_EPOCH) / 864e5) + 1;
+  const ddSeed = (day) => 'dailydunk|' + day;
+  const ddPrev = (day) => ddDay(Date.parse(day + 'T00:00:00Z') - 864e5);
+  const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, store.get('dunk', null) || {});
+  if (dunk.streak > (dunk.top || 0)) dunk.top = dunk.streak;
+  if (!dunk.hist) { // the days played, by score: filled in from the streak for saves made before it was kept
+    dunk.hist = {};
+    if (dunk.last) { let d = dunk.last; for (let i = 0; i < Math.min(dunk.streak, 14); i++) { dunk.hist[d] = 0; d = ddPrev(d); } }
+    if (dunk.day && dunk.mine) dunk.hist[dunk.day] = dunk.mine.score;
+  }
+  let dunkBeat = null; // a challenge from a link: { seed, day, name, taps, flight }
+  const dunkSave = () => store.set('dunk', dunk);
+  // another tab may have flown today's counted try since this one loaded: take its saved state (never go backwards)
+  const dunkLoad = (v) => { if (v && typeof v === 'object' && (v.days || 0) >= (dunk.days || 0)) Object.assign(dunk, v); };
+  function dunkToday() { const d = ddDay(); return { day: d, n: ddNum(d), mine: dunk.day === d ? dunk.mine : null }; }
+  // The streak saver: one missed day a week doesn't break a streak. It's ready again 7 days after it was last used.
+  const saverReady = (day) => !dunk.saved || ddNum(day) - ddNum(dunk.saved) >= 7;
+  const dunkStreak = () => {
+    const d = ddDay();
+    if (dunk.last === d || dunk.last === ddPrev(d)) return dunk.streak;
+    return dunk.last === ddPrev(ddPrev(d)) && saverReady(d) ? dunk.streak : 0; // one missed day, still savable today
+  };
+  // the next streak reward not owned yet
+  const dunkNextReward = () => UNLOCKS.filter((u) => u.dd && !isOwned(u.t, u.id)).sort((a, b) => a.dd - b.dd)[0] || null;
+  // a challenge as a short code: the taps as gaps in base 36
+  function dunkPack(seed, taps, name) {
+    let p = 0;
+    const t = taps.map((x) => { const d = x - p; p = x; return d.toString(36); }).join('.');
+    const j = JSON.stringify({ v: 1, s: seed, n: String(name || '').slice(0, 16), t });
+    return btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function dunkUnpack(code) {
+    try {
+      if (code.length > 8000) return null;
+      const j = JSON.parse(decodeURIComponent(escape(atob(code.replace(/-/g, '+').replace(/_/g, '/')))));
+      if (!j || j.v !== 1 || typeof j.s !== 'string' || typeof j.t !== 'string') return null;
+      const m = DD_RE.exec(j.s);
+      if (!m || !(ddNum(m[1]) >= 1) || m[1] > ddDay()) return null; // a Daily Dunk that has opened
+      const def = DU.generate(j.s), taps = [];
+      let p = 0;
+      for (const x of j.t ? j.t.split('.') : []) {
+        if (!/^[0-9a-z]{1,4}$/.test(x)) return null;
+        const d = parseInt(x, 36);
+        if (taps.length && d === 0) return null; // one tap a tick
+        p += d; if (p > def.maxTicks) return null;
+        taps.push(p);
+      }
+      const name = String(j.n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16) || 'A friend';
+      return { seed: j.s, day: m[1], name, taps, flight: DU.fly(def, taps) };
+    } catch (e) { return null; }
+  }
+  function dunkFromHash() {
+    const m = /[#&]beat=([A-Za-z0-9_-]+)/.exec(location.hash || '');
+    if (!m) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the link stays in the bar */ }
+    const b = dunkUnpack(m[1]);
+    if (!b) { toast('That challenge link didn’t work.'); return; }
+    dunkBeat = b;
+    if (phase === 'lobby') { closePage(true); setTab('challenges'); }
+  }
+  function startDunk(beat) {
+    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    Sound.unlock();
+    dunkLoad(store.get('dunk', null));
+    const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = day === t.day && !t.mine;
+    const gh = beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score }
+      : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
+    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
+    run.log = []; run.told = {}; run.share = '';
+    enterRun(null);
+  }
+  function dunkPrompt() {
+    const g = run.ghostOf, k = run.dk;
+    if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
+    return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
+  }
+  function dunkLive() {
+    const g = run.ghostOf;
+    if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
+    setPot();
+  }
+  function dunkFinish(how, kind) {
+    phase = 'over';
+    clearCallouts(); clearNotices();
+    if (how === 'clear') {
+      hideStreak();
+      if (!REDUCED) view.shake = Math.max(view.shake, 2);
+      Sound.checkpoint(); buzz([12, 40, 12]);
+      ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
+    }
+    const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
+    run.prog = null;
+    if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
+      dunkLoad(store.get('dunk', null));
+      if (dunk.day === k.day && dunk.mine) k.counted = false;
+    }
+    // a try that ends before the first ring is a warm-up: today's try counts only once the ball reaches a ring
+    const warm = k.counted && you.rings === 0 && how !== 'clear';
+    if (warm) { k.warm = true; setTimeout(() => showResult('Warm-up', '0', '', 'Today’s try counts once you reach the first ring'), REDUCED ? 200 : 650); return; }
+    if (k.counted) {
+      const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
+      if (skip) dunk.saved = k.day;
+      dunk.streak = dunk.last === ddPrev(k.day) || skip ? dunk.streak + 1 : dunk.last === k.day ? dunk.streak : 1;
+      dunk.top = Math.max(dunk.top || 0, dunk.streak); k.saved = skip;
+      k.newBest = dunk.days > 0 && you.score > dunk.best;
+      dunk.last = k.day; dunk.day = k.day; dunk.days++; dunk.best = Math.max(dunk.best, you.score);
+      dunk.hist[k.day] = you.score;
+      for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
+      dunk.mine = { score: you.score, rings: you.rings, swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') };
+      dunkSave();
+      const got = grantUnlocks();
+      if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
+    }
+    let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
+    if (g && !g.mine) {
+      if (k.beat) dunkRival(g.name, g.score, you.score, k.day);
+      const d = you.score - g.score;
+      title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
+      cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
+    } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
+    const pc = dunkPct(k.day, you.score);
+    if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? pctText(pc) : 'share it to challenge a friend');
+    if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
+    setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
+  }
+  // vs: the friend whose link this flight raced, so the share goes back to them as a reply
+  function dunkLines(day, score, rings, log, taps, vs) {
+    const st = day === ddDay() ? dunkStreak() : 0, link = shareBase() + '#beat=' + dunkPack(ddSeed(day), taps, playerName());
+    const head = vs ? 'I flew your Daily Dunk #' + ddNum(day) + ': ' + pointsText(score) + ' to your ' + vs.score : pointsText(score) + ' · ' + ringsText(rings) + (st > 1 ? ' · ' + st + '-day streak' : '');
+    return ['SOL DUNK · Daily Dunk #' + ddNum(day), head, log.map((o) => SHARE_EM[o] || '').join(''),
+      (vs ? (score > vs.score ? 'Your move: ' : 'Watch me fly it: ') : 'Beat my score: ') + link].join('\n');
+  }
+  const dunkShareText = (score) => { const g = run.ghostOf; return dunkLines(run.dk.day, score, run.hoops, run.log[0] || [], run.taps, run.dk.beat && g && !g.mine ? { score: g.score } : null); };
+  // rivals: the friends whose links you raced today, with their score and your best against them (kept on this device)
+  const dunkRivals = () => (dunk.rivals && dunk.rivals.day === ddDay() ? dunk.rivals.list : []);
+  function dunkRival(name, theirs, mine, day) {
+    if (!dunk.rivals || dunk.rivals.day !== day) dunk.rivals = { day, list: [] };
+    const L = dunk.rivals.list, key = String(name).toLowerCase(), r = L.find((x) => x.name.toLowerCase() === key);
+    if (r) { r.score = Math.max(r.score, theirs); r.mine = Math.max(r.mine, mine); } else L.push({ name, score: theirs, mine });
+    if (L.length > 8) L.splice(0, L.length - 8);
+    dunkSave();
+  }
+  // the last seven days, oldest first: a lit segment for each day with a counted try
+  // The day's field: the autopilot flies today's course 40 times, at the mix of skills the pot's field uses, so a
+  // score means something before any friend has flown it. Same for everyone on the day, worked out once, in steps.
+  let ddField = null;
+  function dunkField(day) {
+    if (ddField && ddField.day === day) return ddField.p;
+    const p = (async () => {
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), SK = ['novice', 'casual', 'average', 'good', 'pro'], WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [];
+      for (let i = 0; i < 40; i++) {
+        let u = r(), k = 0;
+        while (k < 4 && u > WT[k]) { u -= WT[k]; k++; }
+        const st = E.createState(def), bot = BOT.createBot(SK[k], E.makeRng('ddbot|' + day + '|' + i));
+        let tap = true;
+        while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
+        out.push(DU.score(st.outcomes));
+        if (i % 5 === 4) await new Promise((res) => setTimeout(res, 0));
+      }
+      ddField.list = out;
+      if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
+      return out;
+    })();
+    ddField = { day, p, list: null };
+    return p;
+  }
+  // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
+  function dunkPct(day, score) {
+    const f = ddField && ddField.day === day ? ddField.list : null;
+    if (!f) { dunkField(day); return null; }
+    let n = 0;
+    for (const x of f) n += x < score ? 1 : x === score ? 0.5 : 0;
+    return Math.round((100 * n) / f.length);
+  }
+  const pctText = (p) => 'better than ' + p + '% of the autopilot’s flights';
+  function dunkWeekHtml() {
+    const days = []; let d = ddDay();
+    for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
+    const n = days.filter((x) => x in dunk.hist).length;
+    if (!n) return '';
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+  }
+  // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
+  // ball's path through them and the score. Drawn once, off screen, when the result card opens.
+  function dunkPicture() {
+    const k = run.dk, def = DU.generate(run.levelSeed), st = E.createState(def), taps = run.taps, pts = [];
+    let ti = 0;
+    while (!st.done && st.tick < 60000) { let tap = false; if (ti < taps.length && taps[ti] === st.tick) { tap = true; ti++; } E.step(st, tap); if (st.tick % 3 === 0) pts.push(st.ball.x, st.ball.y); }
+    pts.push(st.ball.x, st.ball.y);
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), score = DU.score(st.outcomes), n = st.outcomes.length;
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const x1 = Math.max(st.ball.x, 400), L = 70, R = W - 70, T = 230, B = H - 70, sx = (x) => L + (x / x1) * (R - L), sy = (y) => T + (y / E.WORLD.FLOOR) * (B - T);
+    c.strokeStyle = 'rgba(153,69,255,0.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(L, B); c.lineTo(R, B); c.stroke();
+    for (let i = 0; i < st.hoops.length && st.hoops[i].x <= x1 + 1; i++) {
+      const h = st.hoops[i], o = st.outcomes[i], hw = Math.max(5, (h.w / x1) * (R - L) / 2);
+      c.strokeStyle = o === 'S' || o === 'F' || o === 'N' ? '#14f195' : o ? '#9945ff' : 'rgba(231,226,248,0.35)';
+      c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(sx(h.x) - hw, sy(h.y0)); c.lineTo(sx(h.x) + hw, sy(h.y0)); c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath();
+    for (let i = 0; i < pts.length; i += 2) i ? c.lineTo(sx(pts[i]), sy(pts[i + 1])) : c.moveTo(sx(pts[i]), sy(pts[i + 1]));
+    c.stroke();
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(sx(st.ball.x), sy(st.ball.y), 9, 0, Math.PI * 2); c.fill();
+    const F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F; c.fillText('Daily Dunk #' + k.n, L, 92);
+    c.fillStyle = '#ffffff'; c.font = '700 96px ' + F; c.fillText(String(score), L, 190);
+    const wN = c.measureText(String(score)).width; c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 34px ' + F; c.fillText((score === 1 ? 'point' : 'points') + ' · ' + ringsText(n), L + wN + 18, 190);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92);
+    const stk = k.counted ? dunk.streak : 0;
+    if (stk > 1) { c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 28px ' + F; c.fillText(stk + '-day streak', R, 190); }
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'daily-dunk-' + k.n + '.png', { type: 'image/png' }) : null), 'image/png'));
+  }
+  function rivalsHtml() {
+    const L = dunkRivals();
+    if (!L.length) return '';
+    const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
+    const rows = L.map((r) => ({ who: esc(r.name), score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
+    return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc"></span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+  }
+  async function dunkShareMine() {
+    const t = dunkToday(), m = t.mine;
+    if (!m) return;
+    Sound.click();
+    const text = dunkLines(t.day, m.score, m.rings, (m.log || '').split(''), m.taps || []);
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied. Paste it anywhere to send the challenge.' : 'Sharing isn’t available here.');
+  }
+  // the Daily Dunk's card on Challenges, and a challenge from a link above the specials
+  function dunkCard() {
+    const t = dunkToday(), m = t.mine, st = dunkStreak(), next = Date.parse(t.day + 'T00:00:00Z') + 864e5;
+    const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
+    const nr = dunkNextReward(), sv = saverReady(t.day);
+    const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
+    const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + pctText(pc) : ''}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
+    const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">Daily Dunk #${t.n}${m ? '' : ' · free'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
+  }
+  function beatCard() {
+    const b = dunkBeat;
+    if (!b) return '';
+    const t = dunkToday(), counts = b.day === t.day && !t.mine, f = b.flight;
+    return `<div class="cc beat"><div class="cc-h"><span class="cc-k">${ICON.versus}Challenge</span><button class="dd-x" id="chBeatX" aria-label="Dismiss the challenge">×</button></div><div class="cc-open dd-open"><span class="cc-big"><span class="num">${f.score}</span><span class="unit">${f.score === 1 ? 'point' : 'points'} to beat</span></span><span class="cc-g">${esc(b.name)} challenged you</span><span class="cc-s">Daily Dunk #${ddNum(b.day)} · ${ringsText(f.rings)}. Their flight flies beside yours.${counts ? ' This is your try that counts today.' : ' Free, and nothing counts.'}</span></div><div class="cc-act"><span class="cc-v">Free · no SOL</span><button class="pill go" id="chBeat">Take it on</button></div></div>`;
   }
 
   // ---------------------------------------------------------------- duels: one course, two flights, further wins (rules in src/duel.cjs)
@@ -2106,7 +2415,7 @@
     const s = specState;
     if (!s || !s.specials) return '';
     const left = s.closesAt - Date.now(), blocked = s.me && s.me.blocked, locked = !blocked && s.me && s.me.locked, st = spStake();
-    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? '<span class="pill off">Locked</span>' : c.done ? '<span class="pill ok">Cleared</span>'
+    const act = (c) => (blocked ? '<span class="pill off">Not available</span>' : locked ? `<span class="pill off">${ICON.lock}Locked</span>` : c.done ? `<span class="pill ok">${ICON.check}Cleared</span>`
       : `<button class="pill go" data-slot="${c.slot}" id="chSpPlay${c.slot}" aria-label="Play ${c.recipe.name} for ${fmtBet(st)} SOL">Play ${fmtBet(st)}</button>`);
     const rows = s.specials.map((c) => { const k = spTier(c, st); return `<div class="spr"><button class="spr-open" data-page="special" data-slot="${c.slot}" aria-label="${c.recipe.name}, win ${fmtAmt(k.prize)} SOL, ${c.done ? c.of : c.at} of ${c.of} cleared today. Details"><span class="spr-k"><span class="spr-x">${c.x}×</span><span class="spr-dots" aria-hidden="true">${Array.from({ length: c.of || 0 }, (x, i) => `<i${i < (c.done ? c.of : c.at) ? ' class="on"' : ''}></i>`).join('')}</span></span><span class="spr-t"><b>${c.recipe.name}</b><span>${k.course.rings} rings · ${c.recipe.blurb}</span></span></button>
       <div class="spr-act"><span class="spr-win">${c.done ? `All ${c.of} cleared today` : `Win <b class="num">${fmtAmt(k.prize)}</b> SOL`}</span>${act(c)}</div></div>`; }).join('');
@@ -2160,7 +2469,7 @@
   }
   function renderChallenges(keep) {
     const body = $('cBody'), y = body.scrollTop;
-    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
+    body.innerHTML = `<div class="vcol"><h2 class="vtitle">Challenges</h2><div class="dk-cols"><div class="dk-col">${beatCard()}${dunkCard()}${specialCard()}</div><div class="dk-col">${duelCard()}${potCard()}</div></div></div>`;
     if (keep) body.scrollTop = y;
     wireChallenges(); potCount(!keep); if (keep) riseIn($('vChallenges'), false);
     if (specState && prefs.specSeen !== specState.day) { prefs.specSeen = specState.day; saveAll(); syncBadges(); }
@@ -2170,12 +2479,20 @@
     document.querySelectorAll('#cBody .spr .pill[data-slot]').forEach((b) => b.addEventListener('click', () => startSpecial(+b.dataset.slot)));
     on('chPot', () => startPot());
     on('chDuel', () => startDuel());
+    on('chDunk', () => startDunk(null));
+    on('chBeat', () => startDunk(dunkBeat));
+    on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
+    on('chDunkShare', () => dunkShareMine());
     wireStakes($('cBody'), () => renderChallenges(true));
   }
 
   // ---------------------------------------------------------------- run flow
+  // a new run, special, duel, pot attempt or practice starts only from the lobby, or from the last run's result card once
+  // it's up: while a run that just ended settles (phase 'over', no card yet) nothing starts behind it
+  let resultUp = false;
+  const canStart = () => !run.busy && (phase === 'lobby' || (phase === 'over' && resultUp));
   async function startRun() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const bet = prefs.bet;
     run.busy = true;
@@ -2196,7 +2513,7 @@
   }
   // a special level attempt: the entry up front, one long level, the prize for clearing every ring
   async function startSpecial(slot) {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2218,7 +2535,7 @@
   }
   // a duel: the entry up front, one course that gets harder ring by ring, and the rival's flight on it as a ghost
   async function startDuel() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     run.busy = true;
     let r;
@@ -2240,7 +2557,7 @@
   }
   // a free practice run on the picked mode: the bet is only there to show what a real run would have paid
   async function startPractice() {
-    if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    if (!canStart()) return;
     Sound.unlock();
     const r = await PracticeBank.start(prefs.di);
     Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
@@ -2249,6 +2566,10 @@
     enterRun(null);
   }
   function enterRun(missions) {
+    resultUp = false;
+    // the button that started the run keeps the keyboard's focus otherwise: Space and Enter would press it again (a
+    // second bet, behind the first run's result card) instead of flying, and C and Enter wouldn't reach the checkpoint
+    const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur();
     closePage(true); endTry(); show(ui.res, false); show(ui.cp, false);
     // on a desktop a run from the Play tab plays in its window, with the sidebar and the bet left in place (quiet);
     // specials and duels, and a window too small for the cards, take the screen
@@ -2273,14 +2594,14 @@
   }
 
   function beginLevel(first) {
-    const sp = course(), du = run.mode === 'duel', pt = run.mode === 'pot';
-    const def = pt ? POTS.course(run.potSeed, run.theme) : du ? DU.generate(run.levelSeed) : sp ? SP.generate(run.levelSeed, run.recipe, run.g, run.n) : E.generateLevel(run.levelSeed, run.di, run.level);
+    const sp = course(), du = run.mode === 'duel', pt = run.mode === 'pot', dk = run.mode === 'dunk';
+    const def = pt ? POTS.course(run.potSeed, run.theme) : du || dk ? DU.generate(run.levelSeed) : sp ? SP.generate(run.levelSeed, run.recipe, run.g, run.n) : E.generateLevel(run.levelSeed, run.di, run.level);
     const prev = view.st;
     view.prevHoops = keepBehind(prev);
     view.offset = first && prev ? ball.x + 140 : ball.x + 24;
     run.st = E.createState(def); view.st = run.st; run.taps = []; run.lvlStart = run.total;
     warmRings(def);
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : pt && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : null;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : null;
     if (autoBot) autoBot = BOT.createBot(autoBot.p, E.makeRng('auto' + Math.random()));
     settleOffset();
     ball.glide = glideTo(view.offset, def.startY, 0.45, 0, 0);
@@ -2291,7 +2612,7 @@
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     if (run.level > 1) { banner('Level ' + run.level, goalLine(), 1400); liveGoals(); }
-    showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
+    showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : run.level === 1 ? (practicing() ? 'Free practice: nothing is at stake' : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
   }
 
@@ -2371,6 +2692,7 @@
     if (capped) { endWin('maxwin'); return true; }
     if (duelClinched()) { duelFinish('clinch'); return true; }
     if (run.mode === 'pot') potLive();
+    if (run.mode === 'dunk') dunkLive();
     liveGoals();
     return false;
   }
@@ -2379,7 +2701,7 @@
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best', 'Beat your best of ' + b, 'gold'); Sound.best(); Sound.cheer(0.4); buzz([8, 30, 8]);
+      callout('New best', 'Beat your best of ' + b, 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
@@ -2390,6 +2712,7 @@
     if (run.mode === 'special') { specialFinish(true); return; }
     if (run.mode === 'duel') { duelFinish('clear'); return; }
     if (run.mode === 'pot') { potFinish('clear'); return; }
+    if (run.mode === 'dunk') { dunkFinish('clear'); return; }
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][1]++;
     if (!REDUCED) {
       view.shake = Math.max(view.shake, 2);
@@ -2397,12 +2720,13 @@
       spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
     }
     confetti(ball.x, ball.y - 30, 56);
+    cheer(0.75);
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.lvlSw === NH) {
       run.perfect++;
       callout('Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1;
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10);
     }
     if (run.level < NL) liveGoals();
     ball.glide = null;
@@ -2419,6 +2743,7 @@
   function onBust(kind, h) {
     phase = 'over';
     run.lost = true; setHeat(0); // the flame goes out with the run
+    if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
     if (run.streak > 1) setStreakHud('broke');
@@ -2437,6 +2762,7 @@
     if (run.mode === 'special') { specialFinish(false, kind); return; }
     if (run.mode === 'duel') { duelFinish('bust', kind); return; }
     if (run.mode === 'pot') { potFinish('bust', kind); return; }
+    if (run.mode === 'dunk') { dunkFinish('bust', kind); return; }
     const L = run.level, taps = run.taps.slice();
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
@@ -2710,20 +3036,24 @@
 
   function showResult(title, amount, cls, sub, rollTo) {
     const pr = run.prog, nb = !!(pr && pr.newBest && run.score > 0);
+    resultUp = true;
     $('resTitle').textContent = title;
     if (rollTo != null) countUp($('resNum'), 0, rollTo, (x) => '+' + fmtAmt(x), 800); else { $('resNum')._cu = ($('resNum')._cu || 0) + 1; $('resNum').textContent = amount; }
     $('resAmount').className = 'big ' + cls;
-    $('resAmount').querySelector('.unit').textContent = run.mode === 'pot' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // a pot attempt's number is its score: the money comes at midnight
+    $('resAmount').querySelector('.unit').textContent = run.mode === 'pot' || run.mode === 'dunk' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // a pot attempt's number is its score: the money comes at midnight
     $('resSub').textContent = sub;
-    const sp = run.mode === 'special', du = run.mode === 'duel', pt = run.mode === 'pot', prac = practicing();
+    const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
-    run.share = prac ? '' : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    ui.res.classList.toggle('noshare', !!(dk && run.dk.warm)); if (dk && run.dk.warm) run.share = '';
+    run.pic = null; if (dk && run.share) Promise.resolve().then(dunkPicture).then((f) => { if (run.mode === 'dunk') run.pic = f; }).catch(() => {});
+    $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
-    $('againT').textContent = prac ? 'Practice again' : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
-    $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
-    $('againAmt').textContent = prac ? '' : fmtBet(sp || du || pt ? run.bet : prefs.bet) + ' SOL';
+    $('againT').textContent = prac ? 'Practice again' : dk ? (run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
+    $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && !dk && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
+    $('againAmt').textContent = prac ? '' : dk ? 'Free' : fmtBet(sp || du || pt ? run.bet : prefs.bet) + ' SOL';
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';
     showProgress(pr);
     show(ui.res, true); armCard(ui.res, 600); if (!pt) refreshPot(); if (sp) refreshSpecial(); if (du) refreshDuel();
@@ -2948,6 +3278,7 @@
         if (h.v) spawn({ x: hx + 30, y: hy, kind: 13, life: 0.5, max: 0.5, size: 26, grow: 46 + 6 * Math.min(streak, 5), ry: 0.45, a: 0.24 + 0.035 * Math.min(streak, 5), color: lc });
         else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
       }
+      cheer(streak >= 10 ? 1 : streak >= 5 ? 0.85 : streak >= 3 ? 0.6 : 0.18 * streak, streak >= 3 ? null : 0);
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
@@ -3107,6 +3438,7 @@
     Sound.cash(); buzz([10, 30, 10, 30, 60]);
     const big = clamp(Math.log(Math.max(1, run.total)) / Math.log(20), 0, 1); // 1× murmur, 20×+ a roar
     Sound.applause(Math.max(0.25, big, (k || 1) - 1)); if (big > 0.3 || k > 1) Sound.cheer(Math.max(big, 0.5));
+    cheer(Math.max(0.45, big, (k || 1) - 1), Math.round(4 + 10 * big));
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -3330,6 +3662,7 @@
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
     view.pulse *= Math.exp(-dt * 3.5);
+    crowdTick(dt);
     view.flash *= Math.exp(-dt * 6);
     // zoom: in the lobby the live arena shows through the page's rounded window, so the view zooms to fit
     // a span of the world into it: on Play the demo ball's flight and the floor line (world y 130 to 676), in
@@ -3385,6 +3718,24 @@
   // how far the view pulls back on a level: rings spread out 4% a level, the view widens 3.5%
   const levelZoom = (L) => 1 / (1 + 0.035 * (L - 1));
 
+  // Dust in the spotlight: a few faint motes drifting down through the beam, slower and dimmer the further away,
+  // and sliding a little as the court scrolls, so the empty hall above the rings has air in it. Screen space,
+  // about thirty tiny squares a frame. Reduced motion holds them still.
+  const MOTES = [];
+  function drawMotes(c, bgX) {
+    if (!MOTES.length) { const r = E.makeRng('motes'); for (let i = 0; i < 34; i++) MOTES.push({ x: r(), y: r(), z: 0.35 + r() * 0.65, ph: r() * 6.28, a: 0.16 + r() * 0.2 }); }
+    const W = Math.min(vw, VIEW_W * scale) * 0.7, H = vh * 0.82, x0 = vw / 2 + bgX - W / 2, t = REDUCED ? 0 : view.time;
+    const pan = REDUCED ? 0 : view.camX * scale * 0.06;
+    c.fillStyle = '#d9c8ff';
+    for (const m of MOTES) {
+      const px = (((m.x * W - pan * m.z + Math.sin(t * 0.21 + m.ph) * 9 * m.z) % W) + W) % W, py = (m.y * H + t * 7 * m.z) % H;
+      const edge = 1 - Math.abs(px / W * 2 - 1), a = m.a * m.z * edge * edge * (0.55 + 0.45 * Math.sin(t * 0.9 + m.ph)) * (1 - 0.4 * py / H);
+      if (a < 0.008) continue;
+      const sz = 0.7 + 1.1 * m.z;
+      c.globalAlpha = a; c.fillRect(x0 + px - sz / 2, py - sz / 2, sz, sz);
+    }
+    c.globalAlpha = 1;
+  }
   // ---------------------------------------------------------------- rendering
   function render(alpha, bx, by, dt) {
     const c = cx;
@@ -3394,6 +3745,7 @@
     const bgX = Math.abs(view.bgX || 0) < 0.5 ? 0 : view.bgX;
     if (bgX) { c.fillStyle = EDGE; c.fillRect(0, 0, vw, vh); }
     c.drawImage(backdrop(), bgX, 0, vw, vh);
+    drawMotes(c, bgX);
 
     // the score, huge and quiet, behind everything (Flappy Dunk style); the pot sits in the HUD
     const bannerOn = performance.now() < bannerUntil;
@@ -3548,6 +3900,24 @@
     return (standsEl = el);
   }
   const ARENA_G = { glow: null, bd: null };
+  // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
+  // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
+  // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
+  const CROWD = { e: 0, t: 0, fl: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  function cheer(a, flashes) {
+    if (REDUCED || !(a > 0)) return;
+    CROWD.e = Math.min(1, Math.max(CROWD.e, a));
+    const n = flashes != null ? flashes : Math.round(a * 7);
+    const shift = view.camX * 0.65, span = VIEW_W * 1.6;
+    for (let i = 0; i < n && CROWD.fl.length < 24; i++) {
+      // in the stands' own coordinates, so a flash drifts with the crowd; some wait a moment, like a crowd does
+      CROWD.fl.push({ u: view.camX - shift - 40 + Math.random() * span, y: -STANDS_H + 8 + Math.random() * (STANDS_H - 14), d: Math.random() * 0.7 * a, life: 0.16 + Math.random() * 0.14 });
+    }
+  }
+  function crowdTick(dt) {
+    if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
+    for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
+  }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
     if (!ARENA_G.glow) { // world-space gradients: made once, reused every frame
@@ -3558,15 +3928,45 @@
       ARENA_G.bd = c.createLinearGradient(0, top, 0, F);
       ARENA_G.bd.addColorStop(0, '#150b2b'); ARENA_G.bd.addColorStop(1, '#070413');
     }
+    const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
+    if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
-      c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
+    if (e > 0.01) {
+      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
+      const k = tile.width / STANDS_W, amp = 4.2 * e;
+      for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+        const j = Math.round(u / CHEER_COL), ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
+        const lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
+        c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
+      }
+    } else {
+      for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
+        c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
+      }
+    }
+    if (CROWD.fl.length) { // phone cameras going off in the stands
+      c.globalCompositeOperation = 'lighter';
+      for (const f of CROWD.fl) {
+        if (f.d > 0) continue;
+        const x = f.u + shift, y = top + f.y, a = Math.min(1, f.life * 8);
+        if (x < left - 10 || x > left + width + 10) continue;
+        softGlow(c, x, y, 9, 9, '214,196,255', 0.32 * a, 0);
+        softGlow(c, x, y, 1.6, 1.6, '255,255,255', 0.95 * a, 0.4);
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
     for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+    if (e > 0.01) { // the board flares with the crowd
+      c.globalAlpha = Math.min(1, e * 1.2);
+      c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
+      for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+      c.globalAlpha = 1;
+    }
   }
   function drawCourt(c, left, width, S, bx, by, rings) {
     const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
@@ -3686,7 +4086,7 @@
     const lf = !back && next && h.cp ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives
       c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(255,255,255,0.92)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+      drawText(c, textSprite('Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
@@ -3888,6 +4288,9 @@
     }
     if (sk.rim) { c.strokeStyle = sk.rim; c.lineWidth = r * 0.07; c.beginPath(); c.arc(0, 0, r - r * 0.04, Math.PI * 0.62, Math.PI * 1.08); c.stroke(); }
     c.fillStyle = GR.hl; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+    // a faint violet bounce light along the underside, from the haze over the court
+    c.strokeStyle = 'rgba(170,110,255,0.38)'; c.lineWidth = r * 0.09;
+    c.beginPath(); c.arc(0, 0, r - r * 0.05, Math.PI * 0.12, Math.PI * 0.88); c.stroke();
   }
   // Wing outlines, all in the same span (s = the wing's size) so every shape stays short and close to the ball.
   function wingPath(c, s, shape) {
@@ -4239,7 +4642,7 @@
       // in: fade and settle from a touch larger, eased; out: fade over the last 40%
       const kin = clamp((1 - k) / 0.2, 0, 1), a = Math.min(kin * kin * (3 - 2 * kin), Math.min(1, k * 2.5));
       const s = 1 + 0.24 * Math.pow(1 - clamp((1 - k) / 0.15, 0, 1), 2);
-      const sp = t.sp || (t.sp = textSprite(t.text, 700, t.size * 1.25 * K, FONT_DISPLAY, t.color)); // 1.25: room for the pop
+      const sp = t.sp || (t.sp = textSprite(t.text, 700, t.size * 1.25 * K, FONT_DISPLAY, t.color, 'rgba(4,2,10,0.9)')); // 1.25: room for the pop; the halo keeps it readable over the beam and a ring's glow
       const half = sp.tw * s / (1.25 * K) / 2 + 8; // includes the pop, as when the label was measured in its font
       if (t.cx == null) t.x = clamp(t.x, wl + half, wr - half);
       else t.x += (view.camX - t.cx) * 0.75;
@@ -4349,7 +4752,7 @@
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
   // than it takes to fly (slow motion is how a modified page would cheat). Demo and practice runs still pause.
-  const noPause = () => bank.real && !practicing();
+  const noPause = () => bank.real && !practicing() && run.mode !== 'dunk'; // nothing rides on a free course
   function pause() { if (noPause()) return; clearTimeout(resumeTimer); resuming = false; phase = 'paused'; acc = 0; hidePrompt(); showPause(true); }
   function resume() {
     if (resuming) return;
@@ -4370,7 +4773,8 @@
 
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
-  const again = () => { show(ui.res, false); if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (practicing()) startPractice(); else startRun(); };
+  const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat); else if (practicing()) startPractice(); else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
   $('shareBtn').addEventListener('click', shareRun);
@@ -4509,6 +4913,7 @@
     if (id === 'classic') ribbon(0, 1, eqFlame().trail, 0.55);
     else if (id === 'comet') { ribbon(0, 1, '150,200,255', 0.55); ribbon(0.28, 0.72, '235,246,255', 0.9); }
     else if (id === 'rainbow') for (let k = 0; k < 6; k++) ribbon(k / 6, (k + 1) / 6 + 0.02, RAINBOW[k], 0.85);
+    else if (id === 'aurora') { ribbon(0, 1, '153,69,255', 0.6); ribbon(0.3, 0.7, '20,241,149', 0.9); }
     else if (id !== 'none') for (let i = 0; i < 7; i++) {
       const u = i / 7, x = x0 + (bx - x0) * (0.15 + 0.75 * u), y = by + s * 0.06 * Math.sin(u * 3) + (rng() - 0.5) * r * 1.4, a = 0.3 + 0.7 * u, sz = s * (0.025 + 0.025 * u);
       g.globalAlpha = a;
@@ -5107,6 +5512,7 @@
     const el = $('pauseCard');
     if (on) {
       $('pauseSub').textContent = run.mode === 'pot' ? 'Daily pot · ' + pointsText(run.score) + ' · ' + ordinal(run.place || potPlace()) + ' place'
+        : run.mode === 'dunk' ? 'Daily Dunk #' + run.dk.n + ' · ' + pointsText(run.score) + (run.dk.counted ? ' · today’s try' : ' · free')
         : run.mode === 'duel' ? 'Duel · ring ' + (run.hoops + 1) + ' · ' + fmtAmt(run.prize) + ' SOL to win'
         : run.mode === 'special' ? SP.BY[run.recipe].name + ' · ring ' + Math.min(run.st.hoops.length, run.hoops + 1) + ' of ' + run.st.hoops.length + ' · ' + fmtAmt(run.prize) + ' SOL to win'
         : practicing() ? 'Level ' + run.level + ' · practice' : 'Level ' + run.level + ' · ' + fmtSol(run.bet * run.total) + ' SOL pot';
@@ -5122,13 +5528,68 @@
       wallet.balance = snap.balance; Object.assign(stats, snap.stats || {}); Object.assign(prefs, snap.prefs || {}); Object.assign(settings, snap.settings || {});
       if (snap.profile) fixProfile(Object.assign(profile, snap.profile));
     }
-    if (!(wallet.balance >= 0)) wallet.balance = CFG.demoStart;
+    if (typeof wallet.balance !== 'number' || !(wallet.balance >= 0)) wallet.balance = CFG.demoStart; // a saved NaN comes back as null, which passes >= 0
+    if (snap && typeof snap.balance === 'number') { store.set('run', null); store.set('live', null); } // the snapshot already refunded the run in progress
+    const beat = store.get('beat', null), elsewhere = beat && beat.id !== TAB && Date.now() - beat.t < 2500; // another tab is flying it now
+    const left = elsewhere ? null : LocalBank.recover();
+    if (left) {
+      stats.returned = round9(stats.returned + left.payout); stats.deepest = Math.max(stats.deepest, left.level);
+      if (left.payout > 0) stats.best = Math.max(stats.best, left.total);
+      stats.history.unshift({ t: Date.now(), di: left.di, bet: left.bet, payout: left.payout, level: left.level, mult: left.payout > 0 ? left.total : 0, result: left.cashed ? 'cashout' : 'bust', seedHash: left.seedHash, serverSeed: left.serverSeed, clientSeed: left.clientSeed, nonce: left.nonce });
+      stats.history.length = Math.min(stats.history.length, 30);
+      saveAll();
+      setTimeout(() => toast(left.cashed ? 'Your last run was cashed out for you: ' + fmtAmt(left.payout) + ' SOL at ' + fmtMult(left.total) : 'Your last run ended when the page closed, on level ' + left.level), 400);
+    }
     grantUnlocks(); syncSettings(); applyFlameTheme(); buildLobby(); setTab('play', true); refreshLobby(); setHudMode(false); refreshPot(); refreshSpecial(); refreshDuel();
+    (elsewhere ? Promise.resolve(null) : LocalBank.recoverLive()).then((g) => {
+      if (!g) return;
+      const c = g.c, sh = c.serverSeed ? hex(sha256(utf8(c.serverSeed))) : '', bet = g.kind === 'pot' ? g.fee : c.fee;
+      stats.returned = round9(stats.returned + g.payout);
+      const base = { t: Date.now(), kind: g.kind, di: 0, bet, payout: g.payout, level: 1, mult: bet > 0 ? g.payout / bet : 0, rings: 0, seedHash: sh, serverSeed: c.serverSeed || c.seed || '', clientSeed: c.clientSeed || '', nonce: c.nonce || 0 };
+      if (g.kind === 'special') Object.assign(base, { slot: c.slot, recipe: c.recipe, g: c.g, n: c.n, mult: 0, result: 'lost' });
+      else if (g.kind === 'duel') base.result = g.status;
+      else Object.assign(base, { theme: c.theme, score: 0, place: g.place, result: 'done' });
+      stats.history.unshift(base); stats.history.length = Math.min(stats.history.length, 30);
+      saveAll(); setBalance(); refreshPot(); refreshSpecial(); refreshDuel();
+      const what = { special: 'special level', duel: 'duel', pot: 'pot attempt' }[g.kind];
+      const tail = g.kind === 'special' ? 'counts as a miss' : g.kind === 'pot' ? 'counts as a flight of no rings' : 'counts as a flight of no rings: ' + (g.status === 'won' ? 'you still won' : g.status === 'draw' ? 'a draw' : 'a loss') + (g.payout > 0 ? ', ' + fmtAmt(g.payout) + ' SOL back' : '');
+      setTimeout(() => toast('Your last ' + what + ' ended when the page closed and ' + tail), left ? 2600 : 400);
+    }).catch(() => {});
     setInterval(() => { if (phase === 'lobby' && !document.hidden) { refreshPot(); if (nav.tab === 'challenges') { refreshSpecial(); refreshDuel(); } if (nav.tab === 'missions' && !nav.page) renderMissions(true); } }, 30000); // entrants, pot and time left move on
     attract.wait = 0;
-    if (!prefs.tourSeen && stats.runs === 0 && !/notour/.test(location.search)) setTimeout(() => { if (phase === 'lobby' && !nav.page) showTour(0); }, 700);
+    dunkFromHash(); window.addEventListener('hashchange', dunkFromHash);
+    if (!dunkBeat && !prefs.tourSeen && stats.runs === 0 && !/notour/.test(location.search)) setTimeout(() => { if (phase === 'lobby' && !nav.page) showTour(0); }, 700);
     requestAnimationFrame((t) => { last = t; frame(t); });
   }
+  // ---------------------------------------------------------------- two tabs on one demo wallet
+  // Every change is saved as it's made, so another tab's save is taken in here at once: without this, a second tab
+  // saved its own stale balance and stats over the first one's. A tab in flight beats, so a tab opened meanwhile
+  // leaves that run alone instead of settling it as abandoned.
+  const TAB = randomHex(8), flying = () => phase === 'ready' || phase === 'play' || phase === 'clearing' || phase === 'checkpoint' || phase === 'paused';
+  const swap = (o, v) => { for (const k of Object.keys(o)) if (!(k in v)) delete o[k]; Object.assign(o, v); };
+  let syncT = 0;
+  window.addEventListener('storage', (e) => {
+    if (!e.key || e.key.indexOf('soldunk.') !== 0) return;
+    const k = e.key.slice(8), v = store.get(k, null);
+    if (k === 'dunk') { // free and kept on this device in both modes: another tab flew today's counted Daily Dunk
+      if (v && typeof v === 'object' && !Array.isArray(v)) { dunkLoad(v); if (phase === 'lobby' && nav.tab === 'challenges') renderChallenges(true); }
+      return;
+    }
+    if (bank.real) return;
+    if (k === 'balance') { if (typeof v === 'number' && v >= 0) wallet.balance = v; }
+    else if (k === 'nonce') { if (typeof v === 'number') wallet.nonce = Math.max(wallet.nonce, v); }
+    else if (k === 'stats' || k === 'prefs' || k === 'settings') { if (v && typeof v === 'object' && !Array.isArray(v)) swap(k === 'stats' ? stats : k === 'prefs' ? prefs : settings, v); }
+    else if (k === 'profile') { if (v && typeof v === 'object' && !Array.isArray(v)) fixProfile(Object.assign(profile, v)); }
+    else if (k === 'pot' || k === 'potLast') DemoPot.s = null;
+    else return;
+    clearTimeout(syncT);
+    syncT = setTimeout(() => {
+      setBalance();
+      if (phase === 'lobby') { syncSettings(); refreshLobby(true); refreshPot(); refreshSpecial(); refreshDuel(); }
+    }, 50);
+  });
+  setInterval(() => { if (!bank.real && flying()) store.set('beat', { id: TAB, t: Date.now() }); }, 1000);
+  window.addEventListener('pagehide', () => { const b = store.get('beat', null); if (b && b.id === TAB) store.set('beat', null); });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
     hot.snapshot(() => {
@@ -5155,6 +5616,8 @@
     potField: () => (DemoPot.fld ? DemoPot.fld.list.map((f) => ({ who: f.who, at: f.at.map((a) => [Math.round(a.t / 1000), a.rings, a.score]) })) : null), // the demo's simulated field
     special: () => specState, // today's special level as the client sees it
     duel: () => duelState, // the duel as the client sees it
+    dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
+    dunkLink: (seed, taps, name) => shareBase() + '#beat=' + dunkPack(seed, taps, name), // a challenge link, for tests
     ghost: () => (ghost ? { rings: ghost.st.outcomes.length, done: ghost.st.done, tick: ghost.st.tick, a: ghost.a } : null), // the rival's flight in a duel
     missions: () => mview(), // daily and weekly missions, with SOL and the play that unlocks it
     rakeback: () => bank.rakeback.view(), // { acc: building up, ready: released by a level up, paid: claimed }
