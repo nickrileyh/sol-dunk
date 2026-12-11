@@ -123,6 +123,8 @@ export function loadConfig(env = process.env) {
 
     // monitoring
     alertWebhook: env.ALERT_WEBHOOK_URL || '',
+    booksCheckMs: num('BOOKS_CHECK_MS', 60_000),          // reserves against what's owed, and the owed running total against a full count
+    ledgerCheckMs: num('LEDGER_CHECK_MS', 3_600_000),     // every balance against its ledger (reads the whole ledger)
     sentryDsn: env.SENTRY_DSN || '',
     logLevel: env.LOG_LEVEL || 'info',
 
@@ -159,6 +161,7 @@ export function loadConfig(env = process.env) {
   if (!(Number.isInteger(CFG.minAge) && CFG.minAge >= 18 && CFG.minAge <= 21)) errors.push('MIN_AGE must be a whole number from 18 to 21');
   if (CFG.termsVersion && !/^[\w.-]{1,32}$/.test(CFG.termsVersion)) errors.push('TERMS_VERSION must be up to 32 letters, digits, dots, dashes or underscores');
   if (CFG.termsVersion && CFG.termsUrl && !/^https?:\/\//.test(CFG.termsUrl)) errors.push('TERMS_URL must be an http(s) address');
+  if (!(CFG.booksCheckMs >= 1000) || !(CFG.ledgerCheckMs >= 1000)) errors.push('BOOKS_CHECK_MS and LEDGER_CHECK_MS must be at least 1000');
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');

@@ -1264,7 +1264,29 @@ export async function createServer(CFG, log) {
     const h = setInterval(async () => { if (busy) return; busy = true; try { await fn(); } catch (e) { log.error(name + ' failed', { err: e }); } finally { busy = false; } }, ms);
     h.unref(); timers.push(h);
   };
+  // ---- the books, watched. Alerts only: the operator decides what to do (top up, pause, look into it).
+  // Reserves under what's owed means not every player could be paid at once: new bets are already refused (no free
+  // bankroll), but withdrawals still go, first come first served.
+  async function watchBooks() {
+    const b = await bankroll({ fresh: true });
+    if (b.free < 0) {
+      log.alert('solvency', `Reserves (${solText(b.reserves.total)} SOL) are below what players are owed (${solText(b.owed.total)} SOL): short by ${solText(-b.free)} SOL. New bets are refused. Top up the cold wallet, or pause withdrawals while you look into it.`, { level: 'error', everyMs: 30 * 60 * 1000 });
+    }
+    // the running total of what's owed (updated by a trigger on every account change) must equal a full count
+    const [a, c] = await tx(async (t) => [await t.owed(), await t.owedScan()]);
+    if (a.balances !== c.balances || a.rakeback !== c.rakeback || a.missions !== c.missions) {
+      log.alert('owed-drift', `The running total of what's owed (${solText(a.balances)} SOL in balances) doesn't match a full count (${solText(c.balances)} SOL). Bets are sized from it: pause play and run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
+    }
+  }
+  // every balance against the sum of its ledger lines: a mismatch means a balance changed without a ledger line
+  async function watchLedger() {
+    const r = (await db.pool.query(`select u.address from users u left join (select address, sum(delta) as sum from ledger group by address) l on l.address = u.address
+      where u.balance <> coalesce(l.sum, 0) limit 5`)).rows;
+    if (r.length) log.alert('ledger-mismatch', `${r.length === 5 ? '5 or more balances' : r.length + ' balance(s)'} don't match their ledger (${r.map((x) => x.address).join(', ')}). Pause play and withdrawals, then run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
+  }
   function startBackground() {
+    every(CFG.booksCheckMs, 'books check', watchBooks);
+    every(CFG.ledgerCheckMs, 'ledger check', watchLedger);
     every(5_000, 'alive', () => tx((t) => t.putSetting('alive', Date.now())));
     every(15_000, 'run sweep', sweepRuns);
     every(60_000, 'duel sweep', sweepDuels);
