@@ -4651,7 +4651,7 @@
     const sw = sweepAt(left, width);
     if (!sw || sw.a <= 0) return;
     c.globalCompositeOperation = 'lighter';
-    softGlow(c, sw.x, top + BOARD_H / 2, 64, BOARD_H * 0.95, '20,241,149', 0.42 * sw.a * k, 0);
+    softGlow(c, sw.x, top + BOARD_H / 2, 64, BOARD_H * 0.95, '20,241,149', 0.55 * sw.a * k, 0);
     for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) {
       const n = 1 - Math.abs(x - sw.x) / 95;
       if (n > 0) { c.globalAlpha = n * n * sw.a * k; drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr); }
@@ -4661,7 +4661,6 @@
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
-    if (BSWEEP.t < 0) BSWEEP.t = 0; // TEMP
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
