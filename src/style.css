@@ -1604,3 +1604,4 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #result.noshare .pair { grid-template-columns: minmax(0, 1fr); }
 /* the Daily Dunk's last seven days sit inside its card, so no panel of their own */
 .cc .dd-week { margin: 14px 16px 2px 18px; padding: 0; border: 0; background: none; }
+.dd-fell { display: block; margin: 10px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; text-wrap: balance; text-align: center; }
