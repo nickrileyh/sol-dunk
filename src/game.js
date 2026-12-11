@@ -4325,7 +4325,7 @@
     return (standsEl = el);
   }
   // High in the hall, far behind the crowd: soft shafts of light falling from the rig above the screen, and the
-  // upper deck's balcony with a few lights among its seats and a dim ribbon board along its edge. It is further
+  // upper deck far off in the haze, a few lights among its seats. It is further
   // away than the crowd, so it drifts slowest of all (18% of the court's speed), which gives the dark upper half of
   // the screen depth and a sense of speed. All of it sits behind the rings and stays faint, and ends above the
   // ring band (ring centres never rise above y 220, so no rim rises above about y 165): no ring is harder or easier
@@ -4353,20 +4353,16 @@
         g.closePath(); g.fill();
       }
     }
-    // the upper deck: a dark balcony front (it hides the shafts behind it), a few lights among its seats above it
-    g.fillStyle = 'rgba(5,3,12,0.92)'; g.fillRect(0, DECK_Y, RAFT_W, 7);
-    const spill = g.createLinearGradient(0, DECK_Y + 7, 0, DECK_Y + 30);
-    spill.addColorStop(0, 'rgba(153,69,255,0.07)'); spill.addColorStop(1, 'rgba(153,69,255,0)');
-    g.fillStyle = spill; g.fillRect(0, DECK_Y + 7, RAFT_W, 23);
-    for (let i = 0; i < 30; i++) {
-      const x = rnd() * RAFT_W, y = DECK_Y - 22 + rnd() * 19, s = 0.5 + rnd() * 0.6;
-      g.fillStyle = 'rgba(222,208,255,' + (0.1 + rnd() * 0.22).toFixed(3) + ')';
+    // the upper deck, far off in the haze: a soft band of light with a scatter of lights among its seats. No edge
+    // or line: a crisp line across the screen would read as a ceiling the ball can't fly past
+    const deck = g.createLinearGradient(0, DECK_Y - 34, 0, DECK_Y + 14);
+    deck.addColorStop(0, 'rgba(153,69,255,0)'); deck.addColorStop(0.7, 'rgba(153,69,255,0.055)'); deck.addColorStop(1, 'rgba(153,69,255,0)');
+    g.fillStyle = deck; g.fillRect(0, DECK_Y - 34, RAFT_W, 48);
+    for (let i = 0; i < 34; i++) {
+      const x = rnd() * RAFT_W, d = rnd(), y = DECK_Y - 30 + d * 36, s = 0.5 + rnd() * 0.6;
+      g.fillStyle = 'rgba(222,208,255,' + ((0.06 + rnd() * 0.2) * (1 - 0.5 * Math.abs(d - 0.6))).toFixed(3) + ')';
       g.fillRect(x - s / 2, y - s / 2, s, s);
     }
-    // the ribbon board along the balcony: a thin lit edge and a row of dim LED dashes
-    g.fillStyle = 'rgba(170,120,255,0.3)'; g.fillRect(0, DECK_Y, RAFT_W, 0.6);
-    g.fillStyle = 'rgba(153,69,255,0.16)';
-    for (let x = 1.5; x < RAFT_W; x += 8) g.fillRect(x, DECK_Y + 2.6, 5, 1.6);
     raftK = k;
     return (raftEl = el);
   }
@@ -4376,18 +4372,37 @@
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
     const e = CROWD.e;
-    if (e > 0.01) { // the ribbon board lights up green with the crowd, like the board courtside
+    if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
+    if (CROWD.up.length) { // phone cameras going off up there too
       c.globalCompositeOperation = 'lighter';
-      c.fillStyle = 'rgba(20,241,149,' + (0.5 * e).toFixed(3) + ')'; c.fillRect(left - 20, DECK_Y, width + 40, 0.7);
-      c.fillStyle = 'rgba(20,241,149,' + (0.22 * e).toFixed(3) + ')'; c.fillRect(left - 20, DECK_Y + 2.6, width + 40, 1.6);
-      c.globalCompositeOperation = 'source-over';
+      for (const f of CROWD.up) {
+        if (f.d > 0) continue;
+        const x = f.u + shift, a = Math.min(1, f.life * 6);
+        if (x < left - 10 || x > left + width + 10) continue;
+        softGlow(c, x, f.y, 5, 5, '214,196,255', 0.22 * a, 0);
+        softGlow(c, x, f.y, 1, 1, '255,255,255', 0.75 * a, 0.4);
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
+  }
+  // a soft horizontal band of light (no edge), centred on y, in world space
+  const BANDS = new Map();
+  function softBand(c, x, w, y, h, rgb, a) {
+    let g = BANDS.get(rgb);
+    if (!g) {
+      g = c.createLinearGradient(0, -1, 0, 1);
+      g.addColorStop(0, 'rgba(' + rgb + ',0)'); g.addColorStop(0.5, 'rgba(' + rgb + ',1)'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
+      BANDS.set(rgb, g);
+    }
+    c.save(); c.translate(0, y); c.scale(1, h / 2);
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, a); c.fillStyle = g; c.fillRect(x, -1, w, 2);
+    c.restore();
   }
   const ARENA_G = { glow: null, bd: null };
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, fl: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
   function cheer(a, flashes) {
     if (REDUCED || !(a > 0)) return;
     CROWD.e = Math.min(1, Math.max(CROWD.e, a));
@@ -4397,10 +4412,16 @@
       // in the stands' own coordinates, so a flash drifts with the crowd; some wait a moment, like a crowd does
       CROWD.fl.push({ u: view.camX - shift - 40 + Math.random() * span, y: -STANDS_H + 8 + Math.random() * (STANDS_H - 14), d: Math.random() * 0.7 * a, life: 0.16 + Math.random() * 0.14 });
     }
+    // and a few far up in the upper deck, smaller, later and slower to fade
+    const up = view.camX * 0.82;
+    for (let i = 0; i < Math.round(n * 0.6) && CROWD.up.length < 14; i++) {
+      CROWD.up.push({ u: view.camX - up - 40 + Math.random() * span, y: DECK_Y - 28 + Math.random() * 30, d: 0.1 + Math.random() * 0.9 * a, life: 0.2 + Math.random() * 0.2 });
+    }
   }
   function crowdTick(dt) {
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
+    for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
   }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
