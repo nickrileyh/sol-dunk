@@ -31,7 +31,7 @@ test("a window never pays more than its share of what was played in it", () => {
 });
 
 test('daily and weekly missions are the same for everyone, three a round, no kind twice in a round or two rounds in a row', () => {
-  // (the weekly "days" mission is a fixed slot in rounds 1, 2 and 5, WEEK_DAYS, so it may come back)
+  // (the weekly "swish N in a row" mission is a fixed slot in rounds 1, 2 and 5, WEEK_FIXED, so it may come back)
   for (let d = 0; d < 21; d++) {
     const ts = T0 + d * MS.DAY_MS;
     for (const rounds of [MS.dailyRounds(MS.dayKey(ts)), MS.weeklyRounds(MS.weekKey(ts))]) {
@@ -40,7 +40,7 @@ test('daily and weekly missions are the same for everyone, three a round, no kin
         assert.equal(list.length, 3);
         const ks = list.map((m) => m.k);
         assert.equal(new Set(ks).size, 3, 'no kind twice in a round');
-        if (r > 0) for (const k of ks) if (k !== 'days') assert.ok(!rounds[r - 1].some((m) => m.k === k), `${k} came back in round ${r + 1}`);
+        if (r > 0) for (const k of ks) if (k !== 'best') assert.ok(!rounds[r - 1].some((m) => m.k === k), `${k} came back in round ${r + 1}`);
         for (const m of list) assert.ok(m.n > 0 && m.xp > 0);
       });
     }
