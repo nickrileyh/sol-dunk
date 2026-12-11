@@ -288,11 +288,20 @@ function playTaps(seed, di, L, skill, salt) {
   check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 8 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
   const lockedTry = await M.api('/api/special/start', { clientSeed: 'lock1', slot: 0 });
   check(lockedTry.status === 400 && /unlock/.test(lockedTry.error || ''), 'special: an entry before the unlock is refused: ' + lockedTry.error);
-  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 8 * 10_000_000, clientSeed: 'openrun' });
-  check((await M.api('/api/special/start', { clientSeed: 'sp0x', slot: 0 })).status === 400, 'special refused while a run is open');
-  const pl1 = playTaps(open1.levelSeed, 0, 1, 'novice', 'open1');
-  const e1 = await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: pl1.taps });
-  if (e1.status === 'checkpoint') await M.api('/api/run/cashout', { runId: open1.runId });
+  // Easy takes at most 0.1 SOL a bet even when the bankroll would cover more (Hard here allows 0.05 SOL, so the bankroll alone would allow 0.5 on Easy)
+  const cfgE = await M.api('/api/config');
+  check(cfgE.difficulties[0].maxBet === 100_000_000 && cfgE.difficulties[1].maxBet * E.DIFFS[1].maxWin / E.DIFFS[0].maxWin > 100_000_000, "Easy's max bet is 0.1 SOL: " + JSON.stringify(cfgE.difficulties.map((d) => d.maxBet)));
+  const easyBig = await M.api('/api/run/start', { difficulty: 0, lamports: 200_000_000, clientSeed: 'easybig' });
+  check(easyBig.status === 400 && /Maximum bet on Easy is 0\.1 SOL/.test(easyBig.error || ''), 'an Easy bet over 0.1 SOL is refused: ' + easyBig.error);
+  // the rest of the unlock in Easy runs of at most 0.1 SOL each (Easy's top bet)
+  for (let left = unlock - 8 * 10_000_000, k = 0; left > 0; k++) {
+    const amt = Math.min(left, 100_000_000); left -= amt;
+    const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: amt, clientSeed: k ? 'openrun' + k : 'openrun' });
+    if (k === 0) check((await M.api('/api/special/start', { clientSeed: 'sp0x', slot: 0 })).status === 400, 'special refused while a run is open');
+    const pl1 = playTaps(open1.levelSeed, 0, 1, 'novice', k ? 'open1' + k : 'open1');
+    const e1 = await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: pl1.taps });
+    if (e1.status === 'checkpoint') await M.api('/api/run/cashout', { runId: open1.runId });
+  }
   const spU = await M.api('/api/special');
   check(spU.me.locked === false && spU.me.playedLamports === unlock, 'special: the regular runs reaching the unlock open the specials');
   check((await M.api('/api/special/start', { clientSeed: 'sp0y', slot: 3 })).status === 400 && (await M.api('/api/special/start', { clientSeed: 'sp0z' })).status === 400, 'special: an unknown slot is refused');

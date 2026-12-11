@@ -236,6 +236,8 @@ async function waitFor(fn, ms = 8000, step = 150) {
   check(free > 0 && ov.bankroll.owed.balances === (await bal(p1)) + (await bal(p2)) + (await bal(rich)) + (await sc.api('/api/me')).balance, 'owed is every player balance');
   const want1 = Math.min(10 * SOL, Math.floor(Math.floor(1 * free) / E.DIFFS[1].maxWin));
   check(Math.abs(cfg.difficulties[1].maxBet - want1) <= want1 * 0.02 + 1, `Hard's max bet follows the bankroll: ${cfg.difficulties[1].maxBet} vs ${want1}`);
+  const want0 = Math.min(0.1 * SOL, Math.floor(Math.floor(1 * free) / E.DIFFS[0].maxWin));
+  check(cfg.difficulties[0].maxBet <= 0.1 * SOL && Math.abs(cfg.difficulties[0].maxBet - want0) <= want0 * 0.02 + 1, `Easy's max bet follows the bankroll up to 0.1 SOL: ${cfg.difficulties[0].maxBet} vs ${want0}`);
   const over = await rich.c.api('/api/run/start', { difficulty: 1, lamports: cfg.difficulties[1].maxBet * 3 + 1000, clientSeed: 'toobig' });
   check(over.status === 400 && /Maximum bet/.test(over.error), 'a bet whose top win is too much for the bankroll is refused: ' + over.error);
 
