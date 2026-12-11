@@ -3,7 +3,7 @@
 import express from 'express';
 import { safeEqual, createLimiter } from './http.mjs';
 import { validAddress } from './chain.mjs';
-import { botScore } from './botcheck.mjs';
+import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
@@ -111,7 +111,7 @@ export function mountAdmin(app, ctx) {
   userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
   userAction('release', async (t, u, b, req) => { u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
   userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u) => { u.flagged = null; sharpReset(u); }); // judged afresh from here, or the next result flags them again
+  userAction('unflag', async (t, u) => { u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     u.kyc = b.status;

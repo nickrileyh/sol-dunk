@@ -187,6 +187,43 @@ function runConfig(env) {
     check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
     check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
   }
+  // ---- the swish-rate flag judges only the rings since an operator last cleared the account
+  {
+    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000' });
+    const c = apiClient(s8.url), me = await c.signIn(), A = adminClient(s8.url, ADMIN);
+    await c.api('/api/dev/faucet', { lamports: 5 * SOL });
+    const flagOf = async () => (await A(`/users/${me.address}`)).user || {};
+    let i = 0, f = {};
+    while (i < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'sw' + i++);
+    check(f.flagged && f.flagged.reason === 'superhuman swish rate', `perfect swishes limit the account (${JSON.stringify(f.flagged)} after ${i} runs)`);
+    await A(`/users/${me.address}/unflag`, {});
+    await playRun(c, 0, 0.001 * SOL, 'perfect', 'swa');
+    check(!(await flagOf()).flagged, 'a cleared account is not limited again on its next result by the same history');
+    let j = 0;
+    while (j < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'swb' + j++);
+    check(f.flagged && f.flagged.reason === 'superhuman swish rate', `one who keeps swishing every ring is limited again (${JSON.stringify(f.flagged)} after ${j} more runs)`);
+  }
+  // ---- a big pot win waits for a person, as a big run or duel win does: the day's course is public, so a bot can plan
+  {
+    const POTS = require('../../src/pots.cjs');
+    const s9 = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: '50000000', BIG_WIN_LAMPORTS: '60000000' });
+    const cs = [apiClient(s9.url), apiClient(s9.url), apiClient(s9.url)];
+    for (const c of cs) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL }); }
+    const seed = (await cs[0].api('/api/pot')).seed;
+    const fly = (skill, salt) => {
+      const st = E.createState(POTS.course(seed, 'doors')), bot = B.createBot(skill, E.makeRng(salt)), out = [0];
+      let tap = true;
+      while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) out.push(st.tick); }
+      return out;
+    };
+    for (let i = 0; i < 3; i++) { const a = await cs[i].api('/api/pot/start', {}); await cs[i].api('/api/pot/finish', { runId: a.runId, taps: i === 0 ? fly('perfect', 'pw') : [0, ...Array.from({ length: i }, (x, k) => 40 + k)] }); }
+    await cs[0].api('/api/dev/pot/advance', {});
+    const me = await Promise.all(cs.map((c) => c.api('/api/me')));
+    const last = (await cs[0].api('/api/pot')).last;
+    const firstWon = last && last.results[0] && last.results[0].wonLamports;
+    check(firstWon >= 60000000 && me[0].hold === true, `the pot's winner (${firstWon} lamports) is held for review, as a big win is ${JSON.stringify(me.map((m) => m.hold))}`);
+    check(me[1].hold === false && me[2].hold === false, 'smaller pot wins pay out as usual');
+  }
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;

@@ -2140,6 +2140,8 @@
     if (dunk.last === d || dunk.last === ddPrev(d)) return dunk.streak;
     return dunk.last === ddPrev(ddPrev(d)) && saverReady(d) ? dunk.streak : 0; // one missed day, still savable today
   };
+  // a streak of two days or more that ends tonight unless today's Dunk is flown
+  const dunkAtRisk = () => { const t = dunkToday(); return !t.mine && dunk.last !== t.day && dunkStreak() >= 2; };
   // the next streak reward not owned yet
   const dunkNextReward = () => UNLOCKS.filter((u) => u.dd && !isOwned(u.t, u.id)).sort((a, b) => a.dd - b.dd)[0] || null;
   // a challenge as a short code: the taps as gaps in base 36
@@ -2216,6 +2218,8 @@
     const pcm = dunkPct(k.day, you.score); k.medal = pcm == null ? null : medalOf(pcm);
     if (k.medal) { dunk.medals = dunk.medals || {}; dunk.medals[k.medal] = (dunk.medals[k.medal] || 0) + 1; }
     dunk.medal = k.medal ? { day: k.day, m: k.medal } : null;
+    dunk.mh = dunk.mh || {}; if (k.medal) dunk.mh[k.day] = k.medal;
+    for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.mh[d];
     for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 13) delete dunk.hist[d];
     dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
     dunkSave();
@@ -2348,7 +2352,9 @@
     for (let i = 0; i < 7; i++) { days.unshift(d); d = ddPrev(d); }
     const n = days.filter((x) => x in dunk.hist).length;
     if (!n) return '';
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
+    const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
+    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><b>${n} of 7</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -2401,10 +2407,11 @@
     const t = dunkToday(), m = t.mine, st = dunkStreak(), next = Date.parse(t.day + 'T00:00:00Z') + 864e5;
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
     const nr = dunkNextReward(), sv = saverReady(t.day);
+    const risk = dunkAtRisk() ? `Fly today to keep your ${st}-day streak${dunk.last === ddPrev(t.day) ? '' : ' (your saver covers yesterday)'}. ` : '';
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
     const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
     const md = pc != null ? medalOf(pc) : null;
-    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `One course for everyone today. Your first try to reach a ring counts.${reward}${st ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
+    const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
     return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div></div>`;
@@ -2769,6 +2776,18 @@
   const GUIDE_UNTIL = 3;
   // the most rings passed in one free practice run, per difficulty (prefs, so it stays on this device)
   const pracBest = () => ((prefs.pracBest || [])[run.di] || 0);
+  // This visit's practice from level 1, per difficulty (kept in memory only, so a reload starts a new session): how
+  // many tries, the first try's rings and the best. Once 3 tries in it has improved, the card says by how much.
+  const pracSess = [{ tries: 0, first: 0, best: 0 }, { tries: 0, first: 0, best: 0 }];
+  function noteSession() {
+    const p = pracSess[run.di]; if (!p) return;
+    p.tries++; if (p.tries === 1) p.first = run.hoops; // each miss ends a try, a retry's included (it counts from the run's start)
+    p.best = Math.max(p.best, run.hoops);
+  }
+  function sessionLine() {
+    const p = pracSess[run.di];
+    return p && p.tries >= 3 && p.best > p.first ? 'This session: best ' + p.best + ' rings, up from ' + p.first + ' on your first try' : '';
+  }
   function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
   const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
   function guideTaps(def) {
@@ -3375,6 +3394,7 @@
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     if (prac) saveAll(); // keeps the practice record (pracBest)
+    if (prac && run.lost && run.pracAt === 1) noteSession();
     $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
     $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
@@ -3395,6 +3415,7 @@
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
     if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
+    else if (practicing() && sessionLine()) out.push(sessionLine());
     if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
     if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
     else if (run.fires) out.push(run.fires === 1 ? 'Caught fire' : 'Caught fire ' + run.fires + ' times');
@@ -5262,6 +5283,7 @@
     level: '<path d="M4 19.4h4.6v-4.6h4.6v-4.6h4.6V5.6"/><path d="m15.6 7.6 2.2-2.2 2.2 2.2"/>',
     split: '<circle cx="12" cy="6.2" r="2.8"/><path d="M12 9v4.2M12 13.2l-5.6 5.4M12 13.2l5.6 5.4"/>',
     next: '<path d="M4.6 12h12.6M13 7.6l4.4 4.4-4.4 4.4"/><path d="M20.2 6.4v11.2" opacity=".55"/>',
+    dunk: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 9.8h16M8.4 3.2v3.6M15.6 3.2v3.6"/><ellipse cx="12" cy="15" rx="4.2" ry="1.7"/>',
     stake: '<ellipse cx="12" cy="7" rx="6.6" ry="2.6"/><path d="M5.4 7v4.6c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6V7"/><path d="M5.4 11.6v4.8c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6v-4.8" opacity=".55"/>'
   };
   // A page's rules as a card of short rows, each with a glyph, under "How it works" (they were one grey paragraph).
@@ -5282,6 +5304,7 @@
       row('back', 'green', 'Rakeback', `Each level up pays back ${pctTxt(LV.LOSS)} of what you lost since the last one, net of what you won, plus a little of every bet. The strongest players get ${pctTxt(LV.LOSS_TOP)} of their run losses.`) +
       row('trophy', 'gold', 'Special levels', `Pick a stake and clear every ring to win 2×, 3× or 5× it. A clear brings up a new one; some have walls to fly over, rings on their side, rings that breathe or rings packed close. They open after ${fmtBet(specState && specState.unlock ? specState.unlock.need : SP.UNLOCK * SP.ENTRY)} SOL of regular runs.`) +
       row('rival', 'purple', 'Duel', `Pick a stake and race a rival over the same rings. Whoever gets further takes 1.8× it.`) +
+      row('dunk', 'purple', 'Daily Dunk', `A free course for everyone each day, at the top of Challenges. Your first try to reach a ring counts; fly every day for a streak and its rewards.`) +
       row('split', 'green', 'Daily pot', `One course for everyone each day. Fly it as often as you like; your best score counts, and the best three split the pot.`) +
       `</div>`;
   }
@@ -5758,7 +5781,7 @@
   // for new items and SOL to claim
   function syncBadges() {
     const newSpecial = !!specState && prefs.specSeen !== specState.day;
-    $('badgeC').classList.toggle('on', newSpecial && nav.tab !== 'challenges');
+    $('badgeC').classList.toggle('on', (newSpecial || dunkAtRisk()) && nav.tab !== 'challenges');
     $('badgeM').classList.toggle('on', (profile.mNew > 0 && nav.tab !== 'missions') || mview().readyAll > 0); // finished missions, or mission SOL to claim
     $('badgeP').classList.toggle('on', (profile.fresh.length > 0 && nav.tab !== 'locker') || (bank.rakeback.view().ready > 0 && nav.tab !== 'profile') || tview().open > 0); // new items, rakeback or trophy SOL to claim
   }
