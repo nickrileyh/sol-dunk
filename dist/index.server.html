@@ -8836,6 +8836,28 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
   }
+  // Dust in the air of the hall: a few faint motes, far off, drifting slowly up through the light at 30% of the
+  // court's speed. Tiny and dim, behind everything, so no ring is any harder or easier to see. Reduced motion keeps
+  // them still, and a phone that has had to cap its frame rate leaves them out.
+  const MOTE_W = 520, MOTES = [];
+  { let sd = 7331; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 26; i++) MOTES.push({ u: r() * MOTE_W, y: 20 + r() * 540, s: 0.6 + r() * 0.9, a: 0.08 + r() * 0.12, ph: r() * 6.28, v: 3 + r() * 5 }); }
+  function drawMotes(c, left, width) {
+    if (perf.keep) return;
+    const t = REDUCED ? 0 : view.time, shift = view.camX * 0.7, span = 560;
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = 'rgb(214,196,255)';
+    for (const m of MOTES) {
+      const y = 20 + ((((m.y - 20 - m.v * t) % span) + span) % span), fade = Math.min(1, (y - 20) / 60, (span + 20 - y) / 60);
+      const du = 9 * Math.sin(t * 0.23 + m.ph), base = m.u + du + shift;
+      const a = m.a * fade * (0.65 + 0.35 * Math.sin(t * 0.9 + m.ph * 3));
+      if (a < 0.01) continue;
+      c.globalAlpha = a;
+      for (let x = base + Math.floor((left - 10 - base) / MOTE_W) * MOTE_W + MOTE_W; x < left + width + 10; x += MOTE_W) {
+        c.beginPath(); c.arc(x, y, m.s, 0, Math.PI * 2); c.fill();
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   // a soft horizontal band of light (no edge), centred on y, in world space
   const BANDS = new Map();
   function softBand(c, x, w, y, h, rgb, a) {
@@ -8951,6 +8973,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       ARENA_G.bd.addColorStop(0, '#150b2b'); ARENA_G.bd.addColorStop(1, '#070413');
     }
     drawRafters(c, left, width);
+    drawMotes(c, left, width);
     const e = CROWD.e;
     c.fillStyle = ARENA_G.glow; c.fillRect(x0, top - HAZE_H, w, HAZE_H);
     if (e > 0.01) { c.globalAlpha = 0.35 * e; c.fillRect(x0, top - HAZE_H, w, HAZE_H); c.globalAlpha = 1; } // the hall lifts with the noise
