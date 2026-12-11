@@ -56,7 +56,7 @@ function runConfig(env) {
   check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
   check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
   const full = loadConfig({
-    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), ADMIN_TOKENS: 'sam=' + 'b'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
     TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
     TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms'
