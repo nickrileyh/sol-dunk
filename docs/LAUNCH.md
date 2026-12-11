@@ -62,6 +62,7 @@ On a server with Docker (2 CPUs and 4 GB are plenty), with the domain's DNS poin
 cd deploy
 cp .env.example .env                                   # fill it in
 mkdir -p secrets && node ../server/scripts/keygen.mjs secrets/house.json
+sudo chown 1000 secrets/house.json && chmod 600 secrets/house.json   # the app runs as uid 1000; nobody else may read it
 docker compose up -d --build
 docker compose logs -f app                             # config warnings and errors show here
 ```

@@ -89,6 +89,8 @@ export async function createServer(CFG, log) {
 
   // ---------------------------------------------------------------- chain
   const house = loadHouseKey(CFG, log);
+  // the key is in the wallet now: a child process or anything that dumps the environment won't find it there again
+  delete process.env.HOUSE_SECRET;
   const chain = CFG.mock ? new MockChain(CFG, house) : new RpcChain(CFG, house, log);
 
   // pause switches (the operator's kill switches), cached briefly

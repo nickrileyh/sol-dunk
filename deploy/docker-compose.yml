@@ -3,6 +3,7 @@
 #   cd deploy
 #   cp .env.example .env          # fill it in (docs/LAUNCH.md walks through every value)
 #   mkdir -p secrets && node ../server/scripts/keygen.mjs secrets/house.json   # the hot wallet (or copy yours in)
+#   sudo chown 1000 secrets/house.json && chmod 600 secrets/house.json         # the app runs as uid 1000 (node)
 #   docker compose up -d --build
 #
 # A managed Postgres with point-in-time recovery is better than the db service here once real money is involved:

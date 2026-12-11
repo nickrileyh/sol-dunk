@@ -281,6 +281,7 @@ export function loadConfig(env = process.env) {
     else if (!CFG.adminIps.length) warnings.push('ADMIN_IPS is not set: the operator API (which credits SOL and approves withdrawals) answers from anywhere, so a stolen token works from anywhere. Set it to the addresses you work from; until then, each new address a token is used from raises an alert');
     if (CFG.adminKeys.some((x) => x.role === 'admin') && CFG.adminKeys.filter((x) => x.role === 'admin').length < 2) warnings.push('Only one admin token: big credits by hand and big withdrawal approvals need no second person. Give two people their own token in ADMIN_TOKENS');
     if (!CFG.houseSecret && !CFG.houseKeyFile) errors.push('HOUSE_SECRET or HOUSE_KEY_FILE is required on mainnet (the server never makes a mainnet key itself)');
+    else if (CFG.houseSecret) warnings.push('HOUSE_SECRET holds the hot wallet key in an environment variable, which `docker inspect` and anything that reads the process environment can show. Put it in a file and set HOUSE_KEY_FILE (the bundled docker-compose does)');
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
     if (!/^https:\/\//.test(publicUrl)) errors.push('PUBLIC_URL must be the https:// address players use');
     if (CFG.minRealtime < 0.8) errors.push('MIN_REALTIME can\'t be below 0.8 on mainnet');

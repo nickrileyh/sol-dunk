@@ -12,3 +12,4 @@ if (fs.existsSync(file)) { console.error(`${file} already exists: refusing to ov
 const kp = Keypair.generate();
 fs.writeFileSync(file, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
 console.log(`hot wallet ${kp.publicKey.toBase58()}\nkey file  ${file} (mode 600)`);
+if (process.getuid && process.getuid() !== 1000) console.log(`the Docker app runs as uid 1000: sudo chown 1000 ${file}`);

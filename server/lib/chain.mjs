@@ -34,15 +34,31 @@ export function validAddress(a) {
 // the hot wallet: from HOUSE_SECRET (base58 or a JSON byte array) or HOUSE_KEY_FILE. Off mainnet a key is made and
 // kept in DATA_DIR/house-<network>.json if neither is set; on mainnet the config check refuses to start without one.
 export function loadHouseKey(CFG, log) {
-  const parse = (s) => {
-    s = s.trim();
-    return Keypair.fromSecretKey(s.startsWith('[') ? Uint8Array.from(JSON.parse(s)) : bs58.decode(s));
+  // An error here must never quote the key: JSON.parse's message shows the start of what it was given, and a start-up
+  // error goes to the logs (and anywhere they're shipped). So any failure becomes a message that names only the source.
+  const parse = (s, from) => {
+    let kp = null;
+    try { s = String(s).trim(); kp = Keypair.fromSecretKey(s.startsWith('[') ? Uint8Array.from(JSON.parse(s)) : bs58.decode(s)); } catch { kp = null; }
+    if (!kp) throw new Error(`${from} doesn't hold a valid Solana secret key (a JSON array of 64 numbers as solana-keygen and scripts/keygen.mjs write it, or base58). What it holds isn't shown here.`);
+    return kp;
   };
-  if (CFG.houseSecret) return parse(CFG.houseSecret);
-  if (CFG.houseKeyFile) return parse(fs.readFileSync(CFG.houseKeyFile, 'utf8'));
+  const read = (file, from) => {
+    try { return fs.readFileSync(file, 'utf8'); }
+    catch (e) {
+      const uid = typeof process.getuid === 'function' ? process.getuid() : '?';
+      throw new Error(`${from} ${file} can't be read (${e.code || 'error'}) by the server, which runs as uid ${uid}. With the bundled Docker setup the server runs as uid 1000: on the host, run \`chown 1000 deploy/secrets/house.json && chmod 600 deploy/secrets/house.json\`.`);
+    }
+  };
+  if (CFG.houseSecret) return parse(CFG.houseSecret, 'HOUSE_SECRET'); // on mainnet the config check warns about it
+  if (CFG.houseKeyFile) {
+    const kp = parse(read(CFG.houseKeyFile, 'HOUSE_KEY_FILE'), 'HOUSE_KEY_FILE ' + CFG.houseKeyFile);
+    const mode = (() => { try { return fs.statSync(CFG.houseKeyFile).mode & 0o777; } catch { return 0; } })();
+    if (CFG.mainnet && (mode & 0o077)) log.alert('house-key-mode', `HOUSE_KEY_FILE ${CFG.houseKeyFile} can be read by other users on this machine (mode ${mode.toString(8)}). Make it readable by the server's user alone: chmod 600.`, { level: 'warn' });
+    return kp;
+  }
   if (CFG.mainnet) throw new Error('No house key on mainnet');
   const f = path.join(CFG.dataDir, `house-${CFG.network}.json`);
-  if (fs.existsSync(f)) return parse(fs.readFileSync(f, 'utf8'));
+  if (fs.existsSync(f)) return parse(read(f, 'The house key file'), 'The house key file ' + f);
   fs.mkdirSync(CFG.dataDir, { recursive: true });
   const kp = Keypair.generate();
   fs.writeFileSync(f, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
