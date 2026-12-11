@@ -56,3 +56,14 @@ test('a strong duelist or pot winner is not flagged for beating other players', 
   for (let i = 0; i < 200; i++) play(u, rnd() < 0.8 ? 1.4 : 0.1); // then beats the house: about 114%
   assert.equal(S.sharpWhy(u, CFG), 'high return');
 });
+
+test('an account an operator unflags is judged afresh, not flagged again by the same history', () => {
+  const u = fresh();
+  for (let i = 0; i < 150; i++) play(u, i % 2 ? 1.6 : 0.8); // 120%: flagged
+  assert.equal(S.sharpWhy(u, CFG), 'high return');
+  S.sharpReset(u);
+  assert.equal(S.sharpWhy(u, CFG), null, 'cleared');
+  for (let i = 0; i < 300; i++) { play(u, i % 2 ? 1.5 : 0.5); assert.equal(S.sharpWhy(u, CFG), null, `losing run ${i} after the reset`); } // 100%
+  for (let i = 0; i < 400 && !S.sharpWhy(u, CFG); i++) play(u, i % 2 ? 1.6 : 0.8);
+  assert.ok(S.sharpWhy(u, CFG), 'winning again after the reset is caught again');
+});

@@ -103,6 +103,7 @@ export async function createServer(CFG, log) {
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
     let m = Math.min(CFG.maxBet, Math.floor(payoutCap / E.DIFFS[di].maxWin));
+  if (E.DIFFS[di].id === 'easy') m = Math.min(m, CFG.easyMaxBet);
     if (u && u.flagged) m = Math.min(m, CFG.minBet * 10);
     return Math.max(0, m);
   }
