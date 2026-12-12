@@ -1912,14 +1912,21 @@
     if (!run.told.rec && profile.tot.streak > 1 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
   }
   // the next goal, shown under each level's banner: the mission nearest done
+  // rings still to pass to beat the practice record (the record as this practice run began), or null where the
+  // record line doesn't apply: a drill from a later level, a replay, or a record under 5 rings
+  function pracLeft() {
+    if (!practicing() || run.pracAt !== 1 || run.watch) return null;
+    const b = run.pracFrom != null ? run.pracFrom : pracBest();
+    return b < 5 ? null : b + 1 - run.hoops;
+  }
   function goalLine() {
     if (course()) return '';
     if (practicing()) {
       // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
       // (the record as this run began: one already passed reads as passed). A drill from a later level, a replay or a
       // record under 5 rings keeps the plain line. Display only.
-      const b = run.pracFrom != null ? run.pracFrom : pracBest(), left = b + 1 - run.hoops;
-      if (run.pracAt !== 1 || run.watch || b < 5) return 'Practice · nothing is at stake';
+      const left = pracLeft(), b = left == null ? 0 : left + run.hoops - 1;
+      if (left == null) return 'Practice · nothing is at stake';
       return left > 0 ? 'Your best is ' + b + ' rings · ' + left + ' more to beat it' : 'Past your best · every ring is a new record';
     }
     const m = nearestMission(runFacts(0));
@@ -2393,7 +2400,7 @@
     const g = run.ghostOf, k = run.dk;
     if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.sw) return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '');
+    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
@@ -2401,6 +2408,7 @@
     const g = run.ghostOf;
     if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     const fr = run.dk.from;
+    if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
     if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
     if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
@@ -2477,7 +2485,7 @@
       const title = how === 'clear' ? 'Every ring a swish' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
       const cls = how === 'clear' || (up && prev) ? 'win' : '';
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
-      const sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '');
+      const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       setTimeout(() => showResult(title, String(n), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
       return;
@@ -2537,7 +2545,7 @@
   function dunkField(day) {
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
-      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [];
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [], lead = [];
       // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
       // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
       const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
@@ -2550,8 +2558,9 @@
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes)); rs.push(st.result === 'clear' ? -1 : st.outcomes.length);
+        let n = 0; while (n < st.outcomes.length && st.outcomes[n] === 'S') n++; lead.push(n); // its Swish only: the swishes in a row from ring 1
       }
-      ddField.list = out; ddField.ks = ks; ddField.rings = rs;
+      ddField.list = out; ddField.ks = ks; ddField.rings = rs; ddField.lead = lead;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
       return out;
     })();
@@ -2559,6 +2568,8 @@
     return p;
   }
   const DD_SK = ['novice', 'casual', 'average', 'good', 'pro'];
+  // the streak to beat in Swish only: the most swishes in a row from ring 1 among the day's autopilot flights (null until the field is in)
+  const dunkSwTop = (day) => (ddField && ddField.day === day && ddField.lead ? Math.max(0, ...ddField.lead) : null);
   // Ring by ring: how many of the day's autopilot flights went out at each ring (cleared flights count nowhere), and the
   // ring that ended the most of them (the first such, and only once it ended two or more), or null until the field is in
   function dunkOuts(day, N) {
@@ -3303,7 +3314,9 @@
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
     // the last level of a regular run or free practice says so on its banner (after the checkpoint choice is made)
     const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
+    const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
@@ -3425,8 +3438,8 @@
       // already count this one)
       const quiet = run.quietCall && !nr;
       if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
+      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
     } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
       setStreakHud('broke');
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
@@ -3518,7 +3531,7 @@
       run.perfect++;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10);
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();
     }
     if (run.level < NL) liveGoals();
@@ -5059,7 +5072,7 @@
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, fl: [], up: [] }, CHEER_COL = 30, WAVE_T = 2.4; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
   // crowd cheers. Reduced motion keeps a few of them lit and still.
@@ -5080,6 +5093,9 @@
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
+  // a stadium wave across the stands for the big moments (the first supernova of a run, every fifth swish from ten in a
+  // row, a perfect level): one at a time, and none with reduced motion
+  function crowdWave() { if (!REDUCED && CROWD.wv < 0) CROWD.wv = 0; }
   function cheer(a, flashes) {
     if (REDUCED || !(a > 0)) return;
     CROWD.e = Math.min(1, Math.max(CROWD.e, a));
@@ -5171,9 +5187,33 @@
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
+    if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
+    // the signs go up with the noise and come down slower than it dies away
+    CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
+  }
+  // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, raised with
+  // the noise and lowered a little slower (CROWD.sg), bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
+  // don't happen with reduced motion, so neither do the signs.
+  function mixHash(j) { let x = Math.imul(j, 0x9e3779b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
+  function drawSigns(c, left, width, top, shift, e) {
+    const k = clamp((CROWD.sg - 0.3) / 0.3, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+      const j = Math.round(u / CHEER_COL), h = mixHash(j); // mixed, so the signs don't fall into a regular pattern
+      if (h > 0.28) continue; // about one column in four
+      const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+      const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
+      if (x < left - 12 || x > left + width + 12) continue;
+      const rgb = green ? '20,241,149' : '214,196,255'; // pale violet, so it stands out against the purple haze
+      c.globalAlpha = s; c.fillStyle = '#0b0618';
+      c.fillRect(x - 0.6, y + 3, 1.2, base - y + 2); // the stick
+      c.fillRect(x - 6.5, y - 4, 13, 8); // the sign's dark back, a silhouette like the crowd's
+      c.fillStyle = 'rgba(' + rgb + ',0.42)'; c.fillRect(x - 5.5, y - 3, 11, 6); // its face, lit by the hall
+      c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1); // the lit top edge
+    }
+    c.globalAlpha = 1;
   }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
@@ -5198,12 +5238,14 @@
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    if (e > 0.01) {
-      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
-      const k = tile.width / STANDS_W, amp = 4.2 * e;
+    if (e > 0.01 || CROWD.wv >= 0) {
+      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
+      // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time
+      const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
       for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
         const j = Math.round(u / CHEER_COL), ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
-        const lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        let lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        if (wv >= 0) { const d = (u + shift + CHEER_COL / 2 - wx) / 40; lift += 12 * Math.exp(-d * d); }
         const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
         c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
       }
@@ -5212,6 +5254,7 @@
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
@@ -6997,8 +7040,8 @@
     return `<div class="pe-prev"><span class="pav" id="peAv" style="${avStyle(c.color)}">${emblemSvg(c.emblem)}</span><span class="pid"><span class="pname" id="peName">${esc(playerName())}</span><span class="ptitle" id="peTitle">${ICON.medal}${(TITLE_BY[c.title] || TITLES[0]).name}</span></span></div>
       <h3>Name</h3><label class="pe-name"><input id="peIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player" value="${esc(c.name)}"><span>16 max</span></label>
       <h3>Emblem</h3><div class="pe-ems" style="${avStyle(c.color)}">${Object.keys(EMBLEMS).map((k) => `<button data-em="${k}" aria-pressed="${k === c.emblem}" aria-label="${k}">${emblemSvg(k)}</button>`).join('')}</div>
-      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` disabled title="${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
-      <p class="reset-note">Locked titles come from trophies, levels and the career.</p>`;
+      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` aria-disabled="true" aria-label="${T.name}, locked: ${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
+      <p class="reset-note" id="peReq" aria-live="polite">Locked titles come from trophies, levels and the career. Tap one to see how.</p>`;
   }
   function wireCard() {
     const c = profile.card, redraw = () => { $('panelBody').innerHTML = cardHtml(); wireCard(); renderProfileView(); refreshProfileHud(); };
@@ -7007,7 +7050,15 @@
     inp.addEventListener('change', () => { c.name = c.name.trim(); saveAll(); renderProfileView(); });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     document.querySelectorAll('#panelBody [data-em]').forEach((b) => b.addEventListener('click', () => { c.emblem = b.dataset.em; saveAll(); Sound.click(); redraw(); }));
-    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => { c.title = b.dataset.ti; saveAll(); Sound.click(); redraw(); }));
+    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => {
+      const T = TITLE_BY[b.dataset.ti];
+      if (!titleOpen(T)) { // a locked title says how to earn it, under the titles (a phone has no hover tooltip)
+        document.querySelectorAll('#panelBody [data-ti].peek').forEach((x) => x.classList.remove('peek'));
+        b.classList.add('peek'); const r = titleReq(T);
+        $('peReq').innerHTML = `<b>${T.name}</b> unlocks when you ${r.charAt(0).toLowerCase() + r.slice(1)}.`; Sound.click(); return;
+      }
+      c.title = b.dataset.ti; saveAll(); Sound.click(); redraw();
+    }));
   }
 
   // ---------------------------------------------------------------- pause card
@@ -7138,6 +7189,7 @@
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
+    goalLine: () => goalLine(), // the line under a level's banner when nothing else claims it, for tests
     dunkPace: () => { const t = dunkToday(), p = dunkPace(t.day); return p ? { taps: p.taps.slice(), score: p.score, day: t.day } : null; }, // today's gold pace, for tests
     bustTip: (kind, h, hair, over) => bustTip(kind, h || null, !!hair, over == null ? null : over), // the line under a miss, for tests (it counts the miss, as a real one does)
     dunkLink: (seed, taps, name) => shareBase() + '#beat=' + dunkPack(seed, taps, name), // a challenge link, for tests

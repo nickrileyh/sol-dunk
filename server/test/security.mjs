@@ -435,11 +435,58 @@ function runConfig(env) {
     let j = 0;
     while (j < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'swb' + j++);
     check(f.flagged && f.flagged.reason === 'superhuman swish rate', `one who keeps swishing every ring is limited again (${JSON.stringify(f.flagged)} after ${j} more runs)`);
+    // and a limited account can't put money into a duel or the pot, where it would face other players rather than the house
+    const ld = await c.api('/api/duel/start', { clientSeed: 'limitedduel1' });
+    check(ld.status === 400 && /Duels aren.t available on this account/.test(ld.error || ''), 'a limited account cannot start a duel: ' + JSON.stringify([ld.status, ld.error]));
+    const lp = await c.api('/api/pot/start', {});
+    check(lp.status === 400 && /The pot isn.t available on this account/.test(lp.error || ''), 'a limited account cannot enter the pot: ' + JSON.stringify([lp.status, lp.error]));
     // what the limit does: bets stop at 10 times the minimum (0.01 SOL), though the house would take 0.05 on Hard
     const lim = await c.api('/api/run/start', { difficulty: 1, lamports: 0.02 * SOL, clientSeed: 'limited1' });
     check(lim.status === 400 && /Maximum bet on Hard is 0\.01 SOL/.test(lim.error || ''), 'a limited account can bet at most 10 times the minimum: ' + JSON.stringify([lim.status, lim.error]));
     const ok = await c.api('/api/run/start', { difficulty: 1, lamports: 0.01 * SOL, clientSeed: 'limited2' });
     check(ok.status === 200, 'a limited account can still bet that much: ' + JSON.stringify([ok.status, ok.error]));
+  }
+
+  // ---- money checks before a duel or pot entry: no stake beyond the balance, and no pot entry in its last minutes,
+  // when a flight might not land before the pot closes and pays out
+  {
+    const sB = await bootServer({});
+    const poor = apiClient(sB.url); await poor.signIn(); await poor.api('/api/dev/faucet', { lamports: 0.005 * SOL });
+    const pd = await poor.api('/api/duel/start', { clientSeed: 'poorduel1' });
+    check(pd.status === 400 && /Not enough balance for that stake/.test(pd.error || ''), 'a duel stake beyond the balance is refused: ' + JSON.stringify([pd.status, pd.error]));
+    const pot0 = await poor.api('/api/pot');
+    check(pot0.feeLamports > 0.005 * SOL, 'the pot entry costs more than the small balance: ' + pot0.feeLamports);
+    {
+      const pp = await poor.api('/api/pot/start', {});
+      check(pp.status === 400 && /Not enough balance for the entry/.test(pp.error || ''), 'a pot entry beyond the balance is refused: ' + JSON.stringify([pp.status, pp.error]));
+    }
+    check((await poor.api('/api/me')).balance === 0.005 * SOL, 'the refused duel and pot entry take nothing');
+    const rich = apiClient(sB.url); await rich.signIn(); await rich.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const left = (await rich.api('/api/pot')).closesAt - Date.now();
+    await rich.api('/api/dev/pot/advance', { ms: Math.max(1, left - 2 * 60000) }); // two minutes before the close
+    const bal = (await rich.api('/api/me')).balance;
+    const late = await rich.api('/api/pot/start', {});
+    check(late.status === 400 && /about to close/.test(late.error || ''), 'a pot entry in its last minutes is refused: ' + JSON.stringify([late.status, late.error, left]));
+    check((await rich.api('/api/me')).balance === bal, 'the refused late entry takes nothing');
+    sB.kill();
+  }
+
+  // ---- one player can keep only a few duel marks waiting for a rival, so one wallet can't fill the board alone
+  {
+    const sM = await bootServer({});
+    const c = apiClient(sM.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const d = await c.api('/api/duel/start', { clientSeed: 'markcap' + i });
+      if (d.status !== 200) { out.push(d.error || d.status); break; }
+      await c.api('/api/duel/finish', { runId: d.runId, taps: [0] });
+      out.push('ok');
+    }
+    check(out.length === 4 && out.slice(0, 3).every((x) => x === 'ok') && /You have 3 marks waiting for a rival/.test(out[3]), 'a fourth waiting duel mark is refused: ' + JSON.stringify(out));
+    const bal = (await c.api('/api/me')).balance;
+    const again = await c.api('/api/duel/start', { clientSeed: 'markcap9' });
+    check(again.status === 400 && (await c.api('/api/me')).balance === bal, 'the refused mark takes no stake: ' + JSON.stringify([again.status, bal]));
+    sM.kill();
   }
   // ---- MAX_PAYOUT_LAMPORTS caps any one bet's top win, however big the bankroll
   {
