@@ -2298,7 +2298,7 @@
     const g = run.ghostOf, k = run.dk;
     if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.sw) return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '');
+    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
@@ -2306,6 +2306,7 @@
     const g = run.ghostOf;
     if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     const fr = run.dk.from;
+    if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
     if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
     if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
@@ -2382,7 +2383,7 @@
       const title = how === 'clear' ? 'Every ring a swish' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
       const cls = how === 'clear' || (up && prev) ? 'win' : '';
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
-      const sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '');
+      const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       setTimeout(() => showResult(title, String(n), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
       return;
@@ -2442,7 +2443,7 @@
   function dunkField(day) {
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
-      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [];
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [], lead = [];
       // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
       // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
       const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
@@ -2455,8 +2456,9 @@
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes)); rs.push(st.result === 'clear' ? -1 : st.outcomes.length);
+        let n = 0; while (n < st.outcomes.length && st.outcomes[n] === 'S') n++; lead.push(n); // its Swish only: the swishes in a row from ring 1
       }
-      ddField.list = out; ddField.ks = ks; ddField.rings = rs;
+      ddField.list = out; ddField.ks = ks; ddField.rings = rs; ddField.lead = lead;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
       return out;
     })();
@@ -2464,6 +2466,8 @@
     return p;
   }
   const DD_SK = ['novice', 'casual', 'average', 'good', 'pro'];
+  // the streak to beat in Swish only: the most swishes in a row from ring 1 among the day's autopilot flights (null until the field is in)
+  const dunkSwTop = (day) => (ddField && ddField.day === day && ddField.lead ? Math.max(0, ...ddField.lead) : null);
   // Ring by ring: how many of the day's autopilot flights went out at each ring (cleared flights count nowhere), and the
   // ring that ended the most of them (the first such, and only once it ended two or more), or null until the field is in
   function dunkOuts(day, N) {
@@ -4965,7 +4969,7 @@
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
   // crowd cheers. Reduced motion keeps a few of them lit and still.
@@ -5077,9 +5081,31 @@
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
+    // the signs go up with the noise and come down slower than it dies away
+    CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
+  }
+  // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, raised with
+  // the noise and lowered a little slower (CROWD.sg), bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
+  // don't happen with reduced motion, so neither do the signs.
+  function drawSigns(c, left, width, top, shift, e) {
+    const k = clamp((CROWD.sg - 0.3) / 0.3, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+      const j = Math.round(u / CHEER_COL), h = ((j * 2246822519) >>> 0) / 4294967296;
+      if (h > 0.28) continue; // about one column in four
+      const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+      const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
+      if (x < left - 12 || x > left + width + 12) continue;
+      const rgb = green ? '20,241,149' : '214,196,255'; // pale violet, so it stands out against the purple haze
+      c.globalAlpha = s; c.fillStyle = '#0b0618';
+      c.fillRect(x - 0.6, y + 3, 1.2, base - y + 2); // the stick
+      c.fillRect(x - 6.5, y - 4, 13, 8); // the sign's dark back, a silhouette like the crowd's
+      c.fillStyle = 'rgba(' + rgb + ',0.42)'; c.fillRect(x - 5.5, y - 3, 11, 6); // its face, lit by the hall
+      c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1); // the lit top edge
+    }
+    c.globalAlpha = 1;
   }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
@@ -5118,6 +5144,7 @@
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
