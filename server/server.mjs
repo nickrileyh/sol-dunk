@@ -1254,6 +1254,41 @@ export async function createServer(CFG, log) {
       d.last = { status: run.status, you: { rings: run.flight.rings, score: run.flight.score }, rival: { rings: other.flight.rings, score: other.flight.score }, payoutLamports: amount, t: Date.now() };
       if (amount) await bigWin(t, u, run, amount);
     }
+    await duelPair(t, a, ua, b, ub);
+  }
+  // Duels move money from one player to another, so two accounts run by one person (or two people working together)
+  // could pass SOL between them: one loses on purpose, the other wins, and only the rake is lost. That carries money
+  // around a hold or a limit on the losing account and launders deposits from one wallet out through another. So each
+  // settled duel looks at the pair's duels since DUEL_PAIR_DAYS ago (or since an operator last cleared the pair): once
+  // they have settled DUEL_PAIR_MIN with one side up DUEL_PAIR_NET_LAMPORTS on the other, or two from the same network
+  // with any money moved, the account ahead is held (no withdrawals, duels or pot entries until a person looks) and the
+  // operator is told who, how many duels, how much moved and how many of the losses went out at the first ring.
+  async function duelPair(t, a, ua, b, ub) {
+    if (ua.address === ub.address) return;
+    const key = [ua.address, ub.address].sort().join(':');
+    const open = await t.q(`select 1 from reviews where kind = 'duel-pair' and ref = $1 and status = 'open' limit 1`, [key]);
+    if (open.rowCount) return; // already waiting for a person
+    const cleared = (await t.q(`select max(resolved_at) as at from reviews where kind = 'duel-pair' and ref = $1 and status = 'resolved'`, [key])).rows[0].at;
+    const from = Math.max(Date.now() - CFG.duelPairDays * 86_400_000, cleared ? new Date(cleared).getTime() + 1 : 0);
+    // this duel isn't written yet (its runs still read as playing or matched), so it's added below
+    const rows = (await t.q(`select r.bet, coalesce((r.doc->>'payout')::bigint, 0) as payout, coalesce((r.doc->'flight'->>'rings')::int, 0) as rings,
+        coalesce((o.doc->'flight'->>'rings')::int, 0) as orings, coalesce((o.doc->>'payout')::bigint, 0) as opayout, r.doc->>'net' as net, o.doc->>'net' as onet
+      from runs r join runs o on o.id = (r.doc->>'rival')::uuid
+      where r.kind = 'duel' and r.address = $1 and o.address = $2 and r.status in ('won', 'lost', 'draw') and (r.doc->>'settledAt')::bigint >= $3`, [ua.address, ub.address, from])).rows
+      .map((x) => ({ bet: Number(x.bet), payout: Number(x.payout), opayout: Number(x.opayout), rings: x.rings, orings: x.orings, same: !!x.net && x.net === x.onet }));
+    rows.push({ bet: a.bet, payout: a.payout || 0, opayout: b.payout || 0, rings: a.flight.rings, orings: b.flight.rings, same: !!a.net && a.net === b.net });
+    // what each account won from the duels, net of its own stakes (both lose the rake, so two who trade wins both end down)
+    const n = rows.length, netA = rows.reduce((s, x) => s + x.payout - x.bet, 0), netB = rows.reduce((s, x) => s + x.opayout - x.bet, 0);
+    const aUp = netA >= netB, gain = Math.max(netA, netB), same = rows.some((x) => x.same);
+    if (!((n >= CFG.duelPairMin && gain >= CFG.duelPairNet) || (same && n >= 2 && gain > 0))) return;
+    const [up, down] = aUp ? [ua, ub] : [ub, ua];
+    // the losing side's flights that went out at the first ring (rows are from ua's side)
+    const firstRing = rows.filter((x) => aUp ? x.orings === 0 && x.payout > x.opayout : x.rings === 0 && x.payout < x.opayout).length;
+    const net = gain;
+    const details = { with: down.address, duels: n, movedLamports: gain, wentOutAtFirstRing: firstRing, sameNetwork: same, sinceDays: CFG.duelPairDays };
+    await t.addReview('duel-pair', up.address, key, details);
+    await hold(t, up, 'duels with one account', { ref: key, ...details });
+    t.afterCommit(() => log.alert('duel-pair-' + key, `Accounts ${up.address} and ${down.address} have settled ${n} duels against each other${same ? ' from the same network' : ''}, and ${up.address} is up ${solText(net)} SOL from these duels (${firstRing} of the losing flights went out at the first ring). That can be one person passing SOL from one account to another. ${up.address} is held: look at both accounts (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
   }
   // one flight is over: a mark waits for a rival, a rival's flight settles the duel
   async function duelFinish(t, u, run, f, taps) {
@@ -1296,7 +1331,8 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
         // a rival flies the mark's own course, so the seeds are the mark's
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
-        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
+        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now(),
+        net: netLimitOn() ? netOf(req) : null // the network it came from (a keyed hash), for the duel pair check
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
       await t.insertRun(run);

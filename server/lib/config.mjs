@@ -217,6 +217,12 @@ export function loadConfig(env = process.env) {
     specialRecipe: mock ? env.SPECIAL_RECIPE || '' : '',   // tests only: force every slot's twist
     duelEntry,                                            // the stake a duel starts at
     duelStakes: stakes(DU.STAKES, duelMaxStake, duelEntry), // both players stake the same: a mark is raced at its stake
+    // two accounts that keep duelling each other with the money going one way (one losing on purpose to pass SOL to the
+    // other): the one ahead is held for review once they've settled DUEL_PAIR_MIN duels in DUEL_PAIR_DAYS and it is up
+    // DUEL_PAIR_NET_LAMPORTS on the other, or after two from the same network with any money moved
+    duelPairMin: num('DUEL_PAIR_MIN', 3),
+    duelPairNet: num('DUEL_PAIR_NET_LAMPORTS', 1_000_000_000),
+    duelPairDays: num('DUEL_PAIR_DAYS', 7),
     duelWaitMs: num('DUEL_WAIT_MS', DU.WAIT_MS),           // a mark nobody takes on is refunded after this long
     specialDayTries: num('SPECIAL_DAY_TRIES', 0),          // attempts at each special per player per day (0 = no limit)
     missionNeed: { day: num('MISSION_DAY_LAMPORTS', sol(MS.NEED.day)), week: num('MISSION_WEEK_LAMPORTS', sol(MS.NEED.week)) },
@@ -252,6 +258,9 @@ export function loadConfig(env = process.env) {
   for (const a of CFG.blockedWallets) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`BLOCKED_WALLETS: ${a.slice(0, 50)} is not a Solana address`);
   if (CFG.blockedWalletsFile) { try { fs.accessSync(CFG.blockedWalletsFile, fs.constants.R_OK); } catch { errors.push('BLOCKED_WALLETS_FILE can\'t be read: ' + CFG.blockedWalletsFile); } }
   if (!(CFG.blockedWalletsReloadMs >= 1000)) errors.push('BLOCKED_WALLETS_RELOAD_MS must be at least 1000');
+  if (!(Number.isInteger(CFG.duelPairMin) && CFG.duelPairMin >= 2)) errors.push('DUEL_PAIR_MIN must be a whole number, 2 or more');
+  if (!(CFG.duelPairNet > 0)) errors.push('DUEL_PAIR_NET_LAMPORTS must be more than 0');
+  if (!(CFG.duelPairDays > 0 && CFG.duelPairDays <= 90)) errors.push('DUEL_PAIR_DAYS must be between 1 and 90');
   if (!(Number.isInteger(CFG.blockedWalletsMaxDrop) && CFG.blockedWalletsMaxDrop >= 0)) errors.push('BLOCKED_WALLETS_MAX_DROP must be a whole number, 0 or more');
   if (!(CFG.blockedWalletsMaxAgeH >= 0)) errors.push('BLOCKED_WALLETS_MAX_AGE_H must be 0 or more');
   if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');
