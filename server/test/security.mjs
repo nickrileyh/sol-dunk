@@ -61,9 +61,12 @@ function runConfig(env) {
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210', HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
-    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
+  check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
+  check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
   {
     // a long but guessable secret, or one secret used in two places, is refused on mainnet
     const base = { NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', HOUSE_KEY_FILE: '/run/secrets/house_key', COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', TRUST_PROXY: '2' };
@@ -313,6 +316,25 @@ function runConfig(env) {
     const cf = await h.api('/api/config');
     check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
     check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
+  }
+  // ---- behind Cloudflare and the bundled Caddy, every request reaches the app from Caddy with X-Forwarded-For set to
+  // the Cloudflare edge that sent it (Caddy replaces the header of a proxy it doesn't trust). Without IP_HEADER the
+  // rate limits counted everyone on one edge as one player, so one player could use up the limit for all of them
+  {
+    const EDGE = '172.70.1.1', SEC = 'a1b2c3d4e5f60789a1b2c3d4e5f60789';
+    const kp = () => bs58.encode(nacl.sign.keyPair().publicKey);
+    const nonce = (url, h) => fetch(url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': EDGE, 'x-origin-secret': SEC, ...h }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status);
+    const s11 = await bootServer({ RATE_LIMIT: '1', TRUST_PROXY: '1', ORIGIN_SECRET: SEC, IP_HEADER: 'cf-connecting-ip' });
+    const one = [];
+    for (let i = 0; i < 35; i++) one.push(await nonce(s11.url, { 'cf-connecting-ip': '198.51.100.61' }));
+    check(one.includes(429), 'one player behind Cloudflare is still rate limited: ' + one.slice(-4));
+    check(await nonce(s11.url, { 'cf-connecting-ip': '203.0.113.62' }) === 200, 'another player on the same Cloudflare edge has a limit of their own');
+    const junk = [];
+    for (let i = 0; i < 35; i++) junk.push(await nonce(s11.url, { 'cf-connecting-ip': 'not-an-ip-' + i }));
+    check(junk.includes(429), 'a cf-connecting-ip that is not an address is ignored (the edge address counts), not a fresh limit each time: ' + junk.slice(-4));
+    const noSecret = await fetch(s11.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status);
+    check(noSecret === 403, 'a request that skips the CDN is still refused, whatever address it claims');
+    s11.kill();
   }
   // ---- one IPv6 network is one network: a home or cloud line gets a whole /64 (billions of addresses), so counting
   // each address alone would let one person dodge the per-network limits and the cover share by changing address
