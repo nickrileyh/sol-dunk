@@ -96,6 +96,10 @@ requests for the same player run one after the other.
 - **No identity checks built in**, and of the player-protection tools only an operator-set daily deposit limit
   (`DEPOSIT_DAY_LIMIT_LAMPORTS`, checked when the page prepares a deposit; a transfer sent straight to the hot wallet can't be refused on chain, so it is credited and the operator is alerted that the player went past the limit): the owner had the player-set daily loss limit and the break reminder removed. The hooks are there (`kyc`
   status, `KYC_WITHDRAW_LAMPORTS`, holds); a licence will say what else is needed (self-exclusion, age checks).
+- **Operator graphs** (`GET /metrics`) show the house's reserves, what it owes and how busy it is. They need their own
+  `METRICS_TOKEN` (an operator token is refused there, and can't be used as it), are not found without one, are limited to
+  120 reads a minute, and Caddy keeps them off the internet. They name no wallet, run or visitor's path, but they do
+  tell whoever reads them the size of the bankroll, so treat the token like any other secret.
 - **Data exports** (`/api/me/export`, admin `users/<address>/export`) hand over a player's whole record. The player's own
   copy needs their sign-in (so only the wallet's owner gets it), is limited to three an hour, and leaves out the anti-cheat
   checks, holds and reviews, which would teach a cheat what is watched. Both copies name no operator, hold no IP address,

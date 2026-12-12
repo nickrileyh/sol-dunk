@@ -131,8 +131,8 @@ export function mountAdmin(app, ctx) {
       (select count(*) from reviews where status = 'open')::int as reviews,
       (select count(*) from unmatched_deposits where status = 'open')::int as unmatched,
       (select count(*) from unmatched_deposits where status = 'frozen')::int as frozen,
-      (select count(*) from users where hold is not null)::int as held,
-      (select count(*) from users where flagged is not null)::int as limited`);
+      (select count(*) from users where hold is not null and hold <> 'null'::jsonb)::int as held,
+      (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
     return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };

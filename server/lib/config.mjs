@@ -189,6 +189,7 @@ export function loadConfig(env = process.env) {
     // an uptime monitor's ping address (healthchecks.io, Better Stack, Cronitor...): pinged every HEARTBEAT_MS while every
     // background job is finishing, so a server that crashes, freezes or loses its database goes quiet and the monitor tells you
     heartbeatUrl: (env.HEARTBEAT_URL || '').trim(),
+    metricsToken: (env.METRICS_TOKEN || '').trim(),
     heartbeatMs: num('HEARTBEAT_MS', 60_000),
     jobFailAlert: num('JOB_FAIL_ALERT', 5),               // alert once a background job has failed this many times in a row
     jobStuckMs: num('JOB_STUCK_MS', 300_000),
@@ -318,6 +319,8 @@ export function loadConfig(env = process.env) {
     if (new Set(tokens).size !== tokens.length) errors.push('ADMIN_TOKEN, ADMIN_TOKENS and SUPPORT_TOKENS: each token once');
   }
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
+  if (CFG.metricsToken && CFG.metricsToken.length < 32) errors.push('METRICS_TOKEN must be at least 32 characters');
+  if (CFG.metricsToken && (CFG.adminKeys.some((k) => k.token === CFG.metricsToken) || CFG.metricsToken === CFG.tokenSecret)) errors.push('METRICS_TOKEN must be its own token, not an operator token or TOKEN_SECRET: the scraper keeps it, and it should open nothing but the graphs');
   if (mainnet) {
     // a real-money server: refuse anything that would be unsafe with real SOL
     if (mock) errors.push('MOCK_CHAIN can\'t be used on mainnet');
@@ -348,6 +351,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.backupStatusFile) warnings.push('BACKUP_STATUS_FILE is not set: nobody hears if the nightly backups stop or fail to copy off the server (the bundled setup uses /backups/status.json; a managed database with its own backups can leave it off)');
+    if (!CFG.metricsToken) warnings.push('METRICS_TOKEN is not set: no graphs of errors, answer times, the withdrawal queue or the cover over what players are owed (GET /metrics)');
     if (!CFG.heartbeatUrl) warnings.push('HEARTBEAT_URL is not set: if the server crashes or freezes, nothing will tell you (alerts come from the server itself)');
     else if (!CFG.heartbeatUrl.startsWith('https://')) errors.push('HEARTBEAT_URL must be https on mainnet');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');

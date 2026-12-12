@@ -6,6 +6,10 @@
 # app then refuses anything that didn't come through Cloudflare, so nobody can fake the country header.
 {$DOMAIN} {
 	encode gzip
+	# The operator's graphs (/metrics) are read by a scraper on the same Docker network (http://app:8787/metrics),
+	# never through here: from the internet it is simply not found, token or not.
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
 	# While the app restarts (an update), hold requests for up to 30 s and send them once it's back, instead of
 	# answering 502. Caddy only retries a request the app never received, so a level or a cash-out is never sent twice;
 	# the app also answers a repeated level, Continue or cash-out with the answer it already gave.

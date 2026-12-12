@@ -225,6 +225,38 @@ one server at a time). Before you deploy one over a database that holds players'
 A migration that would rewrite a big table (the ledger, runs) needs a quiet hour and play paused; one that only adds an
 index builds it concurrently (see migration 7), so play carries on.
 
+## Graphs for the operator
+
+Alerts tell you when a line is crossed; graphs show it coming. The server reports its numbers at `GET /metrics` in the
+Prometheus text format, for any scraper that reads it (Prometheus, Grafana Agent or Alloy, Grafana Cloud, Datadog,
+Better Stack).
+
+1. Make a token of its own: `openssl rand -hex 32`, and put it in `.env` as `METRICS_TOKEN`. It can't be an operator
+   or support token, or `TOKEN_SECRET`: the scraper's config sits in more places than you'd like, and it opens nothing
+   but the numbers. Restart.
+2. Run the scraper on the same Docker network and point it at `http://app:8787/metrics` with the header
+   `Authorization: Bearer <METRICS_TOKEN>` (and `x-origin-secret: <ORIGIN_SECRET>` if you set that). Caddy answers
+   `/metrics` with "not found", so it never leaves the server's network. Every 15 to 60 s is plenty: the money totals
+   are read from the database at most every 15 s, and more than 120 scrapes a minute are refused.
+3. Build a board and set these alert rules (they come on top of the server's own alerts, sooner):
+
+| Rule | Why |
+| --- | --- |
+| `soldunk_totals_ok == 0` for 2 min | the money totals couldn't be read: the database is struggling |
+| `soldunk_cover_ratio < 1.2` | reserves are getting close to what's owed; top up the cold wallet before bets are refused |
+| `soldunk_reserves_lamports{wallet="hot"}` falling for an hour while withdrawals wait | the hot wallet needs a sweep back |
+| `soldunk_withdrawal_oldest_waiting_seconds > 600` | a player has waited 10 minutes for their SOL |
+| `soldunk_waiting_on_operator > 0` for an hour | a review, a deposit nobody matched or an approval is waiting for you |
+| `soldunk_paused == 1` for an hour | something is still paused that you may have meant to turn back on |
+| `soldunk_jobs_unwell > 0` | background work is failing (the heartbeat stops too) |
+| 5xx share of `soldunk_http_requests_total` over 1% for 5 min | answers are failing |
+| `soldunk_event_loop_delay_p99_seconds > 0.2` | the server is overloaded |
+| `soldunk_db_connections{state="waiting"} > 0` for 5 min | requests are queueing for the database |
+| `rate(soldunk_events_total{event="alert"}[10m]) > 0` | an alert went out: read the log next to the graph |
+
+The numbers name no wallet address, no run and no path a visitor typed: answers are counted by route pattern
+(`/api/run/:id`), and anything the server doesn't know is `other`. Money is in lamports.
+
 ## When something goes wrong
 
 | What you see | What to do |

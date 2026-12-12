@@ -24,6 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { oneServer } from './lib/single.mjs';
 import { streamExport } from './lib/export.mjs';
+import { createMetrics } from './lib/metrics.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
@@ -291,6 +292,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   app.use(originGuard(CFG));
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
+  // the operator's graphs (GET /metrics with METRICS_TOKEN): every answer counted by route pattern, the totals read
+  // at most every 15 s. No player or address is named.
+  const metrics = createMetrics({ CFG, log, info: { engine: E.VERSION, rules: RULES } });
+  { const raise = log.alert; log.alert = (...a) => { metrics.count('alert'); return raise(...a); }; }
+  app.use(metrics.middleware());
   app.use(express.json({ limit: '64kb' }));
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
@@ -307,6 +313,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     // a lost connection is its own trouble (a failover, a restart, the network), not a slow query
     const k = e && lostError(e) ? lost : busy;
     k.at = k.at.filter((t) => now - t < 5 * 60_000); k.at.push(now);
+    metrics.count(k === lost ? 'db_lost' : 'db_busy');
     if (k === lost) {
       log.warn('database connection lost', { p, unsure: unsureError(e) });
       if (k.at.length >= CFG.dbLostAlert) log.alert('db-lost', `The server lost its connection to the database on ${k.at.length} requests in the last 5 minutes (the database restarting or failing over, or the network between them). Players see "busy, try again". If it doesn't stop, look at your database provider's status page and the server's logs.`, { level: 'error', everyMs: 15 * 60_000 });
@@ -332,6 +339,42 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.'); };
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  metrics.mount(app, limit);
+  metrics.setSource(async () => {
+    const b = await bankroll();
+    const [c] = (await db.pool.query({ text: `select
+      (select count(*) from users)::int as users,
+      (select count(*) from users where hold is not null and hold <> 'null'::jsonb)::int as held,
+      (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited,
+      (select count(*) from runs where status in ('playing', 'checkpoint'))::int as open_runs,
+      (select count(*) from runs where kind = 'duel' and status in ('waiting', 'matched'))::int as duel_marks,
+      (select count(*) from reviews where status = 'open')::int as reviews,
+      (select count(*) from unmatched_deposits where status = 'open')::int as unmatched,
+      (select count(*) from unmatched_deposits where status = 'frozen')::int as frozen,
+      (select count(*) from approvals where status = 'pending' and created_at > now() - interval '1 day')::int as approvals,
+      (select coalesce(extract(epoch from now() - min(created_at)), 0)::float from withdrawals where status in ('queued', 'sending')) as oldest`, query_timeout: 5000 })).rows;
+    const w = (await db.pool.query({ text: `select status, count(*)::int as n, coalesce(sum(lamports), 0)::bigint as l from withdrawals where status in ('review', 'queued', 'sending') group by status`, query_timeout: 5000 })).rows;
+    const ws = Object.fromEntries(['review', 'queued', 'sending'].map((k) => [k, w.find((x) => x.status === k) || { n: 0, l: 0 }]));
+    const pause = Object.assign({ play: false, deposits: false, withdrawals: false }, await tx((t) => t.setting('pause', {})));
+    const o = b.owed, cold = (b.reserves.cold || []).reduce((a, x) => a + x.lamports, 0);
+    return [
+      ['soldunk_reserves_lamports', 'SOL the house holds, in lamports: the hot wallet, the cold wallets it watches, and both.', [[{ wallet: 'hot' }, b.reserves.hot], [{ wallet: 'cold' }, cold], [{ wallet: 'total' }, b.reserves.total]]],
+      ['soldunk_owed_lamports', 'What the house owes players, in lamports, by part (balances, open play, pots, withdrawals not yet landed, unclaimed rewards) and in all.',
+        [...['balances', 'runs', 'pots', 'withdrawals', 'rakeback', 'missions', 'trophies', 'sentLately'].map((k) => [{ part: k }, Number(o[k])]), [{ part: 'total' }, Number(o.total)]]],
+      ['soldunk_free_lamports', 'Reserves less what is owed: what bets are sized from. Below 0, the house can\'t cover its players.', [[{}, b.free]]],
+      ['soldunk_cover_ratio', 'Reserves over what is owed (1.0 is exactly covered).', [[{}, Number(o.total) > 0 ? b.reserves.total / Number(o.total) : 0]]],
+      ['soldunk_withdrawals', 'Withdrawals waiting, by status (review: for a person; queued and sending: on their way).', ['review', 'queued', 'sending'].map((k) => [{ status: k }, ws[k].n])],
+      ['soldunk_withdrawals_lamports', 'SOL in withdrawals waiting, by status.', ['review', 'queued', 'sending'].map((k) => [{ status: k }, Number(ws[k].l)])],
+      ['soldunk_withdrawal_oldest_waiting_seconds', 'How long the oldest queued or sending withdrawal has waited (0 with none).', [[{}, c.oldest]]],
+      ['soldunk_accounts', 'Accounts, and those held or limited.', [[{ state: 'all' }, c.users], [{ state: 'held' }, c.held], [{ state: 'limited' }, c.limited]]],
+      ['soldunk_open_play', 'Play under way: runs open, and duel marks waiting or being raced.', [[{ kind: 'runs' }, c.open_runs], [{ kind: 'duel_marks' }, c.duel_marks]]],
+      ['soldunk_waiting_on_operator', 'Things waiting for a person: open reviews, deposits that matched no one, frozen deposits, two-person approvals.',
+        [[{ what: 'reviews' }, c.reviews], [{ what: 'unmatched_deposits' }, c.unmatched], [{ what: 'frozen_deposits' }, c.frozen], [{ what: 'approvals' }, c.approvals]]],
+      ['soldunk_paused', 'Pause switches (1 is paused).', ['play', 'deposits', 'withdrawals'].map((k) => [{ what: k }, pause[k] ? 1 : 0])],
+      ['soldunk_jobs_unwell', 'Background jobs failing or stuck (the heartbeat stops while any are).', [[{}, jobs.health().bad.length]]],
+      ['soldunk_db_connections', 'The database pool: connections open, idle, and requests waiting for one.', [[{ state: 'open' }, db.pool.totalCount], [{ state: 'idle' }, db.pool.idleCount], [{ state: 'waiting' }, db.pool.waitingCount]]]
+    ];
+  });
   // readiness for a load balancer. It asks the database and the RPC node, and it's open to anyone, so one answer serves
   // every request for 2 s (a flood of probes would otherwise spend the house's RPC quota), and the reason a check
   // failed goes to the log, not to whoever asked (a database error can name internal hosts)
@@ -1820,7 +1863,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // stop the background jobs, wait up to waitMs for a round already running to finish, then close the database. Answers
   // the names of jobs still running when the wait ran out (their work was cut off).
   async function close(waitMs = 5000) {
-    jobs.stop(); clock.stop();
+    jobs.stop(); clock.stop(); metrics.stop();
     payments.stop();
     const busy = await jobs.idle(waitMs);
     await db.close();
