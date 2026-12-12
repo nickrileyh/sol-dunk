@@ -66,6 +66,9 @@ export function mountAdmin(app, ctx) {
     checkSeen(key.name, req.ip).then(() => next(), (e) => { log.warn('admin: could not note the address a token is used from', { err: e }); next(); });
   });
   const actor = (req) => ((req.res && req.res.locals.who) || 'admin') + '@' + req.ip;
+  // a change that opens a money path (a hold released, a limit lifted, an identity verified) is told to the owner after
+  // it commits, naming who made it: with a leaked admin token these are the steps before money leaves
+  const tellOwner = (t, req, text) => { const by = actor(req); t.afterCommit(() => log.alert('admin-' + Date.now() + Math.random(), text + ' by ' + by, { everyMs: 0 })); };
   const addr = (a) => { if (!validAddress(a)) throw bad('Invalid address'); return a; };
   const resolveRefs = (t, ref, by, note) => t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = $3 where ref = $1 and status = 'open'`, [String(ref), by, note || null]);
 
@@ -246,6 +249,9 @@ export function mountAdmin(app, ctx) {
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
       await resolveRefs(t, id, actor(req), 'approved');
       await t.audit(actor(req), 'withdrawal.approve', id, { lamports: w.lamports, address: w.address, note: (req.body || {}).note });
+      // money leaves on this one call, past every automatic check that held it, so the owner hears about each one
+      const by = actor(req);
+      t.afterCommit(() => log.alert('approve-' + id, `Held withdrawal of ${Number(w.lamports) / 1e9} SOL to ${w.address} approved by ${by}`, { everyMs: 0 }));
     });
     if (pend) return { ok: true, ...pend };
     return { ok: true, withdrawal: await payments.kick(id).catch(() => null) };
@@ -344,11 +350,12 @@ export function mountAdmin(app, ctx) {
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
   userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('release', async (t, u, b, req) => { u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
+  userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${String(u.hold.reason).slice(0, 80)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
   userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u) => { u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
-  userAction('kyc', async (t, u, b) => {
+  userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${String(u.flagged.reason).slice(0, 80)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
+  userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
+    if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);
     u.kyc = b.status;
   });
   // close an account to play at the player's own request (self-exclusion): for some days, or for good with no days.
