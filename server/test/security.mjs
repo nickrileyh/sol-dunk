@@ -173,6 +173,33 @@ function runConfig(env) {
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
 
+  // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
+  // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
+  {
+    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_PROFIT_LAMPORTS: String(0.25 * SOL), NEW_WIN_REVIEW_LAMPORTS: '0', BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
+    const A8 = adminClient(s8.url, ADMIN);
+    // a fresh account that is at least 0.2 SOL ahead (at most two perfect runs each, as above, so the swish flag stays out)
+    const winner = async (tag) => {
+      for (let a = 0; a < 6; a++) {
+        const c = apiClient(s8.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+        for (let i = 0; i < 2; i++) { await playRun(c, 0, 0.01 * SOL, 'perfect', tag + a + 'x' + i); if ((await c.api('/api/me')).balance >= 0.4 * SOL) return c; }
+      }
+      return null;
+    };
+    const w1 = await winner('ya'), w2 = await winner('yb');
+    check(w1 && w2, 'two new accounts got ahead');
+    const reasonsOf = async (id) => { const r = (await A8('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === id); return r ? r.details.reasons : []; };
+    const y1 = await w1.api('/api/withdraw', { lamports: 0.35 * SOL }); // 0.15 SOL beyond what it put in
+    check(y1.status === 'sent', 'the first new winner within the budget is paid: ' + y1.status + ' ' + JSON.stringify(await reasonsOf(y1.id)));
+    const y2 = await w2.api('/api/withdraw', { lamports: 0.35 * SOL }); // another 0.15: 0.3 together, over 0.25
+    const r2 = await reasonsOf(y2.id);
+    check(y2.status === 'review' && r2.includes('new accounts over their winnings limit'), 'a new winner past the shared budget waits for review: ' + JSON.stringify([y2.status, r2]));
+    const back = apiClient(s8.url); await back.signIn(); await back.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+    const y3 = await back.api('/api/withdraw', { lamports: 0.15 * SOL });
+    check(y3.status === 'sent', 'a new account taking back only what it put in is paid even with the budget used: ' + y3.status);
+    s8.kill();
+  }
+
   // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
   {
     const s7 = await bootServer({ MOCK_RESERVE_LAMPORTS: String(50 * SOL), TRUST_PROXY: '1' });
