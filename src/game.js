@@ -1822,7 +1822,14 @@
   // the next goal, shown under each level's banner: the mission nearest done
   function goalLine() {
     if (course()) return '';
-    if (practicing()) return 'Practice · nothing is at stake';
+    if (practicing()) {
+      // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
+      // (the record as this run began: one already passed reads as passed). A drill from a later level, a replay or a
+      // record under 5 rings keeps the plain line. Display only.
+      const b = run.pracFrom != null ? run.pracFrom : pracBest(), left = b + 1 - run.hoops;
+      if (run.pracAt !== 1 || run.watch || b < 5) return 'Practice · nothing is at stake';
+      return left > 0 ? 'Your best is ' + b + ' rings · ' + left + ' more to beat it' : 'Past your best · every ring is a new record';
+    }
     const m = nearestMission(runFacts(0));
     return m ? m.text + ' · ' + m.p + '/' + m.n : '';
   }
@@ -2544,7 +2551,11 @@
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    // the week's best day (the latest of a tie): its segment lit brightest and a line naming it, once two days are flown
+    let bd = null; for (const x of days) if (x in dunk.hist && (bd == null || dunk.hist[x] >= dunk.hist[bd])) bd = x;
+    const wd = bd == null || n < 2 ? '' : bd === days[6] ? 'today' : bd === days[5] ? 'yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(bd + 'T12:00:00Z').getUTCDay()];
+    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}</p>` : '';
+    return `<div class="form dd-week${wd ? ' has-best' : ''}"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on' + (wd && x === bd ? ' best' : '') + '"' : ''}></i>`).join('')}</span>${best}</div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -3594,7 +3605,17 @@
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (s.outcomes.length !== was) setPot();
+    if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
+  }
+  // the ghost's flight ends: where it went out, its light breaks into a faint ring and a few motes that drift up and
+  // fade (pale green if it flew the whole course), so you see where it stopped. Display only; none with reduced motion.
+  function ghostGone(g) {
+    if (REDUCED) return;
+    const x = view.offset + g.x, y = g.y, clear = g.st.result === 'clear', col = clear ? '#c8ffe8' : '#d6c8f5';
+    spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: P.R, grow: 26, ry: 1, lw: 2, a: 0.45, color: col });
+    spawn({ x, y, kind: 13, life: 0.5, max: 0.5, size: P.R, grow: 20, a: 0.16, color: clear ? RING_GLOW.cp : '214,200,245' });
+    for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(25, 60); spawn({ x: x + Math.cos(a) * P.R * 0.6, y: y + Math.sin(a) * P.R * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rnd(0.5, 0.8), max: 0.8, size: rnd(1, 1.8), color: col, kind: 0, drag: 1.6 }); }
   }
   function rivalOut() {
     const n = ghost.st.outcomes.length;

@@ -412,6 +412,21 @@ function runConfig(env) {
     let j = 0;
     while (j < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'swb' + j++);
     check(f.flagged && f.flagged.reason === 'superhuman swish rate', `one who keeps swishing every ring is limited again (${JSON.stringify(f.flagged)} after ${j} more runs)`);
+    // what the limit does: bets stop at 10 times the minimum (0.01 SOL), though the house would take 0.05 on Hard
+    const lim = await c.api('/api/run/start', { difficulty: 1, lamports: 0.02 * SOL, clientSeed: 'limited1' });
+    check(lim.status === 400 && /Maximum bet on Hard is 0\.01 SOL/.test(lim.error || ''), 'a limited account can bet at most 10 times the minimum: ' + JSON.stringify([lim.status, lim.error]));
+    const ok = await c.api('/api/run/start', { difficulty: 1, lamports: 0.01 * SOL, clientSeed: 'limited2' });
+    check(ok.status === 200, 'a limited account can still bet that much: ' + JSON.stringify([ok.status, ok.error]));
+  }
+  // ---- MAX_PAYOUT_LAMPORTS caps any one bet's top win, however big the bankroll
+  {
+    const sPay = await bootServer({ MAX_PAYOUT_LAMPORTS: String(5 * SOL) });
+    const c = apiClient(sPay.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const cf = await c.api('/api/config');
+    check(cf.difficulties[1].maxBet === 0.005 * SOL, `Hard's top bet is the payout cap over its top win (0.005 SOL): ${cf.difficulties[1].maxBet}`);
+    const big = await c.api('/api/run/start', { difficulty: 1, lamports: 0.006 * SOL, clientSeed: 'paycap1' });
+    check(big.status === 400 && /Maximum bet on Hard is 0\.005 SOL/.test(big.error || ''), 'a bet whose top win is past the payout cap is refused: ' + JSON.stringify([big.status, big.error]));
+    sPay.kill();
   }
   // ---- a big pot win waits for a person, as a big run or duel win does: the day's course is public, so a bot can plan
   {
