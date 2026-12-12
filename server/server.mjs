@@ -152,6 +152,22 @@ export async function createServer(CFG, log) {
     u.xp = (u.xp || 0) + Math.max(0, Math.floor(xp));
     if (LV.stepsOf(u.xp) > before) { u.rb = LV.fix(u.rb); LV.release(u.rb, true); }
   }
+  // a new account: made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house (duel and pot
+  // stakes left out). New accounts share one budget for winnings taken out (see /api/withdraw), and can lose in duels
+  // and the pot only what they put in (see youngStake)
+  const isYoung = (u) => u.createdAt >= Date.now() - CFG.youngDays * 86_400_000 || (u.wagered || 0) - ((u.sharp && u.sharp.pb) || 0) < CFG.youngWagered;
+  // A duel or pot entry from a new account: what it could lose there in all (lost so far, open duels and this stake)
+  // must come from what it put in, not from house winnings. Otherwise a skilled player could win on many fresh wallets
+  // and lose it on purpose to a seasoned wallet of their own (posting a bad mark and taking it themselves), moving the
+  // winnings past the new accounts' budget for the cost of the rake.
+  async function youngStake(t, u, stake) {
+    if (!CFG.youngProfit || !isYoung(u)) return;
+    const s = u.sharp || {};
+    const open = await t.q(`select coalesce(sum((doc->>'bet')::bigint), 0)::bigint as s from runs where address = $1 and kind = 'duel' and status in ('playing', 'waiting', 'matched')`, [u.address]);
+    const atRisk = (s.pb || 0) - (s.pw || 0) + Number(open.rows[0].s) + stake;
+    const own = Number(await t.paidInTotal(u.address)) - Number(await t.withdrawnTotal(u.address));
+    if (atRisk > own) throw bad('New accounts can stake duels and the pot only from what they’ve deposited. Your winnings can go in once you’ve played a little more.');
+  }
   const publicMe = (u) => ({ address: u.address, balance: u.balance, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u) });
 
   // ---------------------------------------------------------------- app
@@ -320,7 +336,7 @@ export async function createServer(CFG, log) {
       // each until the winner flag (a few SOL apiece), and changing networks or waiting out the days doesn't help
       let youngAlert = null;
       const since = Date.now() - CFG.youngDays * 86_400_000;
-      if (CFG.youngProfit && (u.createdAt >= since || (u.wagered || 0) - ((u.sharp && u.sharp.pb) || 0) < CFG.youngWagered)) {
+      if (CFG.youngProfit && isYoung(u)) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > 0) {
           await t.youngProfitLock(); // two new accounts withdrawing at once can't both fit in the last of the budget
@@ -482,6 +498,7 @@ export async function createServer(CFG, log) {
       if (p.goal) throw bad('Today’s pot is a challenge pot from before the update. The new pot opens at midnight UTC.');
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
+      await youngStake(t, u, p.fee);
       const v0 = await potView(t, p, u);
       await t.credit(u, -p.fee, 'pot_entry', day);
       u.wagered += p.fee; sharpPvp(u, p.fee, 0);
@@ -1026,6 +1043,7 @@ export async function createServer(CFG, log) {
       // pass it to another player
       if (u.hold) throw bad('Duels aren’t available while your account is waiting for a quick review');
       if (u.balance < stake) throw bad('Not enough balance for that stake');
+      await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
       const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
