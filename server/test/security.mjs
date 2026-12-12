@@ -208,6 +208,38 @@ function runConfig(env) {
     s8.kill();
   }
 
+  // ---- a new account can lose in duels and the pot only what it put in: otherwise a skilled player could lose the
+  // winnings of many fresh wallets on purpose to a seasoned wallet of their own and so dodge the budget above
+  {
+    const s9 = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00005', YOUNG_WAGERED_LAMPORTS: String(0.05 * SOL) }); // new by what it bet, whatever its age
+    const stake = 0.1 * SOL;
+    const marks = async (c, tag) => {
+      const out = [];
+      for (let i = 0; i < 3; i++) {
+        const d = await c.api('/api/duel/start', { clientSeed: tag + 'mk' + i, stakeLamports: stake });
+        if (d.status !== 200) { out.push(d.error); break; }
+        await c.api('/api/duel/finish', { runId: d.runId, taps: [0] });
+        out.push('ok');
+      }
+      return out;
+    };
+    // a fresh account that put in 0.2 SOL and won at least as much again (two perfect runs at most, as above)
+    let fresh = null;
+    for (let a = 0; a < 6 && !fresh; a++) {
+      const c = apiClient(s9.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+      for (let i = 0; i < 2 && !fresh; i++) { await playRun(c, 0, 0.01 * SOL, 'perfect', 'yw' + a + 'x' + i); if ((await c.api('/api/me')).balance >= 0.4 * SOL) fresh = c; }
+    }
+    check(fresh, 'a new account got ahead');
+    const m1 = await marks(fresh, 'yf');
+    check(m1[0] === 'ok' && m1[1] === 'ok' && /only from what they’ve deposited/.test(m1[2] || ''), 'a new account stakes duels only up to what it put in: ' + JSON.stringify(m1));
+    const seasoned = apiClient(s9.url); await seasoned.signIn(); await seasoned.api('/api/dev/faucet', { lamports: 0.4 * SOL });
+    await playRun(seasoned, 0, 0.06 * SOL, 'average', 'ys0'); // past the new-account line by what it bet
+    await new Promise((r) => setTimeout(r, 5000));
+    const m2 = await marks(seasoned, 'ys');
+    check(m2.length === 3 && m2.every((x) => x === 'ok'), 'an account past the new-account line stakes as it likes: ' + JSON.stringify(m2));
+    s9.kill();
+  }
+
   // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
   {
     const s7 = await bootServer({ MOCK_RESERVE_LAMPORTS: String(50 * SOL), TRUST_PROXY: '1' });
