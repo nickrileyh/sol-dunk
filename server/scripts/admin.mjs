@@ -17,6 +17,16 @@
 const base = (process.env.ADMIN_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN;
 if (!token) { console.error('Set ADMIN_TOKEN (and ADMIN_URL)'); process.exit(2); }
+// the token goes in every request: over plain http anyone on the way could read it (a redirect to https comes too late,
+// the first request already carried it), so a plain address is only for this machine
+{
+  let u = null; try { u = new URL(base); } catch { /* checked below */ }
+  const local = u && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if (!u || (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))) {
+    console.error(`ADMIN_URL must be https:// (plain http only for localhost): ${u ? u.origin : 'not a web address'} would send the admin token unencrypted`);
+    process.exit(2);
+  }
+}
 const [cmd, ...a] = process.argv.slice(2);
 
 async function call(path, body) {
