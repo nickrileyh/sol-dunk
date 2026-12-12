@@ -276,6 +276,22 @@ test('daily dunk: the card sketches today\'s rings, names yesterday\'s result, a
   } finally { await ctx.close(); }
 });
 
+// Round 17: the friends you raced today show their rings on the card's board, and a small circle on the sketch marks
+// the ring where each went out
+test('daily dunk: the friends you raced today show how far they got, on the board and on the sketch', T, async () => {
+  const y = dayAgo(1), d = today();
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 10, days: 1, top: 1, saved: '', hist: { [y]: 10 }, rivals: { day: d, list: [{ name: 'Sam', score: 9, mine: 4, rings: 5 }, { name: 'Old', score: 3, mine: 2 }] } }));
+  try {
+    await toChallenges(page);
+    await page.waitForFunction(() => { const c = document.getElementById('ddCourse'); return c && c.width > 0; }, null, { timeout: 5000 });
+    const rows = await page.$$eval('.dd-riv li', (ls) => ls.map((l) => [l.querySelector('.who').textContent, l.querySelector('.sc').textContent, l.querySelector('b').textContent]));
+    assert.deepEqual(rows[0], ['Sam', '5 rings', '9'], 'Sam\'s rings beside the points');
+    assert.ok(rows.some((r) => r[0] === 'Old' && r[1] === ''), 'a friend saved before rings were kept shows none');
+    assert.match(await page.$eval('.dd-cap', (e) => e.textContent), /Small circles mark where Sam went out\.$/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 9: the checkpoint card's own record on the next level, from the third try on (on main since ecb917a)
 test('checkpoint: the card shows your record on the next level from the third try, and nothing before', T, async () => {
   const { ctx, page, errors } = await open(PHONE);
