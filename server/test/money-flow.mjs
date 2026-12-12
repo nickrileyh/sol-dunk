@@ -317,6 +317,33 @@ async function waitFor(fn, ms = 8000, step = 150) {
   }
   srv2.kill();
 
+  // ---- parallel withdrawals against a hot wallet that holds enough for two: two go out, the rest wait for a top-up.
+  // (Each send used to read the balance on its own, so several signed and the extras failed on chain and sat stuck.)
+  {
+    const house3 = Keypair.generate(), hot3 = house3.publicKey.toBase58();
+    const srv3 = await bootServer({
+      MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house3.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
+      ADMIN_TOKEN: ADMIN, HOT_MIN_LAMPORTS: String(0.1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(40 * SOL), WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '3000'
+    });
+    const A3 = adminClient(srv3.url, ADMIN);
+    await rpc.ctl({ airdrop: { address: hot3, lamports: 1.2 * SOL } });
+    const six = [];
+    for (let i = 0; i < 6; i++) {
+      const kp = nacl.sign.keyPair(), c = apiClient(srv3.url), wk = Keypair.fromSecretKey(kp.secretKey), a = wk.publicKey.toBase58();
+      await rpc.ctl({ airdrop: { address: a, lamports: 0.01 * SOL } }); await c.signIn(kp);
+      await A3('/users/' + a + '/adjust', { lamports: 0.5 * SOL, note: 'test credit for the parallel withdrawals' });
+      six.push({ c, a });
+    }
+    const outs = await Promise.all(six.map((p) => p.c.api('/api/withdraw', { lamports: 0.5 * SOL })));
+    await sleep(1500);
+    const rows = [];
+    for (const p of six) rows.push(...((await A3('/users/' + p.a)).withdrawals || []));
+    const paid = six.filter((p) => rpc.balance(p.a) > 0.2 * SOL).length;
+    const signed = rows.filter((w) => w.signature).length;
+    check(paid === 2 && signed === 2 && rows.filter((w) => w.status === 'queued').length === 4, `6 parallel withdrawals of 0.5 from a 1.2 SOL hot wallet: ${paid} paid, ${signed} signed (should be 2 and 2): ` + JSON.stringify(outs.map((x) => x.status)));
+    srv3.kill();
+  }
+
   // ---- the readiness probe is open to anyone, so a flood of probes can't each ask the RPC node
   {
     const h0 = rpc.calls.getBlockHeight || 0;
