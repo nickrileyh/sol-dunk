@@ -2366,7 +2366,8 @@
     if (k.watch) { // the replay of today's try: it scores what the try did, and nothing counts
       const title = k.watch.gold ? 'The gold pace' : how === 'clear' ? 'Course cleared' : 'Today’s try, again';
       const sub = (k.watch.gold ? 'The autopilot’s cheapest gold flight today · ' : 'A replay · ') + ringsText(you.rings) + (how === 'clear' ? ', the whole course' : ' · it went out at ring ' + (you.rings + 1)) + (k.watch.side != null ? ' · the gold pace: ' + pointsText(k.watch.side) : '') + ' · nothing counts';
-      setTimeout(() => showResult(title, String(you.score), '', sub), REDUCED ? 200 : 650);
+      const gap = k.watch.side != null ? paceGap(you.outcomes, dunkPace(k.day)) : '';
+      setTimeout(() => { showResult(title, String(you.score), '', sub); if (gap) $('resTip').textContent = gap; }, REDUCED ? 200 : 650);
       return;
     }
     if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
@@ -2463,6 +2464,21 @@
     while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
     const fl = DU.fly(def, taps);
     return (f.pace = fl.score === f.list[i] ? { name: 'Gold pace', taps, rings: fl.rings, score: fl.score } : null);
+  }
+  // Beside the gold pace: the ring where today's try lost the most points to it (a rim hit against its swish, or a
+  // swish on a shorter streak), over the rings both passed; '' when the try never fell behind on a ring
+  function paceGap(mine, pace) {
+    if (!pace || !Array.isArray(mine)) return '';
+    const b = DU.fly(DU.generate(ddSeed(dunkToday().day)), pace.taps).outcomes, n = Math.min(mine.length, b.length);
+    let best = null, ca = 0, cb = 0;
+    for (let i = 0; i < n; i++) {
+      const sa = DU.score(mine.slice(0, i + 1)), sb = DU.score(b.slice(0, i + 1)), da = sa - ca, db = sb - cb;
+      if (db - da > (best ? best.d : 0)) best = { ring: i + 1, d: db - da, da, db, rim: mine[i] !== 'S', its: b[i] === 'S' };
+      ca = sa; cb = sb;
+    }
+    if (!best) return '';
+    const head = 'Ring ' + best.ring + ' cost the most against the gold pace: ';
+    return head + (best.rim ? (best.its ? 'your rim hit scored 1, its swish ' + best.db + '.' : 'your rim hit scored 1, its ' + best.db + '.') : 'its swish scored ' + best.db + ' on a longer streak, yours ' + best.da + '.');
   }
   // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
   function dunkPct(day, score) {
@@ -4873,6 +4889,26 @@
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
   const CROWD = { e: 0, t: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
+  // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
+  // crowd cheers. Reduced motion keeps a few of them lit and still.
+  const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 9; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
+  function drawScreens(c, left, width, top, shift, e) {
+    const t = view.time, fade = 1 - Math.min(1, e * 1.6);
+    if (fade <= 0) return;
+    c.globalCompositeOperation = 'lighter';
+    for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
+      for (const s of SCREENS) {
+        const q = REDUCED ? (s.ph < 0.35 ? 0.15 : 1) : (t / s.per + s.ph) % 1;
+        if (q >= 0.3) continue; // lit for under a third of its time
+        const a = Math.sin(Math.PI * q / 0.3) * fade, x = u0 + shift + s.u, y = top - s.y;
+        if (a < 0.03 || x < left - 8 || x > left + width + 8) continue;
+        softGlow(c, x, y, 6, 6, '214,196,255', 0.16 * a, 0);
+        c.globalAlpha = 0.6 * a; c.fillStyle = '#e8e0ff'; c.fillRect(x - 0.7, y - 1, 1.4, 2);
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   function cheer(a, flashes) {
     if (REDUCED || !(a > 0)) return;
     CROWD.e = Math.min(1, Math.max(CROWD.e, a));
@@ -4996,6 +5032,7 @@
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
       for (const f of CROWD.fl) {
