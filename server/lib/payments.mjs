@@ -195,6 +195,13 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         if (CFG.fundsMax) t.afterCommit(() => db.tx((t2) => t2.owed()).then(({ total }) => {
           if (total > CFG.fundsMax) log.alert('over-funds', `Everything owed to players is ${(total / 1e9).toFixed(4)} SOL, over PLAYER_FUNDS_MAX_LAMPORTS (${(CFG.fundsMax / 1e9).toFixed(4)} SOL), after a deposit that came straight from a wallet or was prepared alongside others (${signature}). It is credited; new deposits stay off until the total is back under.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
         }).catch((e) => log.warn('over-funds check failed', { error: e.message })));
+        // the daily deposit limit is checked when the page prepares a deposit; a transfer sent straight to the hot wallet
+        // can't be refused on chain, so it is credited and the operator is told the player went past the limit
+        if (CFG.depositDayLimit) {
+          const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+          const today = Number(await t.depositedSince(from, day.getTime()));
+          if (today > CFG.depositDayLimit) t.afterCommit(() => log.alert('deposit-over-' + from + day.getTime(), `${from} deposited ${(today / 1e9).toFixed(4)} SOL today, past the daily deposit limit of ${(CFG.depositDayLimit / 1e9).toFixed(4)} SOL, by sending straight to the hot wallet (${signature}). Decide whether to send the excess back.`, { everyMs: 24 * 60 * 60 * 1000 }));
+        }
         // if it was set aside before this wallet signed in, it's settled now
         const um = await t.q(`update unmatched_deposits set status = 'credited', note = 'credited once the wallet signed in' where signature = $1 and from_address = $2 and status = 'open'`, [signature, from]);
         if (um.rowCount) await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = 'system', note = 'credited' where kind = 'unmatched_deposit' and ref = $1 and address = $2 and status = 'open'`, [signature, from]);
