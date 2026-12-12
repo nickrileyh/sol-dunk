@@ -2366,7 +2366,8 @@
     if (k.watch) { // the replay of today's try: it scores what the try did, and nothing counts
       const title = k.watch.gold ? 'The gold pace' : how === 'clear' ? 'Course cleared' : 'Today’s try, again';
       const sub = (k.watch.gold ? 'The autopilot’s cheapest gold flight today · ' : 'A replay · ') + ringsText(you.rings) + (how === 'clear' ? ', the whole course' : ' · it went out at ring ' + (you.rings + 1)) + (k.watch.side != null ? ' · the gold pace: ' + pointsText(k.watch.side) : '') + ' · nothing counts';
-      setTimeout(() => showResult(title, String(you.score), '', sub), REDUCED ? 200 : 650);
+      const gap = k.watch.side != null ? paceGap(you.outcomes, dunkPace(k.day)) : '';
+      setTimeout(() => { showResult(title, String(you.score), '', sub); if (gap) $('resTip').textContent = gap; }, REDUCED ? 200 : 650);
       return;
     }
     if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
@@ -2463,6 +2464,21 @@
     while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
     const fl = DU.fly(def, taps);
     return (f.pace = fl.score === f.list[i] ? { name: 'Gold pace', taps, rings: fl.rings, score: fl.score } : null);
+  }
+  // Beside the gold pace: the ring where today's try lost the most points to it (a rim hit against its swish, or a
+  // swish on a shorter streak), over the rings both passed; '' when the try never fell behind on a ring
+  function paceGap(mine, pace) {
+    if (!pace || !Array.isArray(mine)) return '';
+    const b = DU.fly(DU.generate(ddSeed(dunkToday().day)), pace.taps).outcomes, n = Math.min(mine.length, b.length);
+    let best = null, ca = 0, cb = 0;
+    for (let i = 0; i < n; i++) {
+      const sa = DU.score(mine.slice(0, i + 1)), sb = DU.score(b.slice(0, i + 1)), da = sa - ca, db = sb - cb;
+      if (db - da > (best ? best.d : 0)) best = { ring: i + 1, d: db - da, da, db, rim: mine[i] !== 'S', its: b[i] === 'S' };
+      ca = sa; cb = sb;
+    }
+    if (!best) return '';
+    const head = 'Ring ' + best.ring + ' cost the most against the gold pace: ';
+    return head + (best.rim ? (best.its ? 'your rim hit scored 1, its swish ' + best.db + '.' : 'your rim hit scored 1, its ' + best.db + '.') : 'its swish scored ' + best.db + ' on a longer streak, yours ' + best.da + '.');
   }
   // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
   function dunkPct(day, score) {

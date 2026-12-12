@@ -453,6 +453,10 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
     assert.match(await page.$eval('#resTitle', (e) => e.textContent), /^(Today’s try, again|Course cleared)$/);
     assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), mine.score, 'the same taps, the same score');
     assert.match(await page.$eval('#resSub', (e) => e.textContent), side ? /A replay · .* · the gold pace: \d+ points? · nothing counts/ : /A replay · .* nothing counts/);
+    // round 21: beside the pace, the tip names the ring that cost the most against it (none when the try never fell behind)
+    const tip = await page.$eval('#resTip', (e) => e.textContent);
+    if (side) assert.match(tip, /^$|^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
+    else assert.doesNotMatch(tip, /gold pace/);
     assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('noshare')), true, 'nothing to share');
     assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store)), before, 'the replay changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
