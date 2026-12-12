@@ -31,16 +31,27 @@ jobs:
       - name: Gameplay digest (sim/same.cjs, engine v17)
         run: node sim/same.cjs | tee same.txt && grep -q "digest a38a47c6b066bfd3" same.txt
   browser:
-    name: Browser smoke (Playwright)
+    # the browser suite plays whole flights one file at a time (about 18 min in one job by Dec 12), so it runs in two
+    # parts side by side: the Daily Dunk file (about 10 min) and every other file. A new file joins "rest" by itself.
+    name: Browser smoke (Playwright, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25  # the browser suite plays whole flights one file at a time: about 15 min now
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [dunk, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      - name: Browser tests (${{ matrix.part }})
+        run: |
+          if [ "${{ matrix.part }}" = dunk ]; then files=tests/browser/dunk.test.cjs
+          else files=$(ls tests/browser/*.test.cjs | grep -v '/dunk\.test\.cjs$'); fi
+          echo "$files"
+          node --test --test-concurrency=1 $files
   server:
     name: Server (game flow, money flow, security)
     runs-on: ubuntu-latest

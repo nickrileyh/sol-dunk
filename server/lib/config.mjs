@@ -76,6 +76,7 @@ export function loadConfig(env = process.env) {
     depositCommitment: env.DEPOSIT_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'),
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player per UTC day, 0 = none
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),
+    depositScan: { pages: num('DEPOSIT_SCAN_PAGES', 20), limit: num('DEPOSIT_SCAN_PAGE', 1000) }, // what one look of the deposit watcher reads
     depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
     watchDeposits: env.WATCH_DEPOSITS !== '0',
 
@@ -104,6 +105,11 @@ export function loadConfig(env = process.env) {
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
     newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
                                                                // this beyond what it put in waits for review (0 = off)
+    youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // new accounts that withdrew in the last YOUNG_DAYS together may take out this much beyond what
+    youngDays: num('YOUNG_DAYS', 7),                           // they put in; past it new winners wait for review (many fresh wallets each taking a
+                                                               // skilled player's small edge before the winner flag). 0 = off
+    youngWagered: num('YOUNG_WAGERED_LAMPORTS', sol(250)),     // ... and an account stays new until it has bet this much against the house, so a
+                                                               // wallet that stops before the flag and waits out the days still counts
 
     // access
     access: env.ACCESS || 'open',                              // open | allowlist (closed beta)
@@ -142,11 +148,14 @@ export function loadConfig(env = process.env) {
   if (!['open', 'allowlist'].includes(CFG.access)) errors.push('ACCESS must be open or allowlist');
   if (!['on', 'report-only', 'off'].includes(CFG.csp)) errors.push('CSP must be on, report-only or off');
   if (!['confirmed', 'finalized'].includes(CFG.depositCommitment)) errors.push('DEPOSIT_COMMITMENT must be confirmed or finalized');
+  if (!(Number.isInteger(CFG.depositScan.limit) && CFG.depositScan.limit >= 1 && CFG.depositScan.limit <= 1000)) errors.push('DEPOSIT_SCAN_PAGE must be a whole number from 1 to 1000');
+  if (!(Number.isInteger(CFG.depositScan.pages) && CFG.depositScan.pages >= 1)) errors.push('DEPOSIT_SCAN_PAGES must be a whole number of at least 1');
   if (!['confirmed', 'finalized'].includes(CFG.withdrawCommitment)) errors.push('WITHDRAW_COMMITMENT must be confirmed or finalized');
   if (!(CFG.riskFraction > 0 && CFG.riskFraction <= 1)) errors.push('RISK_FRACTION must be between 0 and 1');
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
+  if (CFG.youngProfit && !(CFG.youngDays > 0)) errors.push('YOUNG_DAYS must be above 0 while YOUNG_PROFIT_LAMPORTS is set');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');

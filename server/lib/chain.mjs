@@ -131,21 +131,43 @@ export class RpcChain {
   async finalizedInfo() { const e = await this.conn.getEpochInfo('finalized'); return { slot: e.absoluteSlot, height: e.blockHeight }; }
   blockHeight(commitment = 'finalized') { return this.conn.getBlockHeight(commitment); }
   // signatures touching the hot wallet newer than `until`, oldest first
-  async signaturesSince(until, commitment = 'confirmed') {
+  // the hot wallet's transactions after `until` (and before `before`, if given), oldest first. One look reads at most
+  // pages × limit of the newest; complete: false says older ones are left (the caller reads them later as a gap)
+  async signaturesSince(until, commitment = 'confirmed', { before, pages = 20, limit = 1000 } = {}) {
     const all = [];
-    let before;
-    for (let page = 0; page < 20; page++) {
-      const r = await this.conn.getSignaturesForAddress(this.house.publicKey, { until: until || undefined, before, limit: 1000 }, commitment);
+    let complete = false;
+    for (let page = 0; page < pages; page++) {
+      const r = await this.conn.getSignaturesForAddress(this.house.publicKey, { until: until || undefined, before: before || undefined, limit }, commitment);
       all.push(...r);
-      if (r.length < 1000) break;
+      if (r.length < limit) { complete = true; break; }
       before = r[r.length - 1].signature;
     }
-    return all.reverse();
+    return { sigs: all.reverse(), complete };
   }
   async health() {
     await Promise.race([this.conn.getBlockHeight('confirmed'), new Promise((_, rej) => setTimeout(() => rej(new Error('rpc timeout')), 3000))]);
     return true;
   }
+}
+
+// The genesis hash of each public cluster. NETWORK decides which real-money checks apply (mainnet-beta refuses dev
+// endpoints, a made-up house key, plain http and more), so a server whose RPC_URL is a mainnet node must say so.
+export const GENESIS = { 'mainnet-beta': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG', testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY' };
+// asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell
+export async function checkNetwork(CFG, fetchImpl = fetch) {
+  let hash;
+  try {
+    const r = await fetchImpl(CFG.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), signal: AbortSignal.timeout(5000) });
+    hash = (await r.json()).result;
+  } catch (e) { return { warning: `couldn't ask the RPC node which network it is on (${e.message || e})` }; }
+  if (typeof hash !== 'string') return { warning: 'the RPC node didn\'t say which network it is on' };
+  const actual = Object.keys(GENESIS).find((k) => GENESIS[k] === hash);
+  if (actual === CFG.network) return {};
+  if (actual === 'mainnet-beta') return { error: `RPC_URL is a mainnet node but NETWORK is ${CFG.network}: set NETWORK=mainnet-beta, so the checks real SOL needs apply` };
+  if (CFG.network === 'mainnet-beta') return { error: `NETWORK is mainnet-beta but RPC_URL is ${actual ? 'a ' + actual : 'not a mainnet'} node` };
+  if (actual && CFG.network !== 'localnet') return { error: `NETWORK is ${CFG.network} but RPC_URL is a ${actual} node` };
+  if (actual) return {};
+  return CFG.network === 'localnet' ? {} : { warning: `RPC_URL isn't a public ${CFG.network} node (an unknown genesis hash)` };
 }
 
 // no network: unlimited reserves, deposits off (use /api/dev/faucet), withdrawals land at once
@@ -163,6 +185,6 @@ export class MockChain {
   async statusesAt(sigs) { return { contextSlot: 0, value: await this.statuses(sigs) }; }
   async finalizedInfo() { return { slot: 0, height: 0 }; }
   async blockHeight() { return 0; }
-  async signaturesSince() { return []; }
+  async signaturesSince() { return { sigs: [], complete: true }; }
   async health() { return true; }
 }

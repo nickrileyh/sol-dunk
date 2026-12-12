@@ -117,12 +117,14 @@ export function mountAdmin(app, ctx) {
     u.kyc = b.status;
   });
   userAction('revoke', async (t, u) => { u.tv = (u.tv || 0) + 1; }); // signs the player out everywhere
-  userAction('adjust', async (t, u, b) => {
+  userAction('adjust', async (t, u, b, req) => {
     const lamports = Number(b.lamports);
     if (!Number.isSafeInteger(lamports) || lamports === 0) throw bad('lamports must be a whole, non-zero number');
     if (!b.note || String(b.note).length < 5) throw bad('Give a note saying why');
     await t.credit(u, lamports, 'adjust', String(b.note).slice(0, 200));
-    log.alert('adjust-' + u.address + Date.now(), `Manual balance adjustment of ${lamports / 1e9} SOL for ${u.address}: ${b.note}`, { everyMs: 0 });
+    // after the commit, so a refused or rolled-back change never reads as made
+    const by = actor(req);
+    t.afterCommit(() => log.alert('adjust-' + u.address + Date.now(), `Manual balance adjustment of ${lamports / 1e9} SOL for ${u.address} by ${by}: ${String(b.note).slice(0, 200)}`, { everyMs: 0 }));
   });
 
   // ---- deposits from wallets that never signed in

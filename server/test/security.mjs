@@ -7,6 +7,9 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { bootServer, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { publicIp } from '../lib/http.mjs';
+import { checkNetwork, GENESIS } from '../lib/chain.mjs';
+import http from 'node:http';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -62,6 +65,24 @@ function runConfig(env) {
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
+
+  // ---- the RPC node must be on the network NETWORK names: a mainnet node with NETWORK left at devnet would run real SOL
+  // with the dev endpoints allowed and every mainnet check off
+  {
+    let genesis = GENESIS['mainnet-beta'];
+    const fake = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: genesis })); }); });
+    await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+    const rpcUrl = `http://127.0.0.1:${fake.address().port}`;
+    const devOnMain = await runConfig({ NETWORK: 'devnet', RPC_URL: rpcUrl, DEV_ENDPOINTS: '1' });
+    check(devOnMain.code === 1 && /RPC_URL is a mainnet node but NETWORK is devnet/.test(devOnMain.out), 'a server whose RPC is a mainnet node refuses to start unless NETWORK is mainnet-beta');
+    check((await checkNetwork({ rpc: rpcUrl, network: 'mainnet-beta' })).error === undefined, 'a mainnet node with NETWORK=mainnet-beta is fine');
+    genesis = GENESIS.devnet;
+    check(/NETWORK is mainnet-beta but RPC_URL is a devnet node/.test((await checkNetwork({ rpc: rpcUrl, network: 'mainnet-beta' })).error || ''), 'NETWORK=mainnet-beta on a devnet node is refused');
+    check(!(await checkNetwork({ rpc: rpcUrl, network: 'devnet' })).error && !(await checkNetwork({ rpc: rpcUrl, network: 'localnet' })).error, 'a devnet node is fine for devnet and localnet');
+    genesis = 'LocalTestValidatorGenesis11111111111111111';
+    check(!(await checkNetwork({ rpc: rpcUrl, network: 'localnet' })).error, 'a local validator is fine for localnet');
+    fake.close();
+  }
 
   // ---- rate limits, country blocking, the page's security headers
   const s1 = await bootServer({ RATE_LIMIT: '1', BLOCKED_COUNTRIES: 'US,KP', ADMIN_TOKEN: ADMIN, MIN_REALTIME: '0.9' });
@@ -119,9 +140,14 @@ function runConfig(env) {
 
   // ---- a big win holds withdrawals for review
   const s4 = await bootServer({ BIG_WIN_LAMPORTS: String(0.02 * SOL), ADMIN_TOKEN: ADMIN, BOT_SCORE_REVIEW: '2' });
-  const c4 = apiClient(s4.url); const me4 = await c4.signIn(); await c4.api('/api/dev/faucet', { lamports: 1 * SOL });
-  let won = null;
-  for (let i = 0; i < 6 && !won; i++) { const r = await playRun(c4, 0, 0.01 * SOL, 'perfect', 'bw' + i); if (r.payoutLamports >= 0.02 * SOL) won = r; }
+  // as in the new-account check below: a perfect bot that keeps playing reaches enough rings, nearly all swishes, to be
+  // limited for its swish rate, which also holds a withdrawal and failed the release check once in a while. So each
+  // account plays at most two runs, and a fresh one tries if neither won big.
+  let c4 = null, me4 = null, won = null;
+  for (let a = 0; a < 4 && !won; a++) {
+    c4 = apiClient(s4.url); me4 = await c4.signIn(); await c4.api('/api/dev/faucet', { lamports: 1 * SOL });
+    for (let i = 0; i < 2 && !won; i++) { const r = await playRun(c4, 0, 0.01 * SOL, 'perfect', 'bw' + a + 'x' + i); if (r.payoutLamports >= 0.02 * SOL) won = r; }
+  }
   check(won && won.hold === true, 'a big win puts a hold on the account: ' + JSON.stringify(won && [won.status, won.payoutLamports, won.hold]));
   const wb = await c4.api('/api/withdraw', { lamports: 0.05 * SOL });
   check(wb.status === 'review', 'with a hold, a withdrawal waits for review: ' + wb.status);
@@ -172,6 +198,92 @@ function runConfig(env) {
   const l1 = await loser.api('/api/withdraw', { lamports: 0.1 * SOL });
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
+
+  // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
+  // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
+  {
+    // YOUNG_DAYS is about 4 s here: by the time they withdraw the accounts are older than that, and they still count as
+    // new because they have bet far less than YOUNG_WAGERED_LAMPORTS (a wallet that waits out the days isn't let off)
+    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_PROFIT_LAMPORTS: String(0.25 * SOL), YOUNG_DAYS: '0.00005', NEW_WIN_REVIEW_LAMPORTS: '0', BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
+    const A8 = adminClient(s8.url, ADMIN);
+    // a fresh account that is at least 0.2 SOL ahead (at most two perfect runs each, as above, so the swish flag stays out)
+    const winner = async (tag) => {
+      for (let a = 0; a < 6; a++) {
+        const c = apiClient(s8.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+        for (let i = 0; i < 2; i++) { await playRun(c, 0, 0.01 * SOL, 'perfect', tag + a + 'x' + i); if ((await c.api('/api/me')).balance >= 0.4 * SOL) return c; }
+      }
+      return null;
+    };
+    const w1 = await winner('ya'), w2 = await winner('yb');
+    check(w1 && w2, 'two new accounts got ahead');
+    await new Promise((r) => setTimeout(r, 5000));
+    const reasonsOf = async (id) => { const r = (await A8('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === id); return r ? r.details.reasons : []; };
+    const y1 = await w1.api('/api/withdraw', { lamports: 0.35 * SOL }); // 0.15 SOL beyond what it put in
+    check(y1.status === 'sent', 'the first new winner within the budget is paid: ' + y1.status + ' ' + JSON.stringify(await reasonsOf(y1.id)));
+    const y2 = await w2.api('/api/withdraw', { lamports: 0.35 * SOL }); // another 0.15: 0.3 together, over 0.25
+    const r2 = await reasonsOf(y2.id);
+    check(y2.status === 'review' && r2.includes('new accounts over their winnings limit'), 'a new winner past the shared budget waits for review: ' + JSON.stringify([y2.status, r2]));
+    const back = apiClient(s8.url); await back.signIn(); await back.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+    const y3 = await back.api('/api/withdraw', { lamports: 0.15 * SOL });
+    check(y3.status === 'sent', 'a new account taking back only what it put in is paid even with the budget used: ' + y3.status);
+    s8.kill();
+  }
+
+  // ---- a new account can lose in duels and the pot only what it put in: otherwise a skilled player could lose the
+  // winnings of many fresh wallets on purpose to a seasoned wallet of their own and so dodge the budget above
+  {
+    const s9 = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00005', YOUNG_WAGERED_LAMPORTS: String(0.05 * SOL) }); // new by what it bet, whatever its age
+    const stake = 0.1 * SOL;
+    const marks = async (c, tag) => {
+      const out = [];
+      for (let i = 0; i < 3; i++) {
+        const d = await c.api('/api/duel/start', { clientSeed: tag + 'mk' + i, stakeLamports: stake });
+        if (d.status !== 200) { out.push(d.error); break; }
+        await c.api('/api/duel/finish', { runId: d.runId, taps: [0] });
+        out.push('ok');
+      }
+      return out;
+    };
+    // a fresh account that put in 0.2 SOL and won at least as much again (two perfect runs at most, as above)
+    let fresh = null;
+    for (let a = 0; a < 6 && !fresh; a++) {
+      const c = apiClient(s9.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+      for (let i = 0; i < 2 && !fresh; i++) { await playRun(c, 0, 0.01 * SOL, 'perfect', 'yw' + a + 'x' + i); if ((await c.api('/api/me')).balance >= 0.4 * SOL) fresh = c; }
+    }
+    check(fresh, 'a new account got ahead');
+    const m1 = await marks(fresh, 'yf');
+    check(m1[0] === 'ok' && m1[1] === 'ok' && /only from what they’ve deposited/.test(m1[2] || ''), 'a new account stakes duels only up to what it put in: ' + JSON.stringify(m1));
+    const seasoned = apiClient(s9.url); await seasoned.signIn(); await seasoned.api('/api/dev/faucet', { lamports: 0.4 * SOL });
+    await playRun(seasoned, 0, 0.06 * SOL, 'average', 'ys0'); // past the new-account line by what it bet
+    await new Promise((r) => setTimeout(r, 5000));
+    const m2 = await marks(seasoned, 'ys');
+    check(m2.length === 3 && m2.every((x) => x === 'ok'), 'an account past the new-account line stakes as it likes: ' + JSON.stringify(m2));
+    s9.kill();
+  }
+
+  // ---- one person with several wallets could take every paid place of a quiet pot: a paid place from the same network
+  // as a better one waits for a person (withdrawals held for review), and a place from another network doesn't
+  {
+    // only a public address names a network: a private one means an untrusted proxy, and carrier NAT is many people
+    const pub = ['127.0.0.1', '::1', '10.1.2.3', '::ffff:192.168.1.9', '100.70.1.1', 'fe80::1', '198.51.100.7', '2001:db8::1'].map(publicIp);
+    check(JSON.stringify(pub) === JSON.stringify([false, false, false, false, false, false, true, true]), 'only public addresses link pot places: ' + JSON.stringify(pub));
+    const s10 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' });
+    const A10 = adminClient(s10.url, ADMIN);
+    const ONE = { 'x-forwarded-for': '198.51.100.7' }, OTHER = { 'x-forwarded-for': '203.0.113.9' };
+    const enter = async (hdr, taps) => {
+      const c = apiClient(s10.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL });
+      const st = await c.api('/api/pot/start', {}, hdr);
+      await c.api('/api/pot/finish', { runId: st.runId, taps }, hdr);
+      return c;
+    };
+    const x1 = await enter(ONE, [0, 40, 80]), x2 = await enter(ONE, [0, 40]), h = await enter(OTHER, [0]);
+    const p0 = await x1.api('/api/pot');
+    await x1.api('/api/dev/pot/advance', { ms: p0.closesAt - Date.now() + 60_000 });
+    const held = async (c) => { const me = await c.api('/api/me'); return me.hold ? ((await A10(`/users/${me.address}`)).user.hold || {}).reason : null; };
+    const hs = [await held(x1), await held(x2), await held(h)];
+    check(hs.filter((x) => x === 'pot places share a network').length === 1 && !hs[2], 'one of two paid pot places from one network waits for review, the other network\'s place doesn\'t: ' + JSON.stringify(hs));
+    s10.kill();
+  }
 
   // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
   {
