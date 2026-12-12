@@ -344,6 +344,45 @@ test('daily dunk: after today\'s try, a free race against the gold pace changes 
   } finally { await ctx.close(); }
 });
 
+// Round 16: after today's try, a free try from just before the ring that ended the most of the autopilot's flights
+test('daily dunk: "Practice today\'s hardest ring" starts just before that ring and changes nothing', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'casual');
+    if (!r.mine) await fly(page, 'good'); // a warm-up: fly once more for the counted try
+    await page.waitForFunction(() => __solDunk.dunkOuts(), null, { timeout: 30000 });
+    const fo = await page.evaluate(() => __solDunk.dunkOuts());
+    const mine = await page.evaluate(() => __solDunk.dunk().today.mine);
+    const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForTimeout(500);
+    const has = await page.$('#chDunkHard');
+    if (fo.hard == null || mine.rings === fo.hard) { assert.ok(!has, 'no link without a hardest ring, or when it is where today\'s try fell'); return; }
+    assert.ok(has, 'the link is on the card');
+    assert.equal(await page.$eval('#chDunkHard', (b) => b.textContent), 'Practice ring ' + (fo.hard + 1) + ', today’s hardest');
+    await page.click('#chDunkHard');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    await page.waitForTimeout(400);
+    const k = await page.evaluate(() => ({ from: __solDunk.run.dk.from && { ring: __solDunk.run.dk.from.ring, hard: __solDunk.run.dk.from.hard }, counted: __solDunk.run.dk.counted, hoops: __solDunk.run.hoops }));
+    assert.deepEqual(k.from, { ring: fo.hard, hard: true });
+    assert.ok(!k.counted, 'never the counted try');
+    assert.equal(k.hoops, fo.hard, 'the rings before it are flown for you');
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#result', (e) => e.textContent), new RegExp('Free practice from ring ' + (fo.hard + 1) + ', today’s hardest'));
+    const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
+    assert.equal(after, before, 'the practice changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () => {
   const d30 = dayAgo(30), d40 = dayAgo(40), y = dayAgo(1);
   const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));

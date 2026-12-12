@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { waitingFor } = require('../helpers.cjs');
-const { skip, PHONE, launch, close, open, playRun, bal } = require('./lib.cjs');
+const { skip, PHONE, DESKTOP, launch, close, open, playRun, bal } = require('./lib.cjs');
 
 const BUGS = (text, file = 'src/game.js') => ({ skip, todo: waitingFor('claude/bugfix-2026-12-11', file, text), timeout: 180000 });
 const FUN = (text, file = 'src/game.js') => ({ skip, todo: waitingFor('claude/fun-2026-12-11', file, text), timeout: 180000 });
@@ -252,6 +252,27 @@ test('bugs: a damaged run history in the save still opens the game and its Stats
     assert.ok(await page.evaluate(() => __solDunk.phase() === 'lobby'), 'the lobby opens');
     await page.evaluate(() => document.querySelector('#tabbar [data-tab="profile"]').click());
     await page.evaluate(() => document.querySelector('[data-page="stats"]').click());
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('bugs: leaving the window during the 3-2-1 after Resume keeps the run paused', BUGS("the 3-2-1 after Resume too"), async () => {
+  // the countdown went on to play while the window was in the background, so the ball fell unseen
+  const { ctx, page, errors } = await open(DESKTOP);
+  try {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.click('#practiceBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    await page.waitForTimeout(400);
+    await page.keyboard.press('KeyP');
+    await page.waitForFunction(() => __solDunk.phase() === 'paused', null, { timeout: 5000 });
+    await page.keyboard.press('KeyP'); // Resume: the 3-2-1 starts
+    await page.waitForTimeout(100);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(1600);
+    assert.equal(await page.evaluate(() => __solDunk.phase()), 'paused');
+    assert.ok(await page.evaluate(() => !document.querySelector('#pauseCard').classList.contains('hide')), 'the pause card is back');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
