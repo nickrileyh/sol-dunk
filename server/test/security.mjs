@@ -336,6 +336,16 @@ function runConfig(env) {
     check(noSecret === 403, 'a request that skips the CDN is still refused, whatever address it claims');
     s11.kill();
   }
+  // ---- without IP_HEADER, a cf-connecting-ip a player sends is just a header: it can't buy a fresh rate limit per request
+  {
+    const EDGE = '172.70.1.2';
+    const kp = () => bs58.encode(nacl.sign.keyPair().publicKey);
+    const s12 = await bootServer({ RATE_LIMIT: '1', TRUST_PROXY: '1' });
+    const got = [];
+    for (let i = 0; i < 35; i++) got.push(await fetch(s12.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': EDGE, 'cf-connecting-ip': '198.51.100.' + (i + 1) }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status));
+    check(got.includes(429), 'with no IP_HEADER, a player who changes cf-connecting-ip on every request is still rate limited: ' + got.slice(-4));
+    s12.kill();
+  }
   // ---- one IPv6 network is one network: a home or cloud line gets a whole /64 (billions of addresses), so counting
   // each address alone would let one person dodge the per-network limits and the cover share by changing address
   {
