@@ -6643,7 +6643,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function dunkField(day) {
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
-      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [];
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [];
       // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
       // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
       const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
@@ -6655,9 +6655,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         const st = E.createState(def), bot = BOT.createBot(DD_SK[k], E.makeRng('ddbot|' + day + '|' + i));
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
-        out.push(DU.score(st.outcomes));
+        out.push(DU.score(st.outcomes)); rs.push(st.result === 'clear' ? -1 : st.outcomes.length);
       }
-      ddField.list = out; ddField.ks = ks;
+      ddField.list = out; ddField.ks = ks; ddField.rings = rs;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
       return out;
     })();
@@ -6665,6 +6665,17 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return p;
   }
   const DD_SK = ['novice', 'casual', 'average', 'good', 'pro'];
+  // Ring by ring: how many of the day's autopilot flights went out at each ring (cleared flights count nowhere), and the
+  // ring that ended the most of them (the first such, and only once it ended two or more), or null until the field is in
+  function dunkOuts(day, N) {
+    const f = ddField && ddField.day === day ? ddField : null;
+    if (!f || !f.rings) return null;
+    const outs = new Array(N).fill(0);
+    for (const r of f.rings) if (r >= 0 && r < N) outs[r]++;
+    let hard = -1;
+    outs.forEach((c, i) => { if (c >= 2 && (hard < 0 || c > outs[hard])) hard = i; });
+    return { outs, hard: hard < 0 ? null : hard, n: f.rings.length };
+  }
   // The gold pace: the day's autopilot flight that scored the least while still earning gold, flown again for its taps
   // (each field flight is seeded by its place in the field, so it flies the same every time). Null until the field is in.
   function dunkPace(day) {
@@ -6791,7 +6802,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
     const md = pc != null ? medalOf(pc) : null;
     const sk = (() => { try { return dunkSketch(); } catch (e) { return null; } })();
-    const cap = sk ? `<canvas class="sp-course dd-course" id="ddCourse" aria-hidden="true"></canvas><div class="sp-cap dd-cap">${sk.out != null ? 'Your try went out at ring ' + (sk.out + 1) + ' of ' + sk.N : sk.n < sk.N ? 'The first ' + sk.n + ' of today’s ' + sk.N + ' rings' : 'Today’s ' + sk.N + ' rings'}</div>` : '';
+    const cap = sk ? `<canvas class="sp-course dd-course" id="ddCourse" aria-hidden="true"></canvas><div class="sp-cap dd-cap">${dunkCap(sk)}</div>` : '';
     const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}${risk ? '' : dunkYesterday(t)}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
@@ -6800,15 +6811,27 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // the Daily Dunk card's sketch: today's first rings, or, once today's try is in, the rings up to a little past where it
   // went out, with that ring marked (display only)
   function dunkSketch() {
-    const t = dunkToday(), m = t.mine, full = DU.generate(ddSeed(t.day)), N = full.hoops.length;
-    const out = m && m.rings < N ? m.rings : null, n = Math.min(N, out != null ? Math.max(10, Math.min(24, out + 3)) : 12);
+    const t = dunkToday(), m = t.mine, full = DU.generate(ddSeed(t.day)), N = full.hoops.length, fo = dunkOuts(t.day, N);
+    const out = m && m.rings < N ? m.rings : null, far = Math.max(out != null ? out : -1, fo && fo.hard != null ? fo.hard : -1);
+    const n = Math.min(N, far >= 0 ? Math.max(out != null ? 10 : 12, Math.min(24, far + 3)) : 12);
     const hs = full.hoops.slice(0, n), end = hs[hs.length - 1].x;
-    return { def: Object.assign({}, full, { hoops: hs, walls: full.walls ? full.walls.filter((w) => w.x1 < end) : full.walls }), n, N, out };
+    return { def: Object.assign({}, full, { hoops: hs, walls: full.walls ? full.walls.filter((w) => w.x1 < end) : full.walls }), n, N, out, fo };
+  }
+  // the sketch's caption: where today's try went out, and, once the field is in, the ring that ended the most of the
+  // autopilot's flights (the bars under the rings show where they went out)
+  function dunkCap(sk) {
+    const h = sk.fo ? sk.fo.hard : null, hn = h != null ? sk.fo.outs[h] + ' of the autopilot’s ' + sk.fo.n + ' flights' : '';
+    if (sk.out != null) {
+      const at = 'Your try went out at ring ' + (sk.out + 1) + ' of ' + sk.N;
+      return h == null ? at : h === sk.out ? at + '. That ring ended ' + hn + ' too.' : h < sk.out ? at + ', past ring ' + (h + 1) + ', which ended ' + hn + '.' : at + '. Ring ' + (h + 1) + ' ended ' + hn + '.';
+    }
+    const base = sk.n < sk.N ? 'The first ' + sk.n + ' of today’s ' + sk.N + ' rings' : 'Today’s ' + sk.N + ' rings';
+    return h == null ? base : base + '. Ring ' + (h + 1) + ' ended the most autopilot flights: ' + sk.fo.outs[h] + ' of ' + sk.fo.n + '.';
   }
   function drawDunkSketch() {
     const el = $('ddCourse');
     if (!el) return;
-    try { const k = dunkSketch(); drawCourse(el, k.def, k.out); } catch (e) { el.remove(); }
+    try { const k = dunkSketch(); drawCourse(el, k.def, k.out, k.fo); } catch (e) { el.remove(); }
   }
   // yesterday's counted try, for the card before today's is flown: its score and medal
   function dunkYesterday(t) {
@@ -6944,7 +6967,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         ['mission', `They open once you’ve bet ${fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee)} SOL in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;
   }
   // a sketch of a course: the rings in order, how wide each is, how far it bobs, and the green finish
-  function drawCourse(el, def, miss) {
+  function drawCourse(el, def, miss, fo) {
     const k = Math.min(window.devicePixelRatio || 1, 2), w = el.clientWidth || 340, ht = el.clientHeight || 132;
     el.width = Math.round(w * k); el.height = Math.round(ht * k);
     const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, ht);
@@ -6977,6 +7000,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       g.beginPath(); g.ellipse(0, 0, half, ry, 0, 0, Math.PI * 2); g.stroke();
       if (h.pw) { g.shadowBlur = 0; g.globalAlpha = 0.45; g.setLineDash([2, 3]); g.lineWidth = 1.2; const k = 1 + h.pw / h.w * 1.6; g.beginPath(); g.ellipse(0, 0, half * k, ry * k, 0, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
       g.restore();
+    }
+    if (fo) { // ring by ring: a bar under each ring for the autopilot flights that went out there, the most-ended one brighter
+      const top = Math.max(1, ...fo.outs.slice(0, hs.length));
+      hs.forEach((h, i) => {
+        const c = fo.outs[i];
+        if (!c) return;
+        const bh = 2 + (c / top) * 12, hard = i === fo.hard;
+        g.fillStyle = hard ? 'rgba(185,140,255,0.85)' : 'rgba(153,69,255,0.4)';
+        g.fillRect(Math.round(sx(h.x) - 1.5), ht - 3 - bh, 3, bh);
+      });
     }
     if (miss != null && hs[miss]) { // where a try went out: a small white cross on that ring
       const cx = sx(hs[miss].x), cy = sy(hs[miss].y0) - 11;
@@ -8453,7 +8486,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
   }
   let last = performance.now();
+  // Sitting in the Play tab with nobody touching it, the demo flight was drawn at the screen's full rate (60 or 120 a
+  // second) for as long as the page stayed open. After 20 s with no input it draws about 30 a second; any touch, key
+  // or mouse move brings the full rate back at once.
+  let lastInput = performance.now();
+  const touched = () => { lastInput = performance.now(); };
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach((n) => window.addEventListener(n, touched, { capture: true, passive: true }));
   function frame(tNow) {
+    if (phase === 'lobby' && !dbg.hold && tNow - last < 30 && tNow - lastInput > 20000) { requestAnimationFrame(frame); return; } // idle demo: about 30 a second
     let dt = (tNow - last) / 1000; last = tNow;
     if (dbg.hold) { // frozen for tests; step(n) plays n more frames of 1/60 s
       if (!(dbg.steps > 0)) { tickCounts(tNow); requestAnimationFrame(frame); return; }
@@ -10888,6 +10928,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     special: () => specState, // today's special level as the client sees it
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
+    dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
     dunkLink: (seed, taps, name) => shareBase() + '#beat=' + dunkPack(seed, taps, name), // a challenge link, for tests
     ghost: () => (ghost ? { rings: ghost.st.outcomes.length, done: ghost.st.done, tick: ghost.st.tick, a: ghost.a, label: ghost.label } : null), // the rival's flight in a duel
     missions: () => mview(), // daily and weekly missions, with SOL and the play that unlocks it
