@@ -249,16 +249,28 @@ test('daily dunk: the card sketches today\'s rings, names yesterday\'s result, a
     await page.waitForFunction(() => { const c = document.getElementById('ddCourse'); return c && c.width > 0; }, null, { timeout: 5000 });
     const a = await cap();
     assert.ok(a.w > 100 && a.h > 40, 'the sketch is drawn, ' + a.w + 'x' + a.h);
-    assert.match(a.cap, /^(The first 12 of today’s \d+ rings|Today’s \d+ rings)$/);
+    assert.match(a.cap, /^(The first \d+ of today’s \d+ rings|Today’s \d+ rings)(\. Ring \d+ ended the most autopilot flights: \d+ of 40\.)?$/);
     const N = +a.cap.match(/(\d+) rings/)[1];
+    // ring by ring (round 15): once the day's autopilot field is in, the caption names the ring that ended the most flights
+    await page.waitForFunction(() => __solDunk.dunkOuts(), null, { timeout: 30000 });
+    const fo = await page.evaluate(() => __solDunk.dunkOuts());
+    assert.equal(fo.n, 40); assert.equal(fo.outs.length, N);
+    if (fo.hard != null) {
+      await page.waitForFunction(() => /autopilot/.test((document.querySelector('.dd-cap') || {}).textContent || ''), null, { timeout: 5000 });
+      assert.match((await cap()).cap, new RegExp('Ring ' + (fo.hard + 1) + ' ended the most autopilot flights: ' + fo.outs[fo.hard] + ' of 40\\.$'));
+    }
     const r = await fly(page, 'good');
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
     await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
     await toChallenges(page);
     await page.waitForFunction(() => { const c = document.getElementById('ddCourse'); return c && c.width > 0; }, null, { timeout: 5000 });
     const b = await cap();
-    if (r.mine && r.mine.rings < N) assert.equal(b.cap, 'Your try went out at ring ' + (r.mine.rings + 1) + ' of ' + N);
-    else if (r.mine) assert.match(b.cap, /^(The first \d+ of today’s \d+ rings|Today’s \d+ rings)$/);
+    if (r.mine && r.mine.rings < N) {
+      const at = 'Your try went out at ring ' + (r.mine.rings + 1) + ' of ' + N;
+      assert.ok(b.cap.startsWith(at), b.cap);
+      if (fo.hard == null) assert.equal(b.cap, at);
+      else assert.match(b.cap, new RegExp('ring ' + (fo.hard + 1) + '|That ring ended', 'i'));
+    } else if (r.mine) assert.match(b.cap, /^(The first \d+ of today’s \d+ rings|Today’s \d+ rings)/);
     if (r.mine) assert.doesNotMatch(await cardText(page), /Yesterday:/, 'yesterday gives way to today\'s try');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
