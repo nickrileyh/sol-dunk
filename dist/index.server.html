@@ -5471,7 +5471,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     async send(path, body, retry) {
       const go = () => fetch(CFG.serverUrl.replace(/\/$/, '') + path, {
         method: body ? 'POST' : 'GET',
-        headers: Object.assign({ 'content-type': 'application/json' }, this.token ? { authorization: 'Bearer ' + this.token } : {}),
+        // x-rules: the game rules this page was served with; after an update the server asks it to reload before starting anything
+        headers: Object.assign({ 'content-type': 'application/json' }, this.token ? { authorization: 'Bearer ' + this.token } : {}, CFG.rules ? { 'x-rules': CFG.rules } : {}),
         body: body ? JSON.stringify(body) : undefined
       });
       // "busy" (503, code busy) means the server changed nothing and asks again in a moment: every request is asked

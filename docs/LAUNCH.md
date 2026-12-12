@@ -195,6 +195,14 @@ cut short", something was still running when the wait ran out and was cut off: i
 (levels answered again, sends checked against the chain), but if it happens on every deploy, look at what the log line
 names.
 
+A release that changes the game's rules (the physics, the paytable, or how a special's, a duel's or the pot's course is
+built: anything in `src/engine.cjs`, `paytable.cjs`, `special.cjs`, `duel.cjs` or `pots.cjs`) is handled by itself: a
+page left open from the old release is asked to reload before it starts anything, and play begun before the update is
+never judged on the new rules. A run, special attempt, duel flight or pot attempt still in progress gets its stake back
+(a run past a checkpoint is cashed out at what it had reached), and a duel mark flown on the old course is refunded
+instead of being raced on the new one. The day's pot, if it opened under the old rules, takes no new entries and still
+pays out at midnight UTC, so ship a rules change soon after midnight UTC to lose the least of the day's pot.
+
 A new release changes the database's layout as it starts (its migrations, kept in `server/lib/db.mjs`, run once each,
 one server at a time). Before you deploy one over a database that holds players' SOL:
 

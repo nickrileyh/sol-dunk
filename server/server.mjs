@@ -45,7 +45,7 @@ const SP = require('../src/special.cjs');
 const DU = require('../src/duel.cjs');
 const LV = require('../src/levels.cjs');
 
-export class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+export class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; if (code) this.code = code; } }
 const bad = (msg) => new HttpError(400, msg);
 const hmacHex = (key, msg) => crypto.createHmac('sha256', Buffer.from(key, 'utf8')).update(msg).digest('hex');
 const sha256Hex = (s) => crypto.createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex');
@@ -54,6 +54,13 @@ const levelSeed = (run, L) => hmacHex(run.serverSeed, `${run.clientSeed}:${run.n
 export const solText = (l) => String(+(l / LAMPORTS).toFixed(6));
 const utcDayStart = (ts = Date.now()) => { const d = new Date(ts); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
 const OVER = ['cashout', 'maxwin', 'final'];
+// The game's rules as this release has them: everything that decides how a flight is judged and what it pays (the
+// physics, the paytable, the specials', duels' and pot's courses). The page carries the id of the release that served
+// it and sends it with every request; a page from another release is asked to reload before it starts anything, and
+// play started under other rules is never judged by these (see staleRules).
+const RULES = crypto.createHash('sha256').update(['engine', 'paytable', 'special', 'duel', 'pots'].map((f) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', f + '.cjs'), 'utf8')).join('\0')).digest('hex').slice(0, 12);
+const UPDATED_TEXT = 'The game was updated. Reload the page to play the new version. Nothing was changed.';
+const STALE_TEXT = (what, then) => `The game was updated while this ${what} was in progress, so it wasn’t judged on rules it wasn’t played on. ${then} Reload the page to play the new version.`;
 
 export async function createServer(CFG, log) {
   // ---------------------------------------------------------------- storage
@@ -239,7 +246,12 @@ export async function createServer(CFG, log) {
 
   // the engine and paytable a run was played on, so a replay later (admin /runs/:id) knows whether this code can redo it
   const PT_SIG = crypto.createHash('sha256').update(JSON.stringify(PAY.PAYTABLE)).digest('hex').slice(0, 12);
-  const stamp = (run) => { run.ev = E.VERSION; run.pt = PT_SIG; return run; };
+  const stamp = (run) => { run.ev = E.VERSION; run.pt = PT_SIG; run.rules = RULES; return run; };
+  // a page from another release (its x-rules isn't these rules) starts nothing: what it would show the player isn't
+  // what this server judges. A page with no x-rules (from before it was sent, or a script) can't be told apart.
+  const fresh = (req) => { const r = req.get('x-rules'); if (r && r !== RULES) throw new HttpError(409, UPDATED_TEXT, 'updated'); };
+  // play started under other rules (a release with other physics, paytable or courses was running when it began)
+  const staleRules = (run) => !!run.rules && run.rules !== RULES;
 
   // ---------------------------------------------------------------- app
   const app = express();
@@ -334,7 +346,7 @@ export async function createServer(CFG, log) {
       network: CFG.network, house: chain.address, mock: CFG.mock, access: CFG.access,
       minBet: CFG.minBet, maxBet: CFG.maxBet, maxPayout: CFG.maxPayout, minDeposit: CFG.minDeposit, minWithdraw: CFG.minWithdraw,
       difficulties: E.DIFFS.map((d, i) => ({ id: d.id, name: d.name, maxWin: d.maxWin, maxBet: b ? maxBetFor(null, i, b.free) : 0, index: i })),
-      engine: E.VERSION, paytable: PAY.META
+      engine: E.VERSION, paytable: PAY.META, rules: RULES
     };
   }));
 
@@ -625,7 +637,7 @@ export async function createServer(CFG, log) {
   // Attempts are judged only from the server's replay of the taps on the day's course. Nobody in it: the pot rolls
   // into the next day's. A pot from before (one with a challenge, `goal`) refunds its entries when it closes.
   const potFor = (t, day, lock = false) => t.pot(day, {
-    lock, create: { day, kind: 'course', theme: CFG.potTheme && POTS.THEME_BY[CFG.potTheme] ? CFG.potTheme : POTS.themeFor(day).id, seed: crypto.randomBytes(16).toString('hex'), fee: CFG.potEntry, carryIn: 0, paidIn: 0, attempts: 0, createdAt: Date.now() }
+    lock, create: { day, kind: 'course', theme: CFG.potTheme && POTS.THEME_BY[CFG.potTheme] ? CFG.potTheme : POTS.themeFor(day).id, seed: crypto.randomBytes(16).toString('hex'), fee: CFG.potEntry, carryIn: 0, paidIn: 0, attempts: 0, createdAt: Date.now(), rules: RULES }
   });
   const shortAddr = (a) => a.slice(0, 4) + '…' + a.slice(-4);
   const potCourse = (p) => POTS.course(p.seed, p.theme);
@@ -767,6 +779,7 @@ export async function createServer(CFG, log) {
   // an attempt: the entry goes into the pot, and the player gets the day's course and their own best flight to race
   // as a ghost
   app.post('/api/pot/start', geo, limit('runs', 120, 60_000, who), wrap(async (req) => {
+    fresh(req);
     await pausedPlay();
     await settlePots();
     return tx(async (t) => {
@@ -777,6 +790,9 @@ export async function createServer(CFG, log) {
       if (u.hold) throw bad('The pot isn’t available while your account is waiting for a quick review');
       const day = POTS.dayKey(potNow()), p = await potFor(t, day);
       if (p.goal) throw bad('Today’s pot is a challenge pot from before the update. The new pot opens at midnight UTC.');
+      // a pot that opened under other rules: its course isn't the one this release builds, so it takes no new entries
+      // (the attempts already in were all judged on its own course, and it closes and pays out as usual)
+      if (p.rules && p.rules !== RULES) throw bad('Today’s pot opened before a game update, so it takes no new entries. It still pays out at midnight UTC, and the next one opens then.');
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
       await youngStake(t, u, p.fee);
@@ -841,6 +857,15 @@ export async function createServer(CFG, log) {
       if (again) return again;
       return remember(run, rk, await (async () => {
         if (run.status !== 'playing') throw bad('This attempt is already over');
+        if (staleRules(run)) { // begun under other rules: its course isn't the one this release would judge it on
+          const p0 = await t.pot(run.day, { lock: true }), e = await t.potEntry(run.day, u.address);
+          await t.credit(u, run.bet, 'pot_refund', run.day);
+          u.returned += run.bet; rakePay(u, 'pot', run.bet); sharpPvp(u, 0, run.bet);
+          if (p0 && !p0.settled) { await t.addToPot(run.day, 'paidIn', -run.bet); await t.addToPot(run.day, 'attempts', -1); }
+          if (e && e.attempts > 0) { e.attempts--; await t.putPotEntry(run.day, u.address, e); }
+          Object.assign(run, { status: 'void', flag: 'game updated', voidReason: 'game updated', payout: run.bet, endedAt: Date.now() });
+          return { __refuse: STALE_TEXT('attempt', 'Its entry was returned.') };
+        }
         // the pot row is locked, so two copies of one flight handed in at once can't both count (potCopy)
         const p = await t.pot(run.day, { lock: true }), def = potCourse(p);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
@@ -870,7 +895,7 @@ export async function createServer(CFG, log) {
         const v = await potView(t, await t.pot(run.day), u);
         return { you: run.flight, ...r, voided, place: v.me.place, pot: v, serverSeed: p.seed, ...publicMe(u) };
       })());
-    });
+    }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
   if (CFG.devEndpoints) {
     // tests: step the wall clock by ms, as time sync stepping it would (the monotonic clock doesn't move)
@@ -1092,6 +1117,23 @@ export async function createServer(CFG, log) {
     if (payout) await bigWin(t, u, run, payout);
     return payout;
   }
+  // A run begun under other rules (an update changed the physics or the paytable while it was open) is never judged
+  // by these: the level it's on would replay differently from what the player saw. With no level cleared yet its bet
+  // comes back; past a checkpoint it's cashed out at what it had reached, as if the player had cashed out there.
+  async function staleRun(t, u, run) {
+    run.voidReason = 'game updated';
+    if (!run.levels.length) { await refundRun(t, u, run); return STALE_TEXT('run', 'Your bet was returned.'); }
+    const pay = await settle(t, u, run, 'cashout');
+    return STALE_TEXT('run', `It was cashed out at your last checkpoint: ${solText(pay)} SOL.`);
+  }
+  // a run or special attempt that's called off: its bet comes back in full, as a payout of exactly the bet, and it
+  // counts as no loss and no win (rakeback nets it to nothing; it never reaches the skill check)
+  async function refundRun(t, u, run) {
+    Object.assign(run, { status: 'refunded', endedAt: Date.now(), exposure: 0, total: 1, payout: run.bet });
+    await t.credit(u, run.bet, 'payout', run.id);
+    u.returned += run.bet;
+    rakePay(u, run.kind === 'special' ? 'special' : 'run', run.bet);
+  }
   // what a player has bet in regular runs (special entries aside); the specials open at CFG.specialUnlock
   async function runPlayed(t, u) {
     if (u.runPlayed == null) u.runPlayed = await t.runBets(u.address);
@@ -1104,6 +1146,7 @@ export async function createServer(CFG, log) {
     if (!(di >= 0 && di < E.DIFFS.length && di === Math.floor(di))) throw bad('Unknown difficulty');
     if (typeof clientSeed !== 'string' || !/^[0-9a-zA-Z]{4,64}$/.test(clientSeed)) throw bad('Invalid client seed');
     if (!Number.isSafeInteger(bet) || !(bet >= CFG.minBet)) throw bad(`Minimum bet is ${solText(CFG.minBet)} SOL`);
+    fresh(req);
     await pausedPlay();
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
@@ -1147,6 +1190,7 @@ export async function createServer(CFG, log) {
       return remember(run, rk, await (async () => {
         if (run.status !== 'playing') throw bad('This run is not waiting for a level');
         if (Number(level) !== run.level) throw bad('Wrong level');
+        if (staleRules(run)) return { __refuse: await staleRun(t, u, run) };
         if (!E.validTaps(taps)) throw bad('Invalid tap data');
         await t.putTaps(run.id, run.level, packTaps(taps));
         const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
@@ -1197,9 +1241,10 @@ export async function createServer(CFG, log) {
     // the same Continue again (its answer was lost): the level it already opened, its clock left running
     if (run.status === 'playing' && from != null && Number(from) + 1 === run.level && run.levels.length === Number(from)) return { level: run.level, levelSeed: levelSeed(run, run.level), again: true };
     if (run.status !== 'checkpoint') throw bad('Nothing to continue');
+    if (staleRules(run)) return { __refuse: await staleRun(t, u, run) };
     run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.levelMono = clock.mark(); run.updatedAt = Date.now();
     return { level: run.level, levelSeed: levelSeed(run, run.level) };
-  })));
+  }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; })));
 
   app.post('/api/run/cashout', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
@@ -1260,6 +1305,7 @@ export async function createServer(CFG, log) {
     if (typeof clientSeed !== 'string' || !/^[0-9a-zA-Z]{4,64}$/.test(clientSeed)) throw bad('Invalid client seed');
     if (!(slot >= 0 && slot < SP.SLOTS.length && slot === Math.floor(slot))) throw bad('Unknown special level');
     if (!CFG.specialStakes.includes(stake)) throw bad('Pick one of the stakes on offer');
+    fresh(req);
     await pausedPlay();
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
@@ -1314,6 +1360,7 @@ export async function createServer(CFG, log) {
       if (again) return again;
       return remember(run, rk, await (async () => {
         if (run.status !== 'playing') throw bad('This attempt is already over');
+        if (staleRules(run)) { run.voidReason = 'game updated'; await refundRun(t, u, run); return { __refuse: STALE_TEXT('attempt', 'Its entry was returned.') }; }
         const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
         await t.putTaps(run.id, 1, packTaps(taps));
@@ -1454,6 +1501,7 @@ export async function createServer(CFG, log) {
     const stake = req.body && req.body.stakeLamports != null ? req.body.stakeLamports : CFG.duelEntry;
     if (typeof clientSeed !== 'string' || !/^[0-9a-zA-Z]{4,64}$/.test(clientSeed)) throw bad('Invalid client seed');
     if (!CFG.duelStakes.includes(stake)) throw bad('Pick one of the stakes on offer');
+    fresh(req);
     await pausedPlay();
     return tx(async (t) => {
       const u = await auth(t, req);
@@ -1467,7 +1515,8 @@ export async function createServer(CFG, log) {
       await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking
       // right now, and any from a wallet on the blocked wallets list: its stake must never pass to another player)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 and not (address = any($3::text[])) order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list()]);
+      // (and never a mark flown under other rules: its course isn't the one this release builds from its seed)
+      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 and not (address = any($3::text[])) and coalesce(doc->>'rules', $4) = $4 order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list(), RULES]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -1503,6 +1552,16 @@ export async function createServer(CFG, log) {
       if (again) return again;
       return remember(run, rk, await (async () => {
         if (run.status !== 'playing') throw bad('This duel is already over');
+        if (staleRules(run)) { // begun under other rules: called off, and a mark it was racing goes back to its owner too
+          for (const x of [run, run.mark ? await t.run(run.mark) : null]) {
+            if (!x || (x !== run && x.status !== 'matched')) continue;
+            const ux = x === run ? u : await t.user(x.address);
+            await t.credit(ux, x.bet, 'duel_refund', x.id);
+            Object.assign(x, { status: 'refunded', exposure: 0, payout: x.bet, total: 1, settledAt: Date.now(), endedAt: x.endedAt || Date.now(), voidReason: 'game updated' });
+            if (x.flight) duelDay(ux).last = { status: 'refunded', you: { rings: x.flight.rings, score: x.flight.score }, rival: null, payoutLamports: x.bet, t: Date.now() };
+          }
+          return { __refuse: STALE_TEXT('duel', 'Your stake was returned.') };
+        }
         const def = duelDef(run);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
         if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
@@ -1531,14 +1590,15 @@ export async function createServer(CFG, log) {
           serverSeed: run.serverSeed, missions: { view: missionView(u) }, duel: await duelView(t, u), ...publicMe(u)
         };
       })());
-    });
+    }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
   if (CFG.devEndpoints) app.post('/api/dev/runs/sweep', wrap(async () => { await sweepRuns(); return { ok: true }; })); // tests: close abandoned runs now
   if (CFG.devEndpoints) app.post('/api/dev/duel/sweep', wrap(async () => { await sweepDuels(); return { ok: true }; })); // tests: refund old marks now
   // marks nobody took on: the entry goes back in full
   async function sweepDuels() {
     // and a mark from a wallet on the blocked wallets list straight away (nobody may take it on; its entry stays frozen in its account)
-    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1 or address = any($2::text[])) limit 200`, [Date.now() - CFG.duelWaitMs, screen.list()]);
+    // and a mark flown under other rules (an update changed the courses or the physics): nobody can race it fairly now
+    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1 or address = any($2::text[]) or coalesce(doc->>'rules', $3) <> $3) limit 200`, [Date.now() - CFG.duelWaitMs, screen.list(), RULES]);
     for (const row of r.rows) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
@@ -1568,6 +1628,7 @@ export async function createServer(CFG, log) {
     const kind = run.kind || 'run', rows = await t.runTaps(run.id);
     const out = { kind, engine: run.ev == null ? null : run.ev, levels: [], problems: [], consistent: true };
     if (run.ev != null && run.ev !== E.VERSION) { out.problems.push(`Played on engine v${run.ev}; this server runs v${E.VERSION}. Replay it on a release with v${run.ev}.`); out.consistent = null; return out; }
+    if (staleRules(run) && !(run.status === 'refunded' && !run.levels.length)) { out.problems.push(`Played under rules ${run.rules}; this server runs ${RULES} (the physics, paytable or courses changed). Replay it on the release it was played on.`); out.consistent = null; return out; }
     if (kind === 'run' && run.pt != null && run.pt !== PT_SIG) { out.problems.push('Played on another paytable than this server has. Replay it on the release it was played on.'); out.consistent = null; return out; }
     if (run.ev == null) out.problems.push('Played before runs kept their engine version: replayed on this one.');
     const rec = new Map((run.levels || []).map((l) => [l.level, l]));
@@ -1645,7 +1706,7 @@ export async function createServer(CFG, log) {
   // the page's config names this server's network and limits, whatever the build said (then the script hashes)
   const html = fs.existsSync(pageFile) ? fs.readFileSync(pageFile, 'utf8').replace(/window\.SOL_DUNK_CONFIG = (\{[^\n<]*\});/, (m, j) => {
     const c = JSON.parse(j);
-    Object.assign(c, { serverUrl: '/', network: CFG.network, minBet: CFG.minBet / LAMPORTS, maxBet: CFG.maxBet / LAMPORTS });
+    Object.assign(c, { serverUrl: '/', rules: RULES, network: CFG.network, minBet: CFG.minBet / LAMPORTS, maxBet: CFG.maxBet / LAMPORTS });
     return 'window.SOL_DUNK_CONFIG = ' + JSON.stringify(c) + ';';
   }) : null;
   const policy = html ? pagePolicy(html) : null;
