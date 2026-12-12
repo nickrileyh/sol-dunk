@@ -1381,10 +1381,10 @@ body.desk .ms-panels .msp { display: block; }
   .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
   .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
   .ms-seg button i { font-size: 12px; }
-  .rounds { gap: 4px; padding: 12px 8px 0; }
+  .rounds { gap: 3px; padding: 12px 6px 0; } /* a little more room in each box, so "0.025" doesn't touch its edges */
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
-  .rd b { font-size: 12px; }
+  .rd b { font-size: 12px; letter-spacing: -0.02em; }
 }
 
 /* ---------- desktop, second pass (the owner asked to improve the desktop version) ----------
