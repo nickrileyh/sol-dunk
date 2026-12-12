@@ -24,6 +24,7 @@ const LOW = 'Waiting for the hot wallet to be topped up';
 
 // one send decides at a time (an xact lock); never the number lib/single.mjs holds for the server's whole life
 export const SEND_LOCK = 7311003;
+const EVAC_MIN = 10_000; // lamports: below this there is nothing worth a transaction
 
 export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null }) {
   const house = chain.address;
@@ -79,12 +80,32 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         const out = await pendingOut(t);
         const hot = await chain.balance(house);
         const available = hot - Number(out.ws) - Number(out.ts); // count what's already on its way out as gone
-        if (available < w.lamports + TX_FEE_MARGIN) {
+        const evac = table === 'transfers' && w.kind === 'evacuate';
+        if (evac) {
+          // everything left at this moment, not what it was when the operator asked: a deposit since adds to it, and a
+          // thief's send takes from it (a fixed amount the wallet no longer holds would wait for a top-up forever)
+          // and only sends the chain hasn't seen yet count as on their way out: one that has landed (or failed) is already
+          // in the balance, and counting it again would leave that much behind for the thief
+          const going = (await t.q(`select signature, lamports from withdrawals where status = 'sending' and signature is not null
+            union all select signature, lamports from transfers where status = 'sending' and signature is not null`)).rows;
+          const st = going.length ? await chain.statuses(going.map((x) => x.signature)) : [];
+          const unseen = going.reduce((a, x, i) => a + (st[i] ? 0 : Number(x.lamports)), 0);
+          const all = hot - unseen - TX_FEE_MARGIN;
+          if (all < EVAC_MIN) {
+            await set(t, table, id, { status: 'empty', error: 'Nothing left in the hot wallet to move' });
+            t.afterCommit(() => log.alert('evacuate-empty-' + id, `Nothing was left in the hot wallet to move to the cold wallet (${(hot / 1e9).toFixed(4)} SOL there, ${(unseen / 1e9).toFixed(4)} of it already on its way out).`, { level: 'error', everyMs: 0 }));
+            return null;
+          }
+          w.lamports = all;
+          await set(t, table, id, { lamports: all });
+        }
+        if (!evac && available < w.lamports + TX_FEE_MARGIN) {
           if (w.error !== LOW) await set(t, table, id, { error: LOW });
           t.afterCommit(() => log.alert('hot-low', `The hot wallet (${(hot / 1e9).toFixed(3)} SOL) can't pay a queued ${table === 'withdrawals' ? 'withdrawal' : 'transfer'} of ${(w.lamports / 1e9).toFixed(3)} SOL. Top it up from the cold wallet.`, { everyMs: 15 * 60 * 1000 }));
           return null;
         }
-        const s = chain.signTransfer(table === 'withdrawals' ? w.address : w.to_address, w.lamports, bh, feeFor(recent, w.attempts, CFG));
+        // an evacuation races whoever else holds the key, so it bids the highest fee allowed from its first try
+        const s = chain.signTransfer(table === 'withdrawals' ? w.address : w.to_address, w.lamports, bh, feeFor(recent, evac ? 10 : w.attempts, CFG));
         await set(t, table, id, { status: 'sending', signature: s.signature, last_valid: s.lastValid, attempts: w.attempts + 1, error: null });
         return s;
       });
@@ -347,7 +368,10 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       await t.audit('system', 'pause', null, { ...cur, withdrawals: true, why: 'unknown send ' + signature });
       return true;
     });
-    log.alert('unknown-send-' + signature, `The hot wallet signed a transaction the server didn't make: ${what}${tr.failed ? ' (it failed on chain)' : ''} (${signature}). If nobody on your team sent it, the hot wallet's key is in someone else's hands: move what's left to the cold wallet, make a new hot wallet key and look at how it got out.${paused ? ' Withdrawals are paused until you resume them.' : ''}`, { level: 'error', everyMs: 0 });
+    const evac = CFG.evacuateOnUnknownSend && !!CFG.coldAddress;
+    log.alert('unknown-send-' + signature, `The hot wallet signed a transaction the server didn't make: ${what}${tr.failed ? ' (it failed on chain)' : ''} (${signature}). If nobody on your team sent it, the hot wallet's key is in someone else's hands: ${evac ? 'what\'s left is being moved to the cold wallet now; ' : 'move what\'s left to the cold wallet (admin evacuate), '}make a new hot wallet key and look at how it got out.${paused ? ' Withdrawals are paused until you resume them.' : ''}`, { level: 'error', everyMs: 0 });
+    // whoever else holds the key can take the rest at any moment: move it first, without waiting for a person
+    if (evac) await evacuate('system', 'the hot wallet signed a transaction the server didn\'t make (' + signature + ')').catch((e) => log.error('evacuate failed', { err: String(e.message || e) }));
     return true;
   }
 
@@ -371,6 +395,33 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     log.info('sweeping to the cold wallet', { lamports, to: CFG.coldAddress });
     await send('transfers', id);
     return id;
+  }
+
+  // ---- evacuate: everything in the hot wallet to the cold wallet, now. For a hot wallet key in someone else's hands:
+  // the thief and the house race for what's left, so this sends at once with the highest fee allowed, whatever the
+  // pause switches say (it only goes to COLD_ADDRESS, the operator's multisig), and goes ahead of any sweep still waiting.
+  // Withdrawals then wait for a top-up from the cold wallet, under a new hot wallet key.
+  async function evacuate(by, why) {
+    if (!CFG.coldAddress) return { error: 'COLD_ADDRESS is not set, so there is nowhere safe to move it' };
+    const r = await db.tx(async (t) => {
+      await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
+      const open = (await t.q(`select id, kind, status from transfers where status in ('queued', 'sending') for update`)).rows;
+      const mine = open.find((x) => x.kind === 'evacuate' && x.status === 'queued');
+      if (mine) return { id: mine.id, again: true };
+      // a sweep that hasn't been signed yet would go the same way: drop it, so the whole balance goes in one transaction
+      for (const x of open) if (x.status === 'queued') await t.setTransfer(x.id, { status: 'empty', error: 'Replaced by an evacuation' });
+      const id = crypto.randomUUID();
+      await t.insertTransfer({ id, kind: 'evacuate', to: CFG.coldAddress, lamports: EVAC_MIN, status: 'queued' }); // the amount is set when it is signed
+      await t.audit(by, 'evacuate', CFG.coldAddress, { why: why || null });
+      // withdrawals would only wait for a top-up and alert about it: pause them until the operator has a new key in
+      const cur = await t.setting('pause', {});
+      if (!cur.withdrawals) { await t.putSetting('pause', { ...cur, withdrawals: true }); await t.audit(by, 'pause', null, { ...cur, withdrawals: true, why: 'evacuation' }); }
+      return { id, again: false };
+    });
+    if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${CFG.coldAddress}) now${why ? ': ' + why : ''}. Withdrawals will wait until the hot wallet is topped up.`, { level: 'error', everyMs: 0 });
+    await send('transfers', r.id);
+    const row = (await db.pool.query(`select id, status, lamports, signature, error from transfers where id = $1`, [r.id])).rows[0];
+    return { transfer: row.id, status: row.status, lamports: Number(row.lamports), signature: row.signature, error: row.error };
   }
 
   // ---- operator alerts
@@ -398,5 +449,5 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     if (!CFG.mock) every(60_000, 'health', watchHealth);
   }
   const stop = () => { if (!jobs) own.stop(); };
-  return { send, kick, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, watchHealth, start, stop, notDeposits, retired };
+  return { send, kick, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, evacuate, watchHealth, start, stop, notDeposits, retired };
 }

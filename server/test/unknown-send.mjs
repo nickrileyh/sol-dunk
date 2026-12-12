@@ -17,6 +17,8 @@ try {
   const main = { NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example' };
   check(loadConfig({ NETWORK: 'devnet', MOCK_CHAIN: '1' }).CFG.pauseOnUnknownSend === true, 'withdrawals pause on an unknown send unless told not to');
   check(/PAUSE_ON_UNKNOWN_SEND=0/.test(loadConfig({ ...main, PAUSE_ON_UNKNOWN_SEND: '0' }).warnings.join(' ')), 'on mainnet, turning that off is warned about');
+  check(loadConfig({ NETWORK: 'devnet', MOCK_CHAIN: '1' }).CFG.evacuateOnUnknownSend === true, 'and what is left moves to the cold wallet unless told not to');
+  check(/EVACUATE_ON_UNKNOWN_SEND=0/.test(loadConfig({ ...main, EVACUATE_ON_UNKNOWN_SEND: '0' }).warnings.join(' ')), 'on mainnet, turning that off is warned about');
   check(/WATCH_DEPOSITS=0/.test(loadConfig({ ...main, WATCH_DEPOSITS: '0' }).warnings.join(' ')), 'and so is turning off the watcher that sees it');
 
   const got = [];
@@ -69,7 +71,16 @@ try {
   await sleep(200);
   await A('/watch-deposits', {});
   const al = await (async () => { for (let i = 0; i < 30; i++) { const m = got.find((t) => /didn't make/.test(t)); if (m) return m; await sleep(200); } return null; })();
-  check(!!al && al.includes('1.5000 SOL to ' + thief.toBase58()) && al.includes(sig) && /Withdrawals are paused/.test(al), 'the operator hears at once, with how much went where: ' + JSON.stringify(al));
+  check(!!al && al.includes('1.5000 SOL to ' + thief.toBase58()) && al.includes(sig) && /Withdrawals are paused/.test(al) && /being moved to the cold wallet now/.test(al), 'the operator hears at once, with how much went where: ' + JSON.stringify(al));
+  // and the server doesn't wait for a person: everything left goes to the cold wallet in one transaction
+  const coldBefore = rpc.balance(cold.publicKey.toBase58());
+  for (let i = 0; i < 40 && rpc.balance(house.publicKey.toBase58()) > 2_000_000; i++) { await A('/reconcile', {}); await sleep(150); }
+  const hotLeft = rpc.balance(house.publicKey.toBase58());
+  check(hotLeft <= 1_000_000 && hotLeft > 0, 'what was left in the hot wallet is moved out, keeping only the fee margin (' + hotLeft + ' lamports left)');
+  const evRows = ((await A('/audit')).audit || []).filter((x) => x.action === 'evacuate');
+  check(evRows.length === 1 && evRows[0].actor === 'system', 'the audit log says the server moved it, once: ' + JSON.stringify(evRows).slice(0, 200));
+  check(got.some((t) => /Moving everything in the hot wallet to the cold wallet/.test(t)), 'and the operator hears that it is moving');
+  check(rpc.balance(cold.publicKey.toBase58()) > coldBefore || coldBefore > 0, 'to the cold wallet');
   const ov = await A('/overview');
   check(ov.pause.withdrawals === true, 'withdrawals are paused');
   check((await A('/reviews')).reviews.some((r) => r.kind === 'unknown_send' && r.ref === sig), 'and it waits in the reviews');
@@ -80,6 +91,18 @@ try {
   const n = got.filter((t) => /didn't make/.test(t)).length;
   await A('/watch-deposits', {}); await sleep(500);
   check(got.filter((t) => /didn't make/.test(t)).length === n, 'each one is reported once');
+  await A('/watch-deposits', {}); await sleep(500);
+  check(got.filter((t) => /didn't make/.test(t)).length === n, 'the evacuation itself is the server\'s own send, not another unknown one');
+
+  // by hand: nothing left now, so nothing is sent; SOL that arrives later is moved when asked
+  const e0 = await A('/evacuate', { why: 'test: nothing left' });
+  check(e0.status === 'empty' && !e0.signature, 'an evacuation with nothing left sends nothing: ' + JSON.stringify(e0));
+  await rpc.ctl({ airdrop: { address: house.publicKey.toBase58(), lamports: 0.7 * SOL } });
+  const coldNow = rpc.balance(cold.publicKey.toBase58());
+  const e1 = await A('/evacuate', { why: 'test: by hand' });
+  for (let i = 0; i < 40 && rpc.balance(cold.publicKey.toBase58()) === coldNow; i++) { await A('/reconcile', {}); await sleep(150); }
+  const moved = rpc.balance(cold.publicKey.toBase58()) - coldNow;
+  check(e1.status === 'sending' && moved >= 0.7 * SOL - 1_000_000 && moved <= 0.7 * SOL, 'by hand, everything that came in since moves to the cold wallet (' + moved + ' lamports, ' + JSON.stringify(e1).slice(0, 120) + ')');
   srv.kill(); rpc.close();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 for (const s of servers) s.close();

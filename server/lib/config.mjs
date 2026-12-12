@@ -126,6 +126,7 @@ export function loadConfig(env = process.env) {
     depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
     watchDeposits: env.WATCH_DEPOSITS !== '0',
     pauseOnUnknownSend: env.PAUSE_ON_UNKNOWN_SEND !== '0', // the hot wallet signed something the server didn't send: pause withdrawals
+    evacuateOnUnknownSend: env.EVACUATE_ON_UNKNOWN_SEND !== '0', // ...and move everything left in it to COLD_ADDRESS at once
 
     // withdrawals
     minWithdraw: num('MIN_WITHDRAW_LAMPORTS', 10_000_000),
@@ -353,6 +354,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.blockedWalletsFile && !CFG.blockedWallets.length) warnings.push('BLOCKED_WALLETS_FILE is not set: no wallet is screened against a sanctions list (put the sanctioned Solana addresses, from OFAC\'s SDN list or a screening provider, one per line in a file)');
     if (!CFG.watchDeposits) warnings.push('WATCH_DEPOSITS=0: deposits a player\'s page never confirmed aren\'t credited, and a transaction someone else signs with the hot wallet key goes unnoticed');
     if (!CFG.pauseOnUnknownSend) warnings.push('PAUSE_ON_UNKNOWN_SEND=0: withdrawals keep going after the hot wallet signs a transaction the server didn\'t make');
+    if (!CFG.evacuateOnUnknownSend) warnings.push('EVACUATE_ON_UNKNOWN_SEND=0: after the hot wallet signs a transaction the server didn\'t make, what\'s left in it stays there for whoever else holds the key until someone runs admin evacuate');
     if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back (add a second provider)');
     if (CFG.access === 'allowlist' && !CFG.fundsMax) warnings.push('A closed beta with no PLAYER_FUNDS_MAX_LAMPORTS: nothing caps how much of the players\' SOL the server holds while it is new (the launch guide suggests 100 SOL, with BALANCE_MAX_LAMPORTS at 5 SOL)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');

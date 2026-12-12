@@ -25,6 +25,8 @@
 //   node scripts/admin.mjs resolve-review <id> [note]
 //   node scripts/admin.mjs unmatched <signature> <from-address> credit|refunded|ignore [note]
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
+//   node scripts/admin.mjs evacuate [why]                 the hot wallet's key is out: move everything in it to COLD_ADDRESS now,
+//                                                        with the top fee, and pause withdrawals
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
 //                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
 //   node scripts/admin.mjs export <address> [file]       everything kept about one wallet, for a player asking for their data:
@@ -158,6 +160,7 @@ const cmds = {
     console.log('It holds a player\'s records: send it to them only at the address their request came from, and delete your copy once it\'s sent.');
   },
   sweep: async () => show(await call('/sweep', {})),
+  evacuate: async () => show(await call('/evacuate', { why: a.join(' ') || undefined })),
   reconcile: async () => show(await call('/reconcile', {})),
   'watch-deposits': async () => show(await call('/watch-deposits', {}))
 };

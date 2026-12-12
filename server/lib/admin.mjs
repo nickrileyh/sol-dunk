@@ -450,6 +450,11 @@ export function mountAdmin(app, ctx) {
     const owedOk = ['balances', 'rakeback', 'missions', 'trophies'].every((k) => o.tracked[k] === o.counted[k]);
     return { ok: rows.length === 0 && owedOk, mismatches: rows, owed: { ok: owedOk, ...o } };
   }));
+  // everything in the hot wallet to the cold wallet, now (a key in someone else's hands); support tokens are refused above
+  r.post('/evacuate', wrap(async (req) => {
+    const why = typeof req.body?.why === 'string' ? req.body.why.slice(0, 200) : '';
+    return payments.evacuate(actor(req), why || null);
+  }));
   r.post('/sweep', wrap(async (req) => { const id = await payments.sweep(); await tx((t) => t.audit(actor(req), 'sweep.manual', id, {})); return { ok: true, transfer: id }; }));
   r.post('/reconcile', wrap(async () => { await payments.reconcile(); await payments.processQueue(); await settlePots(); return { ok: true }; }));
   r.post('/watch-deposits', wrap(async () => { await payments.watchDeposits(); if (payments.retired.size) await payments.watchRetired(); return { ok: true }; }));
