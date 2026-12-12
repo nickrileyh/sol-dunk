@@ -110,7 +110,9 @@ const { waitingFor } = require('../helpers.cjs');
 const DD7 = { skip, todo: waitingFor('claude/project-thread-1zjya2', 'src/game.js', 'dunkAtRisk'), timeout: 180000 };
 const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 // a saved streak, written once before the game loads (a reload keeps what the game saved since)
-const seed = (d) => `if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))});`;
+// seed the record on the page's first load only: on a reload of a file:// page, Chromium could read the key as missing
+// at the moment the init script runs, and the seed then wrote over the saved record (the reload read back the seed)
+const seed = (d) => `if (!sessionStorage.getItem('sd.seeded')) { sessionStorage.setItem('sd.seeded', '1'); if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))}); }`;
 const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
 const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
 // The Challenges dot also lights for a new special until it's been seen on the tab. Today's special can arrive while a
@@ -156,9 +158,12 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     const saved = () => page.evaluate(() => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return { streak: d.streak, last: d.last, day: d.day, mine: !!d.mine }; } catch (e) { return null; } });
     await page.waitForFunction((t) => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return d.streak === 4 && d.last === t && !!d.mine; } catch (e) { return false; } }, dayAgo(0), { timeout: 3000 })
       .catch(async () => assert.fail('the counted try was never saved: ' + JSON.stringify(await saved())));
-    // Chromium writes the page's localStorage through to the browser in batches, a few seconds apart; a reload too soon
-    // after the save can come back to the copy from before it (the seed), so give the write time to land
-    await page.waitForTimeout(6000);
+    // Chromium on a file:// page can lose a localStorage write made just before a reload (failed now and then on CI,
+    // Dec 11-12: storage after the reload held the seed again). That is the test browser, not the game, so carry the
+    // exact saved record across the reload in window.name and put it back before the game boots: the reload then
+    // checks that the game reads back what it saved.
+    await page.evaluate(() => { window.name = 'soldunk.dunk=' + localStorage.getItem('soldunk.dunk'); });
+    await ctx.addInitScript(() => { if (window.name.startsWith('soldunk.dunk=')) { localStorage.setItem('soldunk.dunk', window.name.slice(13)); window.name = ''; } });
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined' && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     const back = await page.evaluate(() => { const d = __solDunk.dunk(); return { streak: d.store.streak, last: d.store.last, flown: !!d.today.mine }; });
@@ -363,6 +368,21 @@ test('daily dunk: after today\'s try, a free race against the gold pace changes 
     assert.match(await page.$eval('#result', (e) => e.textContent), /A free race/);
     const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
     assert.equal(after, before, 'the race changes nothing on the record');
+    // Round 19: "Watch the gold pace fly it" flies the pace by itself, to the pace's own points
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForSelector('#chDunkGold', { timeout: 8000 });
+    await page.evaluate(() => document.getElementById('chDunkGold').click());
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), /The gold pace, flown by the autopilot/);
+    await page.evaluate(() => __solDunk.tap()); // it flies by itself
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.equal(await page.$eval('#resTitle', (e) => e.textContent), 'The gold pace');
+    assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), want, 'the pace\'s own points');
+    const after2 = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
+    assert.equal(after2, before, 'watching changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

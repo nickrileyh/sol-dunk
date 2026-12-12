@@ -119,3 +119,45 @@ test('the miss tip names the kind of ring that keeps ending runs, once a visit f
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// f8f3f44: a nova streak (5+) that a rim puts out is named once more as it ends, with the way back. 9a5173e: a green
+// ring that rattles in says "Saved by the rim". A pro on Easy streaks and rims often; up to 4 runs to see a nova end.
+test('a nova streak a rim puts out is named as it ends; a rattled-in green ring is Saved by the rim', { skip, timeout: 540000 }, async () => {
+  const all = [];
+  for (let n = 0; n < 4 && !all.some((k) => /^\d+-swish streak$/.test(k.t)); n++) {
+    const { ctx, page, errors } = await open(PHONE);
+    try {
+      await page.evaluate(() => {
+        window.__calls = [];
+        const t = document.getElementById('callT'), s = document.getElementById('callS');
+        new MutationObserver(() => { if (t.textContent) window.__calls.push({ t: t.textContent, s: s.textContent, streak: __solDunk.run.streak, lvl: __solDunk.run.level }); })
+          .observe(t, { childList: true, characterData: true, subtree: true });
+      });
+      await page.evaluate(() => document.querySelector('#diff0').click());
+      await page.click('#playBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+      let prev = 0;
+      for (let i = 0; i < 4000; i++) {
+        const s = await page.evaluate(() => ({ ph: __solDunk.phase(), lvl: __solDunk.run.level }));
+        if (s.ph === 'over') break;
+        if (s.ph === 'checkpoint' && s.lvl !== prev) { prev = s.lvl; await page.waitForTimeout(400); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+        await page.waitForTimeout(100);
+      }
+      await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 20000 });
+      await page.evaluate(() => __solDunk.autoplay(null));
+      all.push(...(await page.evaluate(() => window.__calls)));
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+  const info = JSON.stringify(all.map((k) => `${k.lvl}:${k.streak}:${k.t}/${k.s}`));
+  const ends = all.filter((k) => /^\d+-swish streak$/.test(k.t));
+  assert.ok(ends.length >= 1, 'a pro put out a nova streak with a rim in 4 runs ' + info);
+  for (const k of ends) {
+    const n = parseInt(k.t, 10);
+    assert.ok(n >= 5, 'only a nova streak (5+) is named as it ends: ' + k.t + ' ' + info);
+    assert.equal(k.s, 'A rim ends it. Swish 3 in a row to light it again', info);
+    assert.ok(k.streak < n, `shown once the streak is out (${k.streak} now) ` + info);
+  }
+  for (const k of all.filter((x) => x.t === 'Saved by the rim')) assert.equal(k.s, 'The green ring rattled in', info);
+});

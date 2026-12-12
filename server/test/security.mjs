@@ -59,11 +59,21 @@ function runConfig(env) {
   check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
   check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
   const full = loadConfig({
-    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210', HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
-    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  {
+    // a long but guessable secret, or one secret used in two places, is refused on mainnet
+    const base = { NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', HOUSE_KEY_FILE: '/run/secrets/house_key', COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', TRUST_PROXY: '2' };
+    const rep = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: 'a'.repeat(64) });
+    check(rep.errors.some((e) => /ADMIN_TOKEN looks guessable/.test(e)), 'mainnet refuses an admin token of one letter repeated');
+    const same = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: '0123456789abcdef'.repeat(3) });
+    check(same.errors.some((e) => /TOKEN_SECRET and ADMIN_TOKEN must be different/.test(e)), 'mainnet refuses the same value as the token secret and the admin token');
+    const orig = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ORIGIN_SECRET: 'fedcba9876543210'.repeat(3) });
+    check(orig.errors.some((e) => /ADMIN_TOKEN and ORIGIN_SECRET must be different/.test(e)), 'mainnet refuses the CDN\'s origin secret being the admin token');
+  }
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
 
   // ---- the RPC node must be on the network NETWORK names: a mainnet node with NETWORK left at devnet would run real SOL
