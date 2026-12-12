@@ -440,15 +440,19 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
     await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
     await toChallenges(page);
+    // round 20: when the card offers the gold pace (the try didn't earn gold), the replay flies beside it as a ghost
+    const side = await page.evaluate(() => !!document.getElementById('chDunkGold'));
+    assert.match(await page.$eval('#chDunkWatch', (e) => e.textContent), side ? /beside the gold pace/ : /Watch today’s try again/);
     await page.evaluate(() => document.getElementById('chDunkWatch').click());
     await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
-    assert.match(await page.$eval('#prompt', (e) => e.textContent), /Today’s try, flown again/);
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), side ? /Today’s try, flown again beside the gold pace/ : /Today’s try, flown again/);
+    assert.equal(await page.evaluate(() => { const g = __solDunk.ghost(); return g && g.label; }), side ? 'Gold pace' : null, 'the gold pace flies beside the replay when offered');
     await page.evaluate(() => __solDunk.tap()); // the player's taps do nothing: it flies by itself
     await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
     await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
     assert.match(await page.$eval('#resTitle', (e) => e.textContent), /^(Today’s try, again|Course cleared)$/);
     assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), mine.score, 'the same taps, the same score');
-    assert.match(await page.$eval('#resSub', (e) => e.textContent), /A replay · .* nothing counts/);
+    assert.match(await page.$eval('#resSub', (e) => e.textContent), side ? /A replay · .* · the gold pace: \d+ points? · nothing counts/ : /A replay · .* nothing counts/);
     assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('noshare')), true, 'nothing to share');
     assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store)), before, 'the replay changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');

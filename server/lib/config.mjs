@@ -90,6 +90,7 @@ export function loadConfig(env = process.env) {
     adminIps: list('ADMIN_IPS'),
     adminRefusedAlert: num('ADMIN_REFUSED_ALERT', 10),    // alert when the operator API refuses this many sign-ins in 10 minutes
     originSecret: env.ORIGIN_SECRET || '',
+    ipHeader: (env.IP_HEADER || '').trim().toLowerCase(),   // a CDN's header naming the visitor (cf-connecting-ip)
 
     // wallets: the hot wallet signs withdrawals; the cold (ideally multisig) address only ever receives sweeps
     houseSecret: env.HOUSE_SECRET || '',
@@ -347,7 +348,7 @@ export function loadConfig(env = process.env) {
     if (!(CFG.restartGraceMs >= 0 && CFG.restartGraceMs <= 300_000)) errors.push('RESTART_GRACE_MS must be from 0 to 300000 on mainnet');
     if (!(CFG.clockDriftMaxS > 0 && CFG.clockDriftMaxS <= 3600)) errors.push('CLOCK_DRIFT_MAX_S must be between 1 and 3600 on mainnet');
     if (!(CFG.maxLateMs <= 30_000) || !(CFG.lateRatio <= 0.5)) errors.push('MAX_LATE_MS can\'t be above 30000, or LATE_RATIO above 0.5, on mainnet (they bound slow-motion play)');
-    if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy, 2 with Cloudflare)');
+    if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy; with Cloudflare also set IP_HEADER=cf-connecting-ip)');
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
     { const l = linkChecks(CFG); errors.push(...l.errors); warnings.push(...l.warnings); }
@@ -358,7 +359,9 @@ export function loadConfig(env = process.env) {
     if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back (add a second provider)');
     if (CFG.access === 'allowlist' && !CFG.fundsMax) warnings.push('A closed beta with no PLAYER_FUNDS_MAX_LAMPORTS: nothing caps how much of the players\' SOL the server holds while it is new (the launch guide suggests 100 SOL, with BALANCE_MAX_LAMPORTS at 5 SOL)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
-    if (!CFG.trustProxy) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
+    if (!CFG.trustProxy && !CFG.ipHeader) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
+    if (CFG.ipHeader && !CFG.originSecret) warnings.push('IP_HEADER is set without ORIGIN_SECRET: make sure only your CDN can reach the server (a tunnel), or players can fake their address');
+    if (CFG.trustProxy >= 2 && !CFG.ipHeader) warnings.push('TRUST_PROXY is 2 or more but IP_HEADER is not set: the bundled Caddy passes on only the address that reached it, so behind Cloudflare every player gets a Cloudflare address. Set IP_HEADER=cf-connecting-ip');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.backupStatusFile) warnings.push('BACKUP_STATUS_FILE is not set: nobody hears if the nightly backups stop or fail to copy off the server (the bundled setup uses /backups/status.json; a managed database with its own backups can leave it off)');
     if (!CFG.metricsToken) warnings.push('METRICS_TOKEN is not set: no graphs of errors, answer times, the withdrawal queue or the cover over what players are owed (GET /metrics)');
