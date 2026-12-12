@@ -286,6 +286,7 @@
   const ACH = TR.LIST.map((t) => ({ id: t.id, name: t.name, desc: t.desc, xp: t.xp, sol: TR.reward(t),
     test: (r) => t.test(Object.assign({}, r, { hard: r.di === NT - 1, totalSwish: profile.tot.swish, nl: NL })) }));
   const ACH_BY = Object.fromEntries(ACH.map((a) => [a.id, a]));
+  const STREAK_TRO = { 3: 'fire3', 5: 'nova5', 10: 'streak10' }; // a streak's trophy, earned on the swish that reaches it
   const unlockReq = (u) => (u.lvl ? 'Level ' + u.lvl : u.dd ? u.dd + '-day Daily Dunk streak' : u.ach ? ACH_BY[u.ach].name : 'Chapter ' + (u.ch + 1));
   const unlockHow = (u) => (u.lvl ? 'Reach level ' + u.lvl : u.dd ? 'Fly the Daily Dunk ' + u.dd + ' days in a row' : u.ach ? ACH_BY[u.ach].desc : 'Finish career chapter ' + (u.ch + 1) + ', ' + CAREER[u.ch].name);
 
@@ -3161,7 +3162,11 @@
       // a streak record broken on the same swish as a streak callout rides on that callout, not on a second popup
       const rec = (s === 3 || s === 5 || (s >= 10 && s % 5 === 0)) && run.mode === 'run' && run.told && !run.told.rec && profile.tot.streak > 1 && s > profile.tot.streak;
       if (rec) run.told.rec = 1;
-      const nr = rec ? ' · new record' : '';
+      // the streak trophy earned on this very swish (Heating up at 3, Supernova at 5, at 10 its own) rides along too:
+      // "Supernova" as a callout and then again as a trophy notice read as the game saying it twice
+      const tro = run.mode === 'run' && run.told && STREAK_TRO[s], trophy = tro && !profile.ach[tro] && !run.told[tro];
+      if (trophy) run.told[tro] = 1;
+      const nr = rec || trophy ? ' · ' + [rec && 'new record', trophy && 'new trophy +' + ACH_BY[tro].xp + ' XP'].filter(Boolean).join(', ') : '';
       if (s === 3) { callout('On fire', 'Swish streak ×3' + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
       else if (s === 5) { callout('Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
       else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
