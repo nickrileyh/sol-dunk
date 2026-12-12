@@ -154,9 +154,11 @@ export function loadConfig(env = process.env) {
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
     newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
                                                                // this beyond what it put in waits for review (0 = off)
-    youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // all accounts younger than YOUNG_DAYS together may take out this much beyond what
+    youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // new accounts that withdrew in the last YOUNG_DAYS together may take out this much beyond what
     youngDays: num('YOUNG_DAYS', 7),                           // they put in; past it new winners wait for review (many fresh wallets each taking a
                                                                // skilled player's small edge before the winner flag). 0 = off
+    youngWagered: num('YOUNG_WAGERED_LAMPORTS', sol(250)),     // ... and an account stays new until it has bet this much against the house, so a
+                                                               // wallet that stops before the flag and waits out the days still counts
 
     // access
     access: env.ACCESS || 'open',                              // open | allowlist (closed beta)

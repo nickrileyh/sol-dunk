@@ -501,14 +501,16 @@ export async function createServer(CFG, log) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
-      // every account younger than CFG.youngDays shares one budget for winnings taken out: one skilled player with many
-      // fresh wallets gets the edge of each until the winner flag (a few SOL apiece), and changing networks doesn't help
+      // new accounts (made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house) that withdrew in
+      // that window share one budget for winnings taken out: one skilled player with many fresh wallets gets the edge of
+      // each until the winner flag (a few SOL apiece), and changing networks or waiting out the days doesn't help
       let youngAlert = null;
-      if (CFG.youngProfit && u.createdAt >= Date.now() - CFG.youngDays * 86_400_000) {
+      const since = Date.now() - CFG.youngDays * 86_400_000;
+      if (CFG.youngProfit && (u.createdAt >= since || (u.wagered || 0) - ((u.sharp && u.sharp.pb) || 0) < CFG.youngWagered)) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > 0) {
           await t.youngProfitLock(); // two new accounts withdrawing at once can't both fit in the last of the budget
-          const taken = Number(await t.youngProfitTaken(Date.now() - CFG.youngDays * 86_400_000, u.address));
+          const taken = Number(await t.youngProfitTaken(since, CFG.youngWagered, u.address));
           if (taken + ahead > CFG.youngProfit) {
             reasons.push('new accounts over their winnings limit');
             youngAlert = `New accounts have taken out ${solText(taken)} SOL beyond what they put in over ${CFG.youngDays} days; new winners now wait for review (YOUNG_PROFIT_LAMPORTS).`;
