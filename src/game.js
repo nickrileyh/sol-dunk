@@ -6790,8 +6790,8 @@
     return `<div class="pe-prev"><span class="pav" id="peAv" style="${avStyle(c.color)}">${emblemSvg(c.emblem)}</span><span class="pid"><span class="pname" id="peName">${esc(playerName())}</span><span class="ptitle" id="peTitle">${ICON.medal}${(TITLE_BY[c.title] || TITLES[0]).name}</span></span></div>
       <h3>Name</h3><label class="pe-name"><input id="peIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player" value="${esc(c.name)}"><span>16 max</span></label>
       <h3>Emblem</h3><div class="pe-ems" style="${avStyle(c.color)}">${Object.keys(EMBLEMS).map((k) => `<button data-em="${k}" aria-pressed="${k === c.emblem}" aria-label="${k}">${emblemSvg(k)}</button>`).join('')}</div>
-      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` disabled title="${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
-      <p class="reset-note">Locked titles come from trophies, levels and the career.</p>`;
+      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` aria-disabled="true" aria-label="${T.name}, locked: ${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
+      <p class="reset-note" id="peReq" aria-live="polite">Locked titles come from trophies, levels and the career. Tap one to see how.</p>`;
   }
   function wireCard() {
     const c = profile.card, redraw = () => { $('panelBody').innerHTML = cardHtml(); wireCard(); renderProfileView(); refreshProfileHud(); };
@@ -6800,7 +6800,15 @@
     inp.addEventListener('change', () => { c.name = c.name.trim(); saveAll(); renderProfileView(); });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     document.querySelectorAll('#panelBody [data-em]').forEach((b) => b.addEventListener('click', () => { c.emblem = b.dataset.em; saveAll(); Sound.click(); redraw(); }));
-    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => { c.title = b.dataset.ti; saveAll(); Sound.click(); redraw(); }));
+    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => {
+      const T = TITLE_BY[b.dataset.ti];
+      if (!titleOpen(T)) { // a locked title says how to earn it, under the titles (a phone has no hover tooltip)
+        document.querySelectorAll('#panelBody [data-ti].peek').forEach((x) => x.classList.remove('peek'));
+        b.classList.add('peek'); const r = titleReq(T);
+        $('peReq').innerHTML = `<b>${T.name}</b> unlocks when you ${r.charAt(0).toLowerCase() + r.slice(1)}.`; Sound.click(); return;
+      }
+      c.title = b.dataset.ti; saveAll(); Sound.click(); redraw();
+    }));
   }
 
   // ---------------------------------------------------------------- pause card
