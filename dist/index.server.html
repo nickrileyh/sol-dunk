@@ -7513,6 +7513,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!sp) { run.total = run.total * m; if (run.total >= cap) { run.total = cap; capped = true; } }
     const pts = ringPoints(o, run.streak);
     run.log[run.log.length - 1].push(o === 'S' ? (run.streak >= 5 ? 'N' : run.streak >= 3 ? 'F' : 'S') : 'R');
+    // past the third fire (or second nova) of a run the callout steps aside: the ring's label names it instead, and the
+    // flash, cheer and buzz still play, so a good player's run isn't a stream of the same popup
+    run.quietCall = o === 'S' && ((run.streak === 3 && run.fires > 3) || (run.streak === 5 && run.novas > 2));
     scoreFx(o, h, st, m, run.streak, pts);
     view.pulse = 1;
     setPot(true); setPips(st); setHeat(run.streak); bumpScore(o === 'S' && run.streak >= 3);
@@ -7530,8 +7533,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const nr = rec || trophy ? ' · ' + [rec && 'new record', trophy && 'new trophy +' + ACH_BY[tro].xp + ' XP'].filter(Boolean).join(', ') : '';
       // a second fire or nova in the same run reads as a comeback, not the same popup again (run.fires and run.novas
       // already count this one)
-      if (s === 3) { callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
+      const quiet = run.quietCall && !nr;
+      if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
       else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
     } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
       setStreakHud('broke');
@@ -8374,7 +8378,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
-      const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
+      const called = o === 'S' && !run.quietCall && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
       // a lone swish through a moving ring or over a tilted rim names the ring it beat, in the words of its first-time callout
       // and a swish through a breathing ring near the narrowest point of its breath (before the streak is on fire) says so
       const narrow = o === 'S' && streak < 3 && h.pw > 0 && E.hoopW(h, st.tick * DT) < h.w - h.pw * 0.7;
