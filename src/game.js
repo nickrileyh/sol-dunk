@@ -4384,8 +4384,11 @@
       run.lastPing = null; hoopVis(lp).flash = 1; Sound.lastRing();
       // every ring of the level so far a swish: the green one decides the perfect level, so say so as it comes in
       // (casual players get here on about 1 level in 60, good ones on 1 in 7; about half make it). Display only.
-      if ((run.mode === 'run' || practicing()) && run.st && run.st.hoops.length === NH && run.lvlSw === NH - 1)
-        callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
+      const onLine = (run.mode === 'run' || practicing()) && run.st && run.st.hoops.length === NH && run.lvlSw === NH - 1;
+      // the last ring of the last level finishes the whole run: said once as it comes in, with the perfect level
+      // folded into it when that's on the line too
+      if (run.mode === 'run' && run.level >= NL) callout('Final ring', onLine ? 'Perfect on the line too' : 'Get through to finish all ' + NL + ' levels', 'gold');
+      else if (onLine) callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
     }
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
