@@ -25,7 +25,7 @@ import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -165,7 +165,7 @@ export async function createServer(CFG, log) {
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
-  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + req.ip; };
+  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + netKey(req.ip); };
   app.use('/api', limit('ip', 600, 60_000));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
@@ -176,9 +176,18 @@ export async function createServer(CFG, log) {
   const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.'); };
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // readiness for a load balancer. It asks the database and the RPC node, and it's open to anyone, so one answer serves
+  // every request for 2 s (a flood of probes would otherwise spend the house's RPC quota), and the reason a check
+  // failed goes to the log, not to whoever asked (a database error can name internal hosts)
+  const ready = { at: 0, p: null };
   app.get('/readyz', wrap(async (req, res) => {
-    try { await db.pool.query('select 1'); await chain.health(); return { ok: true }; }
-    catch (e) { res.status(503); return { ok: false, error: String(e.message) }; }
+    if (!ready.p || Date.now() - ready.at > 2000) {
+      ready.at = Date.now();
+      ready.p = (async () => { await db.pool.query('select 1'); await chain.health(); })().then(() => null, (e) => { log.warn('readyz: not ready', { err: e }); return 'not ready'; });
+    }
+    const err = await ready.p;
+    if (err) { res.status(503); return { ok: false, error: err }; }
+    return { ok: true };
   }));
 
   app.get('/api/config', wrap(async () => {
@@ -246,17 +255,30 @@ export async function createServer(CFG, log) {
     });
     return { message: await chain.depositMessage(u.address, lamports), house: chain.address };
   }));
+  // Waiting for a deposit to land asks the RPC node every 1.5 s for up to DEPOSIT_WAIT_MS, so it's the costliest thing a
+  // player can ask for, and anyone can make free accounts and send made-up signatures. So each wallet waits on one
+  // deposit at a time, the server on at most DEPOSIT_WAITERS at once, and the same signature is looked up once however
+  // many ask; anyone past that gets a single look (the deposit watcher still credits a real deposit that lands later).
+  const depWaits = new Map(), depWallets = new Set();
+  async function depositLookup(signature, address) {
+    if (depWaits.has(signature)) return depWaits.get(signature);
+    if (depWallets.has(address) || depWaits.size >= CFG.depositWaiters) return chain.readTransfers(signature, CFG.depositCommitment);
+    const p = (async () => {
+      const end = Date.now() + CFG.depositWaitMs;
+      for (;;) {
+        const tr = await chain.readTransfers(signature, CFG.depositCommitment);
+        if (tr.found || Date.now() > end) return tr;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    })();
+    depWaits.set(signature, p); depWallets.add(address);
+    try { return await p; } finally { depWaits.delete(signature); depWallets.delete(address); }
+  }
   app.post('/api/deposit/confirm', limit('money', 20, 60_000, who), wrap(async (req, res) => {
     const signature = String((req.body || {}).signature || '');
     if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(signature)) throw bad('Invalid transaction signature');
     const u = await tx((t) => auth(t, req, { lock: false }));
-    let tr = null;
-    const end = Date.now() + CFG.depositWaitMs;
-    for (;;) {
-      tr = await chain.readTransfers(signature, CFG.depositCommitment);
-      if (tr.found || Date.now() > end) break;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
+    const tr = await depositLookup(signature, u.address);
     if (!tr.found) { res.status(202); return { status: 'pending', message: 'Deposit seen. It will be credited as soon as the network finalizes it.' }; }
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
@@ -645,7 +667,7 @@ export async function createServer(CFG, log) {
   // betting for little cost. So the open runs and specials from one network may hold at most NET_COVER_SHARE of the
   // cover nobody else is holding. The network is a keyed hash of the address (no raw IPs in the database). Behind a
   // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
-  const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + req.ip).slice(0, 24);
+  const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + netKey(req.ip)).slice(0, 24); // a whole IPv6 /64 is one network
   const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.network !== 'mainnet-beta');
   async function netCover(t, req, free, exposure) {
     if (!netLimitOn()) return null;

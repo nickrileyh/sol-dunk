@@ -115,6 +115,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
     }
   };
 
+  const calls = {}; // how many times each method was asked for (tests read it)
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -135,6 +136,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
         return send(200, { ok: true, height, landed, held: held.length });
       }
       const one = (m) => {
+        calls[m.method] = (calls[m.method] || 0) + 1;
         try {
           if (!methods[m.method]) return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found: ' + m.method } };
           return { jsonrpc: '2.0', id: m.id, result: methods[m.method](m.params || []) };
@@ -152,7 +154,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
   const url = `http://127.0.0.1:${server.address().port}`;
   const ctl = async (o) => (await fetch(url + '/ctl', { method: 'POST', body: JSON.stringify(o) })).json();
   return {
-    url, svm, ctl,
+    url, svm, ctl, calls,
     balance: (a) => Number(svm.getBalance(new PublicKey(a)) || 0n),
     height: () => height,
     sendRaw: (raw) => methods.sendTransaction([Buffer.from(raw).toString('base64'), { encoding: 'base64' }]),

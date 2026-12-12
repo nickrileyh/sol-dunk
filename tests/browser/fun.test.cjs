@@ -33,7 +33,9 @@ async function fly(page, skill) {
   }
   await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 15000 });
   await page.evaluate(() => __solDunk.autoplay(null));
-  await page.waitForTimeout(900); // the result card arms its buttons
+  // the result card arms its buttons a moment after it shows; a press before that is ignored, so wait for it
+  await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 15000 });
+  await page.waitForTimeout(100);
 }
 const OPTS = { skip, timeout: 240000 };
 
@@ -64,6 +66,22 @@ test('fun: after a practice miss, "Retry with a guide ball" flies the level with
   assert.equal(r.level, level);
   assert.equal(r.ghost && r.ghost.label, 'Guide');
   assert.match(r.sub, /pale ball/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('fun: after a practice miss, "Watch it again" replays the missed try by itself', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 1, pracClears: 5 });
+  await page.click('#practiceBtn');
+  await fly(page, 'novice');
+  const before = await page.evaluate(() => ({ level: __solDunk.run.level, taps: __solDunk.run.lastTry.taps.slice() }));
+  assert.equal(await page.isVisible('#watchBtn'), true);
+  await page.click('#watchBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 }); // it starts by itself
+  await page.waitForFunction(() => __solDunk.phase() === 'over' && !document.getElementById('result').classList.contains('hide'), null, { timeout: 60000 });
+  const after = await page.evaluate(() => ({ level: __solDunk.run.level, taps: __solDunk.run.lastTry.taps.slice() }));
+  assert.equal(after.level, before.level);
+  assert.deepEqual(after.taps, before.taps, 'the replay flies the missed try\'s own taps');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

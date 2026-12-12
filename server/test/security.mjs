@@ -151,16 +151,22 @@ function runConfig(env) {
 
   // ---- a new account taking out more than it put in, before the tap check can judge it, waits for review
   const s6 = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_REVIEW_LAMPORTS: String(0.01 * SOL), BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
-  const nw = apiClient(s6.url), loser = apiClient(s6.url);
-  await nw.signIn(); await loser.signIn();
-  await nw.api('/api/dev/faucet', { lamports: 0.2 * SOL }); await loser.api('/api/dev/faucet', { lamports: 0.2 * SOL });
-  let bal = 0;
-  for (let i = 0; i < 8 && bal < 0.24 * SOL; i++) { await playRun(nw, 0, 0.01 * SOL, 'perfect', 'nw' + i); bal = (await nw.api('/api/me')).balance; }
+  // A perfect bot wins most runs (up to 48 rings each) but busts about 1 run in 16. An account that kept playing
+  // through busts could reach 120 rings, nearly all swishes, and be limited for its swish rate, which also sends a
+  // withdrawal to review. So each account plays at most two runs (96 rings), and a fresh one tries if both bust.
+  const loser = apiClient(s6.url);
+  await loser.signIn(); await loser.api('/api/dev/faucet', { lamports: 0.2 * SOL });
+  let nw = null, bal = 0;
+  for (let a = 0; a < 4 && bal < 0.24 * SOL; a++) {
+    nw = apiClient(s6.url); await nw.signIn(); await nw.api('/api/dev/faucet', { lamports: 0.2 * SOL }); bal = 0;
+    for (let i = 0; i < 2 && bal < 0.24 * SOL; i++) { await playRun(nw, 0, 0.01 * SOL, 'perfect', 'nw' + a + 'x' + i); bal = (await nw.api('/api/me')).balance; }
+  }
   check(bal >= 0.24 * SOL, 'the new account is ahead: ' + bal);
   const n1 = await nw.api('/api/withdraw', { lamports: 0.2 * SOL });
-  check(n1.status === 'sent', 'taking out what it put in goes out: ' + n1.status);
-  const n2 = await nw.api('/api/withdraw', { lamports: 0.02 * SOL });
   const A6 = adminClient(s6.url, ADMIN);
+  const why1 = n1.status === 'sent' ? '' : ' ' + JSON.stringify((await A6('/reviews')).reviews.filter((r) => r.kind === 'withdrawal').map((r) => r.details && r.details.reasons));
+  check(n1.status === 'sent', 'taking out what it put in goes out: ' + n1.status + why1);
+  const n2 = await nw.api('/api/withdraw', { lamports: 0.02 * SOL });
   const nr = (await A6('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === n2.id);
   check(n2.status === 'review' && nr && nr.details.reasons.includes('new account ahead'), 'taking out winnings past the limit waits for review: ' + JSON.stringify([n2.status, nr && nr.details.reasons]));
   const l1 = await loser.api('/api/withdraw', { lamports: 0.1 * SOL });
@@ -185,6 +191,39 @@ function runConfig(env) {
     const cf = await h.api('/api/config');
     check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
     check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
+  }
+  // ---- one IPv6 network is one network: a home or cloud line gets a whole /64 (billions of addresses), so counting
+  // each address alone would let one person dodge the per-network limits and the cover share by changing address
+  {
+    const s9 = await bootServer({ RATE_LIMIT: '1', TRUST_PROXY: '1' });
+    const kp = () => bs58.encode(nacl.sign.keyPair().publicKey);
+    const nonce = (ip) => fetch(s9.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status);
+    const six = [];
+    for (let i = 0; i < 35; i++) six.push(await nonce('2001:db8:5:7:' + (i + 1).toString(16) + '::' + (i * 7 + 1).toString(16)));
+    check(six.slice(0, 28).every((x) => x === 200) && six.includes(429), 'sign-in is rate limited per IPv6 /64, not per address: ' + six.slice(-6));
+    check(await nonce('2001:db8:5:8::1') === 200, 'another /64 is another network');
+    const mapped = [];
+    for (let i = 0; i < 35; i++) mapped.push(await nonce(i % 2 ? '::ffff:198.51.100.40' : '198.51.100.40'));
+    check(mapped.includes(429), 'an IPv4 address and the same address written as IPv6 count as one: ' + mapped.slice(-4));
+    // expired sign-in messages are cleared: anyone can ask for a message for any address, so they mustn't pile up
+    const pg = (await import('pg')).default, db = new pg.Client({ connectionString: s9.dbUrl }); await db.connect();
+    for (let i = 0; i < 5; i++) await db.query('insert into nonces (address, message, exp) values ($1, $2, $3)', [kp(), 'old', Date.now() - 60 * 60_000]);
+    check(await nonce('203.0.113.77') === 200, 'a sign-in message is handed out');
+    const old = (await db.query(`select count(*)::int as n from nonces where message = 'old'`)).rows[0].n;
+    check(old === 0, 'expired sign-in messages are cleared as new ones are handed out: ' + old + ' left');
+    await db.end();
+    s9.kill();
+    const s10 = await bootServer({ MOCK_RESERVE_LAMPORTS: String(50 * SOL), TRUST_PROXY: '1' });
+    let opened = 0, last = null;
+    for (let i = 0; i < 40; i++) {
+      const c = apiClient(s10.url); await c.signIn();
+      await c.api('/api/dev/faucet', { lamports: 0.01 * SOL });
+      last = await c.api('/api/run/start', { difficulty: 1, lamports: 0.001 * SOL, clientSeed: 'hog6x' + i }, { 'x-forwarded-for': '2001:db8:9:1:' + (i + 1).toString(16) + '::1' });
+      if (last.status !== 200) break;
+      opened++;
+    }
+    check(opened > 0 && opened < 15 && /from your network/.test(last.error || ''), `one IPv6 /64 can't hold most of the cover by changing address (opened ${opened}: ${last && last.error})`);
+    s10.kill();
   }
   // ---- the swish-rate flag judges only the rings since an operator last cleared the account
   {

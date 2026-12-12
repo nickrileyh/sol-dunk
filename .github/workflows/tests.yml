@@ -33,7 +33,7 @@ jobs:
   browser:
     name: Browser smoke (Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25  # the browser suite plays whole flights one file at a time: about 15 min now
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
