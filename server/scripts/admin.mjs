@@ -27,6 +27,8 @@
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
 //   node scripts/admin.mjs evacuate [why]                 the hot wallet's key is out: move everything in it to COLD_ADDRESS now,
 //                                                        with the top fee, and pause withdrawals
+//   node scripts/admin.mjs cold-address <address>         after changing COLD_ADDRESS in .env and restarting: confirm the new cold
+//                                                        wallet (until then sweeps keep going to the old one; two admins: a second confirms)
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
 //                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
 //   node scripts/admin.mjs export <address> [file]       everything kept about one wallet, for a player asking for their data:
@@ -72,7 +74,7 @@ const cmds = {
   async confirm() {
     const { approval: x } = await call('/approvals/' + a[0]);
     if (x.status !== 'pending') return console.log(`request #${x.id} is ${x.status}`);
-    console.log(`confirming #${x.id}: ${x.action} ${sol(x.lamports)} (${x.target}), asked by ${x.requested_by}`);
+    console.log(`confirming #${x.id}: ${x.action} ${Number(x.lamports) ? sol(x.lamports) + ' (' + x.target + ')' : x.target}, asked by ${x.requested_by}`);
     show(await call(x.path, { ...x.body, approval: x.id }));
   },
   'cancel-request': async () => show(await call(`/approvals/${a[0]}/cancel`, {})),
@@ -83,6 +85,7 @@ const cmds = {
     console.log(`network ${o.network}  access ${o.access}  pause ${JSON.stringify(o.pause)}`);
     console.log(`hot ${o.house}  ${sol(b.reserves.hot)}`);
     for (const c of b.reserves.cold) console.log(`cold ${c.address}  ${sol(c.lamports)}`);
+    if (o.coldPending) console.log(`COLD_ADDRESS is now ${o.coldPending}, not confirmed: sweeps still go to ${o.cold} (npm run admin -- cold-address ${o.coldPending})`);
     console.log(`reserves ${sol(b.reserves.total)}  owed ${sol(b.owed.total)} (balances ${sol(b.owed.balances)}, open runs at max win ${sol(b.owed.runs)}, pots ${sol(b.owed.pots)}, unsent withdrawals ${sol(b.owed.withdrawals)}, rakeback set aside ${sol(b.owed.rakeback || 0)}, mission SOL to claim ${sol(b.owed.missions || 0)}, trophy SOL to claim ${sol(b.owed.trophies || 0)}, sent after this reserves reading ${sol(b.owed.sentLately || 0)})`);
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
@@ -161,6 +164,7 @@ const cmds = {
   },
   sweep: async () => show(await call('/sweep', {})),
   evacuate: async () => show(await call('/evacuate', { why: a.join(' ') || undefined })),
+  'cold-address': async () => show(await call('/cold-address', { address: a[0] })),
   reconcile: async () => show(await call('/reconcile', {})),
   'watch-deposits': async () => show(await call('/watch-deposits', {}))
 };

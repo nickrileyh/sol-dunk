@@ -9,6 +9,16 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 // the parser pg itself uses for DATABASE_URL, so the check below sees the connection exactly as pg will make it
 const { parse: parsePgUrl } = require('pg-connection-string');
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+// 32 bytes once decoded: a Solana public key, on the curve or off it (a program address, like a multisig vault)
+function isPubkey(a) {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) return false;
+  let n = 0n;
+  for (const ch of a) n = n * 58n + BigInt(B58.indexOf(ch));
+  let bytes = 0; while (n > 0n) { n >>= 8n; bytes++; }
+  let lead = 0; while (lead < a.length && a[lead] === '1') lead++;
+  return bytes + lead === 32;
+}
 
 // A host on this machine, or a service on the deployment's own private network (docker-compose's "db"): a name with no
 // dot. Anything else is reached over a network someone else runs, where an unencrypted connection can be read or changed.
@@ -263,6 +273,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   for (const a of CFG.retiredHouse) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`RETIRED_HOUSE_ADDRESSES: ${a.slice(0, 48)} is not a Solana address`);
   if (CFG.coldAddress && CFG.retiredHouse.includes(CFG.coldAddress)) errors.push('RETIRED_HOUSE_ADDRESSES must not list COLD_ADDRESS');
+  // a multisig vault is an address off the curve, so this only checks it is 32 bytes of base58, not that it can sign
+  if (CFG.coldAddress && !isPubkey(CFG.coldAddress)) errors.push(`COLD_ADDRESS: ${CFG.coldAddress.slice(0, 48)} is not a Solana address (sweeps would fail: check for characters missing or added)`);
   if (CFG.balanceMax && !(CFG.balanceMax >= CFG.minDeposit)) errors.push('BALANCE_MAX_LAMPORTS must be at least MIN_DEPOSIT_LAMPORTS (or 0 for no limit)');
   if (CFG.fundsMax && !(CFG.fundsMax >= CFG.minDeposit)) errors.push('PLAYER_FUNDS_MAX_LAMPORTS must be at least MIN_DEPOSIT_LAMPORTS (or 0 for no limit)');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
@@ -373,6 +385,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
-  if (!CFG.reserveAddresses.length && CFG.coldAddress) CFG.reserveAddresses = [CFG.coldAddress];
+  CFG.reservesFromCold = !CFG.reserveAddresses.length && !!CFG.coldAddress;
+  if (CFG.reservesFromCold) CFG.reserveAddresses = [CFG.coldAddress];
   return { CFG: Object.freeze(CFG), errors, warnings };
 }

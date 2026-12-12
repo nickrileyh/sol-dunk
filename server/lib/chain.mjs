@@ -202,7 +202,8 @@ export class RpcChain {
   // the bankroll: the hot wallet plus the cold and other reserve addresses (read-only: the server holds no key for them)
   async reserves({ fresh = false } = {}) {
     if (!fresh && this.cache && Date.now() - this.cache.at < 15_000) return this.cache;
-    const addrs = this.CFG.reserveAddresses.filter((a) => a !== this.address);
+    // reserveList: set by the server when the reserves are just the cold wallet, to the pinned one (lib/cold.mjs)
+    const addrs = (this.reserveList || this.CFG.reserveAddresses).filter((a) => a !== this.address);
     // slot: the lowest slot any of these balances was read at. A withdrawal that landed after it may not show in them,
     // so db owed(slot) still counts it.
     const rs = await Promise.all([this.address, ...addrs].map((a) => this.conn.getBalanceAndContext(new PublicKey(a), 'confirmed')));

@@ -7,9 +7,10 @@ import { validAddress } from './chain.mjs';
 import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 import { streamExport } from './export.mjs';
+import { confirmCold } from './cold.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
+  const { tx, db, chain, payments, cold = { address: '' }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -76,8 +77,8 @@ export function mountAdmin(app, ctx) {
   const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
   const adminCount = keys.filter((k) => k.role === 'admin').length;
   const nameOf = (req) => (req.res && req.res.locals.who) || 'admin';
-  async function second(t, req, { action, target, lamports, threshold }) {
-    if (adminCount < 2 || !(lamports >= threshold) || lamports <= 0) return null; // one person may do it
+  async function second(t, req, { action, target, lamports, threshold, always = false }) {
+    if (adminCount < 2 || (!always && (!(lamports >= threshold) || lamports <= 0))) return null; // one person may do it
     const b = req.body || {};
     if (b.approval != null) {
       const a = (await t.q(`select * from approvals where id = $1 for update`, [Number(b.approval)])).rows[0];
@@ -94,7 +95,7 @@ export function mountAdmin(app, ctx) {
     const id = (await t.q(`insert into approvals (action, target, lamports, path, body, requested_by) values ($1, $2, $3, $4, $5::jsonb, $6) returning id`,
       [action, String(target), lamports, req.originalUrl.replace(/^.*\/api\/admin/, '').split('?')[0], JSON.stringify(rest), nameOf(req)])).rows[0].id;
     await t.audit(actor(req), 'approval.request', String(id), { action, target, lamports });
-    t.afterCommit(() => log.alert('approval-' + id, `${nameOf(req)} asks to ${action.replace('.', ' ')} ${lamports / 1e9} SOL (${target}). It waits for a second admin: npm run admin -- confirm ${id}`, { everyMs: 0 }));
+    t.afterCommit(() => log.alert('approval-' + id, `${nameOf(req)} asks to ${action.replace('.', ' ')} ${lamports ? lamports / 1e9 + ' SOL (' + target + ')' : target}. It waits for a second admin: npm run admin -- confirm ${id}`, { everyMs: 0 }));
     return { pending: true, approval: Number(id), text: `This needs a second person: another admin confirms it with \`npm run admin -- confirm ${id}\` within a day.` };
   }
   // the audit log, newest first: everything done through this API, by whom (name@address); ?who=alice for one person
@@ -135,7 +136,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -455,6 +456,23 @@ export function mountAdmin(app, ctx) {
     const why = typeof req.body?.why === 'string' ? req.body.why.slice(0, 200) : '';
     return payments.evacuate(actor(req), why || null);
   }));
+  // a new cold wallet: COLD_ADDRESS was changed in the .env and the server keeps sending to the pinned one until this
+  // confirms it (lib/cold.mjs). The address must be the one in the .env, so the change takes both; with two admin
+  // tokens a second person confirms it.
+  r.post('/cold-address', wrap(async (req) => tx(async (t) => {
+    const address = String(req.body?.address || '');
+    if (!cold.pending) throw bad(cold.address ? `Sweeps already go to the cold wallet in COLD_ADDRESS (${cold.address}). To change it, set the new address in COLD_ADDRESS, restart, then confirm it here.` : 'COLD_ADDRESS is not set');
+    if (address !== cold.pending) throw bad(`That isn't the address in COLD_ADDRESS (${cold.pending}). Type the new cold wallet address exactly as it is there.`);
+    const pend = await second(t, req, { action: 'cold.change', target: address, lamports: 0, always: true });
+    if (pend) return pend;
+    const v = await confirmCold(t, cold, address, actor(req));
+    t.afterCommit(() => {
+      cold.address = address; cold.pending = null;
+      if (CFG.reservesFromCold && chain.reserveList) { chain.reserveList = [address]; chain.invalidate?.(); }
+      log.alert('cold-change-' + Date.now(), `The cold wallet is now ${address} (was ${v.from}), confirmed by ${nameOf(req)}. Sweeps and evacuations go there from now on.`, { everyMs: 0 });
+    });
+    return { ok: true, cold: address, was: v.from };
+  })));
   r.post('/sweep', wrap(async (req) => { const id = await payments.sweep(); await tx((t) => t.audit(actor(req), 'sweep.manual', id, {})); return { ok: true, transfer: id }; }));
   r.post('/reconcile', wrap(async () => { await payments.reconcile(); await payments.processQueue(); await settlePots(); return { ok: true }; }));
   r.post('/watch-deposits', wrap(async () => { await payments.watchDeposits(); if (payments.retired.size) await payments.watchRetired(); return { ok: true }; }));

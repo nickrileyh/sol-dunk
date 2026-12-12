@@ -72,6 +72,12 @@ Before real money:
 
 - **Cold wallet.** Create a Squads multisig (2 of 3 signers on hardware wallets) and put its vault address in
   `COLD_ADDRESS`. Send the bankroll there, then top the hot wallet up to `HOT_TARGET_LAMPORTS` from it.
+  On its first start the server records that address and alerts naming it: check it against the vault in Squads
+  before you send the bankroll. From then on a different `COLD_ADDRESS` in `.env` is not used: sweeps and evacuations
+  keep going to the recorded vault, the bankroll keeps counting it, and an alert names both addresses until you confirm
+  the new one with `node scripts/admin.mjs cold-address <address>` (with two admin tokens, a second person confirms it
+  with `confirm <id>`). So a typo, or someone who can edit the server's settings, can't quietly send the house's SOL
+  somewhere else.
 - **Back up the hot key** (`deploy/secrets/house.json`) offline. If the server's disk is lost, so is whatever the hot
   wallet holds; that's why it stays small.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
@@ -265,6 +271,7 @@ The numbers name no wallet address, no run and no path a visitor typed: answers 
 | Anything you don't understand involving money | `npm run admin -- pause play deposits withdrawals`. Balances are safe while paused; queued withdrawals wait. |
 | "The hot wallet can't pay a queued withdrawal" | Send SOL from the cold multisig to the hot address. The queue sends by itself within seconds. |
 | A withdrawal stuck in `sending` | It's waiting for the chain to settle it; it re-sends by itself only once the old transaction can no longer land. If it's stuck for more than 10 minutes, check the RPC provider's status. Never pay it by hand while it's `sending`. |
+| An alert says COLD_ADDRESS changed and sweeps still go to the old cold wallet | If your team changed it (a new multisig vault), check the new address against Squads, then `node scripts/admin.mjs cold-address <new address>` (a second admin confirms with `confirm <id>`). If nobody did, someone edited the server's `.env`: put the old address back, restart, change every secret in that file and look at who can reach the host. Nothing went to the new address. |
 | The hot wallet's key may be exposed | `node scripts/admin.mjs evacuate "why"`: it pauses withdrawals and moves everything in the hot wallet to `COLD_ADDRESS` at once, with the top priority fee (a thief with the key is racing you for it). Then make a new key (`keygen`), put the old address in `RETIRED_HOUSE_ADDRESSES`, restart with the new one, fund it from the cold wallet, resume. Players' balances are in the database, not in the key. |
 | "arrived from a wallet that has never signed in" | Someone sent SOL straight to the house address. If they sign in with that wallet and report the deposit it's credited automatically; otherwise `npm run admin -- unmatched <signature> <from> credit` after they sign in, or send it back by hand and mark it `refunded`. |
 | Alert: "Reserves ... are below what players are owed" | Not every player could be paid at once. New bets are already refused. Send SOL from the cold multisig, and check `overview` for why (a big win, a cold wallet that moved). If it doesn't add up, pause withdrawals while you look. |

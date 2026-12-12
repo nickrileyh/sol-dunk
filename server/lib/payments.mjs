@@ -26,11 +26,13 @@ const LOW = 'Waiting for the hot wallet to be topped up';
 export const SEND_LOCK = 7311003;
 const EVAC_MIN = 10_000; // lamports: below this there is nothing worth a transaction
 
-export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null }) {
+export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null, cold = { address: CFG.coldAddress } }) {
   const house = chain.address;
+  // the cold wallet sweeps and evacuations go to: the pinned one (lib/cold.mjs), not a COLD_ADDRESS nobody confirmed
+  const coldTo = () => cold.address;
   // transfers from these are the house's own money, not deposits (cold-to-hot top-ups)
   const retired = new Set((CFG.retiredHouse || []).filter((a) => a !== house));
-  const notDeposits = new Set([house, CFG.coldAddress, ...CFG.reserveAddresses, ...retired].filter(Boolean));
+  const notDeposits = new Set([house, CFG.coldAddress, cold.address, ...CFG.reserveAddresses, ...retired].filter(Boolean));
   const inFlight = new Set();
   const misses = new Map(); // signature -> { n, at }: looks that found an expired transfer gone
   const landed = (s) => !!s && !s.err && (s.status === 'finalized' || (s.status === 'confirmed' && CFG.withdrawCommitment !== 'finalized'));
@@ -368,7 +370,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       await t.audit('system', 'pause', null, { ...cur, withdrawals: true, why: 'unknown send ' + signature });
       return true;
     });
-    const evac = CFG.evacuateOnUnknownSend && !!CFG.coldAddress;
+    const evac = CFG.evacuateOnUnknownSend && !!coldTo();
     log.alert('unknown-send-' + signature, `The hot wallet signed a transaction the server didn't make: ${what}${tr.failed ? ' (it failed on chain)' : ''} (${signature}). If nobody on your team sent it, the hot wallet's key is in someone else's hands: ${evac ? 'what\'s left is being moved to the cold wallet now; ' : 'move what\'s left to the cold wallet (admin evacuate), '}make a new hot wallet key and look at how it got out.${paused ? ' Withdrawals are paused until you resume them.' : ''}`, { level: 'error', everyMs: 0 });
     // whoever else holds the key can take the rest at any moment: move it first, without waiting for a person
     if (evac) await evacuate('system', 'the hot wallet signed a transaction the server didn\'t make (' + signature + ')').catch((e) => log.error('evacuate failed', { err: String(e.message || e) }));
@@ -377,7 +379,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
 
   // ---- sweeps: keep the hot wallet small; everything above HOT_MAX goes to the cold address
   async function sweep() {
-    if (!CFG.coldAddress || CFG.mock) return null;
+    if (!coldTo() || CFG.mock) return null;
     const [hot, out] = await Promise.all([chain.balance(house), pendingOut()]);
     if (hot <= CFG.hotMax) return null;
     const keep = Math.max(CFG.hotTarget, out.w + out.t + CFG.hotMin);
@@ -387,12 +389,12 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       await t.q('select pg_advisory_xact_lock(7311002)'); // one sweep at a time across servers
       if ((await t.q(`select 1 from transfers where status in ('queued', 'sending') limit 1`)).rowCount) return null;
       const id = crypto.randomUUID();
-      await t.insertTransfer({ id, kind: 'sweep', to: CFG.coldAddress, lamports, status: 'queued' });
-      await t.audit('system', 'sweep', CFG.coldAddress, { lamports, hot });
+      await t.insertTransfer({ id, kind: 'sweep', to: coldTo(), lamports, status: 'queued' });
+      await t.audit('system', 'sweep', coldTo(), { lamports, hot });
       return id;
     });
     if (!id) return null;
-    log.info('sweeping to the cold wallet', { lamports, to: CFG.coldAddress });
+    log.info('sweeping to the cold wallet', { lamports, to: coldTo() });
     await send('transfers', id);
     return id;
   }
@@ -402,7 +404,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   // pause switches say (it only goes to COLD_ADDRESS, the operator's multisig), and goes ahead of any sweep still waiting.
   // Withdrawals then wait for a top-up from the cold wallet, under a new hot wallet key.
   async function evacuate(by, why) {
-    if (!CFG.coldAddress) return { error: 'COLD_ADDRESS is not set, so there is nowhere safe to move it' };
+    if (!coldTo()) return { error: 'COLD_ADDRESS is not set, so there is nowhere safe to move it' };
     const r = await db.tx(async (t) => {
       await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
       const open = (await t.q(`select id, kind, status from transfers where status in ('queued', 'sending') for update`)).rows;
@@ -411,14 +413,14 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       // a sweep that hasn't been signed yet would go the same way: drop it, so the whole balance goes in one transaction
       for (const x of open) if (x.status === 'queued') await t.setTransfer(x.id, { status: 'empty', error: 'Replaced by an evacuation' });
       const id = crypto.randomUUID();
-      await t.insertTransfer({ id, kind: 'evacuate', to: CFG.coldAddress, lamports: EVAC_MIN, status: 'queued' }); // the amount is set when it is signed
-      await t.audit(by, 'evacuate', CFG.coldAddress, { why: why || null });
+      await t.insertTransfer({ id, kind: 'evacuate', to: coldTo(), lamports: EVAC_MIN, status: 'queued' }); // the amount is set when it is signed
+      await t.audit(by, 'evacuate', coldTo(), { why: why || null });
       // withdrawals would only wait for a top-up and alert about it: pause them until the operator has a new key in
       const cur = await t.setting('pause', {});
       if (!cur.withdrawals) { await t.putSetting('pause', { ...cur, withdrawals: true }); await t.audit(by, 'pause', null, { ...cur, withdrawals: true, why: 'evacuation' }); }
       return { id, again: false };
     });
-    if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${CFG.coldAddress}) now${why ? ': ' + why : ''}. Withdrawals will wait until the hot wallet is topped up.`, { level: 'error', everyMs: 0 });
+    if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${coldTo()}) now${why ? ': ' + why : ''}. Withdrawals will wait until the hot wallet is topped up.`, { level: 'error', everyMs: 0 });
     await send('transfers', r.id);
     const row = (await db.pool.query(`select id, status, lamports, signature, error from transfers where id = $1`, [r.id])).rows[0];
     return { transfer: row.id, status: row.status, lamports: Number(row.lamports), signature: row.signature, error: row.error };

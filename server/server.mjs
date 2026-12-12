@@ -27,6 +27,7 @@ import { streamExport } from './lib/export.mjs';
 import { createMetrics } from './lib/metrics.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
+import { pinCold } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
@@ -139,7 +140,13 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   const screen = createScreen(CFG, log, { seedFollows: true });
   // every background job runs through jobs: it alerts when one keeps failing, and the heartbeat goes quiet when one stops
   const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs });
-  const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs });
+  // the cold wallet sweeps and evacuations go to: the first COLD_ADDRESS this database ran with, until a new one is
+  // confirmed through the operator API (lib/cold.mjs)
+  let cold;
+  try { cold = await pinCold({ db, CFG, log, house: chain.address }); }
+  catch (e) { await db.close?.(); await lock.release(); throw e; }
+  if (CFG.reservesFromCold && cold.address) chain.reserveList = [cold.address];
+  const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs, cold });
   const backups = createBackupWatch(CFG, log);
   // every hot wallet address this database has run with: after a key change, the old one belongs in
   // RETIRED_HOUSE_ADDRESSES, so SOL players still send there is found (lib/payments.mjs, watchRetired)
@@ -1729,7 +1736,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, cold, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
