@@ -71,46 +71,62 @@ test('back-to-back perfect levels count up on the callout, and the green ring is
 });
 
 // 964a9b2: the last ring of the last level comes in with "Final ring", once, and takes the place of "Perfect on the line"
-test('the last level\'s green ring is called out as the Final ring, once', { skip, timeout: 480000 }, async () => {
-  const { ctx, page, errors } = await open(PHONE);
-  try {
-    await page.evaluate(() => {
-      window.__calls = [];
-      const t = document.getElementById('callT'), s = document.getElementById('callS');
-      new MutationObserver(() => { if (t.textContent) window.__calls.push({ t: t.textContent, s: s.textContent, lvl: __solDunk.run.level, sw: __solDunk.run.lvlSw }); })
-        .observe(t, { childList: true, characterData: true, subtree: true });
-    });
-    const NL = await page.evaluate(() => __solDunk.E.LEVELS);
-    await page.evaluate(() => document.querySelector('#diff0').click());
-    await page.click('#playBtn');
-    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
-    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
-    let prevLvl = 0;
-    for (let i = 0; i < 4000; i++) {
-      const ph = await page.evaluate(() => __solDunk.phase());
-      if (ph === 'over') break;
-      if (ph === 'checkpoint') {
-        const lvl = await page.evaluate(() => __solDunk.run.level);
-        if (lvl !== prevLvl) { prevLvl = lvl; await page.waitForTimeout(400); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
-      }
-      await page.waitForTimeout(100);
+// one Easy run with the perfect bot, Go at every checkpoint, to the end; every callout shown, with level and swishes
+async function flyAll(page) {
+  await page.evaluate(() => {
+    window.__calls = [];
+    const t = document.getElementById('callT'), s = document.getElementById('callS');
+    new MutationObserver(() => { if (t.textContent) window.__calls.push({ t: t.textContent, s: s.textContent, lvl: __solDunk.run.level, sw: __solDunk.run.lvlSw }); })
+      .observe(t, { childList: true, characterData: true, subtree: true });
+  });
+  await page.evaluate(() => document.querySelector('#diff0').click());
+  await page.click('#playBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+  let prevLvl = 0;
+  for (let i = 0; i < 4000; i++) {
+    const ph = await page.evaluate(() => __solDunk.phase());
+    if (ph === 'over') break;
+    if (ph === 'checkpoint') {
+      const lvl = await page.evaluate(() => __solDunk.run.level);
+      if (lvl !== prevLvl) { prevLvl = lvl; await page.waitForTimeout(400); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
     }
-    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 20000 });
-    await page.evaluate(() => __solDunk.autoplay(null));
-    const end = await page.evaluate(() => ({ level: __solDunk.run.level, lost: __solDunk.run.lost }));
-    const calls = await page.evaluate(() => window.__calls);
-    const info = JSON.stringify({ end, calls: calls.map((c) => `${c.lvl}:${c.sw}:${c.t}/${c.s}`) });
-    assert.equal(end.level, NL, 'the perfect bot flew every level on Easy ' + info);
-    assert.equal(end.lost, false, 'and finished the run ' + info);
+    await page.waitForTimeout(100);
+  }
+  await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 20000 });
+  await page.evaluate(() => __solDunk.autoplay(null));
+  return {
+    end: await page.evaluate(() => ({ level: __solDunk.run.level, lost: __solDunk.run.lost, rings: __solDunk.run.st ? __solDunk.run.st.outcomes.length : null })),
+    calls: await page.evaluate(() => window.__calls),
+  };
+}
 
-    const fin = calls.filter((k) => k.t === 'Final ring');
-    assert.equal(fin.length, 1, 'Final ring is called out once ' + info);
-    assert.equal(fin[0].lvl, NL, 'on the last level ' + info);
-    assert.ok(['Perfect on the line too', 'Get through to finish all ' + NL + ' levels'].includes(fin[0].s), 'with its line ' + info);
-    if (fin[0].s === 'Perfect on the line too') assert.ok(fin[0].sw >= NH - 1, 'the perfect part only after five swishes ' + info);
-    assert.ok(!calls.some((k) => k.lvl === NL && k.t === 'Perfect on the line'), 'the last level folds Perfect on the line into the Final ring ' + info);
-    assert.deepEqual(errors, []);
-  } finally { await ctx.close(); }
+// 964a9b2: the last ring of the last level comes in with "Final ring", once, and takes the place of "Perfect on the line".
+// The perfect bot loses an Easy run now and then (seen once at level 8, Dec 12): a run lost before the last level's green
+// ring came in shows nothing to check, so that run is flown again, up to 4 runs in all.
+test('the last level\'s green ring is called out as the Final ring, once', { skip, timeout: 600000 }, async () => {
+  const tries = [];
+  for (let n = 0; n < 4; n++) {
+    const { ctx, page, errors } = await open(PHONE);
+    try {
+      const NL = await page.evaluate(() => __solDunk.E.LEVELS);
+      const { end, calls } = await flyAll(page);
+      const fin = calls.filter((k) => k.t === 'Final ring');
+      const info = JSON.stringify({ tries, end, calls: calls.map((c) => `${c.lvl}:${c.sw}:${c.t}/${c.s}`) });
+      // a run lost before its last level's green ring came in: nothing to check, fly again
+      if (end.lost && !fin.length && (end.level < NL || end.rings == null || end.rings < NH - 1)) { tries.push(`lost at level ${end.level}, ring ${end.rings}`); continue; }
+      assert.equal(end.level, NL, 'the run reached the last level ' + info);
+      assert.equal(fin.length, 1, 'Final ring is called out once ' + info);
+      assert.equal(fin[0].lvl, NL, 'on the last level ' + info);
+      assert.ok(['Perfect on the line too', 'Get through to finish all ' + NL + ' levels'].includes(fin[0].s), 'with its line ' + info);
+      if (fin[0].s === 'Perfect on the line too') assert.ok(fin[0].sw >= NH - 1, 'the perfect part only after five swishes ' + info);
+      assert.ok(!calls.some((k) => k.lvl === NL && k.t === 'Perfect on the line'), 'the last level folds Perfect on the line into the Final ring ' + info);
+      assert.ok(!calls.some((k) => k.t === 'Final ring' && k.lvl < NL), 'never before the last level ' + info);
+      assert.deepEqual(errors, []);
+      return;
+    } finally { await ctx.close(); }
+  }
+  assert.fail('the perfect bot lost 4 Easy runs before the last green ring: ' + tries.join('; '));
 });
 
 // e35a074: a level that beat every earlier try (3 or more) gets a "Finally" callout the first time it is cleared

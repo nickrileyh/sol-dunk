@@ -1596,7 +1596,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { watch: null, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { watch: null, cRow: 0, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1732,6 +1732,7 @@
 
   // the big multiplier warms with the swish streak, like the ball, and bumps on every ring
   function setHeat(streak) {
+    ui.mult.classList.toggle('warm', streak === 2); // a double: pale violet, like the streak meter
     ui.mult.classList.toggle('hot', streak >= 3 && streak < 5); ui.mult.classList.toggle('nova', streak >= 5);
     const f = $('heatFrame'); // the screen's edges glow with the flame while a streak burns
     if (f) { f.classList.toggle('hot', streak >= 3 && streak < 5); f.classList.toggle('nova', streak >= 5); }
@@ -3358,7 +3359,12 @@
       if (s === 3) { callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
       else if (s === 5) { callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
       else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
-    } else if (was > 1) setStreakHud('broke'); // a 2+ streak was burning: douse() plays the hiss
+    } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
+      setStreakHud('broke');
+      // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
+      // flame reads and the next fire has a target (regular runs and practice; display only)
+      if (was >= 5 && (run.mode === 'run' || practicing())) callout(was + '-swish streak', 'A rim ends it. Swish 3 in a row to light it again');
+    }
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
     if (duelClinched()) { duelFinish('clinch'); return true; }
@@ -4135,6 +4141,8 @@
   function scoreFx(o, h, st, m, streak, pts) {
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
+    // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
+    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
@@ -4145,6 +4153,9 @@
     const shave = o === 'S' && !center && E.hoopW(h, st.tick * DT) / 2 - P.R - P.RP - lx < CLOSE_EDGE;
     if (shave) run.shaves = (run.shaves || 0) + 1;
     if (center) run.centers = (run.centers || 0) + 1;
+    // dead centers back to back (about 1 swish pair in 100) count up on the ring's label: "Dead center ×2"
+    run.cRow = center ? (run.cRow || 0) + 1 : 0;
+    const dc = run.cRow >= 2 ? 'Dead center ×' + run.cRow : 'Dead center';
     if (o === 'S') {
       const nova = streak >= 5, hot = streak >= 3, pal = hot ? flameHex(nova) : null;
       for (let i = 0; i < 16; i++) { const a = rnd(0, Math.PI * 2), s = rnd(60, 230); spawn({ x: hx, y: hy + 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.55 - 30, life: 0.55, max: 0.55, size: rnd(1.4, 2.8), color: pal ? pal[i % 4] : '#ffffff', kind: 0, drag: 2.2 }); }
@@ -4179,12 +4190,12 @@
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
-      const label = called ? '+' + pts : (center ? 'Dead center' : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
+      const label = called ? '+' + pts : (center ? dc : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
       // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
       const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
       const glow = o === 'S' ? (streak >= 5 ? heatRgb(1) : streak >= 3 ? heatRgb(0) : h.cp ? RING_GLOW.cp : RING_GLOW.ring) : null;
       // up and behind the ball's path, so the label never sits on the ball
-      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17, glow);
+      floatText(hx - 10, hy - 70, label, called && center ? dc : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17, glow);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
     }
   }
@@ -4710,6 +4721,8 @@
       const p = view.pulse, best = profile.best[run.di], cy = offY + 205 * scale, cxm = (runL + runR) / 2, fa = view.scoreA;
       const col = run.newBest ? '20,241,149' : run.streak >= 5 ? heatText(1) : run.streak >= 3 ? heatText(0) : run.streak === 2 ? '226,212,255' : '255,255,255'; // a new best in Solana green (it was an off-palette gold), a 2-swish streak pale violet like the meter
       const m = multSprite(String(run.score), col), k = (84 + p * 9) / 91;
+      // on a streak or a new best the number gives off a little of its light as it pulses, faint and gone in a moment
+      if (col !== '255,255,255' && p > 0.02) { c.globalCompositeOperation = 'lighter'; softGlow(c, cxm, cy, m.w * k * 0.62, m.h * k * 0.6, col, 0.07 * p * fa, 0.1); c.globalCompositeOperation = 'source-over'; }
       c.globalAlpha = Math.min(1, 0.09 + p * 0.26) * fa;
       c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2, m.w * k, m.h * k);
       if (best > 0) {
@@ -6986,6 +6999,7 @@
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
+    bustTip: (kind, h, hair, over) => bustTip(kind, h || null, !!hair, over == null ? null : over), // the line under a miss, for tests (it counts the miss, as a real one does)
     dunkLink: (seed, taps, name) => shareBase() + '#beat=' + dunkPack(seed, taps, name), // a challenge link, for tests
     ghost: () => (ghost ? { rings: ghost.st.outcomes.length, done: ghost.st.done, tick: ghost.st.tick, a: ghost.a, label: ghost.label } : null), // the rival's flight in a duel
     missions: () => mview(), // daily and weekly missions, with SOL and the play that unlocks it

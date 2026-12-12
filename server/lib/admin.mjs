@@ -371,7 +371,9 @@ export function mountAdmin(app, ctx) {
     const pend = await second(t, req, { action: 'user.adjust', target: u.address, lamports, threshold: CFG.twoPersonLamports });
     if (pend) return pend;
     await t.credit(u, lamports, 'adjust', String(b.note).slice(0, 200));
-    log.alert('adjust-' + u.address + Date.now(), `Manual balance adjustment of ${lamports / 1e9} SOL for ${u.address}: ${b.note}`, { everyMs: 0 });
+    // after the commit, so a refused or rolled-back change never reads as made
+    const by = actor(req);
+    t.afterCommit(() => log.alert('adjust-' + u.address + Date.now(), `Manual balance adjustment of ${lamports / 1e9} SOL for ${u.address} by ${by}: ${String(b.note).slice(0, 200)}`, { everyMs: 0 }));
   });
 
   // ---- deposits from wallets that never signed in
