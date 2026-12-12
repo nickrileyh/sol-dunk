@@ -123,7 +123,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .segbar { display: grid; grid-template-columns: repeat(6, 12px); gap: 3px; }
 .seg-i { height: 5px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); transition: background 0.25s, transform 0.25s; }
 .seg-i.on { background: rgba(255, 255, 255, 0.5); }
-.seg-i.on.sw { background: #ffffff; }
+.seg-i.on.sw { background: rgb(var(--heat-hi)); } /* a swish lights its segment in the rings' pale violet */
 .seg-i.cp { background: rgba(20, 241, 149, 0.3); }
 .seg-i.cp.on { background: var(--gold); }
 .seg-i.now { transform: scaleY(1.5); }
@@ -1097,7 +1097,7 @@ body.hud-play.card-up #dim { opacity: 1; }
 .score.nova { text-shadow: 0 0 24px rgba(var(--nova), 0.62), 0 1px 12px rgba(0, 0, 0, 0.45); }
 #potCap.up { text-shadow: 0 0 14px rgba(20, 241, 149, 0.55), 0 1px 8px rgba(0, 0, 0, 0.7); }
 .delta { text-shadow: 0 0 12px rgba(20, 241, 149, 0.5), 0 1px 8px rgba(0, 0, 0, 0.6); }
-.seg-i.on.sw { box-shadow: 0 0 7px rgba(255, 255, 255, 0.5); }
+.seg-i.on.sw { box-shadow: 0 0 7px rgba(var(--heat), 0.7); }
 .seg-i.cp.on { box-shadow: 0 0 9px rgba(20, 241, 149, 0.75); }
 .streak.t3 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--heat), 0.55), 0 0 22px rgba(var(--heat), 0.34); }
 .streak.t5 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--nova), 0.5), 0 0 22px rgba(var(--nova), 0.3); }

@@ -1868,7 +1868,11 @@
     }
     for (let i = 0; i < n; i++) {
       const o = st ? st.outcomes[i] : null, el = ui.pips.children[i], cl = el.classList;
-      if (cl.contains('on') !== !!o) cl.toggle('on', !!o);
+      if (cl.contains('on') !== !!o) {
+        cl.toggle('on', !!o);
+        // a ring passed: its segment lights with a small pop (taller for a swish)
+        if (o && !REDUCED) hudAnim(el, 'pop', [{ transform: 'scaleY(' + (o === 'S' ? 2.4 : 1.8) + ')' }, { transform: 'scaleY(1)' }], { duration: 320, easing: EASE_OUT });
+      }
       if (cl.contains('sw') !== (o === 'S')) cl.toggle('sw', o === 'S');
       const now = !!(st && !st.done && i === st.next);
       if (cl.contains('now') !== now) cl.toggle('now', now);
