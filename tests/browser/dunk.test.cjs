@@ -464,6 +464,46 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
   } finally { await ctx.close(); }
 });
 
+// Round 22: after today's try, "Practice ring N, where the pace pulled ahead" starts a free try just before the ring
+// that cost today's try the most points against the gold pace, with the pace flying beside you
+test('daily dunk: practising the ring where the gold pace pulled ahead starts there, beside the pace, and changes nothing', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'casual');
+    if (!r.mine) await fly(page, 'casual');
+    const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForTimeout(500);
+    const label = await page.$eval('#chDunkGap', (b) => b.textContent).catch(() => null);
+    if (!label) return; // no gold pace offered (the try earned gold), or the pace never pulled ahead past ring 1
+    const m = /^Practice ring (\d+), where the pace pulled ahead$/.exec(label);
+    assert.ok(m, 'the link names the ring: ' + label);
+    const ring = +m[1];
+    await page.evaluate(() => document.getElementById('chDunkGap').click());
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    await page.waitForTimeout(400);
+    const k = await page.evaluate(() => ({ from: __solDunk.run.dk.from && { ring: __solDunk.run.dk.from.ring, gap: __solDunk.run.dk.from.gap }, counted: __solDunk.run.dk.counted, hoops: __solDunk.run.hoops, ghost: __solDunk.ghost() && __solDunk.ghost().label }));
+    assert.deepEqual(k.from, { ring: ring - 1, gap: true });
+    assert.ok(!k.counted, 'never the counted try');
+    assert.equal(k.hoops, ring - 1, 'the rings before it are flown for you');
+    assert.equal(k.ghost, 'Gold pace', 'the pace flies beside you');
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), new RegExp('pulled ahead most at ring ' + ring + ' today'));
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#resSub', (e) => e.textContent), new RegExp('^Free practice from ring ' + ring + ', where the pace pulled ahead .*nothing counts$'));
+    const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
+    assert.equal(after, before, 'the practice changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () => {
   const d30 = dayAgo(30), d40 = dayAgo(40), y = dayAgo(1);
   const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));
