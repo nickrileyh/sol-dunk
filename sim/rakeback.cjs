@@ -105,6 +105,7 @@ function rtp(key, di, cashAt) {
 const H = 1, Z = 0;
 const W = {
   'Easy, cash out at checkpoint 1': () => ({ di: Z, cashAt: 1, bet: BET }),
+  'Easy, checkpoint 2': () => ({ di: Z, cashAt: 2, bet: BET }),
   'Easy, checkpoint 3': () => ({ di: Z, cashAt: 3, bet: BET }),
   'Easy, every level': () => ({ di: Z, cashAt: 8, bet: BET }),
   'Hard, checkpoint 1': () => ({ di: H, cashAt: 1, bet: BET }),
