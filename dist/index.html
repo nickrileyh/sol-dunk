@@ -5747,7 +5747,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const parts = [];
   function spawn(o) { if (parts.length > 420) parts.shift(); parts.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, life: 0.6, max: 0.6, size: 3, color: '#fff', kind: 0, rot: 0, vr: 0, drag: 0 }, o)); }
   const texts = [];
-  function floatText(x, y, text, sub, color, size) { texts.push({ x, y, text, sub, color, size: size || 20, life: 1.0, max: 1.0 }); }
+  function floatText(x, y, text, sub, color, size, glow) { texts.push({ x, y, text, sub, color, size: size || 20, life: 1.0, max: 1.0, glow }); }
 
   // ---------------------------------------------------------------- game state
   const ball = {
@@ -8268,9 +8268,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
       const label = called ? '+' + pts : (center ? 'Dead center' : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
-      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
+      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      const glow = o === 'S' ? (streak >= 5 ? heatRgb(1) : streak >= 3 ? heatRgb(0) : h.cp ? RING_GLOW.cp : RING_GLOW.ring) : null;
       // up and behind the ball's path, so the label never sits on the ball
-      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
+      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17, glow);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
     }
   }
@@ -9946,10 +9948,12 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const bx = view.drawX, by = view.drawY, r = RV + 4;
       const onBall = bx != null && !ball.hidden && Math.abs(bx - t.x) < half + r && by > t.y - t.size - r && by < t.y + 18 + r;
       t.dim = lerp(t.dim == null ? 1 : t.dim, onBall ? 0.28 : 1, 1 - Math.exp(-dt * 16));
+      // a faint light under a swish's label, in its ring's colour
+      if (t.glow) { c.globalCompositeOperation = 'lighter'; softGlow(c, t.x, t.y - t.size * 0.36, half * 0.95, t.size * 0.85, t.glow, 0.13 * clamp(a, 0, 1) * t.dim, 0); c.globalCompositeOperation = 'source-over'; }
       c.globalAlpha = clamp(a, 0, 1) * t.dim;
       drawText(c, sp, t.x, t.y - t.size * 0.36, 1.25 * K, s); // the sprite is centred on the text's middle, not its baseline
       if (t.sub) {
-        const ss = t.ss || (t.ss = textSprite(t.sub, 700, 12 * K, FONT_DISPLAY, 'rgba(47,211,107,0.95)'));
+        const ss = t.ss || (t.ss = textSprite(t.sub, 700, 12 * K, FONT_DISPLAY, 'rgba(20,241,149,0.95)'));
         drawText(c, ss, t.x, t.y + 15 - 4.3, K);
       }
     }
