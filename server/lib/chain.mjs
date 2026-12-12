@@ -324,9 +324,9 @@ export class RpcChain {
   }
 }
 
-// The genesis hash of each public cluster. NETWORK decides which real-money checks apply (mainnet-beta refuses dev
-// endpoints, a made-up house key, plain http and more), so a server whose RPC_URL is a mainnet node must say so.
-export const GENESIS = { 'mainnet-beta': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG', testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY' };
+// NETWORK decides which real-money checks apply (mainnet-beta refuses dev endpoints, a made-up house key, plain http
+// and more), so a server whose RPC_URL is a mainnet node must say so. (GENESIS, above, has each cluster's hash; every
+// provider, the backup too, is also checked before its first use.)
 // asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell
 export async function checkNetwork(CFG, fetchImpl = fetch) {
   let hash;

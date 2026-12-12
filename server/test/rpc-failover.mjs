@@ -182,7 +182,8 @@ try {
   check(health === 200, 'health is fine throughout');
   srv.kill(); rpc.close();
 
-  // ---- a test server whose RPC_URL answers as mainnet won't start
+  // ---- a test server whose RPC_URL answers as mainnet won't start (the start-up check in server.mjs catches it first;
+  // the provider check in RpcChain is the second line, and covers RPC_URL_BACKUP, which the start-up check doesn't ask)
   const fakeMain = await startSvmRpc({ genesis: GENESIS['mainnet-beta'] });
   let refused = null;
   try {
@@ -190,7 +191,7 @@ try {
       COLD_ADDRESS: Keypair.generate().publicKey.toBase58(), ADMIN_TOKEN: ADM, WATCH_DEPOSITS: '0' });
     bad.kill();
   } catch (e) { refused = String(e && (e.message || e)); }
-  check(!!refused && /Refusing to start: RPC_URL \(127\.0\.0\.1:\d+\) serves mainnet-beta, not localnet/.test(refused), 'NETWORK=localnet with RPC_URL on mainnet: the server refuses to start: ' + String(refused).slice(0, 300));
+  check(!!refused && /Refusing to start: RPC_URL \(127\.0\.0\.1:\d+\) serves mainnet-beta, not localnet|RPC_URL is a mainnet node but NETWORK is localnet/.test(refused), 'NETWORK=localnet with RPC_URL on mainnet: the server refuses to start: ' + String(refused).slice(0, 300));
   fakeMain.close();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 for (const s of servers) s.close();
