@@ -28,7 +28,7 @@ async function waitFor(fn, ms = 8000, step = 150) {
     MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
     ADMIN_TOKEN: ADMIN, HOT_MIN_LAMPORTS: String(1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(4 * SOL),
     DEPOSIT_COMMITMENT: 'finalized', DEPOSIT_WAIT_MS: '5000', WITHDRAW_WAIT_MS: '3000', WITHDRAW_REVIEW_LAMPORTS: String(2 * SOL),
-    PRIORITY_FEE_MICROLAMPORTS: '1000', RESEND_GAP_MS: '300', WATCH_DEPOSITS: '0', RISK_FRACTION: '1', MAX_BET_LAMPORTS: String(10 * SOL), EASY_MAX_BET_LAMPORTS: String(0.05 * SOL) // below the bankroll's Easy limit here, so the cap shows
+    PRIORITY_FEE_MICROLAMPORTS: '1000', RESEND_GAP_MS: '300', WATCH_DEPOSITS: '0', DEPOSIT_SCAN_PAGE: '2', DEPOSIT_SCAN_PAGES: '3', RISK_FRACTION: '1', MAX_BET_LAMPORTS: String(10 * SOL), EASY_MAX_BET_LAMPORTS: String(0.05 * SOL) // below the bankroll's Easy limit here, so the cap shows
   });
   const A = adminClient(srv.url, ADMIN);
   const hotAddr = house.publicKey.toBase58();
@@ -109,6 +109,23 @@ async function waitFor(fn, ms = 8000, step = 150) {
   const bc = apiClient(srv.url); await bc.signIn(nacl.sign.keyPair.fromSecretKey(back.secretKey));
   const bconf = await bc.api('/api/deposit/confirm', { signature: backSig });
   check(rf.ok && !bconf.credited && (await bc.api('/api/me')).balance === 0, 'a deposit already sent back isn\'t credited too: ' + JSON.stringify([bconf.status, bconf.credited, bconf.error]));
+
+  // ---- dust from wallets that never signed in isn't listed for review (anyone could bury the queue for a fee apiece)
+  const duster = Keypair.generate();
+  await rpc.ctl({ airdrop: { address: duster.publicKey.toBase58(), lamports: 1 * SOL } });
+  await transfer(duster, hotAddr, 1000);
+  await sleep(200);
+  await A('/watch-deposits', {});
+  check(!(await A('/reviews')).unmatched.some((u) => u.from_address === duster.publicKey.toBase58()), 'a transfer below the minimum deposit from a wallet that never signed in is not listed for review');
+  // ---- more transfers between two looks than one look reads (2 pages of 2 here): none is skipped
+  const p3 = await player();
+  for (let i = 0; i < 9; i++) await transfer(p3.wallet, hotAddr, 0.01 * SOL + i);
+  await sleep(200);
+  await A('/watch-deposits', {});
+  await A('/watch-deposits', {});
+  check((await bal(p3)) === 9 * 0.01 * SOL + 36, 'all nine transfers are credited although one look reads only six: ' + (await bal(p3)));
+  await A('/watch-deposits', {});
+  check((await bal(p3)) === 9 * 0.01 * SOL + 36, 'and none twice');
 
   // ---- a run on the real-chain server (bets are bank balance; nothing on chain)
   const di = 0, bet = 0.01 * SOL;
@@ -233,7 +250,7 @@ async function waitFor(fn, ms = 8000, step = 150) {
   const ov = await A('/overview');
   const free = ov.bankroll.free;
   check(ov.bankroll.reserves.cold.length === 1 && ov.bankroll.reserves.total === rpc.balance(hotAddr) + rpc.balance(cold.publicKey.toBase58()), 'reserves count the hot and cold wallets');
-  check(free > 0 && ov.bankroll.owed.balances === (await bal(p1)) + (await bal(p2)) + (await bal(rich)) + (await sc.api('/api/me')).balance, 'owed is every player balance');
+  check(free > 0 && ov.bankroll.owed.balances === (await bal(p1)) + (await bal(p2)) + (await bal(rich)) + (await bal(p3)) + (await sc.api('/api/me')).balance, 'owed is every player balance');
   const want1 = Math.min(10 * SOL, Math.floor(Math.floor(1 * free) / E.DIFFS[1].maxWin));
   check(Math.abs(cfg.difficulties[1].maxBet - want1) <= want1 * 0.02 + 1, `Hard's max bet follows the bankroll: ${cfg.difficulties[1].maxBet} vs ${want1}`);
   check(Math.floor(Math.floor(1 * free) / E.DIFFS[0].maxWin) > 0.05 * SOL && cfg.difficulties[0].maxBet === 0.05 * SOL, `Easy's max bet stops at EASY_MAX_BET_LAMPORTS when the bankroll would allow more: ${cfg.difficulties[0].maxBet}`);
