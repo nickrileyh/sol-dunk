@@ -498,9 +498,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .spr-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .spr-win { font-size: 12.5px; color: var(--label-2); white-space: nowrap; }
 .spr-win b { font-family: var(--font-round); font-size: 14px; font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
-/* meters are lit segments, like the scoreboard's */
+/* meters are lit segments, like the scoreboard's. The second mask layer ends the meter at its last whole segment (a
+   width of 12n - 3px), so a width that doesn't divide by 12 no longer leaves a sliver of a segment at the right end. */
 .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px); mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
+}
+@supports (width: round(down, 100%, 12px)) {
+  .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    -webkit-mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%; mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%;
+    -webkit-mask-repeat: repeat, no-repeat; mask-repeat: repeat, no-repeat;
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
 }
 /* until the specials open: how much regular play is left, on the card and on a special's page */
 .sp-cc .sp-unlock { padding-top: 12px; }
@@ -1675,6 +1685,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
 .dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
 .dd-month + .recs { margin-top: 10px; }
+/* the week's best day: the flown days a quieter green, the best one lit, and a line naming it */
+.dd-week.has-best .form-seg i.on:not(.best) { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
+.dd-wbest { margin: 8px 0 0; font-size: 13px; color: var(--label-2); }
+.dd-wbest b { font-family: var(--font-round); font-weight: 700; color: var(--green); }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 

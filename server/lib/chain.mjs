@@ -202,7 +202,15 @@ export class RpcChain {
   // the bankroll: the hot wallet plus the cold and other reserve addresses (read-only: the server holds no key for them)
   async reserves({ fresh = false } = {}) {
     if (!fresh && this.cache && Date.now() - this.cache.at < 15_000) return this.cache;
-    // reserveList: set by the server when the reserves are just the cold wallet, to the pinned one (lib/cold.mjs)
+    // one reading at a time for everyone who doesn't need a fresh one: when the cache runs out, a burst of public
+    // requests (the config every page load asks for) would otherwise each ask the RPC node for every balance
+    if (!fresh && this.reading) return this.reading;
+    const p = this.readReserves();
+    if (!fresh) { this.reading = p; const done = () => { if (this.reading === p) this.reading = null; }; p.then(done, done); }
+    return p;
+  }
+  async readReserves() {
+    // reserveList: the pinned reserve addresses, set by the server (lib/cold.mjs)
     const addrs = (this.reserveList || this.CFG.reserveAddresses).filter((a) => a !== this.address);
     // slot: the lowest slot any of these balances was read at. A withdrawal that landed after it may not show in them,
     // so db owed(slot) still counts it.
@@ -211,7 +219,7 @@ export class RpcChain {
     this.cache = { at: Date.now(), slot: Math.min(...rs.map((r) => r.context.slot)), hot, cold, total: hot + cold.reduce((a, c) => a + c.lamports, 0) };
     return this.cache;
   }
-  invalidate() { this.cache = null; }
+  invalidate() { this.cache = null; this.reading = null; }
 
   // the deposit the player's wallet signs and sends: a plain transfer to the hot wallet, the player paying the fee
   async depositMessage(from, lamports) {

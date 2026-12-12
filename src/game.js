@@ -22,6 +22,8 @@
   // a display amount: fmtSol's precision without the trailing zeros, but at least two decimals (0.13, 0.10, 0.1186)
   function fmtAmt(x) { const [i, f = ''] = fmtSol(x).split('.'), t = f.replace(/0+$/, ''); return i + '.' + (t.length >= 2 ? t : (t + '00').slice(0, 2)); }
   function fmtBet(x) { return (Math.round(x * 1e4) / 1e4).toString(); }
+  // an amount to claim: fmtBet, but one too small for four decimals keeps two significant digits (0.000043), never "0"
+  function fmtClaim(x) { if (!(x > 0) || x >= 0.0001) return fmtBet(x); const d = Math.min(9, Math.ceil(-Math.log10(x)) + 1); return x.toFixed(d).replace(/0+$/, ''); }
   // a share as a percent, e.g. 0.05 -> "5%", 0.035 -> "3.5%"
   const pctTxt = (x) => (Math.round(x * 1000) / 10) + '%';
   function fmtMult(m) { return (m < 10 ? m.toFixed(2) : m < 100 ? m.toFixed(1) : Math.round(m).toString()) + '×'; }
@@ -2191,7 +2193,7 @@
     if (how === 'clear') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     bank.pot.finish(run.taps.slice()).then((r) => {
@@ -2457,7 +2459,7 @@
     if (how === 'clear') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
@@ -2644,7 +2646,11 @@
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    // the week's best day (the latest of a tie): its segment lit brightest and a line naming it, once two days are flown
+    let bd = null; for (const x of days) if (x in dunk.hist && (bd == null || dunk.hist[x] >= dunk.hist[bd])) bd = x;
+    const wd = bd == null || n < 2 ? '' : bd === days[6] ? 'today' : bd === days[5] ? 'yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(bd + 'T12:00:00Z').getUTCDay()];
+    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}</p>` : '';
+    return `<div class="form dd-week${wd ? ' has-best' : ''}"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on' + (wd && x === bd ? ' best' : '') + '"' : ''}></i>`).join('')}</span>${best}</div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -3488,14 +3494,14 @@
       rec[1]++;
     }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
-    if (!REDUCED) {
-      view.shake = Math.max(view.shake, 2);
-      spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
-      spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
+    if (practicing() && !run.watch) {
+      const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
+      if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
     }
+    if (!REDUCED) view.shake = Math.max(view.shake, 2);
+    greenLight();
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
-    CPSHOW.t = 0; // the hall lights up green (drawCpShow)
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     // perfect levels back to back are counted on the callout ("2 in a row"): a pro bot strings two on about 1 Easy
@@ -3535,6 +3541,9 @@
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
+  // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
+  const PRAC_MISS = {};
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
@@ -3593,6 +3602,7 @@
     if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
+    if (practicing() && !run.watch) { const pk = run.di + ':' + run.level; PRAC_MISS[pk] = (PRAC_MISS[pk] || 0) + 1; }
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
@@ -3727,7 +3737,7 @@
     if (how !== 'bust') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      if (how === 'clear') greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     bank.duel.finish(run.taps.slice(), stop).then((r) => {
@@ -3765,7 +3775,7 @@
     if (won) {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      confetti(ball.x, ball.y - 30, 56); Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); confetti(ball.x, ball.y - 30, 56); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     const R = SP.BY[run.recipe], n = run.st.hoops.length, at = Math.min(n, run.hoops + 1);
@@ -3996,7 +4006,7 @@
     });
   }
   // Rakeback: released by a level up, claimed with one tap (on the result card or on Profile).
-  const rakeChip = (x) => `<button class="gain claim" id="rbChip" style="animation-delay:0.3s" aria-label="Claim ${fmtBet(x)} SOL of rakeback">${ICON.gift}<span>Level-up rakeback</span><em>Claim ${fmtBet(x)}<i> SOL</i></em></button>`;
+  const rakeChip = (x) => `<button class="gain claim" id="rbChip" style="animation-delay:0.3s" aria-label="Claim ${fmtClaim(x)} SOL of rakeback">${ICON.gift}<span>Level-up rakeback</span><em>Claim ${fmtClaim(x)}<i> SOL</i></em></button>`;
   let rbBusy = false;
   async function claimRakeback(el) {
     if (rbBusy) return;
@@ -4007,16 +4017,16 @@
     rbBusy = false;
     if (!(x > 0)) return;
     const fx = claimFx(el, x, before); syncBadges();
-    if (el && el.id === 'rbChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Rakeback claimed'; el.querySelector('em').textContent = '+' + fmtBet(x) + ' SOL'; }
+    if (el && el.id === 'rbChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Rakeback claimed'; el.querySelector('em').textContent = '+' + fmtClaim(x) + ' SOL'; }
     else {
-      if (!fx) toast('+' + fmtBet(x) + ' SOL rakeback claimed');
+      if (!fx) toast('+' + fmtClaim(x) + ' SOL rakeback claimed');
       if (el) { el.disabled = true; el.classList.add('got'); el.textContent = '+' + fmtBet(x); }
       setTimeout(() => { if (nav.tab === 'profile' && !nav.page) renderProfileView(); }, fx ? 900 : 0);
     }
   }
   // Mission SOL: released when a round's need is played, claimed with a tap (a mission's Claim key on the Missions tab,
   // or the result card's ticket, which claims everything ready)
-  const missionChip = (x) => `<button class="gain claim" id="msChip" style="animation-delay:0.35s" aria-label="Claim ${fmtBet(x)} SOL of mission rewards">${ICON.gift}<span>Mission SOL ready</span><em>Claim ${fmtBet(x)}<i> SOL</i></em></button>`;
+  const missionChip = (x) => `<button class="gain claim" id="msChip" style="animation-delay:0.35s" aria-label="Claim ${fmtClaim(x)} SOL of mission rewards">${ICON.gift}<span>Mission SOL ready</span><em>Claim ${fmtClaim(x)}<i> SOL</i></em></button>`;
   let msBusy = false;
   async function claimMission(win, i, el) {
     if (msBusy) return;
@@ -4029,8 +4039,8 @@
     syncBadges();
     if (!(x > 0)) { if (nav.tab === 'missions' && !nav.page) renderMissions(true); return; }
     const fx = claimFx(el, x, before);
-    if (el && el.id === 'msChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Mission SOL claimed'; el.querySelector('em').textContent = '+' + fmtBet(x) + ' SOL'; return; }
-    if (!fx) toast('+' + fmtBet(x) + ' SOL claimed');
+    if (el && el.id === 'msChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Mission SOL claimed'; el.querySelector('em').textContent = '+' + fmtClaim(x) + ' SOL'; return; }
+    if (!fx) toast('+' + fmtClaim(x) + ' SOL claimed');
     if (el) { el.disabled = true; el.classList.add('got'); el.innerHTML = ICON.check + '<span>+' + fmtBet(x) + '</span>'; }
     setTimeout(() => { if (nav.tab === 'missions' && !nav.page) renderMissions(true); }, fx ? 950 : 0);
   }
@@ -4409,7 +4419,7 @@
   // a green "+0.002 SOL" that rises under the balance and fades
   function gainUnder(r, amount) {
     if (!gainEl) { gainEl = document.createElement('div'); gainEl.className = 'claim-gain'; gainEl.setAttribute('aria-hidden', 'true'); document.body.appendChild(gainEl); }
-    gainEl.textContent = '+' + fmtBet(amount) + ' SOL';
+    gainEl.textContent = '+' + fmtClaim(amount) + ' SOL';
     gainEl.style.left = (r.left + r.width / 2) + 'px'; gainEl.style.top = (r.bottom + 6) + 'px';
     hudAnim(gainEl, 'up', [{ opacity: 0, transform: 'translate(-50%, -6px) scale(0.9)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1.05)', offset: 0.18 },
       { opacity: 1, transform: 'translate(-50%, 2px) scale(1)', offset: 0.7 }, { opacity: 0, transform: 'translate(-50%, 10px) scale(1)' }], { duration: 1500, easing: 'ease-out' });
@@ -5086,6 +5096,15 @@
       g.beginPath(); g.moveTo(w / 2 - top, 0); g.lineTo(w / 2 + top, 0); g.lineTo(w / 2 + bot, h); g.lineTo(w / 2 - bot, h); g.closePath(); g.fill();
     }
     return (beamEl = el);
+  }
+  // the green ring is through: it blooms green and the hall lights up (drawCpShow). A checkpoint, and the finish of a
+  // special, a duel, the pot's course or the Daily Dunk, flown all the way, all get it. Display only.
+  function greenLight() {
+    if (!REDUCED) {
+      spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
+      spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
+    }
+    CPSHOW.t = 0;
   }
   function drawCpShow(c) {
     const t = CPSHOW.t;
@@ -6747,7 +6766,7 @@
   // the view (ready, claimed, i), win: its window, for the claim; a career mission has neither.
   function mRow(text, p, n, xp, done, sol, m, win) {
     const ready = !!(m && m.ready), claimed = !!(m && m.claimed);
-    const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtBet(sol)} SOL for ${text}">Claim ${fmtBet(sol)}</button>`
+    const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtClaim(sol)} SOL for ${text}">Claim ${fmtClaim(sol)}</button>`
       : done ? `<b class="got">+${xp} XP</b>` + (sol ? `<small class="${claimed ? 'paid' : ''}">${fmtBet(sol)} SOL <i>${claimed ? 'claimed' : 'waiting'}</i></small>` : '')
       : `<b>+${xp} XP</b>` + (sol ? `<small>+${fmtBet(sol)} SOL</small>` : '');
     return `<div class="mrow${done ? ' done' : ''}${ready ? ' ready' : ''}">${ring(done ? 1 : p / n)}<span class="mt"><b>${text}</b><span>${done ? (ready ? '+' + xp + ' XP · SOL ready' : 'Done') : p + ' / ' + n}</span></span><span class="mxp">${right}</span></div>`;
@@ -6952,7 +6971,7 @@
     const lost = rb.loss > 0.00005 ? ` · ${fmtBet(rb.loss)} SOL lost since level ${v.l}` : '';
     const back = rb.share < LV.LOSS - 1e-9 ? `${pctTxt(rb.share)} of your run losses and ${pctTxt(LV.LOSS)} of challenge losses come back at each level up` : `${pctTxt(LV.LOSS)} of what you lose comes back at each level up`;
     const sub = ready ? (rb.acc > 0 ? `${fmtBet(rb.acc)} SOL more at level ${v.l + 1}` : 'Yours from levelling up') : rb.acc > 0 ? `Claim it at level ${v.l + 1}${lost}` : back;
-    return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtBet(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
+    return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtClaim(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   // the player card editor: name, emblem, colour and title
