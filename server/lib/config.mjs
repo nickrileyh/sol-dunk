@@ -76,6 +76,7 @@ export function loadConfig(env = process.env) {
     depositCommitment: env.DEPOSIT_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'),
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player per UTC day, 0 = none
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),
+    depositScan: { pages: num('DEPOSIT_SCAN_PAGES', 20), limit: num('DEPOSIT_SCAN_PAGE', 1000) }, // what one look of the deposit watcher reads
     depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
     watchDeposits: env.WATCH_DEPOSITS !== '0',
 
@@ -147,6 +148,8 @@ export function loadConfig(env = process.env) {
   if (!['open', 'allowlist'].includes(CFG.access)) errors.push('ACCESS must be open or allowlist');
   if (!['on', 'report-only', 'off'].includes(CFG.csp)) errors.push('CSP must be on, report-only or off');
   if (!['confirmed', 'finalized'].includes(CFG.depositCommitment)) errors.push('DEPOSIT_COMMITMENT must be confirmed or finalized');
+  if (!(Number.isInteger(CFG.depositScan.limit) && CFG.depositScan.limit >= 1 && CFG.depositScan.limit <= 1000)) errors.push('DEPOSIT_SCAN_PAGE must be a whole number from 1 to 1000');
+  if (!(Number.isInteger(CFG.depositScan.pages) && CFG.depositScan.pages >= 1)) errors.push('DEPOSIT_SCAN_PAGES must be a whole number of at least 1');
   if (!['confirmed', 'finalized'].includes(CFG.withdrawCommitment)) errors.push('WITHDRAW_COMMITMENT must be confirmed or finalized');
   if (!(CFG.riskFraction > 0 && CFG.riskFraction <= 1)) errors.push('RISK_FRACTION must be between 0 and 1');
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
