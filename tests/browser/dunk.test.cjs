@@ -616,7 +616,7 @@ async function flySwish(page) {
   await page.waitForSelector('#chDunkSwish', { timeout: 8000 });
   await page.click('#chDunkSwish');
   await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
-  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf }));
+  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf, prompt: document.getElementById('prompt').textContent }));
   await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
   await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
   await page.evaluate(() => __solDunk.autoplay(null));
@@ -643,6 +643,9 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
     assert.equal(a.k.ghost, null, 'no ghost to follow');
     assert.equal(a.k.from, 0, 'no swish best yet today');
     assert.match(a.res, /Swish only · free · /);
+    // Round 24: the autopilot's best swish run today, named before and after
+    const top = /The autopilot’s best: (\d+)\./.exec(a.k.prompt);
+    if (top) assert.match(a.res, a.n > +top[1] ? new RegExp('past the autopilot’s best, ' + top[1]) : new RegExp('the autopilot’s best: ' + top[1]));
     if (a.n > 0) assert.deepEqual(a.sw, { day: dayAgo(0), best: a.n }, 'today\'s best is kept');
     const b = await flySwish(page);
     assert.equal(b.k.from, a.n, 'the next go starts from today\'s best');
