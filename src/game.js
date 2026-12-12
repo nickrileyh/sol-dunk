@@ -3131,13 +3131,15 @@
     // new ground: a regular-run level this player has never reached before on this difficulty (no tries yet) says so on
     // its banner, after the checkpoint choice is made, so it marks the moment without weighing on cashing out
     const fresh = run.mode === 'run' && run.level > 1 && profile.lv[run.di][run.level - 1][0] === 0;
+    // practice gets its own: a level past both the furthest practice reach and anything a real run has reached
+    const pracFresh = practicing() && !run.watch && run.level > 1 && run.level > ((prefs.pracReach || [])[run.di] || 1) && profile.lv[run.di][run.level - 1][0] === 0;
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
     else if (practicing() && run.level > ((prefs.pracReach || [])[run.di] || 1)) { const pr = (prefs.pracReach || [1, 1]).slice(); pr[run.di] = run.level; prefs.pracReach = pr; saveAll(); }
     if (dk && run.dk.from) dunkSkip();
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : hot || goalLine(), fresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
