@@ -9364,10 +9364,12 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
       const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
       if (x < left - 12 || x > left + width + 12) continue;
-      const rgb = green ? '20,241,149' : '153,69,255';
-      c.globalAlpha = 0.9 * s; c.fillStyle = '#0b0618'; c.fillRect(x - 0.5, y + 3, 1, base - y + 2); // the stick
-      c.fillStyle = 'rgba(' + rgb + ',0.38)'; c.fillRect(x - 5, y - 3, 10, 6); // the sign, lit by the hall
-      c.fillStyle = 'rgba(' + rgb + ',0.75)'; c.fillRect(x - 5, y - 3, 10, 0.9); // its lit top edge
+      const rgb = green ? '20,241,149' : '214,196,255'; // pale violet, so it stands out against the purple haze
+      c.globalAlpha = s; c.fillStyle = '#0b0618';
+      c.fillRect(x - 0.6, y + 3, 1.2, base - y + 2); // the stick
+      c.fillRect(x - 6.5, y - 4, 13, 8); // the sign's dark back, a silhouette like the crowd's
+      c.fillStyle = 'rgba(' + rgb + ',0.42)'; c.fillRect(x - 5.5, y - 3, 11, 6); // its face, lit by the hall
+      c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1); // the lit top edge
     }
     c.globalAlpha = 1;
   }
