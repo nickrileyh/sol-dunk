@@ -8230,9 +8230,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       WALL_G.edge.addColorStop(0, '#7a5fd0'); WALL_G.edge.addColorStop(1, '#2c2052');
     }
     const F = W.FLOOR;
-    for (const w of st.walls) {
-      const x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = F - w.y0;
+    for (let i = 0; i < st.walls.length; i++) {
+      const w = st.walls[i], x = view.offset + w.x0, wd = w.x1 - w.x0, hgt = F - w.y0;
+      if (i < st.wi && !w.hit && w.vt == null) w.vt = view.time; // the ball has just cleared it
       if (x + wd < left - 60 || x > left + width + 60) continue;
+      const clr = w.vt == null ? 0 : clamp(1 - (view.time - w.vt) / 0.6, 0, 1); // and its cap lights up as it does
       softGlow(c, x + wd / 2, F + 3, wd * 0.9 + 10, 5, '0,0,0', 0.5, 0); // where it stands on the boards
       c.globalCompositeOperation = 'lighter';
       softGlow(c, x + wd / 2, w.y0, 44, 30, w.hit ? '255,255,255' : RING_GLOW.ring, w.hit ? 0.5 : 0.15, 0.3);
@@ -8248,6 +8250,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.fillStyle = w.hit ? '#ffffff' : '#9945ff'; c.fillRect(x, w.y0, wd, 5);
       c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(x, w.y0, wd, 1.2);
       if (!w.hit) { c.fillStyle = 'rgba(214,196,255,0.22)'; c.fillRect(x, w.y0 + 5, wd, 1); } // the cap's lit underside
+      if (clr > 0) { // a wall the ball has just cleared: its cap flashes pale violet and a soft light rises off it
+        const k = clr * clr;
+        c.fillStyle = 'rgba(232,220,255,' + (0.75 * k).toFixed(3) + ')'; c.fillRect(x, w.y0, wd, 5);
+        c.globalCompositeOperation = 'lighter';
+        softGlow(c, x + wd / 2, w.y0 - 4, wd * 0.9 + 24, 22, '214,196,255', 0.32 * k, 0.25);
+        c.globalCompositeOperation = 'source-over';
+      }
     }
   }
   function drawGuide(c, bx, by) {
