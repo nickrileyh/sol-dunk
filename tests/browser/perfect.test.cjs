@@ -112,3 +112,40 @@ test('the last level\'s green ring is called out as the Final ring, once', { ski
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// e35a074: a level that beat every earlier try (3 or more) gets a "Finally" callout the first time it is cleared
+test('Finally: a level cleared for the first time on try 3 or later is called out, and only then', { skip, timeout: 240000 }, async () => {
+  for (const [rec, want] of [[[2, 0], 'Level 1 cleared on try 3'], [[1, 0], null], [[5, 1], null], [[4, 0], 'Level 1 cleared on try 5']]) {
+    const { ctx, page, errors } = await open(PHONE);
+    try {
+      await page.evaluate((r) => {
+        __solDunk.profile.lv[0][0] = r.slice(); // Easy, level 1: [tries, clears] before this run
+        window.__calls = [];
+        const t = document.getElementById('callT'), s = document.getElementById('callS');
+        new MutationObserver(() => { if (t.textContent) window.__calls.push({ t: t.textContent, s: s.textContent, lvl: __solDunk.run.level }); })
+          .observe(t, { childList: true, characterData: true, subtree: true });
+      }, rec);
+      await page.evaluate(() => document.querySelector('#diff0').click());
+      await page.click('#playBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+      await page.waitForFunction(() => ['checkpoint', 'over'].includes(__solDunk.phase()), null, { timeout: 60000 });
+      await page.waitForTimeout(1500); // the checkpoint's callouts come up
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') await page.click('#cashBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 15000 });
+      await page.evaluate(() => __solDunk.autoplay(null));
+      const calls = await page.evaluate(() => window.__calls);
+      const after = await page.evaluate(() => __solDunk.profile.lv[0][0].slice());
+      const info = JSON.stringify({ rec, after, ph, calls: calls.map((c) => `${c.lvl}:${c.t}/${c.s}`) });
+      assert.equal(ph, 'checkpoint', 'the perfect bot cleared level 1 ' + info);
+      assert.deepEqual(after, [rec[0] + 1, rec[1] + 1], 'the try and the clear are counted ' + info);
+      const fin = calls.filter((k) => k.t === 'Finally');
+      if (want) {
+        assert.equal(fin.length, 1, 'Finally is called out once ' + info);
+        assert.equal(fin[0].s, want, info);
+      } else assert.equal(fin.length, 0, 'no Finally ' + info);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
