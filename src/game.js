@@ -4465,6 +4465,11 @@
     if (Math.abs(ball.ox) + Math.abs(ball.oy) < 0.05) { ball.ox = 0; ball.oy = 0; }
     const dxw = ix + ball.ox, dyw = iy + ball.oy; // the ball as drawn
     pushTrail(dxw, dyw); trailFx(dxw, dyw);
+    // a ball that has come to rest on the floor after a miss gives one last flutter, then its wings sag (`ball.rest`,
+    // drawn only); it springs back the moment it moves again
+    const f = ball.fall, down = !!(f && !f.sim && !f.hover && f.vy === 0 && ball.y >= W.FLOOR - P.R - 0.5);
+    if (down && !(ball.rest > 0) && !REDUCED) ball.flapV = -9;
+    ball.rest = down ? (REDUCED ? 1 : Math.min(1, (ball.rest || 0) + dt / 1.1)) : 0;
     // wing: damped spring; taps kick it down
     ball.flapV += (-200 * ball.flap - 16 * ball.flapV) * dt;
     ball.flap += ball.flapV * dt;
@@ -5532,7 +5537,8 @@
   function drawBall(c, x, y) {
     const r = RV;
     const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
-    const a = clamp(ball.flap, -0.95, 0.6) + glide;
+    const sag = ball.rest > 0 ? ball.rest * ball.rest * (3 - 2 * ball.rest) : 0;
+    const a = clamp(ball.flap, -0.95, 0.6) + glide - 0.5 * sag;
     // impact squash flattens the ball against the rim, anchored at the contact point so the
     // contact stays exact; otherwise a small takeoff stretch after each flap
     const q = ball.sq > 0.002 ? ball.sq : 0, nx = ball.sqX, ny = ball.sqY;
