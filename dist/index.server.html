@@ -6102,7 +6102,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // the next goal, shown under each level's banner: the mission nearest done
   function goalLine() {
     if (course()) return '';
-    if (practicing()) return 'Practice · nothing is at stake';
+    if (practicing()) {
+      // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
+      // (the record as this run began: one already passed reads as passed). A drill from a later level, a replay or a
+      // record under 5 rings keeps the plain line. Display only.
+      const b = run.pracFrom != null ? run.pracFrom : pracBest(), left = b + 1 - run.hoops;
+      if (run.pracAt !== 1 || run.watch || b < 5) return 'Practice · nothing is at stake';
+      return left > 0 ? 'Your best is ' + b + ' rings · ' + left + ' more to beat it' : 'Past your best · every ring is a new record';
+    }
     const m = nearestMission(runFacts(0));
     return m ? m.text + ' · ' + m.p + '/' + m.n : '';
   }
