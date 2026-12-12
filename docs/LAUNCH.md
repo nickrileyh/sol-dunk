@@ -292,6 +292,21 @@ hidden. A run played on another engine version names the release to replay it on
 Runs from before taps were kept have none to replay. A player finds the run id in their statement download (the run
 column, beside the bet or payout). How long you keep these records is a licence question: ask your lawyer (several years is common).
 
+## A player asks for their data
+
+Data protection law (GDPR in Europe, the UK's version, California's CCPA and others) lets a player ask what you hold on
+them, usually with an answer due within a month. Signed in, a player can download their own copy from
+`GET /api/me/export` (three an hour): their account and play record, every ledger line, deposit, withdrawal, run (with
+its taps) and pot entry. It leaves out the anti-cheat checks, holds, reviews and the operator's actions. For a request
+that comes by email, `node scripts/admin.mjs export <address> [file]` (or `GET /api/admin/users/<address>/export`; a
+support token can do it) writes the operator's copy, which adds the reviews, the operator's actions, deposits set aside
+and the withdrawal reasons; the file is written readable by you only, and the export goes in the audit log under your
+name. Both name no operator and hold no IP address (only the logs have those), and shorten every other player's wallet
+address. Before sending one: check the request comes from the wallet's owner (ask them to sign in and download it
+themselves, or to sign a message with the wallet), and ask your lawyer what you must hand over and what you may hold
+back (the anti-cheat checks and reviews are left out of the player's own copy for that reason). The file says it is
+complete on its last line (`"complete": true`); one without it was cut short, and the CLI saves it as `.partial`.
+
 ## Before opening to the public
 
 - An independent security review of `server/` (the money paths in `lib/payments.mjs` and the withdrawal and deposit

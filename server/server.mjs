@@ -23,6 +23,7 @@ import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { oneServer } from './lib/single.mjs';
+import { streamExport } from './lib/export.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
@@ -430,6 +431,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     const run = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(l.ref || '') && l.kind !== 'withdraw' && l.kind !== 'withdraw_refund' ? l.ref : null;
     return { id: l.id, at: l.created_at, kind: l.kind, what: LEDGER_WORDS[l.kind] || 'Other', lamports: l.delta, balance: l.balance_after, signature, run };
   };
+  // a player's own copy of what the server keeps on them (lib/export.mjs): signing in with the wallet proves it's theirs.
+  // Three an hour: it reads every row the wallet has.
+  app.get('/api/me/export', limit('export', 3, 3_600_000, who), wrap(async (req, res) => {
+    const u = await tx((t) => auth(t, req, { lock: false }));
+    await tx((t) => t.audit('player', 'player.export', u.address, {}));
+    await streamExport({ db, CFG, chain, log }, u.address, res);
+    return undefined;
+  }));
   app.get('/api/statement', limit('statement', 60, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
     const before = req.query.before == null ? null : Number(req.query.before);

@@ -95,6 +95,11 @@ requests for the same player run one after the other.
 - **No identity checks built in**, and of the player-protection tools only an operator-set daily deposit limit
   (`DEPOSIT_DAY_LIMIT_LAMPORTS`, checked when the page prepares a deposit; a transfer sent straight to the hot wallet can't be refused on chain, so it is credited and the operator is alerted that the player went past the limit): the owner had the player-set daily loss limit and the break reminder removed. The hooks are there (`kyc`
   status, `KYC_WITHDRAW_LAMPORTS`, holds); a licence will say what else is needed (self-exclusion, age checks).
+- **Data exports** (`/api/me/export`, admin `users/<address>/export`) hand over a player's whole record. The player's own
+  copy needs their sign-in (so only the wallet's owner gets it), is limited to three an hour, and leaves out the anti-cheat
+  checks, holds and reviews, which would teach a cheat what is watched. Both copies name no operator, hold no IP address,
+  and shorten other players' wallet addresses. An operator copy sent by email is only as safe as the check that the
+  person asking owns the wallet: ask for a signed message or have them download it themselves.
 - **Dependencies:** `npm audit --omit=dev` reports moderate advisories in `@solana/web3.js` 1.x's JSON-RPC client
   (`jayson`: `uuid`, `stream-json`). The server uses that client only to call its own RPC provider. Moving to
   web3.js 2 (`@solana/kit`) would clear them.

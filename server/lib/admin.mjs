@@ -6,6 +6,7 @@ import { safeEqual, createLimiter } from './http.mjs';
 import { validAddress } from './chain.mjs';
 import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
+import { streamExport } from './export.mjs';
 
 export function mountAdmin(app, ctx) {
   const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
@@ -303,6 +304,15 @@ export function mountAdmin(app, ctx) {
       deposits: await q(`select * from deposits where address = $1 order by created_at desc limit 50`),
       reviews: await q(`select * from reviews where address = $1 order by id desc limit 50`)
     };
+  }));
+  // everything the server keeps about one wallet, for a player's request for their data (lib/export.mjs); the export
+  // goes in the audit log
+  r.get('/users/:address/export', wrap(async (req, res) => {
+    const a = addr(req.params.address);
+    if (!(await tx((t) => t.peekUser(a)))) throw new HttpError(404, 'No such player');
+    await tx((t) => t.audit(actor(req), 'user.export', a, {}));
+    await streamExport({ db, CFG, chain, log }, a, res, { full: true });
+    return undefined;
   }));
   // one run, special attempt, pot attempt or duel flight, for a complaint or an audit: its record, the money it moved,
   // any review, and a replay from its kept taps (server.mjs verifyRun). The server seed stays hidden while it's open.

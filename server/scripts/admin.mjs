@@ -27,6 +27,8 @@
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
 //                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
+//   node scripts/admin.mjs export <address> [file]       everything kept about one wallet, for a player asking for their data:
+//                                                        written to the file (sol-dunk-<address>-<day>.json by default), then checked
 //   node scripts/admin.mjs run <run id>                  one run, attempt or duel flight: its record, money, reviews and a replay
 //                                                        from its kept taps (for a complaint: does what it paid match the replay?)
 const base = (process.env.ADMIN_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
@@ -140,6 +142,20 @@ const cmds = {
     const j = await call('/report?' + q);
     if (j.unknownKinds.length) console.error('Ledger lines of a kind the report doesn\'t sort (under other): ' + j.unknownKinds.join(', '));
     show(j.total);
+  },
+  export: async () => {
+    if (!a[0]) { console.error('export <address> [file]'); process.exit(2); }
+    const fs = await import('node:fs');
+    const file = a[1] || `sol-dunk-${a[0]}-${new Date().toISOString().slice(0, 10)}.json`;
+    const res = await fetch(base + '/api/admin/users/' + encodeURIComponent(a[0]) + '/export', { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
+    if (!res.ok) { console.error(res.status, (await res.json().catch(() => ({}))).error); process.exit(1); }
+    const text = await res.text();
+    let j = null;
+    try { j = JSON.parse(text); } catch { /* cut short */ }
+    if (!j || j.complete !== true) { fs.writeFileSync(file + '.partial', text, { mode: 0o600 }); console.error(`The export was cut short; what arrived is in ${file}.partial. Run it again.`); process.exit(1); }
+    fs.writeFileSync(file, text, { mode: 0o600 }); // it holds a player's records: readable by you only
+    console.log(`wrote ${file}: ${Object.entries(j.counts).map(([k, n]) => `${n} ${k}`).join(', ')}`);
+    console.log('It holds a player\'s records: send it to them only at the address their request came from, and delete your copy once it\'s sent.');
   },
   sweep: async () => show(await call('/sweep', {})),
   reconcile: async () => show(await call('/reconcile', {})),
