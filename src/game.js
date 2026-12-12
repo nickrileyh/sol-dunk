@@ -6411,7 +6411,7 @@
   function mRow(text, p, n, xp, done, sol, m, win) {
     const ready = !!(m && m.ready), claimed = !!(m && m.claimed);
     const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtBet(sol)} SOL for ${text}">Claim ${fmtBet(sol)}</button>`
-      : done ? `<b class="got">+${xp} XP</b>` + (sol ? `<small class="${claimed ? 'paid' : ''}">${fmtBet(sol)} SOL ${claimed ? 'claimed' : 'waiting'}</small>` : '')
+      : done ? `<b class="got">+${xp} XP</b>` + (sol ? `<small class="${claimed ? 'paid' : ''}">${fmtBet(sol)} SOL <i>${claimed ? 'claimed' : 'waiting'}</i></small>` : '')
       : `<b>+${xp} XP</b>` + (sol ? `<small>+${fmtBet(sol)} SOL</small>` : '');
     return `<div class="mrow${done ? ' done' : ''}${ready ? ' ready' : ''}">${ring(done ? 1 : p / n)}<span class="mt"><b>${text}</b><span>${done ? (ready ? '+' + xp + ' XP · SOL ready' : 'Done') : p + ' / ' + n}</span></span><span class="mxp">${right}</span></div>`;
   }
