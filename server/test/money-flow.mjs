@@ -305,6 +305,16 @@ async function waitFor(fn, ms = 8000, step = 150) {
   const dqd = await transfer(q.wallet, hotAddr, 1.5 * SOL);
   const cqd = await q.c.api('/api/deposit/confirm', { signature: dqd }); await sleep(300);
   check(cqd.status === 'credited' && cqd.credited === 1.5 * SOL && /past the daily deposit limit/.test(srv2.output()), 'one sent straight past it is credited and the operator alerted: ' + JSON.stringify([cqd.status, cqd.error]));
+  // ---- a manual balance change: refused past the balance with no alert; a real one is alerted after it is made, naming who made it
+  {
+    const A2 = adminClient(srv2.url, ADMIN), before = (await q.c.api('/api/me')).balance;
+    const big = await A2('/users/' + q.address + '/adjust', { lamports: -(before + 1), note: 'test take back too much' });
+    await sleep(200);
+    check(big.status === 400 && (await q.c.api('/api/me')).balance === before && !/Manual balance adjustment of -/.test(srv2.output()), 'a manual change past the balance is refused, and no alert says it was made');
+    const ok = await A2('/users/' + q.address + '/adjust', { lamports: 0.01 * SOL, note: 'test goodwill credit' });
+    await sleep(200);
+    check(ok.ok && (await q.c.api('/api/me')).balance === before + 0.01 * SOL && /Manual balance adjustment of 0\.01 SOL for \S+ by admin@/.test(srv2.output()), 'a manual change is made and alerted with who made it');
+  }
   srv2.kill();
 
   // ---- the readiness probe is open to anyone, so a flood of probes can't each ask the RPC node
