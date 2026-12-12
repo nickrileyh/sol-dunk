@@ -167,6 +167,15 @@ export function loadConfig(env = process.env) {
     if (!CFG.databaseUrl) errors.push('DATABASE_URL is required on mainnet');
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
     if (!CFG.adminToken) errors.push('ADMIN_TOKEN is required on mainnet (at least 32 random characters)');
+    // a long secret can still be guessable ("aaaa…", a word repeated); random hex of 32+ has far more than 10 different characters
+    for (const [k, v] of [['TOKEN_SECRET', CFG.tokenSecret], ['ADMIN_TOKEN', CFG.adminToken], ['ORIGIN_SECRET', CFG.originSecret]]) {
+      if (v && new Set(v).size < 10) errors.push(k + ' looks guessable (fewer than 10 different characters): make it with openssl rand -hex 32');
+    }
+    // one value in two places means one leak opens both: the CDN holds ORIGIN_SECRET, and the admin token is the operator's password
+    const secrets = [['TOKEN_SECRET', CFG.tokenSecret], ['ADMIN_TOKEN', CFG.adminToken], ['ORIGIN_SECRET', CFG.originSecret]].filter(([, v]) => v);
+    for (let i = 0; i < secrets.length; i++) for (let j = i + 1; j < secrets.length; j++) {
+      if (secrets[i][1] === secrets[j][1]) errors.push(secrets[i][0] + ' and ' + secrets[j][0] + ' must be different secrets');
+    }
     if (!CFG.houseSecret && !CFG.houseKeyFile) errors.push('HOUSE_SECRET or HOUSE_KEY_FILE is required on mainnet (the server never makes a mainnet key itself)');
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
     if (!/^https:\/\//.test(publicUrl)) errors.push('PUBLIC_URL must be the https:// address players use');
