@@ -108,6 +108,21 @@ export function originGuard(CFG) {
   };
 }
 
+// Behind a CDN that names the visitor in its own header (Cloudflare's cf-connecting-ip), IP_HEADER makes that the
+// player's address. The bundled Caddy replaces the X-Forwarded-For of any proxy it doesn't trust, so with Cloudflare in
+// front, TRUST_PROXY alone gives every player one of Cloudflare's addresses: the rate limits, the network checks and
+// the admin IP list would then count everyone on one Cloudflare edge as one player. It runs after originGuard, so with
+// ORIGIN_SECRET only requests that came through the CDN are believed; a value that isn't an address is ignored.
+export function clientIp(CFG) {
+  return (req, res, next) => {
+    if (CFG.ipHeader) {
+      const v = String(req.get(CFG.ipHeader) || '').trim();
+      if (isIP(v)) Object.defineProperty(req, 'ip', { value: v, configurable: true, enumerable: true });
+    }
+    next();
+  };
+}
+
 export function requestLog(log) {
   return (req, res, next) => {
     const t0 = process.hrtime.bigint(), id = crypto.randomBytes(6).toString('hex');

@@ -73,7 +73,8 @@ Before real money:
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` service), or
   at least a nightly `pg_dump` shipped off the server. The database is the record of what every player is owed.
 - **Cloudflare in front** (free plan is enough): it supplies the visitor's country for `BLOCKED_COUNTRIES` and
-  absorbs floods. Set `TRUST_PROXY=2`, and either use a Cloudflare Tunnel (no open ports) or set `ORIGIN_SECRET` and
+  absorbs floods. Keep `TRUST_PROXY=1` and set `IP_HEADER=cf-connecting-ip` (the bundled Caddy passes on only the
+  address that reached it, so `TRUST_PROXY=2` alone would give every player a Cloudflare address), and either use a Cloudflare Tunnel (no open ports) or set `ORIGIN_SECRET` and
   add a Transform Rule that sends it as the `x-origin-secret` header, so the country header can't be faked by going
   around Cloudflare.
 - **Alerts.** Put a Slack or Discord webhook in `ALERT_WEBHOOK_URL` and check one arrives
