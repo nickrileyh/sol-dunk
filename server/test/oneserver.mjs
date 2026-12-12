@@ -12,6 +12,7 @@ import pg from 'pg';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { SERVER_LOCK } from '../lib/single.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const SOL = 1e9, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const exited = (proc, ms = 30_000) => new Promise((r) => { if (proc.exitCode !== null) return r(proc.exitCode); proc.on('exit', (c) => r(c)); setTimeout(() => r('still running'), ms).unref(); });
@@ -34,6 +35,21 @@ try {
   check(fau.status === 200, 'the first server takes play (' + fau.status + ' ' + (fau.error || '') + ')');
   const h1 = await holders(A.dbUrl);
   check(h1.length === 1 && /^soldunk-server /.test(h1[0].name) && h1[0].name.includes('pid ' + A.proc.pid), 'the running server holds the database lock under its own name (' + JSON.stringify(h1) + ')');
+  // the server's lock is held for its whole life, so no transaction may ever take the same number: withdrawals once
+  // took it to send one at a time, and every withdrawal would then have waited forever
+  const src = ['server.mjs', ...readdirSync(new URL('../lib/', import.meta.url)).filter((f) => f.endsWith('.mjs')).map((f) => 'lib/' + f)]
+    .map((f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8')).join('\n');
+  const nums = [...src.matchAll(/\b(73110\d\d)\b/g)].map((m) => Number(m[1]));
+  check(nums.filter((n) => n === SERVER_LOCK).length === 1, 'the server\'s lock number is used nowhere else (' + [...new Set(nums)].join(', ') + ')');
+  const wp = apiClient(A.url); await wp.signIn(); await wp.api('/api/dev/faucet', { lamports: SOL });
+  const w = await wp.api('/api/withdraw', { lamports: 0.1 * SOL });
+  let sent = null;
+  for (let i = 0; i < 40 && !sent; i++) {
+    await sleep(250);
+    const c = new pg.Client({ connectionString: A.dbUrl }); await c.connect();
+    try { sent = (await c.query(`select status from withdrawals where status not in ('queued')`)).rows[0]; } finally { await c.end(); }
+  }
+  check(!w.error && sent && ['sending', 'sent', 'confirmed'].includes(sent.status), 'a withdrawal goes out while the server holds its lock (' + (w.error || (sent && sent.status)) + ')');
   let err = '';
   const t0 = Date.now();
   try { await bootServer({ LOG_LEVEL: 'info', SERVER_LOCK_WAIT_MS: '2000' }, { dbUrl: A.dbUrl }); } catch (e) { err = String(e.message); }

@@ -59,18 +59,18 @@ function runConfig(env) {
   check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
   check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
   const full = loadConfig({
-    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), ADMIN_TOKENS: 'sam=' + 'b'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
-    TRUST_PROXY: '2', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
-    TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: 'm'.repeat(64)
+    TRUST_PROXY: '2', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
+    TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: '9f8e7d6c5b4a3210'.repeat(4)
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
   // the links the money rides on: a database or RPC across a network must be encrypted on mainnet
   const fullEnv = { ...Object.fromEntries(Object.entries({
-    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: 't'.repeat(64), ADMIN_TOKEN: 'a'.repeat(64), ADMIN_TOKENS: 'sam=' + 'b'.repeat(64), HOUSE_KEY_FILE: '/run/secrets/house_key',
+    NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
-    TRUST_PROXY: '2', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'o'.repeat(32), WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
-    TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: 'm'.repeat(64) })) };
+    TRUST_PROXY: '2', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
+    TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: '9f8e7d6c5b4a3210'.repeat(4) })) };
   const link = (env) => { const r = loadConfig({ ...fullEnv, ...env }); return [r.errors.join(' | '), r.warnings.join(' | ')]; };
   check(link({ DATABASE_URL: 'postgres://soldunk:pw@db:5432/soldunk' }).join('') === '', 'the bundled database on the deployment\'s own network needs no encryption');
   check(link({ DATABASE_URL: 'postgres://u@/soldunk?host=/var/run/postgresql' }).join('') === '' && link({ DATABASE_URL: 'postgres://u:pw@127.0.0.1/soldunk' }).join('') === '', 'nor one on the same machine');
@@ -83,6 +83,20 @@ function runConfig(env) {
   check(!/RPC_URL/.test(link({ RPC_URL: 'http://127.0.0.1:8899' })[0]), 'but takes a node on the same machine');
   check(/ALERT_WEBHOOK_URL is plain http/.test(link({ ALERT_WEBHOOK_URL: 'http://hooks.example.com/x' })[1]), 'a plain-http alert webhook is warned about');
   check(loadConfig({ NETWORK: 'devnet', DATABASE_URL: 'postgres://u:pw@db.example.com/x', RPC_URL: 'http://rpc.example.com' }).errors.length === 0, 'devnet keeps its freedom');
+  {
+    // a long but guessable secret, or one secret used in two places, is refused on mainnet
+    const base = { NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', HOUSE_KEY_FILE: '/run/secrets/house_key', COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', TRUST_PROXY: '2' };
+    const rep = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: 'a'.repeat(64) });
+    check(rep.errors.some((e) => /ADMIN_TOKEN looks guessable/.test(e)), 'mainnet refuses an admin token of one letter repeated');
+    const same = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: '0123456789abcdef'.repeat(3) });
+    check(same.errors.some((e) => /TOKEN_SECRET and ADMIN_TOKEN must be different/.test(e)), 'mainnet refuses the same value as the token secret and the admin token');
+    const orig = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ORIGIN_SECRET: 'fedcba9876543210'.repeat(3) });
+    check(orig.errors.some((e) => /ADMIN_TOKEN and ORIGIN_SECRET must be different/.test(e)), 'mainnet refuses the CDN\'s origin secret being the admin token');
+    const mt = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), METRICS_TOKEN: 'm'.repeat(40) });
+    check(mt.errors.some((e) => /METRICS_TOKEN looks guessable/.test(e)), 'and a metrics token of one letter repeated');
+    const st = loadConfig({ ...base, TOKEN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ADMIN_TOKENS: 'sam=' + 'b'.repeat(40) });
+    check(st.errors.some((e) => /ADMIN_TOKENS \(sam\) looks guessable/.test(e)), 'and a second operator\'s token of one letter repeated');
+  }
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
 
   // ---- the RPC node must be on the network NETWORK names: a mainnet node with NETWORK left at devnet would run real SOL

@@ -15,7 +15,9 @@ import pg from 'pg';
 import os from 'node:os';
 import crypto from 'node:crypto';
 
-export const SERVER_LOCK = 7311003;
+// held for the server's whole life on its own connection, so it must be a number no transaction ever locks: it was 7311003
+// until withdrawals began taking 7311003 to send one at a time, which would have left every withdrawal waiting forever
+export const SERVER_LOCK = 7311090;
 const PING_MS = 3_000, RETAKE_MS = 2_000, POLL_MS = 500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

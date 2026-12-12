@@ -330,6 +330,14 @@ export function loadConfig(env = process.env) {
     if (!CFG.adminKeys.some((x) => x.role === 'admin')) errors.push('ADMIN_TOKEN (or ADMIN_TOKENS) is required on mainnet (at least 32 random characters)');
     else if (!CFG.adminIps.length) warnings.push('ADMIN_IPS is not set: the operator API (which credits SOL and approves withdrawals) answers from anywhere, so a stolen token works from anywhere. Set it to the addresses you work from; until then, each new address a token is used from raises an alert');
     if (CFG.adminKeys.some((x) => x.role === 'admin') && CFG.adminKeys.filter((x) => x.role === 'admin').length < 2) warnings.push('Only one admin token: big credits by hand and big withdrawal approvals need no second person. Give two people their own token in ADMIN_TOKENS');
+    // a long secret can still be guessable ("aaaa…", a word repeated); random hex of 32+ has far more than 10 different characters
+    const named = [['TOKEN_SECRET', CFG.tokenSecret], ...CFG.adminKeys.map((k) => [k.name === 'admin' ? 'ADMIN_TOKEN' : 'ADMIN_TOKENS (' + k.name + ')', k.token]), ['ORIGIN_SECRET', CFG.originSecret], ['METRICS_TOKEN', CFG.metricsToken]].filter(([, v]) => v);
+    for (const [k, v] of named) if (new Set(v).size < 10) errors.push(k + ' looks guessable (fewer than 10 different characters): make it with openssl rand -hex 32');
+    // one value in two places means one leak opens both: the CDN holds ORIGIN_SECRET, and the admin token is the operator's password
+    // (operator tokens among themselves, and METRICS_TOKEN against them or TOKEN_SECRET, are refused above with their own words)
+    for (let i = 0; i < named.length; i++) for (let j = i + 1; j < named.length; j++) {
+      if (named[i][1] === named[j][1] && !(/^ADMIN/.test(named[i][0]) && /^ADMIN/.test(named[j][0])) && !(named[j][0] === 'METRICS_TOKEN' && named[i][0] !== 'ORIGIN_SECRET')) errors.push(named[i][0] + ' and ' + named[j][0] + ' must be different secrets');
+    }
     if (!CFG.houseSecret && !CFG.houseKeyFile) errors.push('HOUSE_SECRET or HOUSE_KEY_FILE is required on mainnet (the server never makes a mainnet key itself)');
     else if (CFG.houseSecret) warnings.push('HOUSE_SECRET holds the hot wallet key in an environment variable, which `docker inspect` and anything that reads the process environment can show. Put it in a file and set HOUSE_KEY_FILE (the bundled docker-compose does)');
     if (!CFG.coldAddress) errors.push('COLD_ADDRESS is required on mainnet (sweeps from the hot wallet go there; use a multisig vault)');
