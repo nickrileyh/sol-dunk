@@ -16,6 +16,12 @@ async function toChallenges(page) {
 }
 // fly today's Daily Dunk: no bot means one tap and a fall (a warm-up); a bot flies it until the course ends the flight
 async function fly(page, skill) {
+  // flying again from a result card (a warm-up, then the counted try): back to the lobby and the card first
+  if (!(await page.isVisible('#chDunk').catch(() => false))) {
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+  }
   await page.click('#chDunk');
   await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
   await page.evaluate((s) => { __solDunk.autoplay(s); __solDunk.tap(); }, skill || null);
@@ -150,7 +156,9 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     const saved = () => page.evaluate(() => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return { streak: d.streak, last: d.last, day: d.day, mine: !!d.mine }; } catch (e) { return null; } });
     await page.waitForFunction((t) => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return d.streak === 4 && d.last === t && !!d.mine; } catch (e) { return false; } }, dayAgo(0), { timeout: 3000 })
       .catch(async () => assert.fail('the counted try was never saved: ' + JSON.stringify(await saved())));
-    await page.waitForTimeout(500);
+    // Chromium writes the page's localStorage through to the browser in batches, a few seconds apart; a reload too soon
+    // after the save can come back to the copy from before it (the seed), so give the write time to land
+    await page.waitForTimeout(6000);
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined' && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     const back = await page.evaluate(() => { const d = __solDunk.dunk(); return { streak: d.store.streak, last: d.store.last, flown: !!d.today.mine }; });
@@ -394,6 +402,35 @@ test('daily dunk: "Practice today\'s hardest ring" starts just before that ring 
     assert.match(await page.$eval('#result', (e) => e.textContent), new RegExp('Free practice from ring ' + (fo.hard + 1) + ', today’s hardest'));
     const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
     assert.equal(after, before, 'the practice changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 18: after today's try, "Watch today's try again" flies it again by itself from its own taps
+test('daily dunk: "Watch today\'s try again" replays the try to the same score and changes nothing', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'good');
+    if (!r.mine) await fly(page, 'good');
+    const mine = await page.evaluate(() => __solDunk.dunk().today.mine);
+    const before = await page.evaluate(() => JSON.stringify(__solDunk.dunk().store));
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.evaluate(() => document.getElementById('chDunkWatch').click());
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), /Today’s try, flown again/);
+    await page.evaluate(() => __solDunk.tap()); // the player's taps do nothing: it flies by itself
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#resTitle', (e) => e.textContent), /^(Today’s try, again|Course cleared)$/);
+    assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), mine.score, 'the same taps, the same score');
+    assert.match(await page.$eval('#resSub', (e) => e.textContent), /A replay · .* nothing counts/);
+    assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('noshare')), true, 'nothing to share');
+    assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store)), before, 'the replay changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
