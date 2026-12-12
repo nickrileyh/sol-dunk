@@ -303,18 +303,20 @@ export class RpcChain {
   async finalizedInfo() { const e = await this.conn.getEpochInfo('finalized'); return { slot: e.absoluteSlot, height: e.blockHeight }; }
   blockHeight(commitment = 'finalized') { return this.conn.getBlockHeight(commitment); }
   // signatures touching the hot wallet newer than `until`, oldest first
-  // the hot wallet's history since `until` (or another address's: a retired hot wallet), oldest first
-  async signaturesSince(until, commitment = 'confirmed', address = null) {
+  // the hot wallet's transactions (or another address's: a retired hot wallet) after `until` (and before `before`, if
+  // given), oldest first. One look reads at most pages × limit of the newest; complete: false says older ones are left
+  // (the caller reads them later as a gap)
+  async signaturesSince(until, commitment = 'confirmed', { before, pages = 20, limit = 1000, address = null } = {}) {
     const all = [];
-    let before;
+    let complete = false;
     const who = address ? new PublicKey(address) : this.house.publicKey;
-    for (let page = 0; page < 20; page++) {
-      const r = await this.conn.getSignaturesForAddress(who, { until: until || undefined, before, limit: 1000 }, commitment);
+    for (let page = 0; page < pages; page++) {
+      const r = await this.conn.getSignaturesForAddress(who, { until: until || undefined, before: before || undefined, limit }, commitment);
       all.push(...r);
-      if (r.length < 1000) break;
+      if (r.length < limit) { complete = true; break; }
       before = r[r.length - 1].signature;
     }
-    return all.reverse();
+    return { sigs: all.reverse(), complete };
   }
   async health() {
     await Promise.race([this.conn.getBlockHeight('confirmed'), new Promise((_, rej) => setTimeout(() => rej(new Error('rpc timeout')), 3000))]);
@@ -339,6 +341,6 @@ export class MockChain {
   async statusesAt(sigs) { return { contextSlot: 0, value: await this.statuses(sigs) }; }
   async finalizedInfo() { return { slot: 0, height: 0 }; }
   async blockHeight() { return 0; }
-  async signaturesSince() { return []; }
+  async signaturesSince() { return { sigs: [], complete: true }; }
   async health() { return true; }
 }
