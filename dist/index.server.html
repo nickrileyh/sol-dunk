@@ -1171,6 +1171,9 @@ body.lobby-up #tabbar::after { display: none; }
 .view { background: radial-gradient(130% 360px at 50% -90px, rgba(153, 69, 255, 0.15), rgba(153, 69, 255, 0.05) 55%, rgba(153, 69, 255, 0) 100%), var(--bg); }
 .home::before { content: ""; position: absolute; left: 0; right: 0; top: 0; z-index: 0; height: 300px; pointer-events: none;
   background: radial-gradient(130% 360px at 50% -90px, rgba(153, 69, 255, 0.15), rgba(153, 69, 255, 0.05) 55%, rgba(153, 69, 255, 0) 100%); }
+/* where the Play and Locker column is narrower than the screen (a phone on its side, a tablet), the haze still spans the
+   whole width, like every other page's: kept to the column it ended in two hard edges either side */
+body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw); }
 /* panels are lit from above, like the cards over the court: their top edge catches a little more light */
 .group, .cc, .tiles, .bests, .how, .tbl, .chap, .chlist, .runs, .menu-list, .pcard, .bet, .sp-card, .pot-me, .pot-demo, .empty, .tro, .tro-sum, .vscroll .list, .pe-name, .lk-grid .item {
   border-top-color: rgba(255, 255, 255, 0.12);
