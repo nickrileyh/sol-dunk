@@ -25,7 +25,7 @@ import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -424,6 +424,7 @@ export async function createServer(CFG, log) {
           return true;
         }
         const list = await potStandings(t, p.day), r = POTS.settle(p.paidIn, p.carryIn, list, true);
+        const paidNets = new Set(); // networks of the better paid places so far
         for (const e of list) {
           const won = r.pays[e.id] || 0, raw = await t.potEntry(p.day, e.id);
           if (won) {
@@ -433,6 +434,11 @@ export async function createServer(CFG, log) {
             rakePay(u, 'pot', won); // a win nets against the pot attempts' losses
             // the day's course is public, so a bot can plan its flight all day: a big pot win waits for a person, as a big run or duel win does
             await bigWin(t, u, { id: 'pot:' + p.day, total: won / (p.fee * Math.max(1, raw.attempts || 1)), bet: p.fee * Math.max(1, raw.attempts || 1) }, won);
+            // one person with several wallets could take every paid place of a quiet pot. A place from the same network as a
+            // better one waits for a person (a household or a campus can share one, so it's a look, not a refusal)
+            const nets = raw.nets || [];
+            if (nets.some((n) => paidNets.has(n))) await hold(t, u, 'pot places share a network', { ref: 'pot:' + p.day, place: e.place, payoutLamports: won });
+            for (const n of nets) paidNets.add(n);
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
@@ -508,6 +514,8 @@ export async function createServer(CFG, log) {
       await t.addToPot(day, 'attempts', 1);
       const e = (await t.potEntry(day, u.address)) || { at: potNow(), attempts: 0, best: null };
       e.attempts = (e.attempts || 0) + 1;
+      // the public networks it played from (the last few): at the close, two paid places from one network wait for a person
+      if (publicIp(req.ip)) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,
