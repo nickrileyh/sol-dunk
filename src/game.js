@@ -4949,7 +4949,7 @@
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
   // crowd cheers. Reduced motion keeps a few of them lit and still.
@@ -5061,15 +5061,17 @@
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
+    // the signs go up with the noise and come down slower than it dies away
+    CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
   }
-  // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, rising with
-  // the noise and bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
+  // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, raised with
+  // the noise and lowered a little slower (CROWD.sg), bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
   // don't happen with reduced motion, so neither do the signs.
   function drawSigns(c, left, width, top, shift, e) {
-    const k = clamp((e - 0.45) / 0.35, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    const k = clamp((CROWD.sg - 0.3) / 0.3, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
     for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
       const j = Math.round(u / CHEER_COL), h = ((j * 2246822519) >>> 0) / 4294967296;
       if (h > 0.28) continue; // about one column in four
@@ -5115,12 +5117,12 @@
         const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
         c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
       }
-      if (e > 0.45) drawSigns(c, left, width, top, shift, e);
     } else {
       for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
