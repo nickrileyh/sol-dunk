@@ -1881,6 +1881,13 @@
     const lv = run.mode === 'dunk' ? 'Daily Dunk #' + run.dk.n : run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
     if (ui.level.textContent !== lv) { ui.level.textContent = lv; HUD_DIRTY.on = true; }
   }
+  // a perfect level: a wave of light runs across the level's ring segments, left to right, each lifting and
+  // brightening in turn (none with reduced motion)
+  function pipWave() {
+    if (REDUCED) return;
+    const k = ui.pips.children;
+    for (let i = 0; i < k.length; i++) hudAnim(k[i], 'pop', [{ transform: 'scaleY(1)', filter: 'brightness(1)' }, { transform: 'scaleY(2.2)', filter: 'brightness(2.1)', offset: 0.4 }, { transform: 'scaleY(1)', filter: 'brightness(1)' }], { duration: 460, delay: 120 + i * 60, easing: EASE_OUT });
+  }
   function setBalance() {
     ui.bal.textContent = fmtBal(bank.balance());
     ui.balTag.textContent = bank.real ? (CFG.network === 'mainnet-beta' ? '' : 'Devnet') : 'Demo';
@@ -3372,6 +3379,7 @@
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
       addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10);
+      pipWave();
     }
     if (run.level < NL) liveGoals();
     ball.glide = null;
