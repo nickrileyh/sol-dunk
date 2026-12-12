@@ -567,7 +567,7 @@ export async function createServer(CFG, log) {
   const potCourse = (p) => POTS.course(p.seed, p.theme);
   // the day's standings: everyone with an attempt in, best first
   async function potStandings(t, day) {
-    const es = (await t.potEntries(day)).filter((e) => e.best);
+    const es = (await t.potEntries(day)).filter((e) => e.best && !screen.has(e.address)); // a blocked wallet takes no place
     return POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at, taps: e.best.taps, attempts: e.attempts || 0, won: e.won, place0: e.place })));
   }
   // A pot pays out what everyone put in, so one person with two accounts could pass SOL between them through it: on a
@@ -576,8 +576,8 @@ export async function createServer(CFG, log) {
   // close, a winner who took POT_PAIR_NET_LAMPORTS or more past its own entries from a pot that one other account paid
   // POT_PAIR_SHARE or more of, or who took anything past its entries from a pot that an account on its own network
   // paid into three or more times and lost on, is held for review and the operator is told.
-  async function potPair(t, p, pays) {
-    const es = await t.potEntries(p.day), paid = (e) => p.fee * (e.attempts || 0), total = p.paidIn || 1;
+  async function potPair(t, p, pays, paidIn) {
+    const es = (await t.potEntries(p.day)).filter((e) => !screen.has(e.address)), paid = (e) => p.fee * (e.attempts || 0), total = paidIn || 1;
     for (const w of es) {
       const gain = (pays[w.address] || 0) - paid(w);
       if (gain <= 0) continue;
@@ -618,7 +618,21 @@ export async function createServer(CFG, log) {
           if (p.carryIn) { const next = POTS.dayKey(POTS.closesAt(p.day)); await potFor(t, next); await t.addToPot(next, 'carryIn', p.carryIn); }
           return true;
         }
-        const list = await potStandings(t, p.day), r = POTS.settle(p.paidIn, p.carryIn, list, true);
+        // entries from a wallet on the blocked wallets list go back to its own (frozen) account: its SOL must never
+        // pass to the winners, and it takes no place
+        let blockedIn = 0;
+        for (const e of await t.potEntries(p.day)) {
+          if (!screen.has(e.address) || e.refunded || !e.attempts) continue;
+          const u = await t.user(e.address), back = p.fee * e.attempts;
+          await t.credit(u, back, 'pot_refund', p.day);
+          rakePay(u, 'pot', back);
+          blockedIn += back;
+          const { address, ...doc } = e;
+          await t.putPotEntry(p.day, address, { ...doc, won: back, refunded: true, voidReason: 'blocked wallet' });
+          t.afterCommit(() => log.alert('blocked-pot-' + p.day + e.address, `${e.address} is on the blocked wallets list and had ${e.attempts} entries in the ${p.day} pot. They went back to its own account (${solText(back)} SOL, frozen there) and it took no place; the other players shared only their own entries.`, { level: 'error', everyMs: 0 }));
+        }
+        const paidIn = p.paidIn - blockedIn;
+        const list = await potStandings(t, p.day), r = POTS.settle(paidIn, p.carryIn, list, true);
         for (const e of list) {
           const won = r.pays[e.id] || 0, raw = await t.potEntry(p.day, e.id);
           if (won) {
@@ -631,7 +645,7 @@ export async function createServer(CFG, log) {
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
-        await potPair(t, p, r.pays);
+        await potPair(t, p, r.pays, paidIn);
         p.results = list.slice(0, POTS.PLACES.length).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, wonLamports: r.pays[e.id] || 0 }));
         Object.assign(p, { settled: true, settledAt: Date.now(), entrants: list.length, rake: r.rake, carryOut: r.carry });
         await t.putPot(p);
@@ -1266,7 +1280,7 @@ export async function createServer(CFG, log) {
   async function duelView(t, u) {
     const fee = CFG.duelEntry, out = { feeLamports: fee, prizeLamports: DU.pot(fee), rake: DU.RAKE, rings: DU.RINGS, today: { w: 0, l: 0, d: 0 }, last: null, waiting: [] };
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
-    const m = await t.q(`select (doc->>'bet')::bigint as bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 group by 1`, [u ? u.address : '']);
+    const m = await t.q(`select (doc->>'bet')::bigint as bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 and not (address = any($2::text[])) group by 1`, [u ? u.address : '', screen.list()]);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1279,6 +1293,18 @@ export async function createServer(CFG, log) {
   }
   // both flights are in: pay the pot, close both, count the entries as play and note the result for both players
   async function duelSettle(t, a, ua, b, ub) {
+    // a wallet put on the blocked wallets list while its duel was under way: nothing passes either way. Each stake
+    // goes back to its own account (the blocked one's stays frozen there), with no rake, rewards or record.
+    const blocked = [ua, ub].filter((u) => screen.has(u.address));
+    if (blocked.length) {
+      for (const [run, u, other] of [[a, ua, b], [b, ub, a]]) {
+        await t.credit(u, run.bet, 'duel_refund', run.id);
+        Object.assign(run, { status: 'refunded', exposure: 0, payout: run.bet, total: 1, settledAt: Date.now(), rival: other.id, voidReason: 'blocked wallet' });
+        duelDay(u).last = { status: 'refunded', you: { rings: run.flight.rings, score: run.flight.score }, rival: null, payoutLamports: run.bet, t: Date.now() };
+      }
+      t.afterCommit(() => log.alert('blocked-duel-' + a.id, `A duel between ${ua.address} and ${ub.address} was called off because ${blocked.map((u) => u.address).join(' and ')} is on the blocked wallets list. Each stake (${solText(a.bet)} SOL) went back to its own account; nothing passed between them.`, { level: 'error', everyMs: 0 }));
+      return;
+    }
     const cmp = DU.compare(a.flight, b.flight), pay = DU.payouts(a.bet, cmp);
     await t.incSetting('houseRake', 2 * a.bet - pay.a - pay.b); // the house's cut of both entries (and the odd lamport of a split pot)
     for (const [run, u, amount, other, c] of [[a, ua, pay.a, b, cmp], [b, ub, pay.b, a, -cmp]]) {
@@ -1358,8 +1384,9 @@ export async function createServer(CFG, log) {
       // pass it to another player
       if (u.hold) throw bad('Duels aren’t available while your account is waiting for a quick review');
       if (u.balance < stake) throw bad('Not enough balance for that stake');
-      // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
+      // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking
+      // right now, and any from a wallet on the blocked wallets list: its stake must never pass to another player)
+      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 and not (address = any($3::text[])) order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list()]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -1427,7 +1454,8 @@ export async function createServer(CFG, log) {
   if (CFG.devEndpoints) app.post('/api/dev/duel/sweep', wrap(async () => { await sweepDuels(); return { ok: true }; })); // tests: refund old marks now
   // marks nobody took on: the entry goes back in full
   async function sweepDuels() {
-    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and (doc->>'endedAt')::bigint < $1 limit 200`, [Date.now() - CFG.duelWaitMs]);
+    // and a mark from a wallet on the blocked wallets list straight away (nobody may take it on; its entry stays frozen in its account)
+    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1 or address = any($2::text[])) limit 200`, [Date.now() - CFG.duelWaitMs, screen.list()]);
     for (const row of r.rows) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
@@ -1529,6 +1557,7 @@ export async function createServer(CFG, log) {
   async function screenAccounts() {
     await syncScreen();
     if (!screen.size) return;
+    await sweepDuels(); // a blocked wallet's waiting marks go back to its (frozen) account
     const hit = (await db.pool.query(`select u.address, u.balance,
         (select coalesce(sum(lamports), 0) from withdrawals w where w.address = u.address and w.status in ('review', 'queued', 'sending'))::bigint as out
       from users u where u.address = any($1::text[])`, [screen.list()])).rows.filter((r) => Number(r.balance) > 0 || Number(r.out) > 0);

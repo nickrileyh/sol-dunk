@@ -3572,6 +3572,7 @@
       if (r.status === 'won') { confetti(ball.x, ball.y - 30, 56); winFx(1.2); setTimeout(() => showResult('Duel won', '+' + fmtSol(net), 'win', line, net), 700); }
       else if (r.status === 'draw') setTimeout(() => showResult('A draw', '−' + fmtBet(-net), 'loss', line + ' · the pot is split'), wait);
       else if (r.status === 'waiting') setTimeout(() => showResult('Mark set', fmtBet(run.bet), 'loss', line + ' · the next player races it'), wait);
+      else if (r.status === 'refunded') setTimeout(() => showResult('Duel called off', fmtBet(run.bet), 'loss', line + ' · your stake came back'), wait); // the other wallet is on the blocked wallets list
       else setTimeout(() => showResult(how === 'bust' ? BUST_TITLES[kind] || 'Missed' : 'Duel lost', '−' + fmtBet(run.bet), 'loss', line), wait);
     }).catch(netFail);
   }
