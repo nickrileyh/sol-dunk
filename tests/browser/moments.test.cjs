@@ -122,7 +122,7 @@ test('the miss tip names the kind of ring that keeps ending runs, once a visit f
 
 // f8f3f44: a nova streak (5+) that a rim puts out is named once more as it ends, with the way back. 9a5173e: a green
 // ring that rattles in says "Saved by the rim". A pro on Easy streaks and rims often; up to 4 runs to see a nova end.
-test('a nova streak a rim puts out is named as it ends; a rattled-in green ring is Saved by the rim', { skip, timeout: 540000 }, async () => {
+test('a nova streak a rim puts out is named as it ends (twice a run at most); a rattled-in green ring is Saved by the rim', { skip, timeout: 540000 }, async () => {
   const all = [];
   for (let n = 0; n < 4 && !all.some((k) => /^\d+-swish streak$/.test(k.t)); n++) {
     const { ctx, page, errors } = await open(PHONE);
@@ -146,7 +146,7 @@ test('a nova streak a rim puts out is named as it ends; a rattled-in green ring 
       }
       await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 20000 });
       await page.evaluate(() => __solDunk.autoplay(null));
-      all.push(...(await page.evaluate(() => window.__calls)));
+      all.push(...(await page.evaluate(() => window.__calls)).map((k) => ({ ...k, run: n })));
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
@@ -156,8 +156,14 @@ test('a nova streak a rim puts out is named as it ends; a rattled-in green ring 
   for (const k of ends) {
     const n = parseInt(k.t, 10);
     assert.ok(n >= 5, 'only a nova streak (5+) is named as it ends: ' + k.t + ' ' + info);
-    assert.equal(k.s, 'A rim ends it. Swish 3 in a row to light it again', info);
     assert.ok(k.streak < n, `shown once the streak is out (${k.streak} now) ` + info);
+  }
+  // e30ed01: twice a run at most, the way back only the first time
+  for (let r = 0; r < 4; r++) {
+    const mine = ends.filter((k) => k.run === r);
+    assert.ok(mine.length <= 2, `run ${r + 1}: a broken nova named ${mine.length} times, twice at most ` + info);
+    if (mine[0]) assert.equal(mine[0].s, 'A rim ends it. Swish 3 in a row to light it again', 'the first time with the way back ' + info);
+    if (mine[1]) assert.equal(mine[1].s, 'A rim ends it', 'the second time short ' + info);
   }
   for (const k of all.filter((x) => x.t === 'Saved by the rim')) assert.equal(k.s, 'The green ring rattled in', info);
 });

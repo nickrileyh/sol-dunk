@@ -354,6 +354,11 @@ function runConfig(env) {
     const run = (url) => spawnSync(process.execPath, [tool, 'overview'], { env: { ...process.env, ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ADMIN_URL: url }, encoding: 'utf8', timeout: 20_000 });
     const plain = run('http://play.example.com');
     check(plain.status === 2 && /must be https/.test(plain.stderr), 'the admin tool refuses a plain-http server address: ' + plain.status);
+    // a host that only starts like this machine is not this machine (tests round 22)
+    for (const u of ['http://localhost.example.com', 'http://127.0.0.1.example.com', 'http://127.0.0.1@play.example.com', 'ftp://play.example.com', 'play.example.com']) {
+      const r = run(u);
+      check(r.status === 2 && /must be https/.test(r.stderr), 'the admin tool refuses ' + u + ': ' + r.status);
+    }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);
     check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));

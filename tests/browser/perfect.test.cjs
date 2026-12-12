@@ -66,6 +66,15 @@ test('back-to-back perfect levels count up on the callout, and the green ring is
     assert.ok(onLine.length >= 1, 'a perfect line was called out at least once ' + info);
     // (shown a moment after it is raised, so the green ring may already have dropped: 5 or 6 swishes, never fewer)
     for (const k of onLine) assert.ok(k.sw >= NH - 1, `"Perfect on the line" came with ${k.sw} swishes in the level ` + info);
+    // 0f197a8: said in full once a run; after that only when it would make perfect levels in a row, with the count
+    assert.equal(onLine.length, 1, '"Perfect on the line" in full once a run ' + info);
+    for (const k of calls) {
+      const m = /^(\d+) perfect in a row on the line$/.exec(k.t);
+      if (!m) continue;
+      const prev = cps.find((c) => c.lvl === k.lvl - 1);
+      assert.ok(prev && prev.sw === NH && prev.row === Number(m[1]) - 1, `level ${k.lvl}: "${k.t}" after a row of ${prev && prev.row} ` + info);
+      assert.ok(k.sw >= NH - 1, `"${k.t}" came with ${k.sw} swishes ` + info);
+    }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
