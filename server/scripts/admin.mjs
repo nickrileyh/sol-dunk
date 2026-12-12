@@ -27,6 +27,8 @@
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
 //                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
+//   node scripts/admin.mjs run <run id>                  one run, attempt or duel flight: its record, money, reviews and a replay
+//                                                        from its kept taps (for a complaint: does what it paid match the replay?)
 const base = (process.env.ADMIN_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN;
 if (!token) { console.error('Set ADMIN_TOKEN (and ADMIN_URL)'); process.exit(2); }
@@ -123,6 +125,7 @@ const cmds = {
   'resolve-review': async () => show(await call(`/reviews/${a[0]}/resolve`, { note: a.slice(1).join(' ') || undefined })),
   unmatched: async () => show(await call('/unmatched/resolve', { signature: a[0], from: a[1], action: a[2], note: a.slice(3).join(' ') || undefined })),
   'ledger-check': async () => show(await call('/ledger-check')),
+  run: async () => { if (!a[0]) { console.error('run <run id>'); process.exit(2); } show(await call('/runs/' + encodeURIComponent(a[0]))); },
   report: async () => {
     const days = a.filter((x) => x !== '--csv'), q = new URLSearchParams();
     if (days[0]) q.set('from', days[0]);

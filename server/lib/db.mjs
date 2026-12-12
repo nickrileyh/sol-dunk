@@ -193,7 +193,20 @@ const MIGRATIONS = [
     const bad = (await c.query(`select 1 from pg_index i join pg_class x on x.oid = i.indexrelid where x.relname = 'ledger_by_time' and not i.indisvalid`)).rowCount;
     if (bad) await c.query('drop index concurrently if exists ledger_by_time');
     await c.query('create index concurrently if not exists ledger_by_time on ledger(created_at)');
-  } }
+  } },
+  // 8: the taps of every level, attempt and flight (lib/taps.mjs), so the operator can replay any of them later: a run's
+  // doc kept only how many taps there were, so a complaint about a payout or a void couldn't be checked. One row per
+  // level as it's handed in (a voided one too), in the same transaction as its result; a duel's stop, if it had one.
+  `
+  create table run_taps (
+    run_id uuid not null references runs(id),
+    level int not null,
+    taps text not null,
+    stop int,
+    created_at timestamptz not null default now(),
+    primary key (run_id, level)
+  );
+  `
 ];
 
 const RETRY = new Set(['40001', '40P01']); // serialization failure, deadlock: safe to run the whole transaction again
@@ -270,6 +283,11 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(exposure), 0)::bigint as e from runs where status in ('playing', 'checkpoint') and doc->>'src' = $1`, [src]);
     return Number(r.rows[0].e);
   }
+  // a level's taps as handed in (migration 8); the first hand-in of a level wins (a resend gets the first answer anyway)
+  putTaps(runId, level, packed, stop = null) {
+    return this.q(`insert into run_taps (run_id, level, taps, stop) values ($1, $2, $3, $4) on conflict do nothing`, [runId, level, packed, stop]);
+  }
+  async runTaps(runId) { return (await this.q(`select level, taps, stop, created_at from run_taps where run_id = $1 order by level`, [runId])).rows; }
   async insertRun(run) {
     await this.q(`insert into runs (id, address, kind, status, bet, exposure, doc) values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
       [run.id, run.address, run.kind || 'run', run.status, run.bet, run.exposure || 0, j(run)]);

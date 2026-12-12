@@ -25,6 +25,7 @@ try {
   check(JSON.stringify(words) === JSON.stringify(['Correction by support', 'Run bet', 'Withdrawal', 'Test SOL']), 'newest first, in words: ' + JSON.stringify(words));
   const [adj, bet, wd, fa] = st.lines;
   check(bet.lamports === -0.02 * SOL && bet.balance === 0.88 * SOL, 'the bet with the balance after it: ' + JSON.stringify(bet));
+  check(bet.run === run.runId && wd.run === null && fa.run === null && adj.run === null, 'the bet names its run, for a complaint; other lines name none');
   check(wd.lamports === -0.1 * SOL && wd.signature === w.signature, 'the withdrawal carries its transaction: ' + wd.signature);
   check(fa.lamports === 1 * SOL && fa.balance === 1 * SOL && fa.signature === null, 'the test SOL');
   check(adj.lamports === 5000 && !JSON.stringify(st).includes('goodwill'), 'a correction shows, its note never does');
@@ -40,8 +41,8 @@ try {
   const f = await fetch(s.url + '/api/statement.csv', { headers: { authorization: 'Bearer ' + c.token } });
   const csv = await f.text(), rows = csv.trim().split('\r\n');
   check(f.status === 200 && /text\/csv/.test(f.headers.get('content-type')) && /attachment; filename="sol-dunk-statement-\d{4}-\d\d-\d\d\.csv"/.test(f.headers.get('content-disposition')), 'a CSV file to keep');
-  check(rows[0] === 'date (UTC),what,amount (SOL),balance after (SOL),transaction' && rows.length === 5, 'a header and a row each: ' + rows.length);
-  check(rows[2].endsWith(',Run bet,-0.020000000,0.880000000,') && rows[3].includes(',Withdrawal,-0.100000000,0.900000000,' + w.signature), 'amounts and balances in SOL: ' + rows.slice(2, 4).join(' | '));
+  check(rows[0] === 'date (UTC),what,amount (SOL),balance after (SOL),transaction,run' && rows.length === 5, 'a header and a row each: ' + rows.length);
+  check(rows[2].endsWith(',Run bet,-0.020000000,0.880000000,,' + run.runId) && rows[3].includes(',Withdrawal,-0.100000000,0.900000000,' + w.signature), 'amounts and balances in SOL: ' + rows.slice(2, 4).join(' | '));
   check(!csv.includes('goodwill'), 'no note in the file');
   check((await fetch(s.url + '/api/statement.csv')).status === 401 && (await apiClient(s.url).api('/api/statement')).status === 401, 'it needs a signed-in player');
   s.kill();

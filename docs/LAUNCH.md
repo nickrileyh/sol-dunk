@@ -254,6 +254,19 @@ say which figures they need. Money still in an open pot or a waiting duel mark c
 pot's and duels' figures settle a day later. A ledger kind the report doesn't sort is listed under `other` and named
 when you run it: tell whoever maintains the server.
 
+## Looking into a complaint
+
+Every run, special attempt, pot attempt and duel flight keeps the taps of each level as it was handed in (the table
+`run_taps`), beside its seeds. `node scripts/admin.mjs run <run id>` (or `GET /api/admin/runs/<id>`) shows the run's
+record, the ledger lines it moved (the bet or entry names the run), any review (a void says why), and a replay: each
+level flown again from the seeds and the taps on this server's engine, beside what was recorded, and for runs and
+specials what it should have paid against what it did. `consistent: true` means the replay matches the record and the
+payout. A voided level's taps are kept too, so a void for timing can be shown (the replay's ticks are the flight's
+length at the game's speed). For a duel, `other` is the other flight's id. The server seed of a run still open stays
+hidden. A run played on another engine version names the release to replay it on (keep old releases' commits).
+Runs from before taps were kept have none to replay. A player finds the run id in their statement download (the run
+column, beside the bet or payout). How long you keep these records is a licence question: ask your lawyer (several years is common).
+
 ## Before opening to the public
 
 - An independent security review of `server/` (the money paths in `lib/payments.mjs` and the withdrawal and deposit

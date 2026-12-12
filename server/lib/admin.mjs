@@ -1,13 +1,14 @@
 // The operator's API, under /api/admin, behind ADMIN_TOKEN (and ADMIN_IPS if set). Without ADMIN_TOKEN it doesn't
 // exist. Every change is written to the audit table. scripts/admin.mjs is a command-line client for it.
 import express from 'express';
+import crypto from 'node:crypto';
 import { safeEqual, createLimiter } from './http.mjs';
 import { validAddress } from './chain.mjs';
 import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -302,6 +303,26 @@ export function mountAdmin(app, ctx) {
       deposits: await q(`select * from deposits where address = $1 order by created_at desc limit 50`),
       reviews: await q(`select * from reviews where address = $1 order by id desc limit 50`)
     };
+  }));
+  // one run, special attempt, pot attempt or duel flight, for a complaint or an audit: its record, the money it moved,
+  // any review, and a replay from its kept taps (server.mjs verifyRun). The server seed stays hidden while it's open.
+  r.get('/runs/:id', wrap(async (req) => {
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw bad('A run id looks like 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed');
+    return tx(async (t) => {
+      const run = await t.run(id, { lock: false });
+      if (!run) throw new HttpError(404, 'No such run');
+      const shut = ['playing', 'checkpoint', 'waiting', 'matched'].includes(run.status);
+      const { serverSeed, reply, ...doc } = run;
+      const q = async (sql) => (await t.q(sql, [id])).rows;
+      return {
+        run: { ...doc, serverSeed: shut ? undefined : serverSeed, serverSeedHash: crypto.createHash('sha256').update(serverSeed).digest('hex') },
+        ledger: await q(`select id, address, delta, kind, ref, balance_after, created_at from ledger where ref = $1 order by id`),
+        reviews: await q(`select id, kind, address, status, details, created_at from reviews where ref = $1 order by id`),
+        other: run.kind === 'duel' ? (run.mark || run.takenBy || null) : null,
+        replay: await verifyRun(t, run)
+      };
+    });
   }));
   const userAction = (name, fn) => r.post('/users/:address/' + name, wrap(async (req) => tx(async (t) => {
     const u = await t.user(addr(req.params.address), { create: false });

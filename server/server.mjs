@@ -32,6 +32,7 @@ import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
 import { signInTx, checkSignInTx } from './lib/signin.mjs';
 import { createClock, driftText } from './lib/clock.mjs';
+import { packTaps, unpackTaps } from './lib/taps.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -236,6 +237,10 @@ export async function createServer(CFG, log) {
     if (atRisk > own) throw bad('New accounts can stake duels and the pot only from what they’ve deposited. Your winnings can go in once you’ve played a little more.');
   }
 
+  // the engine and paytable a run was played on, so a replay later (admin /runs/:id) knows whether this code can redo it
+  const PT_SIG = crypto.createHash('sha256').update(JSON.stringify(PAY.PAYTABLE)).digest('hex').slice(0, 12);
+  const stamp = (run) => { run.ev = E.VERSION; run.pt = PT_SIG; return run; };
+
   // ---------------------------------------------------------------- app
   const app = express();
   app.disable('x-powered-by');
@@ -365,7 +370,9 @@ export async function createServer(CFG, log) {
     let signature = null;
     if (l.kind === 'deposit') signature = l.ref;
     else if (l.kind === 'withdraw' && /^[0-9a-f-]{36}$/i.test(l.ref || '')) signature = (await t.q(`select signature from withdrawals where id = $1`, [l.ref])).rows[0]?.signature || null;
-    return { id: l.id, at: l.created_at, kind: l.kind, what: LEDGER_WORDS[l.kind] || 'Other', lamports: l.delta, balance: l.balance_after, signature };
+    // the run, attempt or flight a line paid for or came from: the id the operator looks up for a complaint
+    const run = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(l.ref || '') && l.kind !== 'withdraw' && l.kind !== 'withdraw_refund' ? l.ref : null;
+    return { id: l.id, at: l.created_at, kind: l.kind, what: LEDGER_WORDS[l.kind] || 'Other', lamports: l.delta, balance: l.balance_after, signature, run };
   };
   app.get('/api/statement', limit('statement', 60, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
@@ -389,9 +396,9 @@ export async function createServer(CFG, log) {
       return { address: u.address, lines };
     });
     const sol = (l) => (l < 0 ? '-' : '') + (Math.abs(l) / 1e9).toFixed(9);
-    // every field is a date, a fixed word, a number or base58, so nothing needs quoting and nothing reads as a formula
-    const csv = ['date (UTC),what,amount (SOL),balance after (SOL),transaction']
-      .concat(out.lines.map((l) => [new Date(l.at).toISOString(), l.what, sol(l.lamports), sol(l.balance), l.signature || ''].join(','))).join('\r\n') + '\r\n';
+    // every field is a date, a fixed word, a number, base58 or a run id, so nothing needs quoting and nothing reads as a formula
+    const csv = ['date (UTC),what,amount (SOL),balance after (SOL),transaction,run']
+      .concat(out.lines.map((l) => [new Date(l.at).toISOString(), l.what, sol(l.lamports), sol(l.balance), l.signature || '', l.run || ''].join(','))).join('\r\n') + '\r\n';
     res.set('content-disposition', `attachment; filename="sol-dunk-statement-${new Date().toISOString().slice(0, 10)}.csv"`).type('text/csv').send(csv);
   }));
 
@@ -743,7 +750,7 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,
         serverSeed: p.seed, clientSeed: 'pot', nonce: 0, level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
-      await t.insertRun(run);
+      await t.insertRun(stamp(run));
       await t.flush();
       // the ghost is the player's own best: nobody gets another player's flight while the pot is open (potView)
       const ghost = v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
@@ -788,6 +795,7 @@ export async function createServer(CFG, log) {
         // the pot row is locked, so two copies of one flight handed in at once can't both count (potCopy)
         const p = await t.pot(run.day, { lock: true }), def = potCourse(p);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
+        await t.putTaps(run.id, 1, packTaps(taps));
         let f = DU.fly(def, taps), voided = null;
         const tb = badTiming(f.ticks * E.DT * 1000, run);
         const e0 = tb || !p || p.settled ? null : await t.potEntry(run.day, u.address);
@@ -1061,18 +1069,19 @@ export async function createServer(CFG, log) {
       const exposure = bet * E.DIFFS[di].maxWin;
       if (free - exposure + bet < 0) throw bad('The house can’t cover a bet that size right now. Try a smaller bet.');
       const src = await netCover(t, req, free, exposure);
-      await t.credit(u, -bet, 'bet', null);
+      const runId = crypto.randomUUID(); // the ledger line names the run it paid for
+      await t.credit(u, -bet, 'bet', runId);
       u.wagered += bet; u.runPlayed = (await runPlayed(t, u)) + bet;
       rakeAdd(u, 'run', bet);
       const ready = missionPlay(t, u, bet);
       const run = {
-        id: crypto.randomUUID(), address: u.address, kind: 'run', di, bet, exposure,
+        id: runId, address: u.address, kind: 'run', di, bet, exposure,
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
         createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       if (src) run.src = src;
-      await t.insertRun(run);
+      await t.insertRun(stamp(run));
       return { runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, level: 1, levelSeed: levelSeed(run, 1), missions: { ready, view: missionView(u) }, ...publicMe(u) };
     });
     limitCache.at = 0;
@@ -1090,6 +1099,7 @@ export async function createServer(CFG, log) {
         if (run.status !== 'playing') throw bad('This run is not waiting for a level');
         if (Number(level) !== run.level) throw bad('Wrong level');
         if (!E.validTaps(taps)) throw bad('Invalid tap data');
+        await t.putTaps(run.id, run.level, packTaps(taps));
         const def = E.generateLevel(levelSeed(run, run.level), run.di, run.level);
         const r = E.replay(def, taps);
         // a real player can't finish a level faster than the game runs, or (on a page with no pause) much slower
@@ -1220,7 +1230,8 @@ export async function createServer(CFG, log) {
       if (s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       if (free - s.prize + fee < 0) throw bad('The house can’t cover the prize right now. Try again later.');
       const src = await netCover(t, req, free, s.prize);
-      await t.credit(u, -fee, 'special_entry', null);
+      const runId = crypto.randomUUID(); // the ledger line names the run it paid for
+      await t.credit(u, -fee, 'special_entry', runId);
       u.wagered += fee;
       rakeAdd(u, 'special', fee);
       const ready = missionPlay(t, u, fee);
@@ -1228,13 +1239,13 @@ export async function createServer(CFG, log) {
       if (CFG.specialDayTries && u.special.tries[slot] >= CFG.specialDayTries) throw bad(`That special is limited to ${CFG.specialDayTries} attempts a day. It's back tomorrow.`);
       u.special.tries[slot]++;
       const run = {
-        id: crypto.randomUUID(), address: u.address, kind: 'special', slot, recipe: s.recipe.id, grade: s.g, rings: s.n, chance: s.chance,
+        id: runId, address: u.address, kind: 'special', slot, recipe: s.recipe.id, grade: s.g, rings: s.n, chance: s.chance,
         day, di: SP.GRADES[s.g][0], bet: fee, prize: s.prize, exposure: s.prize,
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       if (src) run.src = src;
-      await t.insertRun(run);
+      await t.insertRun(stamp(run));
       return {
         runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, seed: levelSeed(run, 'special'),
         slot, recipe: s.recipe.id, grade: s.g, rings: s.n, chance: s.chance, feeLamports: fee, prizeLamports: s.prize,
@@ -1256,6 +1267,7 @@ export async function createServer(CFG, log) {
         if (run.status !== 'playing') throw bad('This attempt is already over');
         const def = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
+        await t.putTaps(run.id, 1, packTaps(taps));
         const r = E.replay(def, taps);
         const tb = badTiming(r.ticks * E.DT * 1000, run);
         if (tb) {
@@ -1413,16 +1425,17 @@ export async function createServer(CFG, log) {
         const w = await t.q(`select count(*)::int as n from runs where address = $1 and kind = 'duel' and status in ('waiting', 'matched')`, [u.address]);
         if (w.rows[0].n >= DUEL_MARKS) throw bad(`You have ${DUEL_MARKS} marks waiting for a rival. Come back when one has been taken on.`);
       }
-      await t.credit(u, -fee, 'duel_entry', null);
+      const runId = crypto.randomUUID(); // the ledger line names the run it paid for
+      await t.credit(u, -fee, 'duel_entry', runId);
       const run = {
-        id: crypto.randomUUID(), address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
+        id: runId, address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
         // a rival flies the mark's own course, so the seeds are the mark's
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now(),
         net: netLimitOn() ? netOf(req) : null // the network it came from (a keyed hash), for the duel pair check
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
-      await t.insertRun(run);
+      await t.insertRun(stamp(run));
       await t.flush(); // the view below reads the runs table
       return {
         runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), clientSeed: run.clientSeed, nonce: run.nonce, seed: levelSeed(run, 'duel'), feeLamports: fee, prizeLamports: DU.pot(fee),
@@ -1444,6 +1457,7 @@ export async function createServer(CFG, log) {
         const def = duelDef(run);
         if (!E.validTaps(taps, def.maxTicks)) throw bad('Invalid tap data');
         if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
+        await t.putTaps(run.id, 1, packTaps(taps), run.mark && stop != null ? stop : null);
         // a player already past a rival who's out stops there; a mark is always flown to its end
         let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
         const tb = badTiming(f.ticks * E.DT * 1000, run);
@@ -1498,8 +1512,56 @@ export async function createServer(CFG, log) {
     };
   })));
 
+  // Replay a run, special attempt, pot attempt or duel flight from its kept taps (migration 8), for the operator
+  // (admin /runs/:id): what each level does on this code against what was recorded and paid. A complaint ("my run was
+  // voided", "it paid less than it showed") is checked from the seeds and the taps alone, as a player could.
+  async function verifyRun(t, run) {
+    const kind = run.kind || 'run', rows = await t.runTaps(run.id);
+    const out = { kind, engine: run.ev == null ? null : run.ev, levels: [], problems: [], consistent: true };
+    if (run.ev != null && run.ev !== E.VERSION) { out.problems.push(`Played on engine v${run.ev}; this server runs v${E.VERSION}. Replay it on a release with v${run.ev}.`); out.consistent = null; return out; }
+    if (kind === 'run' && run.pt != null && run.pt !== PT_SIG) { out.problems.push('Played on another paytable than this server has. Replay it on the release it was played on.'); out.consistent = null; return out; }
+    if (run.ev == null) out.problems.push('Played before runs kept their engine version: replayed on this one.');
+    const rec = new Map((run.levels || []).map((l) => [l.level, l]));
+    let total = 1, streak = 0, last = null;
+    for (const row of rows) {
+      const taps = unpackTaps(row.taps), L = row.level;
+      let r;
+      if (kind === 'run') r = E.replay(E.generateLevel(levelSeed(run, L), run.di, L), taps);
+      else if (kind === 'special') r = E.replay(SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings), taps);
+      else if (kind === 'pot') { const p = await t.pot(run.day); if (!p) { out.problems.push(`The pot for ${run.day} is gone.`); out.consistent = false; continue; } r = DU.fly(potCourse(p), taps); }
+      else if (kind === 'duel') r = DU.fly(duelDef(run), taps, row.stop == null ? null : row.stop);
+      else { out.problems.push('Unknown kind ' + kind); out.consistent = false; break; }
+      const got = { outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks };
+      const was = rec.get(L);
+      const lv = { level: L, taps: taps.length, replayed: got, recorded: was ? { taps: was.taps, outcomes: was.outcomes, result: was.result, ticks: was.ticks } : null, handedInAt: row.created_at };
+      if (was && was.result === 'void') { lv.match = was.ticks === got.ticks && was.taps === taps.length; lv.note = 'counted for nothing: ' + (run.flag || 'void'); }
+      else if (was) lv.match = was.taps === taps.length && was.outcomes === got.outcomes && was.result === got.result && was.ticks === got.ticks;
+      else if (run.status === 'void' && L === run.level) { lv.match = true; lv.note = 'voided when handed in: ' + (run.flag || 'void'); }
+      else { lv.match = false; lv.note = 'taps kept for a level the run has no record of'; }
+      if (!lv.match) { out.consistent = false; out.problems.push(`Level ${L}: the replay doesn't match what was recorded.`); }
+      if (kind === 'run' && was && was.result !== 'void') { const a = E.applyLevel(PAY.PAYTABLE[run.di][L - 1], r.outcomes, total, E.DIFFS[run.di].maxWin, streak); total = a.total; streak = a.streak; }
+      last = got;
+      out.levels.push(lv);
+    }
+    for (const l of run.levels || []) if (!rows.some((x) => x.level === l.level)) { out.problems.push(`Level ${l.level} has no taps kept (played before taps were kept, or ended without any).`); out.consistent = out.consistent && null; }
+    // what it should have paid, from the replay
+    if (!OPEN.includes(run.status) && run.status !== 'waiting' && run.status !== 'matched' && run.status !== 'void' && rows.length) {
+      let expect = null;
+      if (kind === 'run') {
+        expect = OVER.includes(run.status) ? Math.floor(run.bet * total) : 0;
+        out.total = { recorded: run.total, replayed: total };
+        if (Math.abs(total - run.total) > 1e-9) { out.consistent = false; out.problems.push('The multiplier from the replay differs from the one recorded.'); }
+      } else if (kind === 'special') expect = last && last.result === 'clear' ? run.prize : 0;
+      if (expect != null) {
+        out.payout = { recorded: run.payout || 0, replayed: expect };
+        if ((run.payout || 0) !== expect) { out.consistent = false; out.problems.push(`It paid ${solText(run.payout || 0)} SOL; the replay says ${solText(expect)} SOL.`); }
+      }
+    }
+    return out;
+  }
+
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
