@@ -93,12 +93,20 @@ export async function createServer(CFG, log) {
   // free = reserves (hot + cold) - everything owed. One bet's biggest possible win may use at most RISK_FRACTION of
   // it (and never more than MAX_PAYOUT); the cover check makes sure every open bet could be paid at once.
   let limitCache = { at: 0, v: null };
+  // one count at a time for callers that take a cached answer: when it runs out, a burst of public requests (the
+  // config every page load asks for) would otherwise each read every balance and sum everything owed
+  let bankrollReading = null;
   async function bankroll({ fresh = false } = {}) {
     if (!fresh && limitCache.v && Date.now() - limitCache.at < 10_000) return limitCache.v;
-    const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
-    const v = { reserves: res, owed, free: res.total - owed.total };
-    limitCache = { at: Date.now(), v };
-    return v;
+    if (!fresh && bankrollReading) return bankrollReading;
+    const p = (async () => {
+      const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
+      const v = { reserves: res, owed, free: res.total - owed.total };
+      limitCache = { at: Date.now(), v };
+      return v;
+    })();
+    if (!fresh) { bankrollReading = p; const done = () => { if (bankrollReading === p) bankrollReading = null; }; p.then(done, done); }
+    return p;
   }
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
@@ -787,7 +795,7 @@ export async function createServer(CFG, log) {
       await t.insertRun(run);
       return { runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, level: 1, levelSeed: levelSeed(run, 1), missions: { ready, view: missionView(u) }, ...publicMe(u) };
     });
-    limitCache.at = 0;
+    limitCache.at = 0; bankrollReading = null; // a count already under way may predate this bet
     return out;
   }));
 
@@ -943,7 +951,7 @@ export async function createServer(CFG, log) {
         missions: { ready, view: missionView(u) }, special: await specialView(t, u), ...publicMe(u)
       };
     });
-    limitCache.at = 0;
+    limitCache.at = 0; bankrollReading = null; // a count already under way may predate this bet
     return out;
   }));
   app.post('/api/special/finish', limit('runs', 120, 60_000, who), wrap(async (req) => {
