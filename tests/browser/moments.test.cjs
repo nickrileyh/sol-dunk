@@ -161,3 +161,59 @@ test('a nova streak a rim puts out is named as it ends; a rattled-in green ring 
   }
   for (const k of all.filter((x) => x.t === 'Saved by the rim')) assert.equal(k.s, 'The green ring rattled in', info);
 });
+
+// 682460e: a replay (Watch it again, or today's Daily Dunk try flown again) shows its own miss's tip and counts toward
+// neither the habit line nor the ring-kind line: the same miss watched three times is not three misses.
+test('a miss watched again is not a new miss: no habit or ring-kind line builds up from replays', { skip, timeout: 60000 }, async () => {
+  const AMP = { amp: 1 };
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    const tips = (seq, watching) => page.evaluate(([q, w]) => {
+      if (w) __solDunk.run.watch = { taps: [], i: 0, end: Infinity }; // as Watch it again sets it
+      try { return q.map(([k, h]) => __solDunk.bustTip(k, h)); } finally { if (w) __solDunk.run.watch = null; }
+    }, [seq, watching]);
+    // four long misses through moving rings, watched: each says its own tip and nothing more
+    let got = await tips([['over', AMP], ['over', AMP], ['over', AMP], ['over', AMP], ['over', AMP]], true);
+    assert.ok(got.every((t) => t === 'It flew over the ring. Start dropping a little sooner.'), 'a replay says its own tip only ' + JSON.stringify(got));
+    // the first two real ones after them are no habit yet, and moving rings aren't named: the replays counted for nothing
+    got = await tips([['over', AMP], ['over', AMP]]);
+    assert.ok(got.every((t) => !/^Your last|ended \d of your last/.test(t)), 'replays counted no misses ' + JSON.stringify(got));
+    // the third real one in a row is the habit
+    got = await tips([['over', AMP]]);
+    assert.match(got[0], /^Your last 3 misses all went long\./, 'three real misses make the habit ' + JSON.stringify(got));
+    // and a fourth moving-ring miss that breaks the habit names the ring kind: only real misses were counted (4 of 4)
+    got = await tips([['under', AMP]]);
+    assert.match(got[0], /^Moving rings ended 4 of your last 4 runs\./, 'four real moving-ring misses ' + JSON.stringify(got));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('practice: Watch it again three times shows the same tip each time, as the miss itself did', { skip, timeout: 300000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE, seedPrefs({ di: 1, pracClears: 5 }));
+  const over = () => page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 90000 });
+  try {
+    await page.click('#practiceBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('novice'); __solDunk.tap(); });
+    for (let i = 0; i < 2400; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(700); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+      else if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await over();
+    const tip0 = await page.$eval('#resTip', (e) => e.textContent);
+    assert.ok(await page.evaluate(() => __solDunk.run.lost), 'a novice on Hard misses');
+    for (let n = 1; n <= 3; n++) {
+      await page.waitForTimeout(150);
+      await page.click('#watchBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 });
+      await over();
+      const tip = await page.$eval('#resTip', (e) => e.textContent);
+      assert.equal(tip, tip0, `replay ${n} shows the miss's own tip`);
+      assert.doesNotMatch(tip, /^Your last \d|ended \d of your last/, `replay ${n} builds no habit`);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
