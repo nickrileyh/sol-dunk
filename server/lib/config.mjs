@@ -223,6 +223,8 @@ export function loadConfig(env = process.env) {
     duelPairMin: num('DUEL_PAIR_MIN', 3),
     duelPairNet: num('DUEL_PAIR_NET_LAMPORTS', 1_000_000_000),
     duelPairDays: num('DUEL_PAIR_DAYS', 7),
+    potPairShare: num('POT_PAIR_SHARE', 0.5),             // one other account paid this share of a pot the winner took ...
+    potPairNet: num('POT_PAIR_NET_LAMPORTS', 500_000_000), // ... this much from, past its own entries: held for review
     duelWaitMs: num('DUEL_WAIT_MS', DU.WAIT_MS),           // a mark nobody takes on is refunded after this long
     specialDayTries: num('SPECIAL_DAY_TRIES', 0),          // attempts at each special per player per day (0 = no limit)
     missionNeed: { day: num('MISSION_DAY_LAMPORTS', sol(MS.NEED.day)), week: num('MISSION_WEEK_LAMPORTS', sol(MS.NEED.week)) },
@@ -261,6 +263,8 @@ export function loadConfig(env = process.env) {
   if (!(Number.isInteger(CFG.duelPairMin) && CFG.duelPairMin >= 2)) errors.push('DUEL_PAIR_MIN must be a whole number, 2 or more');
   if (!(CFG.duelPairNet > 0)) errors.push('DUEL_PAIR_NET_LAMPORTS must be more than 0');
   if (!(CFG.duelPairDays > 0 && CFG.duelPairDays <= 90)) errors.push('DUEL_PAIR_DAYS must be between 1 and 90');
+  if (!(CFG.potPairShare > 0 && CFG.potPairShare <= 1)) errors.push('POT_PAIR_SHARE must be more than 0 and at most 1');
+  if (!(CFG.potPairNet > 0)) errors.push('POT_PAIR_NET_LAMPORTS must be more than 0');
   if (!(Number.isInteger(CFG.blockedWalletsMaxDrop) && CFG.blockedWalletsMaxDrop >= 0)) errors.push('BLOCKED_WALLETS_MAX_DROP must be a whole number, 0 or more');
   if (!(CFG.blockedWalletsMaxAgeH >= 0)) errors.push('BLOCKED_WALLETS_MAX_AGE_H must be 0 or more');
   if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');

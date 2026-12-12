@@ -555,6 +555,29 @@ export async function createServer(CFG, log) {
     const es = (await t.potEntries(day)).filter((e) => e.best);
     return POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at, taps: e.best.taps, attempts: e.attempts || 0, won: e.won, place0: e.place })));
   }
+  // A pot pays out what everyone put in, so one person with two accounts could pass SOL between them through it: on a
+  // quiet day one account enters again and again and flies badly, the other flies once and takes the pot. (Copies of
+  // one flight are caught by potCopy; this is the other way round, one account paying for another's win.) At the
+  // close, a winner who took POT_PAIR_NET_LAMPORTS or more past its own entries from a pot that one other account paid
+  // POT_PAIR_SHARE or more of, or who took anything past its entries from a pot that an account on its own network
+  // paid into three or more times and lost on, is held for review and the operator is told.
+  async function potPair(t, p, pays) {
+    const es = await t.potEntries(p.day), paid = (e) => p.fee * (e.attempts || 0), total = p.paidIn || 1;
+    for (const w of es) {
+      const gain = (pays[w.address] || 0) - paid(w);
+      if (gain <= 0) continue;
+      const others = es.filter((e) => e.address !== w.address);
+      const big = others.reduce((m, e) => (!m || paid(e) > paid(m) ? e : m), null);
+      const near = others.find((e) => (e.attempts || 0) >= 3 && (pays[e.address] || 0) < paid(e) && (e.nets || []).some((n) => (w.nets || []).includes(n)));
+      const byShare = big && paid(big) / total >= CFG.potPairShare && gain >= CFG.potPairNet;
+      if (!byShare && !near) continue;
+      const from = byShare ? big : near, u = await t.user(w.address);
+      const details = { day: p.day, with: from.address, theirEntries: from.attempts || 0, theirShare: Math.round(paid(from) / total * 100) / 100, wonPastEntriesLamports: gain, entrants: es.length, sameNetwork: !!near && near.address === from.address };
+      await t.addReview('pot-pair', w.address, 'pot:' + p.day, details);
+      await hold(t, u, 'pot paid for by one account', { ref: 'pot:' + p.day, ...details });
+      t.afterCommit(() => log.alert('pot-pair-' + p.day + w.address, `${w.address} won ${solText(gain)} SOL past its own entries in the ${p.day} pot, and ${from.address} paid ${Math.round(details.theirShare * 100)}% of that pot in ${details.theirEntries} entries${details.sameNetwork ? ' from the same network' : ''} (${es.length} players in all). That can be one person passing SOL from one account to another. ${w.address} is held: look at both accounts (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
+    }
+  }
   // close every pot whose day is over, oldest first, so a rollover can roll on through quiet days. A pot closes
   // POT_GRACE_MS after its day ends: on mainnet's widest timing settings (LATE_RATIO 0.5, MAX_LATE_MS 30000) the
   // longest flight started at the entry cutoff may be handed in right at the end of the day, and the grace lets that
@@ -593,6 +616,7 @@ export async function createServer(CFG, log) {
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
+        await potPair(t, p, r.pays);
         p.results = list.slice(0, POTS.PLACES.length).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, wonLamports: r.pays[e.id] || 0 }));
         Object.assign(p, { settled: true, settledAt: Date.now(), entrants: list.length, rake: r.rake, carryOut: r.carry });
         await t.putPot(p);
@@ -665,6 +689,7 @@ export async function createServer(CFG, log) {
       await t.addToPot(day, 'attempts', 1);
       const e = (await t.potEntry(day, u.address)) || { at: potNow(), attempts: 0, best: null };
       e.attempts = (e.attempts || 0) + 1;
+      if (netLimitOn()) { const n = netOf(req); e.nets = [n, ...(e.nets || []).filter((x) => x !== n)].slice(0, 3); }
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,

@@ -238,7 +238,7 @@ export function mountAdmin(app, ctx) {
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
   userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('release', async (t, u, b, req) => { u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair') and status = 'open'`, [u.address, actor(req)]); });
+  userAction('release', async (t, u, b, req) => { u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
   userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
   userAction('unflag', async (t, u) => { u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b) => {
