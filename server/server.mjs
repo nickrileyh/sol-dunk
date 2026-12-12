@@ -25,7 +25,7 @@ import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -175,6 +175,7 @@ export async function createServer(CFG, log) {
   app.disable('x-powered-by');
   app.set('trust proxy', CFG.trustProxy);
   app.use(originGuard(CFG));
+  app.use(clientIp(CFG));
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
   app.use(express.json({ limit: '64kb' }));
@@ -516,7 +517,7 @@ export async function createServer(CFG, log) {
       e.attempts = (e.attempts || 0) + 1;
       // the public networks it played from (the last few): at the close, two paid places from one network wait for a person
       // (only where the server sees players' own addresses: on mainnet with no TRUST_PROXY they may all be the proxy's)
-      if (publicIp(req.ip) && (CFG.trustProxy || CFG.network !== 'mainnet-beta')) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
+      if (publicIp(req.ip) && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta')) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,
@@ -711,7 +712,7 @@ export async function createServer(CFG, log) {
   // cover nobody else is holding. The network is a keyed hash of the address (no raw IPs in the database). Behind a
   // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
   const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + netKey(req.ip)).slice(0, 24); // a whole IPv6 /64 is one network
-  const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.network !== 'mainnet-beta');
+  const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta');
   async function netCover(t, req, free, exposure) {
     if (!netLimitOn()) return null;
     const src = netOf(req), held = await t.openExposureFrom(src);
