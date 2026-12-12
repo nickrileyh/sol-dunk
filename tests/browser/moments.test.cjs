@@ -88,3 +88,34 @@ test('practice: one ring before the record, "Tied your best" is called out once;
     } finally { await ctx.close(); }
   }
 });
+
+// 8f97366, f6cb1c2: the line under a miss names the kind of ring that ended 4 of the last 5 runs, once a visit for each
+// kind; plain rings are never named, and three misses the same way in a row still lead with that habit instead
+test('the miss tip names the kind of ring that keeps ending runs, once a visit for each kind', { skip, timeout: 60000 }, async () => {
+  const AMP = { amp: 1 }, TILT = { tilt: 1, s: 1 }, DOOR = { v: 1 }, STILL = {};
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    const tips = (seq) => page.evaluate((q) => q.map(([k, h]) => __solDunk.bustTip(k, h)), seq);
+    // long, under, long, ... so no habit of three in a row builds up
+    let got = await tips([['rimout', AMP], ['under', AMP], ['rimout', STILL], ['under', AMP]]);
+    assert.ok(got.every((t) => !/ ended \d of your last/.test(t)), 'not yet: 3 of 4 ' + JSON.stringify(got));
+    got = await tips([['rimout', AMP]]);
+    assert.match(got[0], /^Moving rings ended 4 of your last 5 runs\. It caught the back of the rim\./, 'the 4th of 5 names moving rings');
+    got = await tips([['under', AMP], ['rimout', AMP]]);
+    assert.ok(got.every((t) => !/^Moving rings/.test(t)), 'said once a visit ' + JSON.stringify(got));
+    // doors: an upright ring breaks any habit, so four door misses in a row are named
+    got = await tips([['under', DOOR], ['over', DOOR], ['under', DOOR], ['over', DOOR]]);
+    assert.match(got[3], /^Doors ended 4 of your last 5 runs\. It went over the gate\./, 'doors ' + JSON.stringify(got));
+    assert.ok(got.slice(0, 3).every((t) => !/^Doors/.test(t)), 'not before the 4th ' + JSON.stringify(got));
+    // plain rings are never named
+    got = await tips([['rimout', STILL], ['under', STILL], ['rimout', STILL], ['under', STILL], ['rimout', STILL]]);
+    assert.ok(got.every((t) => !/ ended \d of your last/.test(t)), 'plain rings ' + JSON.stringify(got));
+    // three long misses in a row on tilted rims: the habit line leads
+    got = await tips([['rimout', TILT], ['rimout', TILT], ['rimout', TILT]]);
+    assert.match(got[2], /^Your last \d misses all went long\./, 'the habit line comes first ' + JSON.stringify(got));
+    // and the tilted-rim line comes on the next tilted miss that is not part of a habit
+    got = await tips([['under', TILT]]);
+    assert.match(got[0], /^Tilted rims ended 4 of your last 5 runs\. It went under the ring\./, 'tilted rims ' + JSON.stringify(got));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
