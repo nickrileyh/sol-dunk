@@ -358,6 +358,24 @@ async function waitFor(fn, ms = 8000, step = 150) {
     srv3.kill();
   }
 
+  // ---- the public config (every page load asks for it) reads the house's balances. When the cached reading runs out,
+  // a burst of requests used to each ask the RPC node for every balance and each sum everything owed; one reading now
+  // serves them all
+  {
+    const house4 = Keypair.generate();
+    const srv4 = await bootServer({
+      MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house4.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
+      HOT_MIN_LAMPORTS: String(0.1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(40 * SOL), WATCH_DEPOSITS: '0'
+    });
+    await rpc.ctl({ airdrop: { address: house4.publicKey.toBase58(), lamports: 1 * SOL } });
+    await fetch(srv4.url + '/api/config'); await sleep(15_500); // past both cached readings
+    const before = rpc.calls.getBalance || 0;
+    const burst = await Promise.all(Array.from({ length: 30 }, () => fetch(srv4.url + '/api/config').then((r) => r.status)));
+    const asked = (rpc.calls.getBalance || 0) - before;
+    check(burst.every((x) => x === 200) && asked <= 3, `30 config requests at once read the balances once (hot and cold: 2 lookups, 3 if the sweep looks then), not once each: ${asked} lookups`);
+    srv4.kill();
+  }
+
   // ---- the readiness probe is open to anyone, so a flood of probes can't each ask the RPC node
   {
     const h0 = rpc.calls.getBlockHeight || 0;
