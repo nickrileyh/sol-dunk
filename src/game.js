@@ -2091,7 +2091,7 @@
     if (how === 'clear') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     bank.pot.finish(run.taps.slice()).then((r) => {
@@ -2357,7 +2357,7 @@
     if (how === 'clear') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
@@ -3388,14 +3388,14 @@
       rec[1]++;
     }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
-    if (!REDUCED) {
-      view.shake = Math.max(view.shake, 2);
-      spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
-      spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
+    if (practicing() && !run.watch) {
+      const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
+      if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
     }
+    if (!REDUCED) view.shake = Math.max(view.shake, 2);
+    greenLight();
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
-    CPSHOW.t = 0; // the hall lights up green (drawCpShow)
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     // perfect levels back to back are counted on the callout ("2 in a row"): a pro bot strings two on about 1 Easy
@@ -3435,6 +3435,9 @@
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
+  // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
+  const PRAC_MISS = {};
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
@@ -3493,6 +3496,7 @@
     if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
+    if (practicing() && !run.watch) { const pk = run.di + ':' + run.level; PRAC_MISS[pk] = (PRAC_MISS[pk] || 0) + 1; }
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
@@ -3627,7 +3631,7 @@
     if (how !== 'bust') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      if (how === 'clear') greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     bank.duel.finish(run.taps.slice(), stop).then((r) => {
@@ -3664,7 +3668,7 @@
     if (won) {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      confetti(ball.x, ball.y - 30, 56); Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); confetti(ball.x, ball.y - 30, 56); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     const R = SP.BY[run.recipe], n = run.st.hoops.length, at = Math.min(n, run.hoops + 1);
@@ -4985,6 +4989,15 @@
       g.beginPath(); g.moveTo(w / 2 - top, 0); g.lineTo(w / 2 + top, 0); g.lineTo(w / 2 + bot, h); g.lineTo(w / 2 - bot, h); g.closePath(); g.fill();
     }
     return (beamEl = el);
+  }
+  // the green ring is through: it blooms green and the hall lights up (drawCpShow). A checkpoint, and the finish of a
+  // special, a duel, the pot's course or the Daily Dunk, flown all the way, all get it. Display only.
+  function greenLight() {
+    if (!REDUCED) {
+      spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
+      spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
+    }
+    CPSHOW.t = 0;
   }
   function drawCpShow(c) {
     const t = CPSHOW.t;
