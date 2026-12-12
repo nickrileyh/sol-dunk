@@ -201,6 +201,7 @@ export function loadConfig(env = process.env) {
     twoPersonWithdrawLamports: num('TWO_PERSON_WITHDRAW_LAMPORTS', 10_000_000_000),
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
+    dbLostAlert: num('DB_LOST_ALERT', 10),                // alert when the connection to the database is lost on this many requests in 5 minutes
     dbBusyAlert: num('DB_BUSY_ALERT', 20),                // alert when this many requests are turned away as busy in 5 minutes             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
     // backups and disk: the backup service's status.json (deploy/backup.sh), read for alerts when backups stop or a
     // copy fails, and the free space on the disk that holds them
@@ -282,6 +283,7 @@ export function loadConfig(env = process.env) {
   for (const [k, v] of [['TWO_PERSON_LAMPORTS', CFG.twoPersonLamports], ['TWO_PERSON_WITHDRAW_LAMPORTS', CFG.twoPersonWithdrawLamports]])
     if (!(Number.isSafeInteger(v) && v >= 0)) errors.push(`${k} must be a whole number of lamports (0: every amount)`);
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
+  if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
   if (!(Number.isInteger(CFG.adminRefusedAlert) && CFG.adminRefusedAlert >= 1)) errors.push('ADMIN_REFUSED_ALERT must be a whole number, at least 1');
   if (CFG.dbSlowMs < CFG.dbStatementMs) errors.push('DB_SLOW_MS must be at least DB_STATEMENT_MS: it is the longer limit for the long jobs');
   if (CFG.dbLockMs >= CFG.dbStatementMs) errors.push('DB_LOCK_MS must be shorter than DB_STATEMENT_MS, so a wait for a lock ends as "busy, try again"');

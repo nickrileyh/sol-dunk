@@ -222,8 +222,13 @@ function userDoc(u) {
 }
 
 export class Tx {
-  constructor(c) { this.c = c; this.users = new Map(); this.runs = new Map(); this.after = []; }
-  q(sql, args) { return this.c.query(sql, args); }
+  constructor(c, qt = 0) { this.c = c; this.qt = qt; this.wrote = false; this.users = new Map(); this.runs = new Map(); this.after = []; }
+  // qt: a longer wait for the database's answer (the slow jobs); wrote: anything but a plain read was sent, so a commit
+  // whose answer is lost may have changed something
+  q(sql, args) {
+    if (!this.wrote && !/^\s*select\b/i.test(sql)) this.wrote = true;
+    return this.qt ? this.c.query({ text: sql, values: args, query_timeout: this.qt }) : this.c.query(sql, args);
+  }
   // run fn after the transaction commits (alerts, kicking off a withdrawal)
   afterCommit(fn) { this.after.push(fn); }
 
@@ -549,11 +554,36 @@ export async function syncOwedRate(c, log, rate = Number(TR.RATE)) {
 // the answer a player gets when the database is too busy to take a request now: nothing was changed (the transaction
 // rolled back), so the page tries again by itself on the requests it may repeat
 export const BUSY = new Set(['55P03', '57014']); // lock_not_available (lock_timeout), query_canceled (statement_timeout)
+
+// The connection to the database lost (a managed database failing over to its standby or restarting for maintenance, a
+// network blip): the database ended our session (57P01-57P03, class 08), the socket was cut or refused, or no answer
+// came at all within the wait (an address gone silent, as a failed-over primary's can: without a wait of our own a
+// request would hang on that socket for many minutes, holding a pooled connection, until the pool ran out).
+const LOST_CODES = new Set(['57P01', '57P02', '57P03', '25006']); // admin/crash shutdown, can't connect now, read-only (a demoted primary)
+const LOST_NODE = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ECONNABORTED']);
+const LOST_TEXT = /Connection terminated|Query read timeout|not queryable|connection error|timeout expired|server closed the connection/i;
+export function lostError(e) {
+  if (!e) return false;
+  if (e.dbLost) return true;
+  if (LOST_CODES.has(e.code) || LOST_NODE.has(e.code) || /^08/.test(String(e.code || ''))) return true;
+  return LOST_TEXT.test(String(e.message || ''));
+}
+// a loss that came at once (cut, refused, ended by the database) is worth another go at once; one that came from waiting
+// out a silent connection already took its time, so it ends there
+const slowLost = (e) => e.code === 'ETIMEDOUT' || /timeout/i.test(String(e.message || ''));
+
+// "busy" promises the player that nothing was changed: a lock or statement limit, every connection taken, or a lost
+// connection known to have changed nothing (tx() marks those 'nothing'; pool.query is only used for reads)
 export function busyError(e) {
   if (!e) return false;
   if (BUSY.has(e.code)) return true;
+  if (e.dbLost) return e.dbLost === 'nothing';
+  if (lostError(e)) return true; // a lost read outside tx() (pool.query), or no connection made at all
   return /timeout exceeded when trying to connect/i.test(String(e.message || '')); // every connection taken for DB_WAIT_MS
 }
+// the connection was lost while a transaction that changed something was committing: it may have gone through or not.
+// The requests the page repeats get their recorded answer when asked again; for the rest the player checks first.
+export const unsureError = (e) => !!e && e.dbLost === 'unsure';
 
 export async function openDb(url, log, limits = {}) {
   const { statementMs = 30_000, lockMs = 10_000, idleTxMs = 60_000, slowMs = 600_000 } = limits;
@@ -562,11 +592,18 @@ export async function openDb(url, log, limits = {}) {
   // statement_timeout, lock_timeout and idle_in_transaction_session_timeout are set on every connection: a hung query is
   // cancelled, a wait for another request's row lock ends as "busy", and a transaction left open (a crash between
   // begin and commit) is ended by the database, so its row locks can't hold a player's balance for good
+  // query_timeout: the server's own wait for an answer, a little past statement_timeout (which normally answers first,
+  // with its own code). keepAlive: the operating system checks idle connections, so a dead one is noticed sooner.
+  const queryWaitMs = statementMs + 5_000;
   const pool = new pg.Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX) || 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: Number(process.env.DB_WAIT_MS) || 15_000,
-    statement_timeout: statementMs, lock_timeout: lockMs, idle_in_transaction_session_timeout: idleTxMs, application_name: 'soldunk' });
+    statement_timeout: statementMs, lock_timeout: lockMs, idle_in_transaction_session_timeout: idleTxMs, application_name: 'soldunk',
+    query_timeout: queryWaitMs, keepAlive: true, keepAliveInitialDelayMillis: 10_000 });
   pool.on('error', (e) => log.error('postgres pool error', { err: e }));
-  // migrations, one server at a time
-  const c = await pool.connect();
+  // migrations, one server at a time, on a connection of their own with no wait limit (an index built concurrently on a
+  // big table may take a while)
+  const c = new pg.Client({ connectionString: url, application_name: 'soldunk' });
+  c.on('error', (e) => log.error('postgres migration connection error', { err: e }));
+  await c.connect();
   try {
     // a migration or a recount over every account may take longer than a request may, and waits for the other server
     await c.query("set statement_timeout = 0; set lock_timeout = 0; set idle_in_transaction_session_timeout = 0");
@@ -589,30 +626,59 @@ export async function openDb(url, log, limits = {}) {
     await syncOwedRate(c, log);
   } finally {
     await c.query('select pg_advisory_unlock(7311000)').catch(() => {});
-    await c.query('reset statement_timeout; reset lock_timeout; reset idle_in_transaction_session_timeout').catch(() => {});
-    c.release();
+    await c.end().catch(() => {});
   }
 
   // run fn in a transaction, retrying on a deadlock or serialization failure. { slow: true } is for the few jobs that
   // read or settle everything at once (the midnight pot payout, a full count of what's owed): their queries may run up
   // to slowMs instead of the request limit, which on a big database would cancel them every time. Lock waits keep their
   // short limit, so a long job never holds up a player for long: it ends as busy and runs again on its next round.
+  //
+  // A lost connection (see lostError) before the commit changed nothing: the transaction runs again on a fresh
+  // connection after a short wait, so a failover or a cut connection the database recovers from in a second or two
+  // costs a player nothing. Still lost after that, it ends as busy ('nothing' changed). Lost while committing a
+  // transaction that wrote, it may have gone through: it ends as 'unsure'. A dead connection is thrown away (release
+  // with the error), never sent a rollback it can't answer and never handed to the next request.
+  const LOST_TRIES = 3, LOST_WAIT = 300;
   async function tx(fn, { slow = false } = {}) {
-    for (let attempt = 0; ; attempt++) {
-      const client = await pool.connect();
-      const t = new Tx(client);
+    for (let attempt = 0, lost = 0; ; attempt++) {
+      let client, stage = 'connect';
+      try { client = await pool.connect(); }
+      catch (e) {
+        if (busyError(e) && !lostError(e)) throw e; // every connection taken: it already waited DB_WAIT_MS
+        if (lostError(e) && !slowLost(e) && lost < LOST_TRIES) { await sleep(LOST_WAIT * 2 ** lost++); continue; }
+        if (lostError(e)) e.dbLost = 'nothing';
+        throw e;
+      }
+      // pg-pool listens for a connection's 'error' only while it sits idle: one that dies while a request holds it
+      // (the database restarting mid-transaction) emitted an 'error' nobody heard, which ended the whole server.
+      // Listen while it's out; its query fails on its own, and the catch below throws it away.
+      const onLost = (e) => log.warn('database connection lost during a transaction', { err: e });
+      client.on('error', onLost);
+      const give = (e) => { client.removeListener('error', onLost); client.release(e); };
+      const t = new Tx(client, slow ? slowMs + 5_000 : 0);
       try {
+        stage = 'work';
         await client.query('begin');
         if (slow) await client.query(`set local statement_timeout = ${Math.floor(slowMs)}`);
         const out = await fn(t);
         await t.flush();
+        stage = 'commit';
         await client.query('commit');
-        client.release();
+        give();
         for (const f of t.after) { try { f(); } catch (e) { log.error('after-commit hook failed', { err: e }); } }
         return out;
       } catch (e) {
+        if (lostError(e)) {
+          give(e);
+          const unsure = stage === 'commit' && t.wrote;
+          log.warn('database connection lost', { stage, unsure, err: e });
+          if (!unsure && !slowLost(e) && lost < LOST_TRIES) { await sleep(LOST_WAIT * 2 ** lost++); continue; }
+          e.dbLost = unsure ? 'unsure' : 'nothing';
+          throw e;
+        }
         await client.query('rollback').catch(() => {});
-        client.release();
+        give();
         if (RETRY.has(e.code) && attempt < 5) { await sleep(10 + Math.random() * 40 * (attempt + 1)); continue; }
         throw e;
       }

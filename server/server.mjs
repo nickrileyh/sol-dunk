@@ -21,7 +21,7 @@ import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
 import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
-import { openDb, OPEN, busyError } from './lib/db.mjs';
+import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
@@ -258,16 +258,30 @@ export async function createServer(CFG, log) {
   // the database too busy to take a request now (a lock held past DB_LOCK_MS, a query past DB_STATEMENT_MS, every
   // connection taken): nothing was changed, so the answer is 503 and the page asks again on the requests it may repeat.
   // Many in a few minutes is something for the operator to look at.
-  const busy = { at: [] };
-  const busyHit = (p) => {
+  const busy = { at: [] }, lost = { at: [] };
+  const busyHit = (p, e) => {
     const now = Date.now();
-    busy.at = busy.at.filter((t) => now - t < 5 * 60_000); busy.at.push(now);
+    // a lost connection is its own trouble (a failover, a restart, the network), not a slow query
+    const k = e && lostError(e) ? lost : busy;
+    k.at = k.at.filter((t) => now - t < 5 * 60_000); k.at.push(now);
+    if (k === lost) {
+      log.warn('database connection lost', { p, unsure: unsureError(e) });
+      if (k.at.length >= CFG.dbLostAlert) log.alert('db-lost', `The server lost its connection to the database on ${k.at.length} requests in the last 5 minutes (the database restarting or failing over, or the network between them). Players see "busy, try again". If it doesn't stop, look at your database provider's status page and the server's logs.`, { level: 'error', everyMs: 15 * 60_000 });
+      return;
+    }
     log.warn('database busy', { p });
     if (busy.at.length >= CFG.dbBusyAlert) log.alert('db-busy', `The database turned away ${busy.at.length} requests as busy in the last 5 minutes (a slow query, or one holding locks). Players see "busy, try again". Look at the server's logs and the database's running queries.`, { level: 'error', everyMs: 15 * 60_000 });
   };
   const BUSY_TEXT = 'The server is busy. Nothing was changed; try again in a moment.';
+  // the connection was lost while saving: what the page repeats gets its recorded answer when asked again
+  const UNSURE_TEXT = 'The server lost its connection while saving this, so it can’t tell yet whether it went through. Check your balance and history before trying again.';
+  const dbAnswer = (req, res, e) => {
+    if (unsureError(e)) { busyHit(req.path, e); if (!res.headersSent) res.status(503).set('retry-after', '2').json({ error: UNSURE_TEXT, code: 'unsure' }); return true; }
+    if (busyError(e)) { busyHit(req.path, e); if (!res.headersSent) res.status(503).set('retry-after', '2').json({ error: BUSY_TEXT, code: 'busy' }); return true; }
+    return false;
+  };
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
-    if (busyError(e)) { busyHit(req.path); if (!res.headersSent) res.status(503).set('retry-after', '2').json({ error: BUSY_TEXT, code: 'busy' }); return; }
+    if (dbAnswer(req, res, e)) return;
     const status = e.status || 500;
     if (status >= 500) log.error('request failed', { err: e, p: req.path });
     if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'Server error' : e.message, ...(e.code && status < 500 ? { code: e.code } : {}) });
@@ -282,7 +296,7 @@ export async function createServer(CFG, log) {
   app.get('/readyz', wrap(async (req, res) => {
     if (!ready.p || Date.now() - ready.at > 2000) {
       ready.at = Date.now();
-      ready.p = (async () => { await db.pool.query('select 1'); await chain.health(); })().then(() => null, (e) => { log.warn('readyz: not ready', { err: e }); return 'not ready'; });
+      ready.p = (async () => { await db.pool.query({ text: 'select 1', query_timeout: 3000 }); await chain.health(); })().then(() => null, (e) => { log.warn('readyz: not ready', { err: e }); return 'not ready'; });
     }
     const err = await ready.p;
     if (err) { res.status(503); return { ok: false, error: err }; }
@@ -477,7 +491,7 @@ export async function createServer(CFG, log) {
     }
     // the deposit is credited by now: a busy database here mustn't answer "busy, nothing was changed". The answer then
     // leaves the balance out, and the page reads it again in a moment
-    const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false }))).catch((e) => { if (!busyError(e)) throw e; log.warn('deposit: balance re-read busy; answered without it', { signature }); return {}; });
+    const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false }))).catch((e) => { if (!busyError(e) && !lostError(e)) throw e; log.warn('deposit: balance re-read busy; answered without it', { signature }); return {}; });
     return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : r.refunded ? 'That deposit was sent back to your wallet, so it isn’t credited here' : 'That deposit is already credited', ...me };
   }));
 
@@ -559,13 +573,13 @@ export async function createServer(CFG, log) {
     let row = { status: w.status, signature: w.signature || null };
     if (w.status === 'queued' && !w.again) {
       // busy here too leaves it queued for the payment queue, which checks the pause again before it sends
-      const paused = await isPaused('withdrawals').catch((e) => { if (!busyError(e)) throw e; return true; });
+      const paused = await isPaused('withdrawals').catch((e) => { if (!busyError(e) && !lostError(e)) throw e; return true; });
       if (paused) row.status = 'paused';
       else row = await payments.kick(w.id).catch((e) => { log.warn('withdrawal: first send attempt failed; the queue will retry', { id: w.id, err: e }); return { status: 'queued' }; });
     }
     // the withdrawal is already taken off the balance: a busy database here mustn't answer "busy, nothing was changed"
     // (the page would then make a second withdrawal on the next tap), so fall back to the balance the request ended with
-    const me = await tx(async (t) => publicMe(await t.user(w.u.address, { lock: false }))).catch((e) => { if (!busyError(e)) throw e; log.warn('withdrawal: balance re-read busy; answered with the balance it left', { id: w.id }); return w.u; });
+    const me = await tx(async (t) => publicMe(await t.user(w.u.address, { lock: false }))).catch((e) => { if (!busyError(e) && !lostError(e)) throw e; log.warn('withdrawal: balance re-read busy; answered with the balance it left', { id: w.id }); return w.u; });
     return { id: w.id, status: row.status === 'paused' ? 'queued' : row.status, signature: row.signature || undefined, message: W_TEXT[row.status] || W_TEXT.queued, ...me };
   }));
 
@@ -1611,7 +1625,7 @@ export async function createServer(CFG, log) {
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   // malformed JSON and other errors from the parsers
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
-    if (busyError(err)) { busyHit(req.path); return res.status(503).set('retry-after', '2').json({ error: BUSY_TEXT, code: 'busy' }); }
+    if (dbAnswer(req, res, err)) return;
     const status = err.status || err.statusCode || 500;
     if (status >= 500) log.error('unhandled', { err, p: req.path });
     res.status(status).json({ error: status >= 500 ? 'Server error' : 'Bad request' });
