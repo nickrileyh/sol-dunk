@@ -7,6 +7,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { bootServer, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { publicIp } from '../lib/http.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -238,6 +239,30 @@ function runConfig(env) {
     const m2 = await marks(seasoned, 'ys');
     check(m2.length === 3 && m2.every((x) => x === 'ok'), 'an account past the new-account line stakes as it likes: ' + JSON.stringify(m2));
     s9.kill();
+  }
+
+  // ---- one person with several wallets could take every paid place of a quiet pot: a paid place from the same network
+  // as a better one waits for a person (withdrawals held for review), and a place from another network doesn't
+  {
+    // only a public address names a network: a private one means an untrusted proxy, and carrier NAT is many people
+    const pub = ['127.0.0.1', '::1', '10.1.2.3', '::ffff:192.168.1.9', '100.70.1.1', 'fe80::1', '198.51.100.7', '2001:db8::1'].map(publicIp);
+    check(JSON.stringify(pub) === JSON.stringify([false, false, false, false, false, false, true, true]), 'only public addresses link pot places: ' + JSON.stringify(pub));
+    const s10 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' });
+    const A10 = adminClient(s10.url, ADMIN);
+    const ONE = { 'x-forwarded-for': '198.51.100.7' }, OTHER = { 'x-forwarded-for': '203.0.113.9' };
+    const enter = async (hdr, taps) => {
+      const c = apiClient(s10.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL });
+      const st = await c.api('/api/pot/start', {}, hdr);
+      await c.api('/api/pot/finish', { runId: st.runId, taps }, hdr);
+      return c;
+    };
+    const x1 = await enter(ONE, [0, 40, 80]), x2 = await enter(ONE, [0, 40]), h = await enter(OTHER, [0]);
+    const p0 = await x1.api('/api/pot');
+    await x1.api('/api/dev/pot/advance', { ms: p0.closesAt - Date.now() + 60_000 });
+    const held = async (c) => { const me = await c.api('/api/me'); return me.hold ? ((await A10(`/users/${me.address}`)).user.hold || {}).reason : null; };
+    const hs = [await held(x1), await held(x2), await held(h)];
+    check(hs.filter((x) => x === 'pot places share a network').length === 1 && !hs[2], 'one of two paid pot places from one network waits for review, the other network\'s place doesn\'t: ' + JSON.stringify(hs));
+    s10.kill();
   }
 
   // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
