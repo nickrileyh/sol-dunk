@@ -2135,7 +2135,7 @@
     if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? { day: o.sw.day, best: n(o.sw.best) } : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
-      ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => ({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) })).slice(-8) } : null;
+      ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => Object.assign({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) }, Number.isInteger(r.rings) && r.rings >= 0 ? { rings: r.rings } : {})).slice(-8) } : null;
     return o;
   }
   const dunk = Object.assign({ day: '', mine: null, streak: 0, last: '', best: 0, days: 0, top: 0, saved: '' }, dunkClean(store.get('dunk', null)));
@@ -2363,7 +2363,7 @@
     if (k.counted) dunkCount(k, you, { swishes: run.swishes, best: run.best, taps: run.taps.slice(), log: (run.log[0] || []).join('') });
     let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
-      if (k.beat) dunkRival(g.name, g.score, you.score, k.day);
+      if (k.beat) dunkRival(g.name, g.score, you.score, k.day, g.rings);
       const d = you.score - g.score;
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
@@ -2386,10 +2386,10 @@
   const dunkShareText = (score) => { const g = run.ghostOf; return dunkLines(run.dk.day, score, run.hoops, run.log[0] || [], run.taps, run.dk.beat && g && !g.mine ? { score: g.score } : null); };
   // rivals: the friends whose links you raced today, with their score and your best against them (kept on this device)
   const dunkRivals = () => (dunk.rivals && dunk.rivals.day === ddDay() ? dunk.rivals.list : []);
-  function dunkRival(name, theirs, mine, day) {
+  function dunkRival(name, theirs, mine, day, rings) {
     if (!dunk.rivals || dunk.rivals.day !== day) dunk.rivals = { day, list: [] };
-    const L = dunk.rivals.list, key = String(name).toLowerCase(), r = L.find((x) => x.name.toLowerCase() === key);
-    if (r) { r.score = Math.max(r.score, theirs); r.mine = Math.max(r.mine, mine); } else L.push({ name, score: theirs, mine });
+    const L = dunk.rivals.list, key = String(name).toLowerCase(), r = L.find((x) => x.name.toLowerCase() === key), rg = Number.isInteger(rings) && rings >= 0 ? { rings } : {};
+    if (r) { if (theirs >= r.score) Object.assign(r, rg); r.score = Math.max(r.score, theirs); r.mine = Math.max(r.mine, mine); } else L.push(Object.assign({ name, score: theirs, mine }, rg)); // their rings go with their best flight
     if (L.length > 8) L.splice(0, L.length - 8);
     dunkSave();
   }
@@ -2521,8 +2521,8 @@
     const L = dunkRivals();
     if (!L.length) return '';
     const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
-    const rows = L.map((r) => ({ who: esc(r.name), score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
-    return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc"></span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+    const rows = L.map((r) => ({ who: esc(r.name), score: r.score, rings: r.rings })).concat([{ who: 'You', score: me, me: true, rings: m && m.score === me ? m.rings : undefined }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
+    return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc">${b.rings != null ? ringsText(b.rings) : ''}</span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
   }
   // the week as a row of squares to send: a medal for a medal day, purple for a day flown, black for a day missed
   const WEEK_EM = { gold: '🥇', silver: '🥈', bronze: '🥉' };
@@ -2569,14 +2569,19 @@
   // went out, with that ring marked (display only)
   function dunkSketch() {
     const t = dunkToday(), m = t.mine, full = DU.generate(ddSeed(t.day)), N = full.hoops.length, fo = dunkOuts(t.day, N);
-    const out = m && m.rings < N ? m.rings : null, far = Math.max(out != null ? out : -1, fo && fo.hard != null ? fo.hard : -1);
+    const out = m && m.rings < N ? m.rings : null, fr = dunkRivals().filter((r) => r.rings != null && r.rings < N).map((r) => ({ name: r.name, ring: r.rings }));
+    const far = Math.max(out != null ? out : -1, fo && fo.hard != null ? fo.hard : -1, ...fr.map((r) => Math.min(r.ring, 21)));
     const n = Math.min(N, far >= 0 ? Math.max(out != null ? 10 : 12, Math.min(24, far + 3)) : 12);
     const hs = full.hoops.slice(0, n), end = hs[hs.length - 1].x;
-    return { def: Object.assign({}, full, { hoops: hs, walls: full.walls ? full.walls.filter((w) => w.x1 < end) : full.walls }), n, N, out, fo };
+    return { def: Object.assign({}, full, { hoops: hs, walls: full.walls ? full.walls.filter((w) => w.x1 < end) : full.walls }), n, N, out, fo, fr: fr.filter((r) => r.ring < n) };
   }
   // the sketch's caption: where today's try went out, and, once the field is in, the ring that ended the most of the
   // autopilot's flights (the bars under the rings show where they went out)
   function dunkCap(sk) {
+    const fq = sk.fr && sk.fr.length ? ' Small circles mark where ' + (sk.fr.length === 1 ? esc(sk.fr[0].name) : 'your friends') + ' went out.' : '';
+    return dunkCap0(sk) + fq;
+  }
+  function dunkCap0(sk) {
     const h = sk.fo ? sk.fo.hard : null, hn = h != null ? sk.fo.outs[h] + ' of the autopilot’s ' + sk.fo.n + ' flights' : '';
     if (sk.out != null) {
       const at = 'Your try went out at ring ' + (sk.out + 1) + ' of ' + sk.N;
@@ -2588,7 +2593,7 @@
   function drawDunkSketch() {
     const el = $('ddCourse');
     if (!el) return;
-    try { const k = dunkSketch(); drawCourse(el, k.def, k.out, k.fo); } catch (e) { el.remove(); }
+    try { const k = dunkSketch(); drawCourse(el, k.def, k.out, k.fo, k.fr); } catch (e) { el.remove(); }
   }
   // yesterday's counted try, for the card before today's is flown: its score and medal
   function dunkYesterday(t) {
@@ -2724,7 +2729,7 @@
         ['mission', `They open once you’ve bet ${fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee)} SOL in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;
   }
   // a sketch of a course: the rings in order, how wide each is, how far it bobs, and the green finish
-  function drawCourse(el, def, miss, fo) {
+  function drawCourse(el, def, miss, fo, fr) {
     const k = Math.min(window.devicePixelRatio || 1, 2), w = el.clientWidth || 340, ht = el.clientHeight || 132;
     el.width = Math.round(w * k); el.height = Math.round(ht * k);
     const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, ht);
@@ -2772,6 +2777,16 @@
       const cx = sx(hs[miss].x), cy = sy(hs[miss].y0) - 11;
       g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.6;
       g.beginPath(); g.moveTo(cx - 3.5, cy - 3.5); g.lineTo(cx + 3.5, cy + 3.5); g.moveTo(cx + 3.5, cy - 3.5); g.lineTo(cx - 3.5, cy + 3.5); g.stroke();
+    }
+    if (fr && fr.length) { // where the friends you raced today went out: a small hollow ring above that ring, stacked over yours
+      const up = {};
+      if (miss != null) up[miss] = 1;
+      g.strokeStyle = 'rgba(185,140,255,0.95)'; g.lineWidth = 1.5;
+      for (const r of fr) {
+        if (!hs[r.ring]) continue;
+        const k = up[r.ring] || 0; up[r.ring] = k + 1;
+        g.beginPath(); g.arc(sx(hs[r.ring].x), sy(hs[r.ring].y0) - 11 - k * 9, 3.2, 0, Math.PI * 2); g.stroke();
+      }
     }
     g.shadowColor = 'rgba(255,255,255,0.6)'; g.shadowBlur = 8;
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(sx(0), sy(def.startY), 4, 0, Math.PI * 2); g.fill();
@@ -3111,6 +3126,7 @@
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
     if (wa) showPrompt('Replay', 'Your last try, flown again. It slows down near the miss.');
+    ui.prompt.classList.toggle('watch', !!wa); // a replay flies by itself: no tap hint
   }
 
   // The first level with a kind of ring the player hasn't met yet (moving rings: Easy from level 2, Hard from 1; tilted
