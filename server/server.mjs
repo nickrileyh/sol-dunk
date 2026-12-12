@@ -314,7 +314,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // the operator's graphs (GET /metrics with METRICS_TOKEN): every answer counted by route pattern, the totals read
   // at most every 15 s. No player or address is named.
   const metrics = createMetrics({ CFG, log, info: { engine: E.VERSION, rules: RULES } });
-  { const raise = log.alert; log.alert = (...a) => { metrics.count('alert'); return raise(...a); }; }
+  { const raise = log.alert; log.alert = (...a) => { metrics.count('alert'); return raise(...a); }; log.onAlertFail = () => metrics.count('alert_failed'); }
   app.use(metrics.middleware());
   app.use(express.json({ limit: '64kb' }));
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
@@ -1872,12 +1872,22 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     payments.start();
     if (CFG.heartbeatUrl) every(CFG.heartbeatMs, 'heartbeat', heartbeat);
     every(CFG.backupCheckMs, 'backups and disk', backups.check);
+    // one line on the alert channel at every start (on by default on mainnet), so a webhook that doesn't work shows at the
+    // deploy, not at the first withdrawal hold, and a restart nobody planned is seen
+    if (CFG.alertOnStart && CFG.alertWebhook) log.alert('started', `Server started (engine v${E.VERSION}, house ${chain.address}). Alerts reach this channel.`, { level: 'info', everyMs: 0 });
   }
   // the heartbeat: tell the uptime monitor all is well, only when it is. Holding the ping back is the alarm: the monitor
   // raises it when pings stop, which also covers a server that crashed or froze and so can't send an alert of its own.
   async function heartbeat() {
     const h = jobs.health();
     const bad = h.bad.filter((b) => b.name !== 'heartbeat');
+    // alerts that keep failing to arrive (a mistyped, revoked or down webhook): nobody would hear about anything else, so
+    // the monitor has to. Held until one gets through (admin alert-test sends one).
+    const a = log.alerts;
+    if (CFG.alertWebhook && a && a.failRow >= CFG.alertFailHold) {
+      log.error('alerts are not arriving: the heartbeat is held back', { failRow: a.failRow, lastStatus: a.lastStatus, lastOk: a.lastOk || null });
+      return;
+    }
     if (bad.length) {
       log.alert('jobs-unwell', `Background work isn't finishing: ${bad.map((b) => b.name + ' (' + b.why + ')').join(', ')}. The heartbeat is held back, so your uptime monitor will raise it too. Look at the server's logs.`, { level: 'error', everyMs: 30 * 60 * 1000 });
       return;

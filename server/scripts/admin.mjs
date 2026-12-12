@@ -29,6 +29,7 @@
 //                                                        with the top fee, and pause withdrawals
 //   node scripts/admin.mjs cold-address <address>         after changing COLD_ADDRESS in .env and restarting: confirm the new cold
 //                                                        wallet (until then sweeps keep going to the old one; two admins: a second confirms)
+//   node scripts/admin.mjs alert-test                    send a test alert now and say whether the webhook took it
 //   node scripts/admin.mjs reserve-addresses <address>... confirm addresses added to RESERVE_ADDRESSES (not counted in the bankroll until then)
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
 //                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
@@ -102,6 +103,12 @@ const cmds = {
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
     if (o.approvalsPending) console.log(`${o.approvalsPending} request(s) waiting for a second admin (npm run admin -- approvals)`);
+    if (o.alerts) {
+      const a = o.alerts;
+      if (!a.webhook) console.log('alerts: ALERT_WEBHOOK_URL is not set, nobody hears about anything');
+      else if (a.failingInRow) console.log(`alerts NOT ARRIVING: the last ${a.failingInRow} failed (webhook answered ${a.lastStatus ?? 'nothing'})${a.heartbeatHeld ? '; the heartbeat is held back' : ''}. Fix ALERT_WEBHOOK_URL, restart, then npm run admin -- alert-test`);
+      else console.log(`alerts: ${a.sent} delivered${a.failed ? `, ${a.failed} failed` : ''}${a.lastOk ? ', last at ' + a.lastOk : ''}`);
+    }
     if (o.jobs) console.log(o.jobs.ok ? 'background jobs: all finishing' : 'background jobs unwell: ' + o.jobs.unwell.join(', ') + ' (npm run admin -- jobs)');
     if (o.disk && !o.disk.error) console.log(`disk ${o.disk.path}: ${(o.disk.free / 1e9).toFixed(1)} GB free (${Math.round(o.disk.freePct)}%)`);
     if (o.backups) console.log(o.backups.lastOk ? `last backup ${o.backups.file}, ${Math.round(o.backups.ageMs / 3.6e6)} h ago, ${(o.backups.bytes / 1e6).toFixed(1)} MB, copy off the server: ${o.backups.copy}` : 'no backup found yet');
@@ -178,6 +185,11 @@ const cmds = {
   evacuate: async () => show(await call('/evacuate', { why: a.join(' ') || undefined })),
   'cold-address': async () => show(await call('/cold-address', { address: a[0] })),
   'reserve-addresses': async () => show(await call('/reserve-addresses', { addresses: a })),
+  async 'alert-test'() {
+    const r = await call('/alert-test', {});
+    if (r.ok) console.log(`Sent: the webhook took it (${r.status}). Check it arrived where you expect.`);
+    else { console.log(`Not delivered: ${r.why || 'the webhook answered ' + (r.status ?? 'nothing')}. Check ALERT_WEBHOOK_URL in the .env, restart, and try again.`); process.exitCode = 1; }
+  },
   reconcile: async () => show(await call('/reconcile', {})),
   'watch-deposits': async () => show(await call('/watch-deposits', {}))
 };

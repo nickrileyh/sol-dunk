@@ -21,17 +21,59 @@ export function createLog(CFG) {
     }
   };
 
-  // alerts: deduplicated per key, so a stuck condition pings at most once per `everyMs`
+  // alerts: deduplicated per key, so a stuck condition pings at most once per `everyMs`. A webhook that answers with an
+  // error (a mistyped or revoked address answers 404 or 403, and fetch doesn't count that as failing) or doesn't answer
+  // is a failed delivery: the key isn't marked as told, so the next time the condition comes round it is sent again, and
+  // one retry goes after ALERT_RETRY_MS. `log.alerts` keeps count; the heartbeat is held back while deliveries keep
+  // failing (nobody would hear anything else), and the first one through says how many didn't arrive.
   const last = new Map();
+  const st = log.alerts = { sent: 0, failed: 0, failRow: 0, lastOk: 0, lastFail: 0, lastStatus: null, lost: 0, lostSince: 0 };
+  log.onAlertFail = null;
+  const post = async (text) => {
+    const body = JSON.stringify({ text: `SOL DUNK (${CFG.network}): ${text}`, content: `SOL DUNK (${CFG.network}): ${text}` });
+    try {
+      const r = await fetch(CFG.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(5000) });
+      if (r.body) await r.arrayBuffer().catch(() => {});
+      return { ok: r.ok, status: r.status };
+    } catch (e) { return { ok: false, status: null, err: e }; }
+  };
+  const failed = (key, text, r) => {
+    st.failed++; st.failRow++; st.lastFail = Date.now(); st.lastStatus = r.status;
+    if (!st.lost) st.lostSince = st.lastFail;
+    st.lost++;
+    line('error', 'alert webhook failed: this alert didn\'t reach anyone', { alert: key, status: r.status, err: r.err, failRow: st.failRow });
+    if (log.onAlertFail) try { log.onAlertFail(); } catch {}
+  };
+  const deliver = async (key, text, retry) => {
+    let r = await post(text);
+    if (!r.ok && retry) {
+      await new Promise((res) => setTimeout(res, CFG.alertRetryMs || 0).unref());
+      r = await post(text);
+    }
+    if (!r.ok) { if (key) last.delete(key); failed(key, text, r); return r; }
+    st.sent++; st.lastOk = Date.now(); st.lastStatus = r.status;
+    if (st.lost) {
+      const n = st.lost, since = new Date(st.lostSince).toISOString();
+      st.lost = 0; st.failRow = 0;
+      post(`${n} alert${n === 1 ? '' : 's'} since ${since} didn't reach this channel (the webhook failed). Look in the server's logs for lines with "ALERT" to see what they said.`).catch(() => {});
+    }
+    st.failRow = 0;
+    return r;
+  };
   log.alert = (key, text, { everyMs = 30 * 60 * 1000, level = 'warn', extra } = {}) => {
     line(level, 'ALERT ' + text, { alert: key, ...(extra || {}) });
     const now = Date.now();
     if (now - (last.get(key) || 0) < everyMs) return;
     last.set(key, now);
     if (!CFG.alertWebhook) return;
-    const body = JSON.stringify({ text: `SOL DUNK (${CFG.network}): ${text}`, content: `SOL DUNK (${CFG.network}): ${text}` });
-    fetch(CFG.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(5000) })
-      .catch((e) => line('warn', 'alert webhook failed', { err: e }));
+    deliver(key, text, true).catch((e) => line('warn', 'alert webhook failed', { err: e }));
+  };
+  // a test from the operator: sent at once, no retry, and the answer says whether it arrived
+  log.alertTest = async (text) => {
+    if (!CFG.alertWebhook) return { ok: false, status: null, why: 'ALERT_WEBHOOK_URL is not set' };
+    line('info', 'ALERT ' + text, { alert: 'alert-test' });
+    const r = await deliver(null, text, false);
+    return { ok: r.ok, status: r.status, ...(r.err ? { why: String(r.err.message || r.err).slice(0, 200) } : {}) };
   };
 
   // Sentry is optional: install @sentry/node and set SENTRY_DSN

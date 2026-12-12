@@ -198,6 +198,9 @@ export function loadConfig(env = process.env) {
 
     // monitoring
     alertWebhook: env.ALERT_WEBHOOK_URL || '',
+    alertRetryMs: num('ALERT_RETRY_MS', 15_000),          // an alert the webhook didn't take is sent once more after this long
+    alertFailHold: num('ALERT_FAIL_HOLD', 3),             // after this many alerts in a row fail to arrive, the heartbeat is held back
+    alertOnStart: env.ALERT_ON_START ? env.ALERT_ON_START === '1' : mainnet, // say "started" on the alert channel, so a broken webhook shows at deploy
     // an uptime monitor's ping address (healthchecks.io, Better Stack, Cronitor...): pinged every HEARTBEAT_MS while every
     // background job is finishing, so a server that crashes, freezes or loses its database goes quiet and the monitor tells you
     heartbeatUrl: (env.HEARTBEAT_URL || '').trim(),
@@ -298,6 +301,9 @@ export function loadConfig(env = process.env) {
   if (!(CFG.blockedWalletsMaxAgeH >= 0)) errors.push('BLOCKED_WALLETS_MAX_AGE_H must be 0 or more');
   if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');
   if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
+  if (!(CFG.alertRetryMs >= 0 && CFG.alertRetryMs <= 600_000)) errors.push('ALERT_RETRY_MS must be from 0 to 600000');
+  if (!(Number.isInteger(CFG.alertFailHold) && CFG.alertFailHold >= 1)) errors.push('ALERT_FAIL_HOLD must be a whole number, at least 1');
+  if (CFG.alertWebhook && !/^https?:\/\/[^\s]+$/.test(CFG.alertWebhook)) errors.push('ALERT_WEBHOOK_URL must be an http(s) address (alerts would go nowhere)');
   if (!(CFG.jobFailAlert >= 1)) errors.push('JOB_FAIL_ALERT must be at least 1');
   if (!(CFG.jobStuckMs >= 1000)) errors.push('JOB_STUCK_MS must be at least 1000');
   for (const [k, v] of [['DB_STATEMENT_MS', CFG.dbStatementMs], ['DB_LOCK_MS', CFG.dbLockMs], ['DB_IDLE_TX_MS', CFG.dbIdleTxMs], ['DB_SLOW_MS', CFG.dbSlowMs]])

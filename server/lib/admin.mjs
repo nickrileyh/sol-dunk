@@ -139,7 +139,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -457,6 +457,19 @@ export function mountAdmin(app, ctx) {
     const o = await tx(async (t) => { const [a, b] = [await t.owed(), await t.owedScan()]; return { tracked: { balances: a.balances, rakeback: a.rakeback, missions: a.missions, trophies: a.trophies }, counted: b }; }, { slow: true });
     const owedOk = ['balances', 'rakeback', 'missions', 'trophies'].every((k) => o.tracked[k] === o.counted[k]);
     return { ok: rows.length === 0 && owedOk, mismatches: rows, owed: { ok: owedOk, ...o } };
+  }));
+  // whether alerts are reaching anyone: a webhook that answers with an error or not at all looks fine until the night
+  // something goes wrong, so count deliveries and let the operator send one to see
+  function alertView() {
+    const a = log.alerts || {};
+    return { webhook: !!CFG.alertWebhook, sent: a.sent || 0, failed: a.failed || 0, failingInRow: a.failRow || 0, lastOk: a.lastOk ? new Date(a.lastOk).toISOString() : null, lastFail: a.lastFail ? new Date(a.lastFail).toISOString() : null, lastStatus: a.lastStatus ?? null, heartbeatHeld: !!(CFG.alertWebhook && CFG.heartbeatUrl && (a.failRow || 0) >= CFG.alertFailHold) };
+  }
+  r.get('/alerts', wrap(async () => alertView()));
+  r.post('/alert-test', wrap(async (req) => {
+    if (!log.alertTest) throw new HttpError(500, 'Alerts can\'t be tested on this server');
+    const r1 = await log.alertTest(`Test alert from ${actor(req)}. If you can read this, alerts reach this channel.`);
+    await tx((t) => t.audit(actor(req), 'alert.test', null, { ok: r1.ok, status: r1.status }));
+    return { ...r1, alerts: alertView() };
   }));
   // everything in the hot wallet to the cold wallet, now (a key in someone else's hands); support tokens are refused above
   r.post('/evacuate', wrap(async (req) => {

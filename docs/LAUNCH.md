@@ -108,8 +108,13 @@ Before real money:
   address that reached it, so `TRUST_PROXY=2` alone would give every player a Cloudflare address), and either use a Cloudflare Tunnel (no open ports) or set `ORIGIN_SECRET` and
   add a Transform Rule that sends it as the `x-origin-secret` header, so the country header can't be faked by going
   around Cloudflare.
-- **Alerts.** Put a Slack or Discord webhook in `ALERT_WEBHOOK_URL` and check one arrives
-  (`npm run admin -- pause play` then `resume play` each send one).
+- **Alerts.** Put a Slack or Discord webhook in `ALERT_WEBHOOK_URL` and run `npm run admin -- alert-test`: it sends one
+  and says whether the webhook took it. On mainnet the server also says "Server started" on the channel at every start
+  (`ALERT_ON_START`), so a webhook that stopped working shows at the next deploy. A webhook that refuses an alert (a
+  revoked or mistyped address answers 404) is tried once more, then counted: `npm run admin -- overview` says
+  "alerts NOT ARRIVING", and after `ALERT_FAIL_HOLD` (3) failures in a row the heartbeat is held back, so the uptime
+  monitor below raises it. Fix the address, restart, and run `alert-test`: the channel is then told how many alerts it
+  missed (they're in the logs as lines with `ALERT`).
 - **An uptime monitor.** Alerts come from the server, so a server that crashes or freezes can't send one. Make a check
   at an uptime monitor (healthchecks.io, Better Stack or Cronitor; a period of 1 minute and a grace of 5 works) and put
   its ping address in `HEARTBEAT_URL`. The server pings it every `HEARTBEAT_MS` (1 minute) while every background job is
