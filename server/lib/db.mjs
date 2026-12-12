@@ -184,10 +184,16 @@ const MIGRATIONS = [
     decided_by text, decided_at timestamptz, created_at timestamptz not null default now());
   create index approvals_pending on approvals (status, created_at);
   `,
-  // 7: the money report (admin /report) reads the ledger by day
-  `
-  create index if not exists ledger_by_time on ledger(created_at);
-  `
+  // 7: the money report (admin /report) reads the ledger by day. The ledger is the biggest table, and a plain create
+  // index stops every write to it (every bet, payout and deposit) until the index is built; worse, while it waits for
+  // a running transaction, every later write queues behind it. Built concurrently, writes carry on: a server still
+  // running the old code (a rolling deploy) keeps taking bets. Concurrently can't run inside a transaction, and an
+  // attempt cut short leaves an index marked invalid, which "if not exists" would keep: drop that one and build again.
+  { noTx: true, run: async (c) => {
+    const bad = (await c.query(`select 1 from pg_index i join pg_class x on x.oid = i.indexrelid where x.relname = 'ledger_by_time' and not i.indisvalid`)).rowCount;
+    if (bad) await c.query('drop index concurrently if exists ledger_by_time');
+    await c.query('create index concurrently if not exists ledger_by_time on ledger(created_at)');
+  } }
 ];
 
 const RETRY = new Set(['40001', '40P01']); // serialization failure, deadlock: safe to run the whole transaction again
@@ -551,9 +557,15 @@ export async function openDb(url, log, limits = {}) {
     const done = new Set((await c.query('select v from schema_migrations')).rows.map((r) => r.v));
     for (let i = 0; i < MIGRATIONS.length; i++) {
       if (done.has(i + 1)) continue;
-      await c.query('begin');
-      try { await c.query(MIGRATIONS[i]); await c.query('insert into schema_migrations (v) values ($1)', [i + 1]); await c.query('commit'); }
-      catch (e) { await c.query('rollback'); throw e; }
+      const m = MIGRATIONS[i];
+      if (m.noTx) { // its own steps can't share a transaction (see 7); each is safe to run again if the server stops mid-way
+        await m.run(c);
+        await c.query('insert into schema_migrations (v) values ($1) on conflict do nothing', [i + 1]);
+      } else {
+        await c.query('begin');
+        try { await c.query(m); await c.query('insert into schema_migrations (v) values ($1)', [i + 1]); await c.query('commit'); }
+        catch (e) { await c.query('rollback'); throw e; }
+      }
       log.info('migrated', { v: i + 1 });
     }
     await syncOwedRate(c, log);

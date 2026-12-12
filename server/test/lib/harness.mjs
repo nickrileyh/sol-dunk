@@ -25,13 +25,14 @@ export async function stopAll() {
 }
 process.on('exit', () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } });
 
-// a server in mock mode unless env says otherwise; returns { port, url, proc, dbUrl, kill() }
-export async function bootServer(env = {}, { quiet = true } = {}) {
+// a server in mock mode unless env says otherwise; returns { port, url, proc, dbUrl, kill() }. server: another copy of
+// server.mjs (an older release, for the upgrade test); dbUrl and dataDir: carry on with an earlier server's database
+export async function bootServer(env = {}, { quiet = true, server = SERVER, dbUrl: useDb = null, dataDir: useDir = null, waitMs = 20_000 } = {}) {
   const port = await freePort();
   const p = await testPostgres();
-  const dbUrl = await p.createDb('t' + process.pid + '_' + (++dbN));
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-data-'));
-  const proc = spawn(process.execPath, [SERVER], {
+  const dbUrl = useDb || await p.createDb('t' + process.pid + '_' + (++dbN));
+  const dataDir = useDir || fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-data-'));
+  const proc = spawn(process.execPath, [server], {
     env: { ...process.env, MOCK_CHAIN: '1', PORT: String(port), DATABASE_URL: dbUrl, DATA_DIR: dataDir, MIN_REALTIME: '0', RATE_LIMIT: '0', LOG_LEVEL: quiet ? 'error' : 'info', ...env },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -40,7 +41,7 @@ export async function bootServer(env = {}, { quiet = true } = {}) {
   proc.stdout.on('data', (d) => { out += d; if (!quiet) process.stdout.write(d); });
   proc.stderr.on('data', (d) => { out += d; process.stderr.write(d); });
   const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < waitMs / 100; i++) {
     if (proc.exitCode !== null) throw new Error('server exited: ' + out.slice(-2000));
     try { await fetch(url + '/healthz'); return { port, url, proc, dbUrl, dataDir, output: () => out, kill: () => { proc.kill('SIGKILL'); procs.delete(proc); } }; }
     catch { await new Promise((r) => setTimeout(r, 100)); }

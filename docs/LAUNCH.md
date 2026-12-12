@@ -185,6 +185,22 @@ dropped connection, and the app answers a level, Continue, cash-out or finish it
 late-level allowance (`RESTART_GRACE_MS`, 2 minutes by default), so it isn't voided. Withdrawals mid-send are settled
 from the chain after the restart. For anything slower than a quick restart (a database move), pause play first.
 
+A new release changes the database's layout as it starts (its migrations, kept in `server/lib/db.mjs`, run once each,
+one server at a time). Before you deploy one over a database that holds players' SOL:
+
+1. Take a backup and check it restores (`deploy/restore-check.sh`), so you can go back.
+2. Run the upgrade test against the release that's running now: `cd server && UPGRADE_FROM=<its git commit> node test/upgrade.mjs`
+   (by default it starts from `origin/main`). It starts that release, plays on it, stops it mid-run with a duel mark
+   waiting, the pot open and a withdrawal queued, starts the new code on the same database and checks every balance,
+   the ledger, what's owed, the open run, the mark, the pot and the withdrawal. It also checks the new indexes are
+   built without stopping bets.
+3. Deploy as above. A release that adds `TERMS_VERSION` asks players from before to accept the terms before their next
+   bet; they can still cash out a run and withdraw without it.
+4. Afterwards, `admin ledger-check` should answer ok.
+
+A migration that would rewrite a big table (the ledger, runs) needs a quiet hour and play paused; one that only adds an
+index builds it concurrently (see migration 7), so play carries on.
+
 ## When something goes wrong
 
 | What you see | What to do |
