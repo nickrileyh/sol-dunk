@@ -457,6 +457,24 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
     const tip = await page.$eval('#resTip', (e) => e.textContent);
     if (side) assert.match(tip, /^$|^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
     else assert.doesNotMatch(tip, /gold pace/);
+    if (side) {
+      // round 21 (tests): the ring it names is the one where the try lost the most points to the pace, each flown on today's
+      // course from its own taps; the first such ring on a tie, and no line when the try never fell behind on a ring
+      const g = await page.evaluate((taps) => {
+        const p = __solDunk.dunkPace(), DU = window.DunkDuel, def = DU.generate('dailydunk|' + p.day);
+        const a = DU.fly(def, taps).outcomes, b = DU.fly(def, p.taps).outcomes, n = Math.min(a.length, b.length), rows = [];
+        for (let i = 0; i < n; i++) rows.push({ a: a[i], b: b[i], da: DU.score(a.slice(0, i + 1)) - DU.score(a.slice(0, i)), db: DU.score(b.slice(0, i + 1)) - DU.score(b.slice(0, i)) });
+        return rows;
+      }, mine.taps);
+      const lost = g.map((r) => r.db - r.da), most = Math.max(0, ...lost), at = lost.findIndex((d) => d === most);
+      const info = JSON.stringify({ tip, g });
+      if (most <= 0) assert.equal(tip, '', 'never behind on a ring: no line ' + info);
+      else {
+        const r = g[at], ring = 'Ring ' + (at + 1) + ' cost the most against the gold pace: ';
+        const want = ring + (r.a !== 'S' ? (r.b === 'S' ? 'your rim hit scored ' + r.da + ', its swish ' + r.db + '.' : 'your rim hit scored ' + r.da + ', its ' + r.db + '.') : 'its swish scored ' + r.db + ' on a longer streak, yours ' + r.da + '.');
+        assert.equal(tip, want, 'the ring that cost the most, with its points ' + info);
+      }
+    }
     assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('noshare')), true, 'nothing to share');
     assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store)), before, 'the replay changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
