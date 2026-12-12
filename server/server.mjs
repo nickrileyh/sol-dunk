@@ -515,7 +515,8 @@ export async function createServer(CFG, log) {
       const e = (await t.potEntry(day, u.address)) || { at: potNow(), attempts: 0, best: null };
       e.attempts = (e.attempts || 0) + 1;
       // the public networks it played from (the last few): at the close, two paid places from one network wait for a person
-      if (publicIp(req.ip)) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
+      // (only where the server sees players' own addresses: on mainnet with no TRUST_PROXY they may all be the proxy's)
+      if (publicIp(req.ip) && (CFG.trustProxy || CFG.network !== 'mainnet-beta')) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,
