@@ -5065,6 +5065,24 @@
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
   }
+  // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, rising with
+  // the noise and bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
+  // don't happen with reduced motion, so neither do the signs.
+  function drawSigns(c, left, width, top, shift, e) {
+    const k = clamp((e - 0.45) / 0.35, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+      const j = Math.round(u / CHEER_COL), h = ((j * 2246822519) >>> 0) / 4294967296;
+      if (h > 0.28) continue; // about one column in four
+      const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+      const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
+      if (x < left - 12 || x > left + width + 12) continue;
+      const rgb = green ? '20,241,149' : '153,69,255';
+      c.globalAlpha = 0.9 * s; c.fillStyle = '#0b0618'; c.fillRect(x - 0.5, y + 3, 1, base - y + 2); // the stick
+      c.fillStyle = 'rgba(' + rgb + ',0.38)'; c.fillRect(x - 5, y - 3, 10, 6); // the sign, lit by the hall
+      c.fillStyle = 'rgba(' + rgb + ',0.75)'; c.fillRect(x - 5, y - 3, 10, 0.9); // its lit top edge
+    }
+    c.globalAlpha = 1;
+  }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
     if (!ARENA_G.glow) { // world-space gradients: made once, reused every frame
@@ -5097,6 +5115,7 @@
         const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
         c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
       }
+      if (e > 0.45) drawSigns(c, left, width, top, shift, e);
     } else {
       for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
