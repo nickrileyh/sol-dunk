@@ -314,6 +314,20 @@ async function waitFor(fn, ms = 8000, step = 150) {
     const ok = await A2('/users/' + q.address + '/adjust', { lamports: 0.01 * SOL, note: 'test goodwill credit' });
     await sleep(200);
     check(ok.ok && (await q.c.api('/api/me')).balance === before + 0.01 * SOL && /Manual balance adjustment of 0\.01 SOL for \S+ by admin@/.test(srv2.output()), 'a manual change is made and alerted with who made it');
+    // approving a held withdrawal sends money past the checks that held it: the owner hears about each one
+    const ap2 = await A2(`/withdrawals/${q2.id}/approve`, {}); await sleep(300);
+    check(ap2.ok && /Held withdrawal of 0\.4 SOL to \S+ approved by admin@/.test(srv2.output()), 'approving a held withdrawal is alerted with the amount and who approved it');
+    // releasing a hold or lifting a limit opens the way to a withdrawal: alerted when there was one, quiet when not
+    await A2('/users/' + q.address + '/release', {}); await sleep(200);
+    check(!/Hold \(.*\) released for/.test(srv2.output()), 'releasing a player who had no hold says nothing');
+    await A2('/users/' + q.address + '/hold', { reason: 'test look' });
+    await A2('/users/' + q.address + '/release', {}); await sleep(200);
+    check(/Hold \(test look\) released for \S+ by admin@/.test(srv2.output()), 'releasing a hold is alerted with who released it');
+    await A2('/users/' + q.address + '/flag', { reason: 'test sharp' });
+    await A2('/users/' + q.address + '/unflag', {}); await sleep(200);
+    check(/Limit \(test sharp\) lifted for \S+ by admin@/.test(srv2.output()), 'lifting a limit is alerted with who lifted it');
+    await A2('/users/' + q.address + '/kyc', { status: 'verified' }); await sleep(200);
+    check(/Identity marked verified for \S+.* by admin@/.test(srv2.output()), 'marking an identity verified is alerted');
   }
   srv2.kill();
 
