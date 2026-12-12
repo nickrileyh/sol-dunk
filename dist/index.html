@@ -7888,7 +7888,17 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (s.outcomes.length !== was) setPot();
+    if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
+  }
+  // the ghost's flight ends: where it went out, its light breaks into a faint ring and a few motes that drift up and
+  // fade (pale green if it flew the whole course), so you see where it stopped. Display only; none with reduced motion.
+  function ghostGone(g) {
+    if (REDUCED) return;
+    const x = view.offset + g.x, y = g.y, clear = g.st.result === 'clear', col = clear ? '#c8ffe8' : '#d6c8f5';
+    spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: P.R, grow: 26, ry: 1, lw: 2, a: 0.45, color: col });
+    spawn({ x, y, kind: 13, life: 0.5, max: 0.5, size: P.R, grow: 20, a: 0.16, color: clear ? RING_GLOW.cp : '214,200,245' });
+    for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(25, 60); spawn({ x: x + Math.cos(a) * P.R * 0.6, y: y + Math.sin(a) * P.R * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rnd(0.5, 0.8), max: 0.8, size: rnd(1, 1.8), color: col, kind: 0, drag: 1.6 }); }
   }
   function rivalOut() {
     const n = ghost.st.outcomes.length;
