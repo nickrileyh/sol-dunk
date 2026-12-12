@@ -4226,7 +4226,14 @@
     }
   }
   let last = performance.now();
+  // Sitting in the Play tab with nobody touching it, the demo flight was drawn at the screen's full rate (60 or 120 a
+  // second) for as long as the page stayed open. After 20 s with no input it draws about 30 a second; any touch, key
+  // or mouse move brings the full rate back at once.
+  let lastInput = performance.now();
+  const touched = () => { lastInput = performance.now(); };
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach((n) => window.addEventListener(n, touched, { capture: true, passive: true }));
   function frame(tNow) {
+    if (phase === 'lobby' && !dbg.hold && tNow - last < 30 && tNow - lastInput > 20000) { requestAnimationFrame(frame); return; } // idle demo: about 30 a second
     let dt = (tNow - last) / 1000; last = tNow;
     if (dbg.hold) { // frozen for tests; step(n) plays n more frames of 1/60 s
       if (!(dbg.steps > 0)) { tickCounts(tNow); requestAnimationFrame(frame); return; }
