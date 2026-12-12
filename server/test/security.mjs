@@ -346,6 +346,19 @@ function runConfig(env) {
     check(got.includes(429), 'with no IP_HEADER, a player who changes cf-connecting-ip on every request is still rate limited: ' + got.slice(-4));
     s12.kill();
   }
+  // ---- the operator's command-line tool sends the admin token with every request, so it refuses a plain-http server
+  // that isn't this machine (the token would cross the network unencrypted before any redirect to https)
+  {
+    const { spawnSync } = await import('node:child_process');
+    const tool = new URL('../scripts/admin.mjs', import.meta.url).pathname;
+    const run = (url) => spawnSync(process.execPath, [tool, 'overview'], { env: { ...process.env, ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ADMIN_URL: url }, encoding: 'utf8', timeout: 20_000 });
+    const plain = run('http://play.example.com');
+    check(plain.status === 2 && /must be https/.test(plain.stderr), 'the admin tool refuses a plain-http server address: ' + plain.status);
+    const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
+    const local = run(sA.url);
+    check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));
+    sA.kill();
+  }
   // ---- one IPv6 network is one network: a home or cloud line gets a whole /64 (billions of addresses), so counting
   // each address alone would let one person dodge the per-network limits and the cover share by changing address
   {
