@@ -3386,6 +3386,10 @@
       rec[1]++;
     }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
+    if (practicing() && !run.watch) {
+      const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
+      if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
+    }
     if (!REDUCED) view.shake = Math.max(view.shake, 2);
     greenLight();
     confetti(ball.x, ball.y - 30, 56);
@@ -3429,6 +3433,9 @@
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
+  // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
+  const PRAC_MISS = {};
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
@@ -3487,6 +3494,7 @@
     if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
+    if (practicing() && !run.watch) { const pk = run.di + ':' + run.level; PRAC_MISS[pk] = (PRAC_MISS[pk] || 0) + 1; }
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;

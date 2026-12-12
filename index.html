@@ -507,9 +507,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .spr-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .spr-win { font-size: 12.5px; color: var(--label-2); white-space: nowrap; }
 .spr-win b { font-family: var(--font-round); font-size: 14px; font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
-/* meters are lit segments, like the scoreboard's */
+/* meters are lit segments, like the scoreboard's. The second mask layer ends the meter at its last whole segment (a
+   width of 12n - 3px), so a width that doesn't divide by 12 no longer leaves a sliver of a segment at the right end. */
 .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px); mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
+}
+@supports (width: round(down, 100%, 12px)) {
+  .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    -webkit-mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%; mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%;
+    -webkit-mask-repeat: repeat, no-repeat; mask-repeat: repeat, no-repeat;
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
 }
 /* until the specials open: how much regular play is left, on the card and on a special's page */
 .sp-cc .sp-unlock { padding-top: 12px; }
@@ -7658,6 +7668,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       rec[1]++;
     }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
+    if (practicing() && !run.watch) {
+      const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
+      if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
+    }
     if (!REDUCED) view.shake = Math.max(view.shake, 2);
     greenLight();
     confetti(ball.x, ball.y - 30, 56);
@@ -7701,6 +7715,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
+  // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
+  const PRAC_MISS = {};
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
@@ -7759,6 +7776,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
+    if (practicing() && !run.watch) { const pk = run.di + ':' + run.level; PRAC_MISS[pk] = (PRAC_MISS[pk] || 0) + 1; }
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
