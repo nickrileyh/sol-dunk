@@ -8,6 +8,8 @@ import bs58 from 'bs58';
 import { bootServer, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { publicIp } from '../lib/http.mjs';
+import { checkNetwork, GENESIS } from '../lib/chain.mjs';
+import http from 'node:http';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -63,6 +65,24 @@ function runConfig(env) {
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
   check(full.CFG.depositCommitment === 'finalized' && full.CFG.withdrawCommitment === 'finalized' && full.CFG.devEndpoints === false && full.CFG.domain === 'play.example.com', 'mainnet waits for finality and has no dev endpoints');
+
+  // ---- the RPC node must be on the network NETWORK names: a mainnet node with NETWORK left at devnet would run real SOL
+  // with the dev endpoints allowed and every mainnet check off
+  {
+    let genesis = GENESIS['mainnet-beta'];
+    const fake = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: genesis })); }); });
+    await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+    const rpcUrl = `http://127.0.0.1:${fake.address().port}`;
+    const devOnMain = await runConfig({ NETWORK: 'devnet', RPC_URL: rpcUrl, DEV_ENDPOINTS: '1' });
+    check(devOnMain.code === 1 && /RPC_URL is a mainnet node but NETWORK is devnet/.test(devOnMain.out), 'a server whose RPC is a mainnet node refuses to start unless NETWORK is mainnet-beta');
+    check((await checkNetwork({ rpc: rpcUrl, network: 'mainnet-beta' })).error === undefined, 'a mainnet node with NETWORK=mainnet-beta is fine');
+    genesis = GENESIS.devnet;
+    check(/NETWORK is mainnet-beta but RPC_URL is a devnet node/.test((await checkNetwork({ rpc: rpcUrl, network: 'mainnet-beta' })).error || ''), 'NETWORK=mainnet-beta on a devnet node is refused');
+    check(!(await checkNetwork({ rpc: rpcUrl, network: 'devnet' })).error && !(await checkNetwork({ rpc: rpcUrl, network: 'localnet' })).error, 'a devnet node is fine for devnet and localnet');
+    genesis = 'LocalTestValidatorGenesis11111111111111111';
+    check(!(await checkNetwork({ rpc: rpcUrl, network: 'localnet' })).error, 'a local validator is fine for localnet');
+    fake.close();
+  }
 
   // ---- rate limits, country blocking, the page's security headers
   const s1 = await bootServer({ RATE_LIMIT: '1', BLOCKED_COUNTRIES: 'US,KP', ADMIN_TOKEN: ADMIN, MIN_REALTIME: '0.9' });

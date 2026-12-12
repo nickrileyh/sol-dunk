@@ -22,7 +22,7 @@ import { loadConfig, LAMPORTS } from './lib/config.mjs';
 import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
-import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
+import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
@@ -1225,6 +1225,11 @@ if (isMain) {
   const log = createLog(CFG);
   for (const w of warnings) log.warn('config: ' + w);
   if (errors.length) { for (const e of errors) log.error('config: ' + e); log.error('refusing to start: fix the settings above'); process.exit(1); }
+  if (!CFG.mock) { // the RPC node must be on the network NETWORK names, or the real-money checks may be off for real SOL
+    const n = await checkNetwork(CFG);
+    if (n.warning) log.warn('network: ' + n.warning);
+    if (n.error) { log.error('config: ' + n.error); log.error('refusing to start: fix the settings above'); process.exit(1); }
+  }
   await log.initSentry();
   const s = await createServer(CFG, log);
   s.startBackground();
