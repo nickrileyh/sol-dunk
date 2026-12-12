@@ -291,7 +291,7 @@ async function waitFor(fn, ms = 8000, step = 150) {
   // (a second server with the limit set, on the same chain)
   const srv2 = await bootServer({
     MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
-    ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(0.5 * SOL), DEPOSIT_DAY_LIMIT_LAMPORTS: String(3 * SOL), LOG_LEVEL: 'warn', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '2000', HOT_MAX_LAMPORTS: String(100 * SOL), HOT_TARGET_LAMPORTS: String(50 * SOL)
+    ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(0.5 * SOL), KYC_WITHDRAW_LAMPORTS: String(1 * SOL), DEPOSIT_DAY_LIMIT_LAMPORTS: String(3 * SOL), LOG_LEVEL: 'warn', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '2000', HOT_MAX_LAMPORTS: String(100 * SOL), HOT_TARGET_LAMPORTS: String(50 * SOL)
   });
   const q = { c: apiClient(srv2.url), wallet: null };
   const kpq = nacl.sign.keyPair(); q.wallet = Keypair.fromSecretKey(kpq.secretKey); q.address = q.wallet.publicKey.toBase58();
@@ -326,8 +326,13 @@ async function waitFor(fn, ms = 8000, step = 150) {
     await A2('/users/' + q.address + '/flag', { reason: 'test sharp' });
     await A2('/users/' + q.address + '/unflag', {}); await sleep(200);
     check(/Limit \(test sharp\) lifted for \S+ by admin@/.test(srv2.output()), 'lifting a limit is alerted with who lifted it');
+    // past KYC_WITHDRAW_LAMPORTS in total, a withdrawal needs a verified identity; once verified it goes through
+    const kb = (await q.c.api('/api/me')).balance, kw = await q.c.api('/api/withdraw', { lamports: 0.4 * SOL });
+    check(kw.status === 403 && /verified identity/.test(kw.error || '') && (await q.c.api('/api/me')).balance === kb, 'a withdrawal past the identity limit is refused and nothing is taken: ' + JSON.stringify([kw.status, kw.error]));
     await A2('/users/' + q.address + '/kyc', { status: 'verified' }); await sleep(200);
     check(/Identity marked verified for \S+.* by admin@/.test(srv2.output()), 'marking an identity verified is alerted');
+    const kv = await q.c.api('/api/withdraw', { lamports: 0.4 * SOL });
+    check(kv.status !== 403 && kv.id != null, 'with the identity verified, the same withdrawal is taken: ' + JSON.stringify([kv.status, kv.error]));
   }
   srv2.kill();
 
