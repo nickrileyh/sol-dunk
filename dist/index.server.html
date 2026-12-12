@@ -7485,7 +7485,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.mode === 'duel') { duelFinish('clear'); return; }
     if (run.mode === 'pot') { potFinish('clear'); return; }
     if (run.mode === 'dunk') { dunkFinish('clear'); return; }
-    if (run.mode === 'run') profile.lv[run.di][run.level - 1][1]++;
+    if (run.mode === 'run') {
+      const rec = profile.lv[run.di][run.level - 1];
+      // a level that had beaten every earlier try (3 or more) is finally cleared: the checkpoint's record has been
+      // saying "You haven't cleared level N yet in M tries", so the moment it falls gets said. Display only.
+      if (rec[1] === 0 && rec[0] >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared on try ' + rec[0], 'gold');
+      rec[1]++;
+    }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
     if (!REDUCED) {
       view.shake = Math.max(view.shake, 2);
