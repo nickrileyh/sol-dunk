@@ -24,7 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { oneServer } from './lib/single.mjs';
 import { streamExport } from './lib/export.mjs';
-import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
+import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
@@ -1841,6 +1841,11 @@ if (isMain) {
   const log = createLog(CFG);
   for (const w of warnings) log.warn('config: ' + w);
   if (errors.length) { for (const e of errors) log.error('config: ' + e); log.error('refusing to start: fix the settings above'); process.exit(1); }
+  if (!CFG.mock) { // the RPC node must be on the network NETWORK names, or the real-money checks may be off for real SOL
+    const n = await checkNetwork(CFG);
+    if (n.warning) log.warn('network: ' + n.warning);
+    if (n.error) { log.error('config: ' + n.error); log.error('refusing to start: fix the settings above'); process.exit(1); }
+  }
   await log.initSentry();
   let shutdown = () => process.exit(1);
   let s;
