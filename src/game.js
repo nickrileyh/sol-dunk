@@ -5147,13 +5147,18 @@
       };
       // each column is drawn in COL_SLICES strips, its stretch easing toward its neighbours' at its edges: one hard
       // step between columns cut heads in two and stretched the slivers into dark lines above the crowd
-      const sw = CHEER_COL / COL_SLICES;
+      // Strips meet on whole device pixels: strips that overlapped by a sliver drew the faint back row twice there,
+      // a dark hairline down the crowd after every cheer
+      const sw = CHEER_COL / COL_SLICES, M = c.getTransform(), snap = (x) => (Math.round(M.a * x + M.e) - M.e) / M.a;
       let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL, lp = liftOf(Math.round(u / CHEER_COL) - 1), lc = liftOf(Math.round(u / CHEER_COL));
       for (; u < left - shift + width; u += CHEER_COL) {
         const j = Math.round(u / CHEER_COL), ln = liftOf(j + 1), sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
+        let x0 = snap(u + shift);
         for (let i = 0; i < COL_SLICES; i++) {
           const t = ((i + 0.5) / COL_SLICES) * 2 - 1, b = (lc + (t < 0 ? lp : ln)) / 2, lift = lc + (b - lc) * Math.abs(t);
-          c.drawImage(tile, (sx + i * sw) * k, 0, sw * k, tile.height, u + shift + i * sw, top - STANDS_H - lift, sw + 0.05, STANDS_H + lift);
+          const x1 = snap(u + shift + (i + 1) * sw);
+          if (x1 > x0) c.drawImage(tile, (sx + i * sw) * k, 0, sw * k, tile.height, x0, top - STANDS_H - lift, x1 - x0, STANDS_H + lift);
+          x0 = x1;
         }
         lp = lc; lc = ln;
       }
