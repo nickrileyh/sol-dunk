@@ -1640,6 +1640,7 @@
 
   // the big multiplier warms with the swish streak, like the ball, and bumps on every ring
   function setHeat(streak) {
+    ui.mult.classList.toggle('warm', streak === 2); // a double: pale violet, like the streak meter
     ui.mult.classList.toggle('hot', streak >= 3 && streak < 5); ui.mult.classList.toggle('nova', streak >= 5);
     const f = $('heatFrame'); // the screen's edges glow with the flame while a streak burns
     if (f) { f.classList.toggle('hot', streak >= 3 && streak < 5); f.classList.toggle('nova', streak >= 5); }
