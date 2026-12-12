@@ -57,5 +57,15 @@ export function createJobs(log, { failAlertAfter = 5, stuckMs = 300_000, now = (
   }
 
   const stop = () => timers.splice(0).forEach((h) => { clearInterval(h); clearTimeout(h); });
-  return { every, health, list, stop };
+  // after stop(): wait for rounds already running (a withdrawal being sent, a pot being settled) to finish, up to ms, so a
+  // shutdown doesn't cut one off mid-way. Answers the names of any still running when the wait ran out.
+  async function idle(ms) {
+    const until = Date.now() + ms;
+    for (;;) {
+      const busy = [...jobs.values()].filter((j) => j.busySince != null).map((j) => j.name);
+      if (!busy.length || Date.now() >= until) return busy;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  return { every, health, list, stop, idle };
 }

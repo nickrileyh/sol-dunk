@@ -245,6 +245,31 @@ export async function createServer(CFG, log) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', CFG.trustProxy);
+  // A restart (a deploy, docker stop) drains first: requests already being worked on finish and get their answers, each
+  // on a connection that then closes; a request that comes in on a proxy's kept-open connection after that is turned
+  // away before anything is touched ("nothing was changed", which the page asks again); and background jobs finish the
+  // round they're on. Without it the server sat out its whole 10 s grace on the proxy's idle connections and was then
+  // killed with whatever it was doing (a withdrawal being sent, a pot being settled) cut off mid-way.
+  const live = new Set(), dr = { on: false, done: null };
+  const RESTART_TEXT = 'The server is restarting. Nothing was changed; try again in a moment.';
+  app.use((req, res, next) => {
+    if (dr.on) {
+      res.set('connection', 'close');
+      if (req.path === '/healthz') return next();
+      return res.status(503).set('retry-after', '2').json({ error: RESTART_TEXT, code: 'busy' });
+    }
+    live.add(res);
+    res.on('close', () => { live.delete(res); if (dr.on && !live.size && dr.done) dr.done(); });
+    next();
+  });
+  // start draining; answers once every request in flight has its answer, or after ms with how many are still running
+  async function drain(ms) {
+    dr.on = true;
+    jobs.stop(); clock.stop(); payments.stop();
+    for (const res of live) if (!res.headersSent) res.set('connection', 'close');
+    if (live.size) await new Promise((r) => { dr.done = r; setTimeout(r, ms).unref(); });
+    return live.size;
+  }
   app.use(originGuard(CFG));
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
@@ -1717,16 +1742,20 @@ export async function createServer(CFG, log) {
     const r = await fetch(CFG.heartbeatUrl, { method: 'GET', signal: AbortSignal.timeout(10_000) }).catch((e) => { throw new Error('heartbeat ping failed: ' + scrub(e.message)); });
     if (!r.ok) throw new Error('heartbeat ping answered ' + r.status);
   }
-  async function close() {
+  // stop the background jobs, wait up to waitMs for a round already running to finish, then close the database. Answers
+  // the names of jobs still running when the wait ran out (their work was cut off).
+  async function close(waitMs = 5000) {
     jobs.stop(); clock.stop();
     payments.stop();
+    const busy = await jobs.idle(waitMs);
     await db.close();
     if (devPg) await devPg.stop();
+    return busy;
   }
   // the blocked wallets list against the last good one in the database before the first request (a restart with a
   // broken file keeps screening the old list)
   await syncScreen().catch((e) => log.error('blocked wallets failed', { err: e }));
-  return { app, db, chain, payments, close, startBackground, settlePots, sweepRuns, sweepDuels };
+  return { app, db, chain, payments, close, drain, startBackground, settlePots, sweepRuns, sweepDuels };
 }
 
 // ---------------------------------------------------------------- start
@@ -1747,13 +1776,27 @@ if (isMain) {
   // shorter than any proxy's; keep idle connections longer than the proxy does (Caddy: 2 minutes), so the proxy closes first.
   srv.keepAliveTimeout = 125_000;
   srv.headersTimeout = 126_000;
+  // A restart drains (createServer's drain): stop taking connections, let the requests and background rounds already
+  // running finish (up to SHUTDOWN_WAIT_MS), then close the database and exit 0. Anything still running then is cut off:
+  // that's logged as an error and the exit code is 1, so it shows in the deploy's output. Keep SHUTDOWN_WAIT_MS a few
+  // seconds under the container's stop grace period (15 s in deploy/docker-compose.yml), or the container is killed first.
   let closing = false;
-  const shutdown = (sig) => {
+  const shutdown = async (sig) => {
     if (closing) return;
     closing = true;
+    const t0 = Date.now(), wait = CFG.shutdownWaitMs;
     log.info('shutting down', { sig });
-    srv.close(async () => { await s.close().catch(() => {}); process.exit(0); });
-    setTimeout(() => process.exit(0), 10_000).unref();
+    setTimeout(() => { log.error('shutdown cut short: still closing after the wait; exiting', { ms: Date.now() - t0 }); process.exit(1); }, wait + 3000).unref();
+    srv.close();
+    const left = await s.drain(wait);
+    srv.closeAllConnections();
+    // said now: closing the database can't finish while a request still holds a connection, so the exit below may be the
+    // hard one
+    if (left) log.error('shutdown cut short: requests still running when the wait ran out', { requests: left, ms: Date.now() - t0 });
+    const busy = await s.close(Math.max(500, wait - (Date.now() - t0))).catch((e) => { log.error('shutdown: closing failed', { err: e }); return ['database']; });
+    if (left || busy.length) { if (busy.length) log.error('shutdown cut short: background jobs still running when the wait ran out', { jobs: busy, ms: Date.now() - t0 }); process.exit(1); }
+    log.info('shut down cleanly', { ms: Date.now() - t0 });
+    process.exit(0);
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));

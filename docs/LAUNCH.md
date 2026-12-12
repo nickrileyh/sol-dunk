@@ -187,7 +187,13 @@ Caddy holds requests for up to 30 seconds while the app restarts, the page asks 
 dropped connection, and the app answers a level, Continue, cash-out or finish it already handled with the same answer
 (nothing is played or paid twice). A level that was in flight while the app was down gets the downtime on top of the
 late-level allowance (`RESTART_GRACE_MS`, 2 minutes by default), so it isn't voided. Withdrawals mid-send are settled
-from the chain after the restart. For anything slower than a quick restart (a database move), pause play first.
+from the chain after the restart. For anything slower than a quick restart (a database move), pause play first. The old app drains as it stops: requests it's
+already working on get their answers, a request that reaches it just then is turned away with "busy, nothing was
+changed" (which the page asks again), and background jobs finish the round they're on (a withdrawal being sent, a pot
+being settled). It exits as soon as that's done, within `SHUTDOWN_WAIT_MS` (10 s). If the deploy's output shows "shutdown
+cut short", something was still running when the wait ran out and was cut off: it's settled the same way as a crash
+(levels answered again, sends checked against the chain), but if it happens on every deploy, look at what the log line
+names.
 
 A new release changes the database's layout as it starts (its migrations, kept in `server/lib/db.mjs`, run once each,
 one server at a time). Before you deploy one over a database that holds players' SOL:
