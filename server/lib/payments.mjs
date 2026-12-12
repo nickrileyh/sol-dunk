@@ -30,8 +30,8 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
   const landed = (s) => !!s && !s.err && (s.status === 'finalized' || (s.status === 'confirmed' && CFG.withdrawCommitment !== 'finalized'));
 
   const set = (t, table, id, f) => (table === 'withdrawals' ? t.setWithdrawal(id, f) : t.setTransfer(id, f));
-  const pendingOut = async () => {
-    const r = await db.pool.query(`select
+  const pendingOut = async (t) => {
+    const r = await (t ? t.q.bind(t) : db.pool.query.bind(db.pool))(`select
       (select coalesce(sum(lamports), 0) from withdrawals where status in ('queued', 'sending'))::bigint as w,
       (select coalesce(sum(lamports), 0) from transfers where status in ('queued', 'sending'))::bigint as t,
       (select coalesce(sum(lamports), 0) from withdrawals where status = 'sending')::bigint as ws,
@@ -44,12 +44,19 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
     if (!TABLES.has(table) || inFlight.has(table + id)) return null;
     inFlight.add(table + id);
     try {
-      const [hot, out, bh] = await Promise.all([chain.balance(house), pendingOut(), chain.latestBlockhash()]);
-      const available = hot - out.ws - out.ts; // count what's already on its way out as gone
+      const bh = await chain.latestBlockhash();
       const job = await db.tx(async (t) => {
+        // one send decides at a time, and reads what's on its way out after the last one committed: otherwise parallel
+        // sends each saw the same balance and signed more than the hot wallet holds, leaving the extra ones failed and stuck
+        await t.q(`select pg_advisory_xact_lock(7311003)`);
         const w = (await t.q(`select * from ${table} where id = $1 for update`, [id])).rows[0];
         if (!w || w.status !== 'queued') return null;
         if (table === 'withdrawals' && await isPaused('withdrawals')) return null;
+        // what's on its way out first, then the balance: a send that lands in between is counted twice (safe), never
+        // missed. Read before this point, a balance could predate a send that has since landed and left 'sending'
+        const out = await pendingOut(t);
+        const hot = await chain.balance(house);
+        const available = hot - Number(out.ws) - Number(out.ts); // count what's already on its way out as gone
         if (available < w.lamports + TX_FEE_MARGIN) {
           if (w.error !== LOW) await set(t, table, id, { error: LOW });
           t.afterCommit(() => log.alert('hot-low', `The hot wallet (${(hot / 1e9).toFixed(3)} SOL) can't pay a queued ${table === 'withdrawals' ? 'withdrawal' : 'transfer'} of ${(w.lamports / 1e9).toFixed(3)} SOL. Top it up from the cold wallet.`, { everyMs: 15 * 60 * 1000 }));
