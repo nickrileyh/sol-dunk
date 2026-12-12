@@ -119,9 +119,14 @@ function runConfig(env) {
 
   // ---- a big win holds withdrawals for review
   const s4 = await bootServer({ BIG_WIN_LAMPORTS: String(0.02 * SOL), ADMIN_TOKEN: ADMIN, BOT_SCORE_REVIEW: '2' });
-  const c4 = apiClient(s4.url); const me4 = await c4.signIn(); await c4.api('/api/dev/faucet', { lamports: 1 * SOL });
-  let won = null;
-  for (let i = 0; i < 6 && !won; i++) { const r = await playRun(c4, 0, 0.01 * SOL, 'perfect', 'bw' + i); if (r.payoutLamports >= 0.02 * SOL) won = r; }
+  // as in the new-account check below: a perfect bot that keeps playing reaches enough rings, nearly all swishes, to be
+  // limited for its swish rate, which also holds a withdrawal and failed the release check once in a while. So each
+  // account plays at most two runs, and a fresh one tries if neither won big.
+  let c4 = null, me4 = null, won = null;
+  for (let a = 0; a < 4 && !won; a++) {
+    c4 = apiClient(s4.url); me4 = await c4.signIn(); await c4.api('/api/dev/faucet', { lamports: 1 * SOL });
+    for (let i = 0; i < 2 && !won; i++) { const r = await playRun(c4, 0, 0.01 * SOL, 'perfect', 'bw' + a + 'x' + i); if (r.payoutLamports >= 0.02 * SOL) won = r; }
+  }
   check(won && won.hold === true, 'a big win puts a hold on the account: ' + JSON.stringify(won && [won.status, won.payoutLamports, won.hold]));
   const wb = await c4.api('/api/withdraw', { lamports: 0.05 * SOL });
   check(wb.status === 'review', 'with a hold, a withdrawal waits for review: ' + wb.status);
@@ -176,7 +181,9 @@ function runConfig(env) {
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
   // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
   {
-    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_PROFIT_LAMPORTS: String(0.25 * SOL), NEW_WIN_REVIEW_LAMPORTS: '0', BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
+    // YOUNG_DAYS is about 4 s here: by the time they withdraw the accounts are older than that, and they still count as
+    // new because they have bet far less than YOUNG_WAGERED_LAMPORTS (a wallet that waits out the days isn't let off)
+    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_PROFIT_LAMPORTS: String(0.25 * SOL), YOUNG_DAYS: '0.00005', NEW_WIN_REVIEW_LAMPORTS: '0', BIG_WIN_LAMPORTS: String(1000 * SOL), BIG_WIN_X: '100000', BOT_SCORE_REVIEW: '2' });
     const A8 = adminClient(s8.url, ADMIN);
     // a fresh account that is at least 0.2 SOL ahead (at most two perfect runs each, as above, so the swish flag stays out)
     const winner = async (tag) => {
@@ -188,6 +195,7 @@ function runConfig(env) {
     };
     const w1 = await winner('ya'), w2 = await winner('yb');
     check(w1 && w2, 'two new accounts got ahead');
+    await new Promise((r) => setTimeout(r, 5000));
     const reasonsOf = async (id) => { const r = (await A8('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === id); return r ? r.details.reasons : []; };
     const y1 = await w1.api('/api/withdraw', { lamports: 0.35 * SOL }); // 0.15 SOL beyond what it put in
     check(y1.status === 'sent', 'the first new winner within the budget is paid: ' + y1.status + ' ' + JSON.stringify(await reasonsOf(y1.id)));
