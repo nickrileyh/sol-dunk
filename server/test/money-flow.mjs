@@ -354,12 +354,17 @@ async function waitFor(fn, ms = 8000, step = 150) {
       six.push({ c, a });
     }
     const outs = await Promise.all(six.map((p) => p.c.api('/api/withdraw', { lamports: 0.5 * SOL })));
-    await sleep(1500);
-    const rows = [];
-    for (const p of six) rows.push(...((await A3('/users/' + p.a)).withdrawals || []));
-    const paid = six.filter((p) => rpc.balance(p.a) > 0.2 * SOL).length;
-    const signed = rows.filter((w) => w.signature).length;
-    check(paid === 2 && signed === 2 && rows.filter((w) => w.status === 'queued').length === 4, `6 parallel withdrawals of 0.5 from a 1.2 SOL hot wallet: ${paid} paid, ${signed} signed (should be 2 and 2): ` + JSON.stringify(outs.map((x) => x.status)));
+    // the sends go out in the background: wait until two have landed (a slow CI runner can take several seconds), then
+    // a while longer, so a third that would wrongly go out has the time to (tests round 24: a fixed 1.5 s wait was flaky)
+    const snap = async () => {
+      const rows = [];
+      for (const p of six) rows.push(...((await A3('/users/' + p.a)).withdrawals || []));
+      return { paid: six.filter((p) => rpc.balance(p.a) > 0.2 * SOL).length, signed: rows.filter((w) => w.signature).length, queued: rows.filter((w) => w.status === 'queued').length };
+    };
+    await waitFor(async () => { const x = await snap(); return x.paid >= 2 && x.signed >= 2; }, 20000, 250);
+    await sleep(4000);
+    const { paid, signed, queued } = await snap();
+    check(paid === 2 && signed === 2 && queued === 4, `6 parallel withdrawals of 0.5 from a 1.2 SOL hot wallet: ${paid} paid, ${signed} signed (should be 2 and 2): ` + JSON.stringify(outs.map((x) => x.status)));
     srv3.kill();
   }
 
