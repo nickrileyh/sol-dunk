@@ -4885,8 +4885,8 @@
         if (q >= 0.3) continue; // lit for under a third of its time
         const a = Math.sin(Math.PI * q / 0.3) * fade, x = u0 + shift + s.u, y = top - s.y;
         if (a < 0.03 || x < left - 8 || x > left + width + 8) continue;
-        softGlow(c, x, y, 5, 5, '214,196,255', 0.12 * a, 0);
-        c.globalAlpha = 0.5 * a; c.fillStyle = '#e8e0ff'; c.fillRect(x - 0.6, y - 0.9, 1.2, 1.8);
+        softGlow(c, x, y, 6, 6, '214,196,255', 0.16 * a, 0);
+        c.globalAlpha = 0.6 * a; c.fillStyle = '#e8e0ff'; c.fillRect(x - 0.7, y - 1, 1.4, 2);
       }
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
