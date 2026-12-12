@@ -64,7 +64,8 @@ test('back-to-back perfect levels count up on the callout, and the green ring is
     // the green ring: called out only when every ring before it in the level was a swish
     const onLine = calls.filter((k) => k.t === 'Perfect on the line');
     assert.ok(onLine.length >= 1, 'a perfect line was called out at least once ' + info);
-    for (const k of onLine) assert.equal(k.sw, NH - 1, `"Perfect on the line" came with ${NH - 1} swishes in the level ` + info);
+    // (shown a moment after it is raised, so the green ring may already have dropped: 5 or 6 swishes, never fewer)
+    for (const k of onLine) assert.ok(k.sw >= NH - 1, `"Perfect on the line" came with ${k.sw} swishes in the level ` + info);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
