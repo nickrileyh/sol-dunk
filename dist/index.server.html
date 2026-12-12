@@ -7515,8 +7515,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const tro = run.mode === 'run' && run.told && STREAK_TRO[s], trophy = tro && !profile.ach[tro] && !run.told[tro];
       if (trophy) run.told[tro] = 1;
       const nr = rec || trophy ? ' · ' + [rec && 'new record', trophy && 'new trophy +' + ACH_BY[tro].xp + ' XP'].filter(Boolean).join(', ') : '';
-      if (s === 3) { callout('On fire', 'Swish streak ×3' + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { callout('Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
+      // a second fire or nova in the same run reads as a comeback, not the same popup again (run.fires and run.novas
+      // already count this one)
+      if (s === 3) { callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
       else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
     } else if (was > 1) setStreakHud('broke'); // a 2+ streak was burning: douse() plays the hiss
     addPoints(pts);
