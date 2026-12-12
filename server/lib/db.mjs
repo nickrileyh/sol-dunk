@@ -321,14 +321,17 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
     return r.rows[0].s;
   }
-  // what accounts made since `since` have taken out beyond what they put in (each account counted at most from 0, the
-  // asking account left out): the budget for new accounts' winnings, so many fresh wallets can't each take a small edge
-  async youngProfitTaken(since, except) {
+  // what new accounts that withdrew since `since` have taken out beyond what they put in (each counted from 0, the
+  // asking account left out): the budget for new accounts' winnings, so many fresh wallets can't each take a small
+  // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes left
+  // out), so a wallet that stops before the winner flag and waits out the days still counts.
+  async youngProfitTaken(since, wagered, except) {
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
-      join (select address, sum(lamports) as s from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
+      join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
       left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
-      where u.created_at >= $1 and u.address <> $2`, [new Date(since), except]);
+      where w.last >= $1 and u.address <> $3
+        and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;
   }
   youngProfitLock() { return this.q(`select pg_advisory_xact_lock(7311064)`); }
