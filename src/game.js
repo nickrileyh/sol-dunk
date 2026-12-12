@@ -1416,7 +1416,7 @@
     if (smokeEl) return smokeEl;
     smokeEl = document.createElement('canvas'); smokeEl.width = smokeEl.height = 64;
     const g = smokeEl.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    rg.addColorStop(0, 'rgba(150,160,185,0.9)'); rg.addColorStop(0.5, 'rgba(120,130,155,0.4)'); rg.addColorStop(1, 'rgba(110,120,145,0)');
+    rg.addColorStop(0, 'rgba(158,150,188,0.9)'); rg.addColorStop(0.5, 'rgba(126,118,158,0.4)'); rg.addColorStop(1, 'rgba(114,106,146,0)'); // grey, faintly violet in the hall's light
     g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
     return smokeEl;
   }
@@ -4083,9 +4083,13 @@
     }
     spawn({ x: ball.x, y: ball.y, kind: 3, life: 0.4, max: 0.4, size: RV * 1.1, color: heatHex(n ? 1 : 0, 'inner') });
   }
-  // the streak broke: the flame goes out in a puff of smoke
+  // the streak broke: the flame goes out in a puff of smoke, with a few last embers of its colour rising in it
   function douse(x, y) {
     for (let i = 0; i < (REDUCED ? 3 : 9); i++) spawn({ x: x + rnd(-8, 8), y: y + rnd(-8, 4), vx: rnd(-40, 20) + ball.vx * 0.2, vy: rnd(-150, -70), life: rnd(0.7, 1.1), max: 1.1, size: RV * rnd(0.6, 1.05), kind: 7, drag: 1.2 });
+    if (!REDUCED) {
+      const col = heatHex(ball.nova > 0.5 ? 1 : 0, 'inner');
+      for (let i = 0; i < 6; i++) spawn({ x: x + rnd(-10, 10), y: y + rnd(-8, 6), vx: rnd(-30, 25) + ball.vx * 0.2, vy: rnd(-120, -50), life: rnd(0.45, 0.8), max: 0.8, size: rnd(1, 1.9), color: col, kind: 0, drag: 1.6 });
+    }
     Sound.douse();
   }
   function confetti(x, y, n) {

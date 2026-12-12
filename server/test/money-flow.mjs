@@ -291,7 +291,7 @@ async function waitFor(fn, ms = 8000, step = 150) {
   // (a second server with the limit set, on the same chain)
   const srv2 = await bootServer({
     MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
-    ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(0.5 * SOL), WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '2000', HOT_MAX_LAMPORTS: String(100 * SOL), HOT_TARGET_LAMPORTS: String(50 * SOL)
+    ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(0.5 * SOL), DEPOSIT_DAY_LIMIT_LAMPORTS: String(3 * SOL), LOG_LEVEL: 'warn', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '2000', HOT_MAX_LAMPORTS: String(100 * SOL), HOT_TARGET_LAMPORTS: String(50 * SOL)
   });
   const q = { c: apiClient(srv2.url), wallet: null };
   const kpq = nacl.sign.keyPair(); q.wallet = Keypair.fromSecretKey(kpq.secretKey); q.address = q.wallet.publicKey.toBase58();
@@ -300,6 +300,11 @@ async function waitFor(fn, ms = 8000, step = 150) {
   const q1 = await q.c.api('/api/withdraw', { lamports: 0.4 * SOL });
   const q2 = await q.c.api('/api/withdraw', { lamports: 0.4 * SOL });
   check(q1.status === 'sent' && q2.status === 'review', 'daily limit: the first goes out, the second waits for review: ' + [q1.status, q2.status]);
+  // ---- the daily deposit limit: the page refuses past it; a transfer sent straight to the hot wallet is credited and the operator alerted
+  check((await q.c.api('/api/deposit/prepare', { lamports: 1.5 * SOL })).status === 400, 'a deposit past the daily limit is refused on the page');
+  const dqd = await transfer(q.wallet, hotAddr, 1.5 * SOL);
+  const cqd = await q.c.api('/api/deposit/confirm', { signature: dqd }); await sleep(300);
+  check(cqd.status === 'credited' && cqd.credited === 1.5 * SOL && /past the daily deposit limit/.test(srv2.output()), 'one sent straight past it is credited and the operator alerted: ' + JSON.stringify([cqd.status, cqd.error]));
   srv2.kill();
 
   // ---- the readiness probe is open to anyone, so a flood of probes can't each ask the RPC node
