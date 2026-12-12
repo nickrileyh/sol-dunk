@@ -407,6 +407,35 @@ test('daily dunk: "Practice today\'s hardest ring" starts just before that ring 
   } finally { await ctx.close(); }
 });
 
+// Round 18: after today's try, "Watch today's try again" flies it again by itself from its own taps
+test('daily dunk: "Watch today\'s try again" replays the try to the same score and changes nothing', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'good');
+    if (!r.mine) await fly(page, 'good');
+    const mine = await page.evaluate(() => __solDunk.dunk().today.mine);
+    const before = await page.evaluate(() => JSON.stringify(__solDunk.dunk().store));
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.evaluate(() => document.getElementById('chDunkWatch').click());
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), /Today’s try, flown again/);
+    await page.evaluate(() => __solDunk.tap()); // the player's taps do nothing: it flies by itself
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#resTitle', (e) => e.textContent), /^(Today’s try, again|Course cleared)$/);
+    assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), mine.score, 'the same taps, the same score');
+    assert.match(await page.$eval('#resSub', (e) => e.textContent), /A replay · .* nothing counts/);
+    assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('noshare')), true, 'nothing to share');
+    assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store)), before, 'the replay changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () => {
   const d30 = dayAgo(30), d40 = dayAgo(40), y = dayAgo(1);
   const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));
