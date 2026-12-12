@@ -4906,9 +4906,12 @@
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
     if (!ball.hidden) {
-      const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt);
-      c.fillStyle = 'rgba(0,0,0,' + (0.55 * (1 - hgt) + 0.1).toFixed(3) + ')';
-      c.beginPath(); c.ellipse(bx, F + 3, sw, sw * 0.17, 0, 0, Math.PI * 2); c.fill();
+      // the ball's shadow on the boards is soft: high up it spreads into a faint blur, and as the ball comes
+      // down it gathers into a tight dark core under a softer edge, so you feel how far off the floor it is
+      const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt), near = (1 - hgt) * (1 - hgt);
+      softGlow(c, bx, F + 3, sw * (1.25 + 0.6 * hgt), sw * (0.24 + 0.08 * hgt), '0,0,0', 0.3 + 0.45 * (1 - hgt), 0.25);
+      softGlow(c, bx, F + 3, sw * 0.72, sw * 0.11, '0,0,0', 0.7 * near, 0.45);
+      c.globalAlpha = 1;
       if (ball.fire > 0.03) {
         const rr = 130 * (1 - 0.45 * hgt);
         c.globalCompositeOperation = 'lighter';
