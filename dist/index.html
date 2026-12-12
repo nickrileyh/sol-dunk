@@ -8290,6 +8290,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function scoreFx(o, h, st, m, streak, pts) {
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
+    // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
+    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
