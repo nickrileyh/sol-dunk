@@ -25,6 +25,8 @@
 //   node scripts/admin.mjs resolve-review <id> [note]
 //   node scripts/admin.mjs unmatched <signature> <from-address> credit|refunded|ignore [note]
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
+//   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
+//                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
 const base = (process.env.ADMIN_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN;
 if (!token) { console.error('Set ADMIN_TOKEN (and ADMIN_URL)'); process.exit(2); }
@@ -121,6 +123,21 @@ const cmds = {
   'resolve-review': async () => show(await call(`/reviews/${a[0]}/resolve`, { note: a.slice(1).join(' ') || undefined })),
   unmatched: async () => show(await call('/unmatched/resolve', { signature: a[0], from: a[1], action: a[2], note: a.slice(3).join(' ') || undefined })),
   'ledger-check': async () => show(await call('/ledger-check')),
+  report: async () => {
+    const days = a.filter((x) => x !== '--csv'), q = new URLSearchParams();
+    if (days[0]) q.set('from', days[0]);
+    if (days[1]) q.set('to', days[1]);
+    if (a.includes('--csv')) {
+      q.set('format', 'csv');
+      const res = await fetch(base + '/api/admin/report?' + q, { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
+      if (!res.ok) { console.error(res.status, (await res.json().catch(() => ({}))).error); process.exit(1); }
+      process.stdout.write(await res.text());
+      return;
+    }
+    const j = await call('/report?' + q);
+    if (j.unknownKinds.length) console.error('Ledger lines of a kind the report doesn\'t sort (under other): ' + j.unknownKinds.join(', '));
+    show(j.total);
+  },
   sweep: async () => show(await call('/sweep', {})),
   reconcile: async () => show(await call('/reconcile', {})),
   'watch-deposits': async () => show(await call('/watch-deposits', {}))

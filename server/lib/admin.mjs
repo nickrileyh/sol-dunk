@@ -136,6 +136,80 @@ export function mountAdmin(app, ctx) {
     return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
+  // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
+  // back on the house's games, what player-against-player games (duels, the pot) took in and paid out, the rewards
+  // paid (missions, trophies, rakeback), and the cash that came in and went out. Gross gaming revenue is what was
+  // staked less what was paid back; net is that less the rewards. Money still in open pots or waiting duel marks
+  // counts as kept until it settles. Each day also gives how much the players' balances changed (cash in, less cash
+  // out, less net revenue), and a ledger kind the report doesn't know is listed under `other` rather than lost.
+  // ?from=YYYY-MM-DD&to=YYYY-MM-DD (to included; the last 30 days by default, at most REPORT_MAX_DAYS), &format=csv.
+  const REPORT_KINDS = {
+    bet: ['house', 'staked', -1], special_entry: ['house', 'staked', -1], payout: ['house', 'paid', 1], special_prize: ['house', 'paid', 1],
+    duel_entry: ['duels', 'entries', -1], duel_prize: ['duels', 'paid', 1], duel_refund: ['duels', 'refunded', 1],
+    pot_entry: ['pot', 'entries', -1], pot_win: ['pot', 'paid', 1], pot_refund: ['pot', 'refunded', 1],
+    mission: ['rewards', 'missions', 1], trophy: ['rewards', 'trophies', 1], rakeback: ['rewards', 'rakeback', 1],
+    deposit: ['cash', 'deposits', 1], withdraw: ['cash', 'withdrawals', -1], withdraw_refund: ['cash', 'withdrawals', -1],
+    adjust: ['cash', 'adjustments', 1], faucet: ['cash', 'testSol', 1]
+  };
+  const REPORT_MAX_DAYS = 400;
+  const blankDay = (day) => ({
+    day, house: { staked: 0, paid: 0, ggr: 0, bets: 0 }, duels: { entries: 0, paid: 0, refunded: 0, kept: 0 }, pot: { entries: 0, paid: 0, refunded: 0, kept: 0 },
+    rewards: { missions: 0, trophies: 0, rakeback: 0, total: 0 }, cash: { deposits: 0, withdrawals: 0, adjustments: 0, testSol: 0 },
+    ggr: 0, net: 0, balanceChange: 0, other: {}
+  });
+  function finishDay(d) {
+    d.house.ggr = d.house.staked - d.house.paid;
+    d.duels.kept = d.duels.entries - d.duels.paid - d.duels.refunded;
+    d.pot.kept = d.pot.entries - d.pot.paid - d.pot.refunded;
+    d.rewards.total = d.rewards.missions + d.rewards.trophies + d.rewards.rakeback;
+    d.ggr = d.house.ggr + d.duels.kept + d.pot.kept;
+    d.net = d.ggr - d.rewards.total;
+    return d;
+  }
+  const dayOk = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x + 'T00:00:00Z')) && new Date(x + 'T00:00:00Z').toISOString().slice(0, 10) === x;
+  r.get('/report', wrap(async (req, res) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const to = req.query.to == null ? today : String(req.query.to);
+    if (!dayOk(to)) throw bad('from and to are days, written YYYY-MM-DD (UTC)');
+    const from = req.query.from == null ? new Date(Date.parse(to + 'T00:00:00Z') - 29 * 86_400_000).toISOString().slice(0, 10) : String(req.query.from);
+    if (!dayOk(from) || !dayOk(to)) throw bad('from and to are days, written YYYY-MM-DD (UTC)');
+    const t0 = Date.parse(from + 'T00:00:00Z'), t1 = Date.parse(to + 'T00:00:00Z') + 86_400_000;
+    if (t1 <= t0) throw bad('from must be on or before to');
+    if ((t1 - t0) / 86_400_000 > REPORT_MAX_DAYS) throw bad(`A report covers at most ${REPORT_MAX_DAYS} days`);
+    const rows = (await db.slowQuery(`select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day, kind, sum(delta)::bigint as s, count(*)::int as n
+      from ledger where created_at >= $1 and created_at < $2 group by 1, 2 order by 1, 2`, [new Date(t0), new Date(t1)])).rows;
+    const days = new Map();
+    for (let t = t0; t < t1; t += 86_400_000) { const d = new Date(t).toISOString().slice(0, 10); days.set(d, blankDay(d)); }
+    for (const x of rows) {
+      const d = days.get(x.day), v = Number(x.s), k = REPORT_KINDS[x.kind];
+      if (!d) continue;
+      d.balanceChange += v;
+      if (!k) { d.other[x.kind] = (d.other[x.kind] || 0) + v; continue; }
+      d[k[0]][k[1]] += k[2] * v;
+      if (x.kind === 'bet') d.house.bets += x.n;
+    }
+    const list = [...days.values()].map(finishDay);
+    const total = blankDay(from + '/' + to);
+    for (const d of list) {
+      for (const g of ['house', 'duels', 'pot', 'rewards', 'cash']) for (const f of Object.keys(total[g])) total[g][f] += d[g][f];
+      total.balanceChange += d.balanceChange;
+      for (const [k, v] of Object.entries(d.other)) total.other[k] = (total.other[k] || 0) + v;
+    }
+    finishDay(total);
+    if (req.query.format === 'csv') {
+      const sol = (l) => (l < 0 ? '-' : '') + (Math.abs(l) / 1e9).toFixed(9);
+      const cols = [['bets', (d) => d.house.bets], ['house staked', (d) => sol(d.house.staked)], ['house paid', (d) => sol(d.house.paid)], ['duel entries', (d) => sol(d.duels.entries)], ['duels paid', (d) => sol(d.duels.paid + d.duels.refunded)],
+        ['pot entries', (d) => sol(d.pot.entries)], ['pot paid', (d) => sol(d.pot.paid + d.pot.refunded)], ['gross gaming revenue', (d) => sol(d.ggr)], ['rewards', (d) => sol(d.rewards.total)], ['net revenue', (d) => sol(d.net)],
+        ['deposits', (d) => sol(d.cash.deposits)], ['withdrawals', (d) => sol(d.cash.withdrawals)], ['adjustments', (d) => sol(d.cash.adjustments + d.cash.testSol)], ['balances change', (d) => sol(d.balanceChange)]];
+      // every field is a day or a number, so nothing needs quoting and nothing reads as a formula
+      const csv = [['day (UTC)', ...cols.map((c) => c[0] + (c[0] === 'bets' ? '' : ' (SOL)'))].join(',')]
+        .concat(list.map((d) => [d.day, ...cols.map((c) => c[1](d))].join(',')), [['total', ...cols.map((c) => c[1](total))].join(',')]).join('\r\n') + '\r\n';
+      res.set('content-disposition', `attachment; filename="sol-dunk-report-${from}-to-${to}.csv"`).type('text/csv').send(csv);
+      return undefined;
+    }
+    return { network: CFG.network, from, to, unknownKinds: Object.keys(total.other), total, days: list };
+  }));
+
   // the background jobs: when each last finished, how many times in a row it has failed, and its last error
   r.get('/jobs', wrap(async () => { const h = jobs.health(); return { ok: h.ok, unwell: h.bad, jobs: jobs.list(), heartbeat: !!CFG.heartbeatUrl }; }));
 

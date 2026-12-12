@@ -227,6 +227,17 @@ from the chain after the restart. For anything slower than a quick restart (a da
 | The server won't start | It prints each setting it needs. On mainnet it refuses to run with anything unsafe (the mock chain, no database, no cold address, no admin token). |
 | The database is lost | Restore the latest backup, then `npm run admin -- watch-deposits` re-credits deposits made since (deposits are keyed by their on-chain signature, so none is credited twice). Withdrawals sent after the backup would be owed again: this is why point-in-time recovery matters. |
 
+## The money report
+
+`npm run admin -- report [from] [to]` gives the money by UTC day (days written YYYY-MM-DD, `to` included; the last 30 days
+by default, at most 400), straight from the ledger: what was staked and paid back on the house's games, what duels and the
+pot took in, paid out and kept, the rewards paid (missions, trophies, rakeback), deposits, withdrawals and operator
+credits, gross gaming revenue (staked less paid back) and net revenue (less the rewards). Add `--csv` for a spreadsheet
+file (`> report.csv`). This is what a tax return and a licence's periodic reports are built from; your accountant will
+say which figures they need. Money still in an open pot or a waiting duel mark counts as kept until it settles, so the
+pot's and duels' figures settle a day later. A ledger kind the report doesn't sort is listed under `other` and named
+when you run it: tell whoever maintains the server.
+
 ## Before opening to the public
 
 - An independent security review of `server/` (the money paths in `lib/payments.mjs` and the withdrawal and deposit

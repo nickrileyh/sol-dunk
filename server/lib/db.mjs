@@ -183,6 +183,10 @@ const MIGRATIONS = [
     path text not null, body jsonb not null, requested_by text not null, status text not null default 'pending',
     decided_by text, decided_at timestamptz, created_at timestamptz not null default now());
   create index approvals_pending on approvals (status, created_at);
+  `,
+  // 7: the money report (admin /report) reads the ledger by day
+  `
+  create index if not exists ledger_by_time on ledger(created_at);
   `
 ];
 
