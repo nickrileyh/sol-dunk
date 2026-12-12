@@ -104,6 +104,9 @@ export function loadConfig(env = process.env) {
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
     newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
                                                                // this beyond what it put in waits for review (0 = off)
+    youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // all accounts younger than YOUNG_DAYS together may take out this much beyond what
+    youngDays: num('YOUNG_DAYS', 7),                           // they put in; past it new winners wait for review (many fresh wallets each taking a
+                                                               // skilled player's small edge before the winner flag). 0 = off
 
     // access
     access: env.ACCESS || 'open',                              // open | allowlist (closed beta)
@@ -147,6 +150,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
+  if (CFG.youngProfit && !(CFG.youngDays > 0)) errors.push('YOUNG_DAYS must be above 0 while YOUNG_PROFIT_LAMPORTS is set');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');

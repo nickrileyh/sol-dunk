@@ -315,12 +315,27 @@ export async function createServer(CFG, log) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
+      // every account younger than CFG.youngDays shares one budget for winnings taken out: one skilled player with many
+      // fresh wallets gets the edge of each until the winner flag (a few SOL apiece), and changing networks doesn't help
+      let youngAlert = null;
+      if (CFG.youngProfit && u.createdAt >= Date.now() - CFG.youngDays * 86_400_000) {
+        const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
+        if (ahead > 0) {
+          await t.youngProfitLock(); // two new accounts withdrawing at once can't both fit in the last of the budget
+          const taken = Number(await t.youngProfitTaken(Date.now() - CFG.youngDays * 86_400_000, u.address));
+          if (taken + ahead > CFG.youngProfit) {
+            reasons.push('new accounts over their winnings limit');
+            youngAlert = `New accounts have taken out ${solText(taken)} SOL beyond what they put in over ${CFG.youngDays} days; new winners now wait for review (YOUNG_PROFIT_LAMPORTS).`;
+          }
+        }
+      }
       const day = utcDayStart();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {
         reasons.push('daily circuit breaker');
         t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached today's limit of ${solText(CFG.withdrawDayTotal)} SOL. New ones wait for review.`));
       }
+      if (youngAlert) t.afterCommit(() => log.alert('young-profit', youngAlert));
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
       await t.credit(u, -lamports, 'withdraw', id);
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null });

@@ -1676,6 +1676,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
 
 /* a number not set yet (no runs, no best) reads as a quiet dash, not as a value */
 .tiles b.nil, .bests b.nil, .rec-t b.nil { font-weight: 500; color: var(--label-3); text-shadow: none; }
+/* the pot's theme heads its course sketch with the same room the duel's heading leaves above its card */
+.pot-goal + .sp-card { margin-top: 14px; }
 </style>
 </head>
 <body class="hud-lobby">
@@ -7085,6 +7087,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       $('lobbyErr').textContent = '';
     } catch (e) {
       $('lobbyErr').textContent = e.message; run.busy = false;
+      if (!bank.real && bank.balance() < CFG.minBet) refreshLobby(true); // out of demo SOL: keep the line with its Reset button, not just the error
       if (ui.lobby.classList.contains('hide') || inWin) { toast(e.message); backToLobby(); }
       return;
     }
@@ -9633,6 +9636,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       hg.addColorStop(0, rgba(Pl.inner, 0.5 * f * (0.8 + 0.2 * ball.flick))); hg.addColorStop(0.7, rgba(Pl.mid, 0.16 * f)); hg.addColorStop(1, rgba(Pl.outer, 0.04 * f));
       c.fillStyle = hg; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
       c.globalCompositeOperation = 'source-over';
+    }
+    // the hall's violet haze lights the ball's underside as it drops toward the crowd (a bounce light from below),
+    // stronger as the hall lifts with a cheer; laid only inside the ball's outline, so its size never changes
+    const low = clamp((y - 300) / (W.FLOOR - BOARD_H - 300), 0, 1);
+    if (low > 0.02 && !ball.hidden) {
+      c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+      c.globalCompositeOperation = 'lighter';
+      softGlow(c, 0, r * 1.05, r * 1.6, r * 1.1, COURT_ART.arena.light, Math.min(0.32, (0.06 + 0.2 * low * low) * (1 + 0.6 * CROWD.e)), 0);
+      c.restore();
     }
     if (BLIT.a > 0.004) { // the light of the rings nearby, on the side facing them (ballLight)
       c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
