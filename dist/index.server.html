@@ -132,7 +132,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .segbar { display: grid; grid-template-columns: repeat(6, 12px); gap: 3px; }
 .seg-i { height: 5px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); transition: background 0.25s, transform 0.25s; }
 .seg-i.on { background: rgba(255, 255, 255, 0.5); }
-.seg-i.on.sw { background: #ffffff; }
+.seg-i.on.sw { background: rgb(var(--heat-hi)); } /* a swish lights its segment in the rings' pale violet */
 .seg-i.cp { background: rgba(20, 241, 149, 0.3); }
 .seg-i.cp.on { background: var(--gold); }
 .seg-i.now { transform: scaleY(1.5); }
@@ -417,12 +417,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .streak.on.under { opacity: 0.14; transition: opacity 0.12s; } /* the ball is flying behind it */
 .streak.on.tuck { opacity: 0; transform: translateY(-6px) scale(0.96); } /* out of the way of the checkpoint card */
 .stk-top { display: flex; align-items: center; gap: 5px; height: 18px; }
-.streak .flame { width: 16px; height: 16px; fill: currentColor; color: #fff; flex: none; transition: color 0.25s; }
+.streak .flame { width: 16px; height: 16px; fill: currentColor; color: rgb(var(--heat-hi)); flex: none; transition: color 0.25s; } /* a 2-swish streak is warming up: pale violet, on its way to the flame's purple */
 .streak b { font-family: var(--font-round); font-size: 18px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.streak #stkT { font-size: 12.5px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
+.streak #stkT { font-size: 12.5px; font-weight: 600; color: rgba(var(--heat-text), 0.86); white-space: nowrap; }
 .heat { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin: 7px 0 0; }
 .heat i { height: 5px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); transition: background 0.25s; }
-.heat i.f { background: #fff; }
+.heat i.f { background: rgba(var(--heat-hi), 0.9); }
 .streak small { display: none; } /* what the next swish pays is on the checkpoint card and in How to play */
 .streak.t3 .flame { color: rgb(var(--heat)); }
 .streak.t3 .heat i.f { background: rgb(var(--heat)); }
@@ -1107,7 +1107,7 @@ body.hud-play.card-up #dim { opacity: 1; }
 .score.nova { text-shadow: 0 0 24px rgba(var(--nova), 0.62), 0 1px 12px rgba(0, 0, 0, 0.45); }
 #potCap.up { text-shadow: 0 0 14px rgba(20, 241, 149, 0.55), 0 1px 8px rgba(0, 0, 0, 0.7); }
 .delta { text-shadow: 0 0 12px rgba(20, 241, 149, 0.5), 0 1px 8px rgba(0, 0, 0, 0.6); }
-.seg-i.on.sw { box-shadow: 0 0 7px rgba(255, 255, 255, 0.5); }
+.seg-i.on.sw { box-shadow: 0 0 7px rgba(var(--heat), 0.7); }
 .seg-i.cp.on { box-shadow: 0 0 9px rgba(20, 241, 149, 0.75); }
 .streak.t3 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--heat), 0.55), 0 0 22px rgba(var(--heat), 0.34); }
 .streak.t5 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--nova), 0.5), 0 0 22px rgba(var(--nova), 0.3); }
@@ -1306,9 +1306,9 @@ body.lobby-up #tabbar::after { display: none; }
 .gain.claim em { margin-left: 3px; padding: 2px 8px; border-radius: 6px; font-style: normal; font-weight: 700; background: var(--green); color: var(--green-ink); }
 .gain.claim.on { cursor: default; }
 .gain.claim.on em { background: var(--green-soft); color: var(--green); }
-.rake { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 14px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
-.rk-i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-2); color: var(--label-2); }
-.rk-i svg { width: 18px; height: 18px; }
+.rake { display: grid; grid-template-columns: 29px minmax(0, 1fr) auto; /* the same icon column as the lists under it, so their words line up */ gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 13px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
+.rk-i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--label-2); }
+.rk-i svg { width: 17px; height: 17px; }
 .rk-t { min-width: 0; }
 .rk-t b { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 10px; /* a narrow card with a Claim key: the amount drops under the name instead of under the key */ font-size: 15px; font-weight: 600; color: var(--label); }
 .rk-t b .num { font-family: var(--font-round); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -5768,7 +5768,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { watch: null, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { watch: null, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -6132,7 +6132,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     for (let i = 0; i < n; i++) {
       const o = st ? st.outcomes[i] : null, el = ui.pips.children[i], cl = el.classList;
-      if (cl.contains('on') !== !!o) cl.toggle('on', !!o);
+      if (cl.contains('on') !== !!o) {
+        cl.toggle('on', !!o);
+        // a ring passed: its segment lights with a small pop (taller for a swish)
+        if (o && !REDUCED) hudAnim(el, 'pop', [{ transform: 'scaleY(' + (o === 'S' ? 2.4 : 1.8) + ')' }, { transform: 'scaleY(1)' }], { duration: 320, easing: EASE_OUT });
+      }
       if (cl.contains('sw') !== (o === 'S')) cl.toggle('sw', o === 'S');
       const now = !!(st && !st.done && i === st.next);
       if (cl.contains('now') !== now) cl.toggle('now', now);
@@ -7516,6 +7520,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (practicing() && run.pracAt === 1) { // the record is for a run from level 1; one started further on is a drill
       if (run.pracFrom == null) run.pracFrom = pracBest(); // the record as this practice run began
       if (run.hoops > pracBest()) setPracBest(run.hoops);
+      // one ring from the record: a tie is called out once, so the next ring is felt as the one that beats it
+      if (run.pracFrom >= 5 && run.hoops === run.pracFrom && !run.tiedPrac && !calledBeat && !st.done) { run.tiedPrac = true; callout('Tied your best', run.hoops + ' rings. The next one beats it', 'gold'); }
       if (run.pracFrom > 0 && run.hoops > run.pracFrom && !run.newPracBest) {
         run.newPracBest = true;
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
@@ -7614,6 +7620,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
     const up = h && h.v, far = run.touch && run.touch.h === h ? run.touch.far : true;
@@ -7621,6 +7628,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     MISS_RUN.n = k && k === MISS_RUN.k ? MISS_RUN.n + 1 : k ? 1 : 0; MISS_RUN.k = k;
     const tip = missTip(kind, h, hair, over);
     if (MISS_RUN.n >= 3 && tip) return 'Your last ' + Math.min(MISS_RUN.n, 9) + ' misses all ' + MISS_HABIT[k] + '. ' + tip;
+    // the kind of ring that keeps ending runs: from 4 of the last 5 misses at a ring, said once a visit for each kind
+    const rk = h ? (h.v ? 'v' : h.amp ? 'amp' : h.tilt ? 'tilt' : 'still') : '';
+    if (rk) { MISS_KIND.last.push(rk); if (MISS_KIND.last.length > 5) MISS_KIND.last.shift(); }
+    const same = MISS_KIND.last.filter((x) => x === rk).length;
+    if (tip && rk && rk !== 'still' && same >= 4 && !MISS_KIND.told[rk]) { MISS_KIND.told[rk] = 1; return MISS_KIND.name[rk] + ' ended ' + same + ' of your last ' + MISS_KIND.last.length + ' runs. ' + tip; }
     return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
   }
   function missTip(kind, h, hair, over) {
