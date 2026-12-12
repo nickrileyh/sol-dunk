@@ -321,6 +321,17 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
     return r.rows[0].s;
   }
+  // what accounts made since `since` have taken out beyond what they put in (each account counted at most from 0, the
+  // asking account left out): the budget for new accounts' winnings, so many fresh wallets can't each take a small edge
+  async youngProfitTaken(since, except) {
+    const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
+      from users u
+      join (select address, sum(lamports) as s from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
+      left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
+      where u.created_at >= $1 and u.address <> $2`, [new Date(since), except]);
+    return r.rows[0].s;
+  }
+  youngProfitLock() { return this.q(`select pg_advisory_xact_lock(7311064)`); }
   async recentWithdrawals(address, limit = 10) {
     const r = await this.q(`select id, lamports, status, signature, reason, created_at from withdrawals where address = $1 order by created_at desc limit $2`, [address, limit]);
     return r.rows;
