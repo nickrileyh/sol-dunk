@@ -1640,6 +1640,7 @@
 
   // the big multiplier warms with the swish streak, like the ball, and bumps on every ring
   function setHeat(streak) {
+    ui.mult.classList.toggle('warm', streak === 2); // a double: pale violet, like the streak meter
     ui.mult.classList.toggle('hot', streak >= 3 && streak < 5); ui.mult.classList.toggle('nova', streak >= 5);
     const f = $('heatFrame'); // the screen's edges glow with the flame while a streak burns
     if (f) { f.classList.toggle('hot', streak >= 3 && streak < 5); f.classList.toggle('nova', streak >= 5); }
@@ -4037,6 +4038,8 @@
   function scoreFx(o, h, st, m, streak, pts) {
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
+    // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
+    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);

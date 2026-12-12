@@ -141,6 +141,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   color: #ffffff; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
   transition: color 0.35s, text-shadow 0.35s; white-space: nowrap;
 }
+.score.warm { color: #f0e8ff; }
 .score.hot { color: rgb(var(--heat-text)); }
 .score.nova { color: rgb(var(--nova-text)); }
 .score.lost, #potCap.lost, #potCap.lost .unit { color: var(--label-3); text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45); }
@@ -1103,6 +1104,7 @@ body.hud-play.card-up #dim { opacity: 1; }
 
 /* the HUD: capsules catch the light from above; lit segments and the multiplier glow */
 .hud-play .glass, .hud-play .streak { background: linear-gradient(180deg, rgba(36, 28, 58, 0.84), rgba(12, 8, 20, 0.82)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px var(--glass-line); }
+.score.warm { text-shadow: 0 0 16px rgba(var(--heat), 0.32), 0 1px 12px rgba(0, 0, 0, 0.45); }
 .score.hot { text-shadow: 0 0 22px rgba(var(--heat), 0.7), 0 1px 12px rgba(0, 0, 0, 0.45); }
 .score.nova { text-shadow: 0 0 24px rgba(var(--nova), 0.62), 0 1px 12px rgba(0, 0, 0, 0.45); }
 #potCap.up { text-shadow: 0 0 14px rgba(20, 241, 149, 0.55), 0 1px 8px rgba(0, 0, 0, 0.7); }
@@ -1388,10 +1390,10 @@ body.desk .ms-panels .msp { display: block; }
   .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
   .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
   .ms-seg button i { font-size: 12px; }
-  .rounds { gap: 4px; padding: 12px 8px 0; }
+  .rounds { gap: 3px; padding: 12px 6px 0; } /* a little more room in each box, so "0.025" doesn't touch its edges */
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
-  .rd b { font-size: 12px; }
+  .rd b { font-size: 12px; letter-spacing: -0.02em; }
 }
 
 /* ---------- desktop, second pass (the owner asked to improve the desktop version) ----------
@@ -5904,6 +5906,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
 
   // the big multiplier warms with the swish streak, like the ball, and bumps on every ring
   function setHeat(streak) {
+    ui.mult.classList.toggle('warm', streak === 2); // a double: pale violet, like the streak meter
     ui.mult.classList.toggle('hot', streak >= 3 && streak < 5); ui.mult.classList.toggle('nova', streak >= 5);
     const f = $('heatFrame'); // the screen's edges glow with the flame while a streak burns
     if (f) { f.classList.toggle('hot', streak >= 3 && streak < 5); f.classList.toggle('nova', streak >= 5); }
@@ -8301,6 +8304,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function scoreFx(o, h, st, m, streak, pts) {
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
+    // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
+    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
