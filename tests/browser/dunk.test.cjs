@@ -16,6 +16,12 @@ async function toChallenges(page) {
 }
 // fly today's Daily Dunk: no bot means one tap and a fall (a warm-up); a bot flies it until the course ends the flight
 async function fly(page, skill) {
+  // flying again from a result card (a warm-up, then the counted try): back to the lobby and the card first
+  if (!(await page.isVisible('#chDunk').catch(() => false))) {
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+  }
   await page.click('#chDunk');
   await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
   await page.evaluate((s) => { __solDunk.autoplay(s); __solDunk.tap(); }, skill || null);
@@ -150,7 +156,9 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     const saved = () => page.evaluate(() => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return { streak: d.streak, last: d.last, day: d.day, mine: !!d.mine }; } catch (e) { return null; } });
     await page.waitForFunction((t) => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return d.streak === 4 && d.last === t && !!d.mine; } catch (e) { return false; } }, dayAgo(0), { timeout: 3000 })
       .catch(async () => assert.fail('the counted try was never saved: ' + JSON.stringify(await saved())));
-    await page.waitForTimeout(500);
+    // Chromium writes the page's localStorage through to the browser in batches, a few seconds apart; a reload too soon
+    // after the save can come back to the copy from before it (the seed), so give the write time to land
+    await page.waitForTimeout(6000);
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined' && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     const back = await page.evaluate(() => { const d = __solDunk.dunk(); return { streak: d.store.streak, last: d.store.last, flown: !!d.today.mine }; });
