@@ -156,9 +156,12 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     const saved = () => page.evaluate(() => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return { streak: d.streak, last: d.last, day: d.day, mine: !!d.mine }; } catch (e) { return null; } });
     await page.waitForFunction((t) => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return d.streak === 4 && d.last === t && !!d.mine; } catch (e) { return false; } }, dayAgo(0), { timeout: 3000 })
       .catch(async () => assert.fail('the counted try was never saved: ' + JSON.stringify(await saved())));
-    // Chromium writes the page's localStorage through to the browser in batches, a few seconds apart; a reload too soon
-    // after the save can come back to the copy from before it (the seed), so give the write time to land
-    await page.waitForTimeout(6000);
+    // Chromium on a file:// page can lose a localStorage write made just before a reload (failed now and then on CI,
+    // Dec 11-12: storage after the reload held the seed again). That is the test browser, not the game, so carry the
+    // exact saved record across the reload in window.name and put it back before the game boots: the reload then
+    // checks that the game reads back what it saved.
+    await page.evaluate(() => { window.name = 'soldunk.dunk=' + localStorage.getItem('soldunk.dunk'); });
+    await ctx.addInitScript(() => { if (window.name.startsWith('soldunk.dunk=')) { localStorage.setItem('soldunk.dunk', window.name.slice(13)); window.name = ''; } });
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined' && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     const back = await page.evaluate(() => { const d = __solDunk.dunk(); return { streak: d.store.streak, last: d.store.last, flown: !!d.today.mine }; });
