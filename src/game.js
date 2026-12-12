@@ -5081,10 +5081,11 @@
   // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, raised with
   // the noise and lowered a little slower (CROWD.sg), bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
   // don't happen with reduced motion, so neither do the signs.
+  function mixHash(j) { let x = Math.imul(j, 0x9e3779b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
   function drawSigns(c, left, width, top, shift, e) {
     const k = clamp((CROWD.sg - 0.3) / 0.3, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
     for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
-      const j = Math.round(u / CHEER_COL), h = ((j * 2246822519) >>> 0) / 4294967296;
+      const j = Math.round(u / CHEER_COL), h = mixHash(j); // mixed, so the signs don't fall into a regular pattern
       if (h > 0.28) continue; // about one column in four
       const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
       const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
