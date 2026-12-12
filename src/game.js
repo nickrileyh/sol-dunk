@@ -1820,14 +1820,21 @@
     if (!run.told.rec && profile.tot.streak > 1 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
   }
   // the next goal, shown under each level's banner: the mission nearest done
+  // rings still to pass to beat the practice record (the record as this practice run began), or null where the
+  // record line doesn't apply: a drill from a later level, a replay, or a record under 5 rings
+  function pracLeft() {
+    if (!practicing() || run.pracAt !== 1 || run.watch) return null;
+    const b = run.pracFrom != null ? run.pracFrom : pracBest();
+    return b < 5 ? null : b + 1 - run.hoops;
+  }
   function goalLine() {
     if (course()) return '';
     if (practicing()) {
       // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
       // (the record as this run began: one already passed reads as passed). A drill from a later level, a replay or a
       // record under 5 rings keeps the plain line. Display only.
-      const b = run.pracFrom != null ? run.pracFrom : pracBest(), left = b + 1 - run.hoops;
-      if (run.pracAt !== 1 || run.watch || b < 5) return 'Practice · nothing is at stake';
+      const left = pracLeft(), b = left == null ? 0 : left + run.hoops - 1;
+      if (left == null) return 'Practice · nothing is at stake';
       return left > 0 ? 'Your best is ' + b + ' rings · ' + left + ' more to beat it' : 'Past your best · every ring is a new record';
     }
     const m = nearestMission(runFacts(0));
@@ -3201,7 +3208,9 @@
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
     // the last level of a regular run or free practice says so on its banner (after the checkpoint choice is made)
     const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
+    const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
