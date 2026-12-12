@@ -1504,7 +1504,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { watch: null, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { watch: null, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -3218,6 +3218,8 @@
     if (practicing() && run.pracAt === 1) { // the record is for a run from level 1; one started further on is a drill
       if (run.pracFrom == null) run.pracFrom = pracBest(); // the record as this practice run began
       if (run.hoops > pracBest()) setPracBest(run.hoops);
+      // one ring from the record: a tie is called out once, so the next ring is felt as the one that beats it
+      if (run.pracFrom >= 5 && run.hoops === run.pracFrom && !run.tiedPrac && !calledBeat && !st.done) { run.tiedPrac = true; callout('Tied your best', run.hoops + ' rings. The next one beats it', 'gold'); }
       if (run.pracFrom > 0 && run.hoops > run.pracFrom && !run.newPracBest) {
         run.newPracBest = true;
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
