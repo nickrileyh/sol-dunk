@@ -4797,24 +4797,6 @@
   // to see. Painted once into a tile.
   const RAFT_W = 480, RAFT_Y0 = -40, RAFT_H = 200, DECK_Y = 120; // the tile spans world y -40 to 160
   let raftEl = null, raftK = 0;
-  const SHAFTS = [];
-  // dust drifting down the shafts of light, a few specks each, catching the light as they pass through it; in the
-  // tile's own coordinates, so they drift with the upper hall. High above the rings, and none with reduced motion
-  const MOTES = (() => { const r = E.makeRng('motes'), out = []; for (let i = 0; i < 20; i++) out.push({ k: i % 4, f: r(), s: r() * 2 - 1, v: 0.012 + r() * 0.016, ph: r() * 6.3, z: 0.8 + r() * 0.7 }); return out; })();
-  function drawMotes(c, left, width, shift) {
-    if (REDUCED || !SHAFTS.length) return;
-    const t = view.time, span = 150 - RAFT_Y0;
-    c.globalCompositeOperation = 'lighter'; c.fillStyle = '#e6dcff';
-    for (const m of MOTES) {
-      const sh = SHAFTS[m.k], q = (m.f + t * m.v) % 1, y = RAFT_Y0 + q * span;
-      const half = sh.top + (sh.bot - sh.top) * q, x = sh.x0 + sh.lean * q + m.s * half * 0.75 + Math.sin(t * 0.6 + m.ph) * 3;
-      const a = 0.4 * Math.sin(Math.PI * q) * (1 - 0.55 * q) * (0.6 + 0.4 * Math.sin(t * 1.7 + m.ph * 2));
-      if (a < 0.02) continue;
-      c.globalAlpha = a;
-      for (let u = Math.floor((left - shift - x) / RAFT_W) * RAFT_W; u + x + shift < left + width; u += RAFT_W) c.fillRect(u + x + shift - m.z / 2, y - m.z / 2, m.z, m.z);
-    }
-    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-  }
   function raftersTile() {
     const k = Math.max(1, Math.round(scale * dpr) / 2); // soft light and specks only: half the screen's resolution is enough
     if (raftEl && raftK === k) return raftEl;
@@ -4829,7 +4811,6 @@
     g.fillStyle = shaft;
     for (const x of [40, 158, 262, 384]) {
       const top = 3 + rnd() * 3, bot = 26 + rnd() * 16, lean = (rnd() - 0.5) * 70, x0 = x + rnd() * 20;
-      if (SHAFTS.length < 4) SHAFTS.push({ x0, top, bot, lean }); // the motes below drift down these
       for (const dx of [0, -RAFT_W, RAFT_W]) { // wrap around the tile's edge so it repeats seamlessly
         g.beginPath();
         g.moveTo(x0 + dx - top, RAFT_Y0); g.lineTo(x0 + dx + top, RAFT_Y0);
@@ -4855,7 +4836,6 @@
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
-    drawMotes(c, left, width, shift);
     const e = CROWD.e;
     if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
     if (CROWD.up.length) { // phone cameras going off up there too
