@@ -10003,10 +10003,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (document.body.classList.contains('nocursor')) document.body.classList.remove('nocursor');
     clearTimeout(cursorTimer); cursorTimer = setTimeout(hideCursor, 1800);
   }, { passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && (phase === 'play' || resuming)) pause(); }); // the 3-2-1 after Resume too: it would play on unseen
   // On a computer, switching to another window often leaves the tab visible (no visibilitychange), so the ball kept
   // falling behind the other window. Losing focus pauses too (pause() still refuses real SOL runs).
-  window.addEventListener('blur', () => { if (phase === 'play') pause(); });
+  window.addEventListener('blur', () => { if (phase === 'play' || resuming) pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later
