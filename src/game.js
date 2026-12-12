@@ -3159,7 +3159,9 @@
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    // the last level of a regular run or free practice says so on its banner (after the checkpoint choice is made)
+    const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
@@ -4481,6 +4483,11 @@
     if (Math.abs(ball.ox) + Math.abs(ball.oy) < 0.05) { ball.ox = 0; ball.oy = 0; }
     const dxw = ix + ball.ox, dyw = iy + ball.oy; // the ball as drawn
     pushTrail(dxw, dyw); trailFx(dxw, dyw);
+    // a ball that has come to rest on the floor after a miss gives one last flutter, then its wings sag (`ball.rest`,
+    // drawn only); it springs back the moment it moves again
+    const f = ball.fall, down = !!(f && !f.sim && !f.hover && f.vy === 0 && ball.y >= W.FLOOR - P.R - 0.5);
+    if (down && !(ball.rest > 0) && !REDUCED) ball.flapV = -9;
+    ball.rest = down ? (REDUCED ? 1 : Math.min(1, (ball.rest || 0) + dt / 1.1)) : 0;
     // wing: damped spring; taps kick it down
     ball.flapV += (-200 * ball.flap - 16 * ball.flapV) * dt;
     ball.flap += ball.flapV * dt;
@@ -5548,7 +5555,8 @@
   function drawBall(c, x, y) {
     const r = RV;
     const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
-    const a = clamp(ball.flap, -0.95, 0.6) + glide;
+    const sag = ball.rest > 0 ? ball.rest * ball.rest * (3 - 2 * ball.rest) : 0;
+    const a = clamp(ball.flap, -0.95, 0.6) + glide - 0.5 * sag;
     // impact squash flattens the ball against the rim, anchored at the contact point so the
     // contact stays exact; otherwise a small takeoff stretch after each flap
     const q = ball.sq > 0.002 ? ball.sq : 0, nx = ball.sqX, ny = ball.sqY;
