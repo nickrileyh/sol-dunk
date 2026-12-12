@@ -138,6 +138,12 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
       if (onlyFrom && from !== onlyFrom) continue;
       out.push(await db.tx(async (t) => {
         const u = await t.user(from, { create: false });
+        if (!u && lamports < CFG.minDeposit) {
+          // dust from a wallet that never signed in: no review and no alert each, or anyone could bury the operator's
+          // queue for a transaction fee apiece. Not lost: once that wallet signs in, confirming the signature credits it.
+          t.afterCommit(() => log.alert('unmatched-dust', `Transfers below the minimum deposit are arriving from wallets that have never signed in (latest ${signature}). They aren't listed for review; a flood of them is someone spamming the hot wallet.`));
+          return { from, lamports, credited: false, dust: true };
+        }
         if (!u) {
           // money from a wallet that never signed in: kept aside for the operator to credit or send back
           if (await t.insertUnmatched({ signature, from, lamports, slot })) {
@@ -162,20 +168,51 @@ export function createPayments({ db, chain, CFG, log, isPaused }) {
     return out;
   }
 
+  // credit one transaction the watcher found; false: it isn't at the deposit commitment yet (look again later)
+  async function watchOne(s) {
+    if (s.err) return true;
+    const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
+    if (!tr.found) return false;
+    if (!tr.failed) {
+      const r = await creditTransfers(s.signature, tr.transfers, tr.slot, 'watcher');
+      for (const x of r) if (x.credited) log.info('deposit credited by the watcher', { signature: s.signature, from: x.from, lamports: x.lamports });
+    }
+    return true;
+  }
+  // One look reads at most CFG.depositScan's worth of the newest transactions. If more arrived since the last look (a
+  // busy hot wallet, or someone flooding it with tiny transfers), the older ones are kept as a gap and read in this and
+  // later looks, so a deposit is never skipped. Crediting is keyed by (signature, sender), so order doesn't matter.
   async function watchDeposits() {
     const cursor = await db.tx((t) => t.setting('depositCursor', null));
-    const sigs = await chain.signaturesSince(cursor, 'confirmed');
+    const { sigs, complete } = await chain.signaturesSince(cursor, 'confirmed', CFG.depositScan);
+    if (!complete && cursor && sigs.length) {
+      await db.tx(async (t) => {
+        const gaps = await t.setting('depositGaps', []);
+        gaps.push({ until: cursor, before: sigs[0].signature });
+        await t.putSetting('depositGaps', gaps);
+      });
+      log.alert('deposit-gap', `More transactions reached the hot wallet since the deposit watcher's last look than one look reads. The older ones are being read in later looks. A flood of tiny transfers means someone is spamming the hot wallet.`);
+    }
     for (const s of sigs) {
-      if (!s.err) {
-        const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
-        if (!tr.found) break; // not at the deposit commitment yet: look again next time
-        if (!tr.failed) {
-          const r = await creditTransfers(s.signature, tr.transfers, tr.slot, 'watcher');
-          for (const x of r) if (x.credited) log.info('deposit credited by the watcher', { signature: s.signature, from: x.from, lamports: x.lamports });
-        }
-      }
+      if (!(await watchOne(s))) break;
       await db.tx((t) => t.putSetting('depositCursor', s.signature));
     }
+    await watchGap();
+  }
+  // read one look's worth of the oldest gap (newest part first); the gap closes once it has all been read
+  async function watchGap() {
+    const gaps = await db.tx((t) => t.setting('depositGaps', []));
+    if (!gaps.length) return;
+    const g = gaps[0];
+    const { sigs, complete } = await chain.signaturesSince(g.until, 'confirmed', { ...CFG.depositScan, before: g.before });
+    for (let i = sigs.length - 1; i >= 0; i--) if (!(await watchOne(sigs[i]))) return; // not final yet: read it again next look
+    await db.tx(async (t) => {
+      const now = await t.setting('depositGaps', []);
+      const k = now.findIndex((x) => x.until === g.until && x.before === g.before);
+      if (k < 0) return;
+      if (complete || !sigs.length) now.splice(k, 1); else now[k] = { until: g.until, before: sigs[0].signature };
+      await t.putSetting('depositGaps', now);
+    });
   }
 
   // ---- sweeps: keep the hot wallet small; everything above HOT_MAX goes to the cold address
