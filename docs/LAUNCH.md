@@ -76,7 +76,7 @@ Before real money:
   wallet holds; that's why it stays small.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
-  certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
+  certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others. With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
   hours and keeps 14; set `BACKUP_COPY_CMD` to copy each one off the server (a backup on the same disk dies with it).
   A dump holds every wallet address, balance and IP, so encrypt the copies: on your own computer make a key with
   `gpg --quick-gen-key "Sol Dunk backups"`, put only the public half on the server
@@ -202,6 +202,12 @@ never judged on the new rules. A run, special attempt, duel flight or pot attemp
 (a run past a checkpoint is cashed out at what it had reached), and a duel mark flown on the old course is refunded
 instead of being raced on the new one. The day's pot, if it opened under the old rules, takes no new entries and still
 pays out at midnight UTC, so ship a rules change soon after midnight UTC to lose the least of the day's pot.
+
+One server runs on a database at a time. A second one pointed at the same database (an old container left running, a
+second machine started as a spare) waits up to `SERVER_LOCK_WAIT_MS` (30 s) for the first to stop, then refuses to
+start and names it, so a deploy that starts the new server while the old one drains just waits a moment. A server that
+has gone quiet for `SERVER_LOCK_STALE_MS` (60 s: a machine that lost power or froze) is taken over with an alert, and if
+it comes back it stops itself. To run a spare, keep it stopped until the main one is down.
 
 A new release changes the database's layout as it starts (its migrations, kept in `server/lib/db.mjs`, run once each,
 one server at a time). Before you deploy one over a database that holds players' SOL:

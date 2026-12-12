@@ -22,6 +22,7 @@ import { loadConfig, LAMPORTS } from './lib/config.mjs';
 import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
+import { oneServer } from './lib/single.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
@@ -62,7 +63,7 @@ const RULES = crypto.createHash('sha256').update(['engine', 'paytable', 'special
 const UPDATED_TEXT = 'The game was updated. Reload the page to play the new version. Nothing was changed.';
 const STALE_TEXT = (what, then) => `The game was updated while this ${what} was in progress, so it wasn’t judged on rules it wasn’t played on. ${then} Reload the page to play the new version.`;
 
-export async function createServer(CFG, log) {
+export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // ---------------------------------------------------------------- storage
   let dbUrl = CFG.databaseUrl, devPg = null;
   if (!dbUrl) {
@@ -71,7 +72,11 @@ export async function createServer(CFG, log) {
     dbUrl = await devPg.createDb('soldunk');
     log.info('using a local Postgres (set DATABASE_URL for a real one)', { port: devPg.port });
   }
-  const db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs });
+  // one server per database (lib/single.mjs), taken before the migrations: a second one waits for it, then refuses
+  const lock = await oneServer(dbUrl, log, { waitMs: CFG.serverLockWaitMs, staleMs: CFG.serverLockStaleMs, onTaken: onLockTaken });
+  let db;
+  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs }); }
+  catch (e) { await lock.release(); throw e; }
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
   for (const a of CFG.allowlist) if (validAddress(a)) await db.pool.query(`insert into allowlist (address, note) values ($1, 'ALLOWLIST') on conflict do nothing`, [a]);
@@ -1810,6 +1815,7 @@ export async function createServer(CFG, log) {
     payments.stop();
     const busy = await jobs.idle(waitMs);
     await db.close();
+    await lock.release(); // last: the next server's migrations wait for it
     if (devPg) await devPg.stop();
     return busy;
   }
@@ -1827,7 +1833,15 @@ if (isMain) {
   for (const w of warnings) log.warn('config: ' + w);
   if (errors.length) { for (const e of errors) log.error('config: ' + e); log.error('refusing to start: fix the settings above'); process.exit(1); }
   await log.initSentry();
-  const s = await createServer(CFG, log);
+  let shutdown = () => process.exit(1);
+  let s;
+  try { s = await createServer(CFG, log, { onLockTaken: () => shutdown('another server took the database') }); }
+  catch (e) {
+    if (!e.serverLock) throw e;
+    log.error(e.message);
+    await new Promise((r) => setTimeout(r, 200)); // the log line out first
+    process.exit(1);
+  }
   s.startBackground();
   const srv = s.app.listen(CFG.port, () => {
     log.info(`SOL DUNK server on :${CFG.port}`, { network: CFG.mock ? 'mock' : CFG.network, rpc: CFG.mock ? null : new URL(CFG.rpc).host, house: s.chain.address, cold: CFG.coldAddress || null, access: CFG.access });
@@ -1842,7 +1856,7 @@ if (isMain) {
   // that's logged as an error and the exit code is 1, so it shows in the deploy's output. Keep SHUTDOWN_WAIT_MS a few
   // seconds under the container's stop grace period (15 s in deploy/docker-compose.yml), or the container is killed first.
   let closing = false;
-  const shutdown = async (sig) => {
+  shutdown = async (sig) => {
     if (closing) return;
     closing = true;
     const t0 = Date.now(), wait = CFG.shutdownWaitMs;

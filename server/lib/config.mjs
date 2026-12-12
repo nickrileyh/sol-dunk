@@ -203,6 +203,8 @@ export function loadConfig(env = process.env) {
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
     shutdownWaitMs: num('SHUTDOWN_WAIT_MS', 10_000),         // on a restart, how long requests and background jobs already running get to finish
+    serverLockWaitMs: num('SERVER_LOCK_WAIT_MS', 30_000),    // at start, how long to wait for another server on the same database to stop (one server per database, lib/single.mjs)
+    serverLockStaleMs: num('SERVER_LOCK_STALE_MS', 60_000),  // a server holding the database that hasn't been heard from for this long is taken to have stopped
     dbLostAlert: num('DB_LOST_ALERT', 10),                // alert when the connection to the database is lost on this many requests in 5 minutes
     dbBusyAlert: num('DB_BUSY_ALERT', 20),                // alert when this many requests are turned away as busy in 5 minutes             // a job that hasn't finished for this long (or 5 of its rounds) is unwell
     // backups and disk: the backup service's status.json (deploy/backup.sh), read for alerts when backups stop or a
@@ -289,6 +291,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
   if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
   if (!(CFG.shutdownWaitMs >= 1000 && CFG.shutdownWaitMs <= 60_000)) errors.push('SHUTDOWN_WAIT_MS must be from 1000 to 60000');
+  if (!(CFG.serverLockWaitMs >= 0 && CFG.serverLockWaitMs <= 600_000)) errors.push('SERVER_LOCK_WAIT_MS must be from 0 to 600000');
+  if (!(CFG.serverLockStaleMs >= 10_000 && CFG.serverLockStaleMs <= 3_600_000)) errors.push('SERVER_LOCK_STALE_MS must be from 10000 to 3600000 (a running server is heard from every 3 s)');
   if (!(Number.isInteger(CFG.adminRefusedAlert) && CFG.adminRefusedAlert >= 1)) errors.push('ADMIN_REFUSED_ALERT must be a whole number, at least 1');
   if (CFG.dbSlowMs < CFG.dbStatementMs) errors.push('DB_SLOW_MS must be at least DB_STATEMENT_MS: it is the longer limit for the long jobs');
   if (CFG.dbLockMs >= CFG.dbStatementMs) errors.push('DB_LOCK_MS must be shorter than DB_STATEMENT_MS, so a wait for a lock ends as "busy, try again"');
