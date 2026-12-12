@@ -11,8 +11,8 @@ const load = (f) => import(pathToFileURL(path.join(ROOT, 'server/lib', f)).href)
 const MAINNET_OK = {
   NETWORK: 'mainnet-beta',
   DATABASE_URL: 'postgres://u:p@db.example/sol',
-  TOKEN_SECRET: 'x'.repeat(40),
-  ADMIN_TOKEN: 'y'.repeat(40),
+  TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef',
+  ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210',
   HOUSE_KEY_FILE: '/keys/house.json',
   COLD_ADDRESS: '11111111111111111111111111111111',
   PUBLIC_URL: 'https://soldunk.example',
