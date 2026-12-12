@@ -3247,7 +3247,12 @@
       if (s === 3) { callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
       else if (s === 5) { callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
       else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
-    } else if (was > 1) setStreakHud('broke'); // a 2+ streak was burning: douse() plays the hiss
+    } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
+      setStreakHud('broke');
+      // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
+      // flame reads and the next fire has a target (regular runs and practice; display only)
+      if (was >= 5 && (run.mode === 'run' || practicing())) callout(was + '-swish streak', 'A rim ends it. Swish 3 in a row to light it again');
+    }
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
     if (duelClinched()) { duelFinish('clinch'); return true; }
