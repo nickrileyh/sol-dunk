@@ -255,3 +255,14 @@ test('bugs: a damaged run history in the save still opens the game and its Stats
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('bugs: Space in the lobby with no demo SOL left keeps the Reset button', BUGS('keep the line with its Reset button'), async () => {
+  // Space tried to start a run, and its error replaced the out-of-SOL line, Reset button and all
+  const { ctx, page, errors } = await open(PHONE, () => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('soldunk.balance', '0'); sessionStorage.setItem('seeded', '1'); } });
+  try {
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    assert.ok(await page.evaluate(() => !!document.querySelector('#quickReset')), 'the Reset button is still there');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
