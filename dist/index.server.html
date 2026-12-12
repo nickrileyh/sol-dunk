@@ -1305,9 +1305,9 @@ body.lobby-up #tabbar::after { display: none; }
 .gain.claim em { margin-left: 3px; padding: 2px 8px; border-radius: 6px; font-style: normal; font-weight: 700; background: var(--green); color: var(--green-ink); }
 .gain.claim.on { cursor: default; }
 .gain.claim.on em { background: var(--green-soft); color: var(--green); }
-.rake { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 14px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
-.rk-i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-2); color: var(--label-2); }
-.rk-i svg { width: 18px; height: 18px; }
+.rake { display: grid; grid-template-columns: 29px minmax(0, 1fr) auto; /* the same icon column as the lists under it, so their words line up */ gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 13px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
+.rk-i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--label-2); }
+.rk-i svg { width: 17px; height: 17px; }
 .rk-t { min-width: 0; }
 .rk-t b { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 10px; /* a narrow card with a Claim key: the amount drops under the name instead of under the key */ font-size: 15px; font-weight: 600; color: var(--label); }
 .rk-t b .num { font-family: var(--font-round); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -7599,6 +7599,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
     const up = h && h.v, far = run.touch && run.touch.h === h ? run.touch.far : true;
@@ -7606,6 +7607,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     MISS_RUN.n = k && k === MISS_RUN.k ? MISS_RUN.n + 1 : k ? 1 : 0; MISS_RUN.k = k;
     const tip = missTip(kind, h, hair, over);
     if (MISS_RUN.n >= 3 && tip) return 'Your last ' + Math.min(MISS_RUN.n, 9) + ' misses all ' + MISS_HABIT[k] + '. ' + tip;
+    // the kind of ring that keeps ending runs: from 4 of the last 5 misses at a ring, said once a visit for each kind
+    const rk = h ? (h.v ? 'v' : h.amp ? 'amp' : h.tilt ? 'tilt' : 'still') : '';
+    if (rk) { MISS_KIND.last.push(rk); if (MISS_KIND.last.length > 5) MISS_KIND.last.shift(); }
+    const same = MISS_KIND.last.filter((x) => x === rk).length;
+    if (tip && rk && rk !== 'still' && same >= 4 && !MISS_KIND.told[rk]) { MISS_KIND.told[rk] = 1; return MISS_KIND.name[rk] + ' ended ' + same + ' of your last ' + MISS_KIND.last.length + ' runs. ' + tip; }
     return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
   }
   function missTip(kind, h, hair, over) {
