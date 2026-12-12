@@ -110,7 +110,9 @@ const { waitingFor } = require('../helpers.cjs');
 const DD7 = { skip, todo: waitingFor('claude/project-thread-1zjya2', 'src/game.js', 'dunkAtRisk'), timeout: 180000 };
 const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 // a saved streak, written once before the game loads (a reload keeps what the game saved since)
-const seed = (d) => `if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))});`;
+// seed the record on the page's first load only: on a reload of a file:// page, Chromium could read the key as missing
+// at the moment the init script runs, and the seed then wrote over the saved record (the reload read back the seed)
+const seed = (d) => `if (!sessionStorage.getItem('sd.seeded')) { sessionStorage.setItem('sd.seeded', '1'); if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))}); }`;
 const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
 const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
 // The Challenges dot also lights for a new special until it's been seen on the tab. Today's special can arrive while a
@@ -156,9 +158,7 @@ test('daily dunk: a streak that ends tonight shows a nudge and a dot, and flying
     const saved = () => page.evaluate(() => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return { streak: d.streak, last: d.last, day: d.day, mine: !!d.mine }; } catch (e) { return null; } });
     await page.waitForFunction((t) => { try { const d = JSON.parse(localStorage.getItem('soldunk.dunk')); return d.streak === 4 && d.last === t && !!d.mine; } catch (e) { return false; } }, dayAgo(0), { timeout: 3000 })
       .catch(async () => assert.fail('the counted try was never saved: ' + JSON.stringify(await saved())));
-    // Chromium writes the page's localStorage through to the browser in batches, a few seconds apart; a reload too soon
-    // after the save can come back to the copy from before it (the seed), so give the write time to land
-    await page.waitForTimeout(6000);
+    await page.waitForTimeout(1000);
     await page.reload();
     await page.waitForFunction(() => typeof __solDunk !== 'undefined' && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     const back = await page.evaluate(() => { const d = __solDunk.dunk(); return { streak: d.store.streak, last: d.store.last, flown: !!d.today.mine }; });
