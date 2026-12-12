@@ -921,8 +921,10 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .pe-titles { display: flex; flex-wrap: wrap; gap: 6px; }
 .pe-titles button { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--label); }
 .pe-titles button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
-.pe-titles button[disabled] { color: var(--label-3); background: var(--surface); }
-.pe-titles button[disabled] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button[aria-disabled="true"] { color: var(--label-3); background: var(--surface); }
+.pe-titles button[aria-disabled="true"] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button.peek { color: var(--label-2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); } /* the locked title whose way to earn it shows below */
+#peReq b { color: var(--label); font-weight: 600; }
 .pe-prev { display: flex; align-items: center; gap: 12px; margin: 2px 0 6px; }
 .pe-prev .pav { width: 56px; height: 56px; border-radius: 28px; }
 .pe-prev .pav svg { width: 30px; height: 30px; }

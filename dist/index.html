@@ -930,8 +930,10 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .pe-titles { display: flex; flex-wrap: wrap; gap: 6px; }
 .pe-titles button { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--label); }
 .pe-titles button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
-.pe-titles button[disabled] { color: var(--label-3); background: var(--surface); }
-.pe-titles button[disabled] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button[aria-disabled="true"] { color: var(--label-3); background: var(--surface); }
+.pe-titles button[aria-disabled="true"] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button.peek { color: var(--label-2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); } /* the locked title whose way to earn it shows below */
+#peReq b { color: var(--label); font-weight: 600; }
 .pe-prev { display: flex; align-items: center; gap: 12px; margin: 2px 0 6px; }
 .pe-prev .pav { width: 56px; height: 56px; border-radius: 28px; }
 .pe-prev .pav svg { width: 30px; height: 30px; }
@@ -7657,8 +7659,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // already count this one)
       const quiet = run.quietCall && !nr;
       if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
+      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
     } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
       setStreakHud('broke');
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
@@ -7750,7 +7752,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       run.perfect++;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10);
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();
     }
     if (run.level < NL) liveGoals();
@@ -9292,7 +9294,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, sg: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, fl: [], up: [] }, CHEER_COL = 30, WAVE_T = 2.4; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
   // crowd cheers. Reduced motion keeps a few of them lit and still.
@@ -9313,6 +9315,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
+  // a stadium wave across the stands for the big moments (the first supernova of a run, every fifth swish from ten in a
+  // row, a perfect level): one at a time, and none with reduced motion
+  function crowdWave() { if (!REDUCED && CROWD.wv < 0) CROWD.wv = 0; }
   function cheer(a, flashes) {
     if (REDUCED || !(a > 0)) return;
     CROWD.e = Math.min(1, Math.max(CROWD.e, a));
@@ -9404,6 +9409,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
+    if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     // the signs go up with the noise and come down slower than it dies away
     CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
@@ -9413,10 +9419,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, raised with
   // the noise and lowered a little slower (CROWD.sg), bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
   // don't happen with reduced motion, so neither do the signs.
+  function mixHash(j) { let x = Math.imul(j, 0x9e3779b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
   function drawSigns(c, left, width, top, shift, e) {
     const k = clamp((CROWD.sg - 0.3) / 0.3, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
     for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
-      const j = Math.round(u / CHEER_COL), h = ((j * 2246822519) >>> 0) / 4294967296;
+      const j = Math.round(u / CHEER_COL), h = mixHash(j); // mixed, so the signs don't fall into a regular pattern
       if (h > 0.28) continue; // about one column in four
       const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
       const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
@@ -9453,12 +9460,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    if (e > 0.01) {
-      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
-      const k = tile.width / STANDS_W, amp = 4.2 * e;
+    if (e > 0.01 || CROWD.wv >= 0) {
+      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
+      // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time
+      const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
       for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
         const j = Math.round(u / CHEER_COL), ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
-        const lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        let lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        if (wv >= 0) { const d = (u + shift + CHEER_COL / 2 - wx) / 40; lift += 12 * Math.exp(-d * d); }
         const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
         c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
       }
@@ -11123,8 +11132,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return `<div class="pe-prev"><span class="pav" id="peAv" style="${avStyle(c.color)}">${emblemSvg(c.emblem)}</span><span class="pid"><span class="pname" id="peName">${esc(playerName())}</span><span class="ptitle" id="peTitle">${ICON.medal}${(TITLE_BY[c.title] || TITLES[0]).name}</span></span></div>
       <h3>Name</h3><label class="pe-name"><input id="peIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player" value="${esc(c.name)}"><span>16 max</span></label>
       <h3>Emblem</h3><div class="pe-ems" style="${avStyle(c.color)}">${Object.keys(EMBLEMS).map((k) => `<button data-em="${k}" aria-pressed="${k === c.emblem}" aria-label="${k}">${emblemSvg(k)}</button>`).join('')}</div>
-      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` disabled title="${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
-      <p class="reset-note">Locked titles come from trophies, levels and the career.</p>`;
+      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` aria-disabled="true" aria-label="${T.name}, locked: ${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
+      <p class="reset-note" id="peReq" aria-live="polite">Locked titles come from trophies, levels and the career. Tap one to see how.</p>`;
   }
   function wireCard() {
     const c = profile.card, redraw = () => { $('panelBody').innerHTML = cardHtml(); wireCard(); renderProfileView(); refreshProfileHud(); };
@@ -11133,7 +11142,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     inp.addEventListener('change', () => { c.name = c.name.trim(); saveAll(); renderProfileView(); });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     document.querySelectorAll('#panelBody [data-em]').forEach((b) => b.addEventListener('click', () => { c.emblem = b.dataset.em; saveAll(); Sound.click(); redraw(); }));
-    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => { c.title = b.dataset.ti; saveAll(); Sound.click(); redraw(); }));
+    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => {
+      const T = TITLE_BY[b.dataset.ti];
+      if (!titleOpen(T)) { // a locked title says how to earn it, under the titles (a phone has no hover tooltip)
+        document.querySelectorAll('#panelBody [data-ti].peek').forEach((x) => x.classList.remove('peek'));
+        b.classList.add('peek'); const r = titleReq(T);
+        $('peReq').innerHTML = `<b>${T.name}</b> unlocks when you ${r.charAt(0).toLowerCase() + r.slice(1)}.`; Sound.click(); return;
+      }
+      c.title = b.dataset.ti; saveAll(); Sound.click(); redraw();
+    }));
   }
 
   // ---------------------------------------------------------------- pause card
@@ -11263,6 +11280,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
+    goalLine: () => goalLine(), // the line under a level's banner when nothing else claims it, for tests
     dunkPace: () => { const t = dunkToday(), p = dunkPace(t.day); return p ? { taps: p.taps.slice(), score: p.score, day: t.day } : null; }, // today's gold pace, for tests
     bustTip: (kind, h, hair, over) => bustTip(kind, h || null, !!hair, over == null ? null : over), // the line under a miss, for tests (it counts the miss, as a real one does)
     dunkLink: (seed, taps, name) => shareBase() + '#beat=' + dunkPack(seed, taps, name), // a challenge link, for tests

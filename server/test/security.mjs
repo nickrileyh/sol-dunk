@@ -424,6 +424,30 @@ function runConfig(env) {
     check(ok.status === 200, 'a limited account can still bet that much: ' + JSON.stringify([ok.status, ok.error]));
   }
 
+  // ---- money checks before a duel or pot entry: no stake beyond the balance, and no pot entry in its last minutes,
+  // when a flight might not land before the pot closes and pays out
+  {
+    const sB = await bootServer({});
+    const poor = apiClient(sB.url); await poor.signIn(); await poor.api('/api/dev/faucet', { lamports: 0.005 * SOL });
+    const pd = await poor.api('/api/duel/start', { clientSeed: 'poorduel1' });
+    check(pd.status === 400 && /Not enough balance for that stake/.test(pd.error || ''), 'a duel stake beyond the balance is refused: ' + JSON.stringify([pd.status, pd.error]));
+    const pot0 = await poor.api('/api/pot');
+    check(pot0.feeLamports > 0.005 * SOL, 'the pot entry costs more than the small balance: ' + pot0.feeLamports);
+    {
+      const pp = await poor.api('/api/pot/start', {});
+      check(pp.status === 400 && /Not enough balance for the entry/.test(pp.error || ''), 'a pot entry beyond the balance is refused: ' + JSON.stringify([pp.status, pp.error]));
+    }
+    check((await poor.api('/api/me')).balance === 0.005 * SOL, 'the refused duel and pot entry take nothing');
+    const rich = apiClient(sB.url); await rich.signIn(); await rich.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const left = (await rich.api('/api/pot')).closesAt - Date.now();
+    await rich.api('/api/dev/pot/advance', { ms: Math.max(1, left - 2 * 60000) }); // two minutes before the close
+    const bal = (await rich.api('/api/me')).balance;
+    const late = await rich.api('/api/pot/start', {});
+    check(late.status === 400 && /about to close/.test(late.error || ''), 'a pot entry in its last minutes is refused: ' + JSON.stringify([late.status, late.error, left]));
+    check((await rich.api('/api/me')).balance === bal, 'the refused late entry takes nothing');
+    sB.kill();
+  }
+
   // ---- one player can keep only a few duel marks waiting for a rival, so one wallet can't fill the board alone
   {
     const sM = await bootServer({});

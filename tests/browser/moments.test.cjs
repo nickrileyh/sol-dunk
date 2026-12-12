@@ -58,18 +58,19 @@ test('a level reached for the first time on a difficulty says "New ground" on it
   }
 });
 
-test('practice: one ring before the record, "Tied your best" is called out once; never for a record under 5', T, async () => {
+test('practice: one ring before the record, "Tied your best" is called out once, and the banner line counts down to it; neither for a record under 5', T, async () => {
   for (const best of [8, 4]) {
     const { ctx, page, errors } = await open(PHONE, seedPrefs({ di: 0, pracClears: 5, pracBest: [best, 0] }));
     try {
       await watch(page);
+      const goals = [];
       await page.click('#practiceBtn');
       await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
       await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
       for (let i = 0; i < 1200; i++) {
         const s = await page.evaluate(() => ({ ph: __solDunk.phase(), rings: __solDunk.run.hoops }));
-        if (s.rings >= best + 2 || s.ph === 'over') break;
-        if (s.ph === 'checkpoint') { await page.waitForTimeout(600); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+        if (s.rings >= 13 || s.ph === 'over') break; // into level 3
+        if (s.ph === 'checkpoint') { goals.push(await page.evaluate(() => ({ rings: __solDunk.run.hoops, g: __solDunk.goalLine() }))); await page.waitForTimeout(600); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
         await page.waitForTimeout(100);
       }
       await page.waitForTimeout(1500); // the last callouts come up
@@ -84,6 +85,14 @@ test('practice: one ring before the record, "Tied your best" is called out once;
         assert.equal(tie[0].s, best + ' rings. The next one beats it', info);
         assert.ok(seen.some((k) => k.t === 'New practice best' && k.s === `${best + 1} rings, past your ${best}`), 'then the new best ' + info);
       } else assert.equal(tie.length, 0, 'no tie callout for a record of ' + best + ' ' + info);
+      // 7ac9ca9: from level 1, the line under each level's banner counts down to the record as the run began (plain
+      // under 5 rings). A streak carried in or new ground takes the banner's line instead, so every other banner shows it
+      const want = (r) => { const left = best + 1 - r; return best < 5 ? 'Practice · nothing is at stake' : left > 0 ? `Your best is ${best} rings · ${left} more to beat it` : 'Past your best · every ring is a new record'; };
+      const ginfo = JSON.stringify({ best, goals });
+      assert.ok(goals.length >= 2, 'two checkpoints ' + ginfo);
+      for (const k of goals) assert.equal(k.g, want(k.rings), `at ${k.rings} rings ` + ginfo);
+      const ban = await page.evaluate(() => window.__seen.filter((k) => k.kind === 'banner' && k.lvl >= 2));
+      for (const k of ban) if (!/swish streak still going|^New ground/.test(k.s)) assert.equal(k.s, want(k.rings), 'a banner with no streak or new ground counts down ' + JSON.stringify(ban));
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
