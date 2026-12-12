@@ -7791,6 +7791,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (g.a <= 0.01 || g.st.tick === 0) return;
     const x = view.offset + g.px + (g.x - g.px) * alpha, y = g.py + (g.y - g.py) * alpha, R = P.R - 1;
     c.save();
+    // a faint violet halo, so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
+    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * 2.4, R * 2.4, '214,200,245', 0.1 * g.a, 0.25); c.globalCompositeOperation = 'source-over';
     c.globalAlpha = 0.62 * g.a; c.fillStyle = 'rgba(214,200,245,0.2)'; c.strokeStyle = '#d6c8f5'; c.lineWidth = 2;
     c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2); c.fill(); c.stroke();
     // a ball's seams, faint: one across and a curve either side
