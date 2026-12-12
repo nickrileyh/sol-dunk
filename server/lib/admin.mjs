@@ -139,7 +139,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -465,6 +465,20 @@ export function mountAdmin(app, ctx) {
     return { webhook: !!CFG.alertWebhook, sent: a.sent || 0, failed: a.failed || 0, failingInRow: a.failRow || 0, lastOk: a.lastOk ? new Date(a.lastOk).toISOString() : null, lastFail: a.lastFail ? new Date(a.lastFail).toISOString() : null, lastStatus: a.lastStatus ?? null, heartbeatHeld: !!(CFG.alertWebhook && CFG.heartbeatUrl && (a.failRow || 0) >= CFG.alertFailHold) };
   }
   r.get('/alerts', wrap(async () => alertView()));
+  // what the start check found when the database was behind the chain (lib/payments.mjs startCheck): sends matched to
+  // waiting withdrawals, and sends that match nothing (after a restore: withdrawals asked for after the backup)
+  async function behindView() {
+    const b = await tx((t) => t.setting('behind', null));
+    return b ? { at: b.at, matched: b.matched.length, unmatched: b.unmatched.length } : null;
+  }
+  r.get('/behind', wrap(async () => ({ behind: await tx((t) => t.setting('behind', null)) })));
+  r.post('/behind/done', wrap(async (req) => tx(async (t) => {
+    const b = await t.setting('behind', null);
+    if (!b) throw new HttpError(400, 'Nothing to clear: the start check found the database up to date');
+    await t.q(`delete from settings where key = 'behind'`);
+    await t.audit(actor(req), 'behind.done', null, { at: b.at, matched: b.matched.length, unmatched: b.unmatched.length });
+    return { ok: true, note: 'Cleared. Withdrawals stay paused until you resume them (npm run admin -- resume withdrawals).' };
+  })));
   r.post('/alert-test', wrap(async (req) => {
     if (!log.alertTest) throw new HttpError(500, 'Alerts can\'t be tested on this server');
     const r1 = await log.alertTest(`Test alert from ${actor(req)}. If you can read this, alerts reach this channel.`);

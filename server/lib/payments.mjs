@@ -55,6 +55,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       // read before the transaction: a check that needs a second database connection while this one is held can use up
       // the pool when many withdrawals send at once, and every request then waits forever (found by test/load.mjs)
       if (table === 'withdrawals' && await isPaused('withdrawals')) return null;
+      // nothing is signed until the start check has compared the database with the chain (startCheck, below)
+      if (!checked.done) return null;
       const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
       const job = await db.tx(async (t) => {
         // one send decides at a time, and reads what's on its way out after the last one committed: otherwise parallel
@@ -167,6 +169,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
 
   // a new withdrawal: send it now and wait a little for it to confirm (the loops finish it otherwise)
   async function kick(id) {
+    // just after a start the check may still be running: wait for it (a little), rather than leave this one queued
+    if (!checked.done) await Promise.race([startCheck().catch(() => {}), sleep(CFG.withdrawWaitMs)]);
     const sig = await send('withdrawals', id);
     if (sig) {
       const end = Date.now() + CFG.withdrawWaitMs;
@@ -437,12 +441,82 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     if (review) log.alert('withdrawals-review', `${review} withdrawal(s) are waiting for review.`, { everyMs: 4 * 60 * 60 * 1000 });
   }
 
+  // ---- the database behind the chain: a backup restored onto the live server (after a lost disk, a bad migration),
+  // or a database rolled back some other way. A withdrawal still queued in the backup but sent after it would be signed
+  // and sent again, and a player whose withdrawal came after the backup gets their balance back to withdraw again. Before
+  // anything is signed, the start check reads the hot wallet's transactions since the watcher's last look (or the last
+  // BEHIND_SCAN): any the hot wallet signed that the database has no record of are matched to a withdrawal or transfer
+  // still waiting with the same address and amount (marked sent with it, so it isn't paid twice); if there were any,
+  // withdrawals are paused and the operator is told what's left over (admin behind).
+  // Transactions from before this database existed (a new database for a hot wallet with history) aren't its business.
+  const checked = { done: !!CFG.mock };
+  let checking = null;
+  const matched = []; // kept across tries: a try cut short (a transaction not readable yet) has already marked these sent
+  const startCheck = () => (checked.done ? Promise.resolve() : (checking ||= runStartCheck().finally(() => { checking = null; })));
+  const bootAt = new Date();
+  async function runStartCheck() {
+    // a database that had never sent anything before this start (a new one) has nothing that could be paid twice
+    const before = await db.pool.query(`select 1 from withdrawals where created_at < $1 union all select 1 from transfers where created_at < $1 limit 1`, [bootAt]);
+    if (!before.rowCount) { checked.done = true; return; }
+    const cursor = await db.tx((t) => t.setting('depositCursor', null));
+    const born = (await db.pool.query(`select min(at) as at from schema_migrations`)).rows[0].at;
+    const bornS = born ? new Date(born).getTime() / 1000 : 0;
+    const { sigs } = cursor ? await chain.signaturesSince(cursor, 'confirmed', CFG.depositScan) : await chain.signaturesSince(null, 'confirmed', { pages: 1, limit: CFG.behindScan });
+    const unmatched = [];
+    for (const x of sigs) {
+      if (x.blockTime != null && x.blockTime < bornS - 120) continue; // two minutes' slack: block times are whole seconds, and estimates
+      if (await knownSignature(x.signature)) continue;
+      let tr = await chain.readTransfers(x.signature, 'confirmed');
+      for (let i = 0; i < 5 && !tr.found; i++) { await sleep(500); tr = await chain.readTransfers(x.signature, 'confirmed'); }
+      if (!tr.found) throw new Error('start check: ' + x.signature + ' not readable yet'); // tried again in 10 s
+      const outs = (tr.transfers || []).filter((y) => y.from === house);
+      if (tr.payer !== house && !outs.length) continue; // a deposit or someone else's transaction
+      if (tr.failed || !outs.length) { unmatched.push({ signature: x.signature, failed: !!tr.failed, lamports: 0, to: null }); continue; }
+      for (const o of outs) {
+        const m = await db.tx(async (t) => {
+          await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
+          for (const [table, col, states] of [['withdrawals', 'address', ['queued', 'sending', 'review']], ['transfers', 'to_address', ['queued', 'sending']]]) {
+            const r = (await t.q(`select id from ${table} where ${col} = $1 and lamports = $2 and status = any($3) order by created_at limit 1 for update`, [o.to, o.lamports, states])).rows[0];
+            if (!r) continue;
+            await t.q(`update ${table} set status = 'sent', sent_at = now(), landed_slot = $3, error = null, updated_at = now(),
+              history = history || jsonb_build_array(jsonb_build_object('signature', signature::text, 'error', 'matched on chain at start: the database was behind', 'at', now())),
+              signature = $2 where id = $1`, [r.id, x.signature, Number.isSafeInteger(tr.slot) ? tr.slot : null]);
+            await t.audit('system', 'behind.matched', r.id, { table, signature: x.signature, to: o.to, lamports: o.lamports });
+            return { table, id: r.id };
+          }
+          return null;
+        });
+        if (m) matched.push({ ...m, signature: x.signature, to: o.to, lamports: o.lamports });
+        else {
+          const player = (await db.pool.query(`select 1 from users where address = $1`, [o.to])).rowCount > 0;
+          unmatched.push({ signature: x.signature, to: o.to, lamports: o.lamports, player });
+        }
+      }
+    }
+    if (matched.length || unmatched.length) {
+      const paused = await db.tx(async (t) => {
+        await t.putSetting('behind', { at: new Date().toISOString(), matched, unmatched });
+        await t.audit('system', 'behind', null, { matched: matched.length, unmatched: unmatched.length });
+        const cur = await t.setting('pause', {});
+        if (cur.withdrawals) return false;
+        await t.putSetting('pause', { ...cur, withdrawals: true });
+        await t.audit('system', 'pause', null, { ...cur, withdrawals: true, why: 'the database is behind the chain' });
+        return true;
+      });
+      const toPlayers = unmatched.filter((u) => u.player);
+      log.alert('db-behind', `The database is behind the chain: the hot wallet sent ${matched.length + unmatched.length} transfer(s) it has no record of. ${matched.length ? `${matched.length} matched a withdrawal or transfer still waiting in it and ${matched.length === 1 ? 'is' : 'are'} marked sent, so ${matched.length === 1 ? 'it isn\'t' : 'they aren\'t'} paid twice. ` : ''}${paused ? 'Withdrawals are paused. ' : 'Withdrawals stay paused. '}If you restored a backup, follow "Restoring a backup" in docs/LAUNCH.md: ${toPlayers.length ? `${toPlayers.length} send(s) to players' wallets match nothing, probably withdrawals asked for after the backup, so those balances are too high` : 'nothing else is left over'} (npm run admin -- behind). If you didn't restore anything, someone else may hold the hot wallet's key: run admin evacuate.`, { level: 'error', everyMs: 0 });
+    }
+    checked.done = true;
+    log.info('start check done: nothing is signed before it', { looked: sigs.length, matched: matched.length, unmatched: unmatched.length });
+  }
+
   // ---- the loops
   // the jobs runner (lib/jobs.mjs) alerts when a loop keeps failing or stops finishing; soon: run right after a restart,
   // to pick up what was in flight
   const own = jobs || createJobs(log);
   const every = (ms, name, fn, soon = true) => own.every(ms, name, fn, { soon });
   function start() {
+    if (!checked.done) every(10_000, 'start check', startCheck);
     every(CFG.mock ? 1000 : 5000, 'withdrawal queue', processQueue);
     every(CFG.mock ? 1000 : 10_000, 'reconcile', reconcile);
     if (!CFG.mock && CFG.watchDeposits) every(20_000, 'deposit watcher', watchDeposits);
@@ -451,5 +525,5 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     if (!CFG.mock) every(60_000, 'health', watchHealth);
   }
   const stop = () => { if (!jobs) own.stop(); };
-  return { send, kick, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, evacuate, watchHealth, start, stop, notDeposits, retired };
+  return { send, kick, startCheck, checked, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, evacuate, watchHealth, start, stop, notDeposits, retired };
 }

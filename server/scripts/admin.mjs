@@ -29,6 +29,8 @@
 //                                                        with the top fee, and pause withdrawals
 //   node scripts/admin.mjs cold-address <address>         after changing COLD_ADDRESS in .env and restarting: confirm the new cold
 //                                                        wallet (until then sweeps keep going to the old one; two admins: a second confirms)
+//   node scripts/admin.mjs behind [done]                 what the start check found when the database was behind the chain (a restored
+//                                                        backup): sends matched to waiting withdrawals, and sends that match nothing; done clears it
 //   node scripts/admin.mjs alert-test                    send a test alert now and say whether the webhook took it
 //   node scripts/admin.mjs reserve-addresses <address>... confirm addresses added to RESERVE_ADDRESSES (not counted in the bankroll until then)
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
@@ -103,6 +105,7 @@ const cmds = {
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
     if (o.approvalsPending) console.log(`${o.approvalsPending} request(s) waiting for a second admin (npm run admin -- approvals)`);
+    if (o.behind) console.log(`THE DATABASE WAS BEHIND THE CHAIN at ${o.behind.at}: ${o.behind.matched} send(s) matched waiting withdrawals, ${o.behind.unmatched} match nothing (npm run admin -- behind)`);
     if (o.alerts) {
       const a = o.alerts;
       if (!a.webhook) console.log('alerts: ALERT_WEBHOOK_URL is not set, nobody hears about anything');
@@ -185,6 +188,15 @@ const cmds = {
   evacuate: async () => show(await call('/evacuate', { why: a.join(' ') || undefined })),
   'cold-address': async () => show(await call('/cold-address', { address: a[0] })),
   'reserve-addresses': async () => show(await call('/reserve-addresses', { addresses: a })),
+  async behind() {
+    if (a[0] === 'done') return show(await call('/behind/done', {}));
+    const { behind: b } = await call('/behind');
+    if (!b) return console.log('The start check found the database up to date with the chain.');
+    console.log(`At ${b.at} the hot wallet had sent transfers the database had no record of.`);
+    for (const m of b.matched) console.log(`matched   ${m.signature}  ${sol(m.lamports)} to ${m.to}: ${m.table} ${m.id} marked sent (not paid twice)`);
+    for (const u of b.unmatched) console.log(`UNMATCHED ${u.signature}  ${u.failed ? 'failed on chain' : sol(u.lamports) + ' to ' + u.to}${u.player ? ' (a player: a withdrawal after the backup? their balance is too high by this much: npm run admin -- adjust ' + u.to + ' -' + u.lamports + ' "withdrawn after the backup, ' + u.signature + '")' : ''}`);
+    console.log('Withdrawals stay paused. When it is all accounted for: npm run admin -- behind done, then resume withdrawals.');
+  },
   async 'alert-test'() {
     const r = await call('/alert-test', {});
     if (r.ok) console.log(`Sent: the webhook took it (${r.status}). Check it arrived where you expect.`);
