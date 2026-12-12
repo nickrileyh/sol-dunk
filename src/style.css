@@ -123,7 +123,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .segbar { display: grid; grid-template-columns: repeat(6, 12px); gap: 3px; }
 .seg-i { height: 5px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); transition: background 0.25s, transform 0.25s; }
 .seg-i.on { background: rgba(255, 255, 255, 0.5); }
-.seg-i.on.sw { background: #ffffff; }
+.seg-i.on.sw { background: rgb(var(--heat-hi)); } /* a swish lights its segment in the rings' pale violet */
 .seg-i.cp { background: rgba(20, 241, 149, 0.3); }
 .seg-i.cp.on { background: var(--gold); }
 .seg-i.now { transform: scaleY(1.5); }
@@ -158,6 +158,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #prompt .ring { position: relative; width: 46px; height: 46px; margin: 0 auto 12px; }  /* a touch point that presses, with a ripple going out */
 #prompt .ring::before { content: ''; position: absolute; top: 16px; right: 16px; bottom: 16px; left: 16px; border-radius: 50%; background: #fff; animation: tapDot 1.3s ease-in-out infinite; }
 #prompt .ring::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.85); animation: tapHint 1.3s ease-out infinite; }
+#prompt.watch .ring { display: none; }  /* a replay flies by itself */
 #prompt:not(.show) .ring::before, #prompt:not(.show) .ring::after { animation-play-state: paused; }  /* no ticking while hidden */
 @keyframes tapHint { 0% { transform: scale(0.36); opacity: 0.95; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes tapDot { 0%, 100% { transform: scale(1); } 9% { transform: scale(0.7); } 26% { transform: scale(1); } }
@@ -1097,7 +1098,7 @@ body.hud-play.card-up #dim { opacity: 1; }
 .score.nova { text-shadow: 0 0 24px rgba(var(--nova), 0.62), 0 1px 12px rgba(0, 0, 0, 0.45); }
 #potCap.up { text-shadow: 0 0 14px rgba(20, 241, 149, 0.55), 0 1px 8px rgba(0, 0, 0, 0.7); }
 .delta { text-shadow: 0 0 12px rgba(20, 241, 149, 0.5), 0 1px 8px rgba(0, 0, 0, 0.6); }
-.seg-i.on.sw { box-shadow: 0 0 7px rgba(255, 255, 255, 0.5); }
+.seg-i.on.sw { box-shadow: 0 0 7px rgba(var(--heat), 0.7); }
 .seg-i.cp.on { box-shadow: 0 0 9px rgba(20, 241, 149, 0.75); }
 .streak.t3 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--heat), 0.55), 0 0 22px rgba(var(--heat), 0.34); }
 .streak.t5 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--nova), 0.5), 0 0 22px rgba(var(--nova), 0.3); }
@@ -1308,9 +1309,9 @@ body.lobby-up #tabbar::after { display: none; }
 .gain.claim em { margin-left: 3px; padding: 2px 8px; border-radius: 6px; font-style: normal; font-weight: 700; background: var(--green); color: var(--green-ink); }
 .gain.claim.on { cursor: default; }
 .gain.claim.on em { background: var(--green-soft); color: var(--green); }
-.rake { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 14px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
-.rk-i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-2); color: var(--label-2); }
-.rk-i svg { width: 18px; height: 18px; }
+.rake { display: grid; grid-template-columns: 29px minmax(0, 1fr) auto; /* the same icon column as the lists under it, so their words line up */ gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 13px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
+.rk-i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--label-2); }
+.rk-i svg { width: 17px; height: 17px; }
 .rk-t { min-width: 0; }
 .rk-t b { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 10px; /* a narrow card with a Claim key: the amount drops under the name instead of under the key */ font-size: 15px; font-weight: 600; color: var(--label); }
 .rk-t b .num { font-family: var(--font-round); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1516,6 +1517,8 @@ input { caret-color: var(--accent-hi); }
 .pboard.mini { margin: 0 16px 4px; padding: 0; background: none; box-shadow: none; }
 .pboard.mini li { min-height: 34px; padding: 0 2px; grid-template-columns: 38px minmax(0, 1fr) 48px; } /* rings are hidden here, so the points sit at the right edge, not one empty column in */
 .pboard.mini .sc { display: none; }
+.pboard.mini.dd-riv li { grid-template-columns: 38px minmax(0, 1fr) auto 48px; } /* the friends you raced today: rings beside the points */
+.pboard.mini.dd-riv .sc { display: inline; }
 .cc-open + .pboard.mini { margin-top: 8px; } /* the top three stand a little apart from the pot's blurb, as the stake row does from a band */
 .sec-h .sec-k { font-size: 12px; font-weight: 600; color: var(--label-3); }
 .tiles.places b { color: var(--green); }
