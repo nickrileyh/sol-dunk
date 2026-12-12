@@ -2535,7 +2535,11 @@
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    // the week's best day (the latest of a tie): its segment lit brightest and a line naming it, once two days are flown
+    let bd = null; for (const x of days) if (x in dunk.hist && (bd == null || dunk.hist[x] >= dunk.hist[bd])) bd = x;
+    const wd = bd == null || n < 2 ? '' : bd === days[6] ? 'today' : bd === days[5] ? 'yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(bd + 'T12:00:00Z').getUTCDay()];
+    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}</p>` : '';
+    return `<div class="form dd-week${wd ? ' has-best' : ''}"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on' + (wd && x === bd ? ' best' : '') + '"' : ''}></i>`).join('')}</span>${best}</div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
