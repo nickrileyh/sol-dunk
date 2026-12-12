@@ -522,6 +522,21 @@ test('daily dunk: practising the ring where the gold pace pulled ahead starts th
   } finally { await ctx.close(); }
 });
 
+// Round 23: the week strip marks the week's best day, lit brightest, with a line naming it
+test('daily dunk: the week strip names and lights the week\'s best day', T, async () => {
+  const y = dayAgo(1), d3 = dayAgo(3), d6 = dayAgo(6), d9 = dayAgo(9);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 50, days: 4, top: 1, saved: '', hist: { [y]: 18, [d3]: 31, [d6]: 12, [d9]: 50 } }));
+  try {
+    await toChallenges(page);
+    const w = await page.evaluate(() => { const el = document.querySelector('.dd-week'); const segs = [...el.querySelectorAll('.form-seg i')]; return { line: (el.querySelector('.dd-wbest') || {}).textContent || '', best: segs.map((i, k) => (i.classList.contains('best') ? k : -1)).filter((k) => k >= 0), on: segs.filter((i) => i.classList.contains('on')).length }; });
+    const wd = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(d3 + 'T12:00:00Z').getUTCDay()];
+    assert.equal(w.line, 'Best this week: 31 points, ' + wd, 'the best of the last 7 days, not the 50 from 9 days back');
+    assert.deepEqual(w.best, [3], 'its segment is the lit one');
+    assert.equal(w.on, 3, 'three days flown this week');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () => {
   const d30 = dayAgo(30), d40 = dayAgo(40), y = dayAgo(1);
   const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));

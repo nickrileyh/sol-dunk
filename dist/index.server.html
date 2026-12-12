@@ -1682,6 +1682,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
 .dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
 .dd-month + .recs { margin-top: 10px; }
+/* the week's best day: the flown days a quieter green, the best one lit, and a line naming it */
+.dd-week.has-best .form-seg i.on:not(.best) { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
+.dd-wbest { margin: 8px 0 0; font-size: 13px; color: var(--label-2); }
+.dd-wbest b { font-family: var(--font-round); font-weight: 700; color: var(--green); }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 
@@ -4304,6 +4308,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // a display amount: fmtSol's precision without the trailing zeros, but at least two decimals (0.13, 0.10, 0.1186)
   function fmtAmt(x) { const [i, f = ''] = fmtSol(x).split('.'), t = f.replace(/0+$/, ''); return i + '.' + (t.length >= 2 ? t : (t + '00').slice(0, 2)); }
   function fmtBet(x) { return (Math.round(x * 1e4) / 1e4).toString(); }
+  // an amount to claim: fmtBet, but one too small for four decimals keeps two significant digits (0.000043), never "0"
+  function fmtClaim(x) { if (!(x > 0) || x >= 0.0001) return fmtBet(x); const d = Math.min(9, Math.ceil(-Math.log10(x)) + 1); return x.toFixed(d).replace(/0+$/, ''); }
   // a share as a percent, e.g. 0.05 -> "5%", 0.035 -> "3.5%"
   const pctTxt = (x) => (Math.round(x * 1000) / 10) + '%';
   function fmtMult(m) { return (m < 10 ? m.toFixed(2) : m < 100 ? m.toFixed(1) : Math.round(m).toString()) + '×'; }
@@ -6824,7 +6830,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    // the week's best day (the latest of a tie): its segment lit brightest and a line naming it, once two days are flown
+    let bd = null; for (const x of days) if (x in dunk.hist && (bd == null || dunk.hist[x] >= dunk.hist[bd])) bd = x;
+    const wd = bd == null || n < 2 ? '' : bd === days[6] ? 'today' : bd === days[5] ? 'yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(bd + 'T12:00:00Z').getUTCDay()];
+    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}</p>` : '';
+    return `<div class="form dd-week${wd ? ' has-best' : ''}"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on' + (wd && x === bd ? ' best' : '') + '"' : ''}></i>`).join('')}</span>${best}</div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -8189,7 +8199,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     });
   }
   // Rakeback: released by a level up, claimed with one tap (on the result card or on Profile).
-  const rakeChip = (x) => `<button class="gain claim" id="rbChip" style="animation-delay:0.3s" aria-label="Claim ${fmtBet(x)} SOL of rakeback">${ICON.gift}<span>Level-up rakeback</span><em>Claim ${fmtBet(x)}<i> SOL</i></em></button>`;
+  const rakeChip = (x) => `<button class="gain claim" id="rbChip" style="animation-delay:0.3s" aria-label="Claim ${fmtClaim(x)} SOL of rakeback">${ICON.gift}<span>Level-up rakeback</span><em>Claim ${fmtClaim(x)}<i> SOL</i></em></button>`;
   let rbBusy = false;
   async function claimRakeback(el) {
     if (rbBusy) return;
@@ -8200,16 +8210,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     rbBusy = false;
     if (!(x > 0)) return;
     const fx = claimFx(el, x, before); syncBadges();
-    if (el && el.id === 'rbChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Rakeback claimed'; el.querySelector('em').textContent = '+' + fmtBet(x) + ' SOL'; }
+    if (el && el.id === 'rbChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Rakeback claimed'; el.querySelector('em').textContent = '+' + fmtClaim(x) + ' SOL'; }
     else {
-      if (!fx) toast('+' + fmtBet(x) + ' SOL rakeback claimed');
+      if (!fx) toast('+' + fmtClaim(x) + ' SOL rakeback claimed');
       if (el) { el.disabled = true; el.classList.add('got'); el.textContent = '+' + fmtBet(x); }
       setTimeout(() => { if (nav.tab === 'profile' && !nav.page) renderProfileView(); }, fx ? 900 : 0);
     }
   }
   // Mission SOL: released when a round's need is played, claimed with a tap (a mission's Claim key on the Missions tab,
   // or the result card's ticket, which claims everything ready)
-  const missionChip = (x) => `<button class="gain claim" id="msChip" style="animation-delay:0.35s" aria-label="Claim ${fmtBet(x)} SOL of mission rewards">${ICON.gift}<span>Mission SOL ready</span><em>Claim ${fmtBet(x)}<i> SOL</i></em></button>`;
+  const missionChip = (x) => `<button class="gain claim" id="msChip" style="animation-delay:0.35s" aria-label="Claim ${fmtClaim(x)} SOL of mission rewards">${ICON.gift}<span>Mission SOL ready</span><em>Claim ${fmtClaim(x)}<i> SOL</i></em></button>`;
   let msBusy = false;
   async function claimMission(win, i, el) {
     if (msBusy) return;
@@ -8222,8 +8232,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     syncBadges();
     if (!(x > 0)) { if (nav.tab === 'missions' && !nav.page) renderMissions(true); return; }
     const fx = claimFx(el, x, before);
-    if (el && el.id === 'msChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Mission SOL claimed'; el.querySelector('em').textContent = '+' + fmtBet(x) + ' SOL'; return; }
-    if (!fx) toast('+' + fmtBet(x) + ' SOL claimed');
+    if (el && el.id === 'msChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Mission SOL claimed'; el.querySelector('em').textContent = '+' + fmtClaim(x) + ' SOL'; return; }
+    if (!fx) toast('+' + fmtClaim(x) + ' SOL claimed');
     if (el) { el.disabled = true; el.classList.add('got'); el.innerHTML = ICON.check + '<span>+' + fmtBet(x) + '</span>'; }
     setTimeout(() => { if (nav.tab === 'missions' && !nav.page) renderMissions(true); }, fx ? 950 : 0);
   }
@@ -8602,7 +8612,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // a green "+0.002 SOL" that rises under the balance and fades
   function gainUnder(r, amount) {
     if (!gainEl) { gainEl = document.createElement('div'); gainEl.className = 'claim-gain'; gainEl.setAttribute('aria-hidden', 'true'); document.body.appendChild(gainEl); }
-    gainEl.textContent = '+' + fmtBet(amount) + ' SOL';
+    gainEl.textContent = '+' + fmtClaim(amount) + ' SOL';
     gainEl.style.left = (r.left + r.width / 2) + 'px'; gainEl.style.top = (r.bottom + 6) + 'px';
     hudAnim(gainEl, 'up', [{ opacity: 0, transform: 'translate(-50%, -6px) scale(0.9)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1.05)', offset: 0.18 },
       { opacity: 1, transform: 'translate(-50%, 2px) scale(1)', offset: 0.7 }, { opacity: 0, transform: 'translate(-50%, 10px) scale(1)' }], { duration: 1500, easing: 'ease-out' });
@@ -10818,7 +10828,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // the view (ready, claimed, i), win: its window, for the claim; a career mission has neither.
   function mRow(text, p, n, xp, done, sol, m, win) {
     const ready = !!(m && m.ready), claimed = !!(m && m.claimed);
-    const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtBet(sol)} SOL for ${text}">Claim ${fmtBet(sol)}</button>`
+    const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtClaim(sol)} SOL for ${text}">Claim ${fmtClaim(sol)}</button>`
       : done ? `<b class="got">+${xp} XP</b>` + (sol ? `<small class="${claimed ? 'paid' : ''}">${fmtBet(sol)} SOL <i>${claimed ? 'claimed' : 'waiting'}</i></small>` : '')
       : `<b>+${xp} XP</b>` + (sol ? `<small>+${fmtBet(sol)} SOL</small>` : '');
     return `<div class="mrow${done ? ' done' : ''}${ready ? ' ready' : ''}">${ring(done ? 1 : p / n)}<span class="mt"><b>${text}</b><span>${done ? (ready ? '+' + xp + ' XP · SOL ready' : 'Done') : p + ' / ' + n}</span></span><span class="mxp">${right}</span></div>`;
@@ -11023,7 +11033,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const lost = rb.loss > 0.00005 ? ` · ${fmtBet(rb.loss)} SOL lost since level ${v.l}` : '';
     const back = rb.share < LV.LOSS - 1e-9 ? `${pctTxt(rb.share)} of your run losses and ${pctTxt(LV.LOSS)} of challenge losses come back at each level up` : `${pctTxt(LV.LOSS)} of what you lose comes back at each level up`;
     const sub = ready ? (rb.acc > 0 ? `${fmtBet(rb.acc)} SOL more at level ${v.l + 1}` : 'Yours from levelling up') : rb.acc > 0 ? `Claim it at level ${v.l + 1}${lost}` : back;
-    return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtBet(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
+    return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtClaim(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   // the player card editor: name, emblem, colour and title
