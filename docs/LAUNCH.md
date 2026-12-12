@@ -77,7 +77,9 @@ Before real money:
   keep going to the recorded vault, the bankroll keeps counting it, and an alert names both addresses until you confirm
   the new one with `node scripts/admin.mjs cold-address <address>` (with two admin tokens, a second person confirms it
   with `confirm <id>`). So a typo, or someone who can edit the server's settings, can't quietly send the house's SOL
-  somewhere else.
+  somewhere else. `RESERVE_ADDRESSES`, if you set it, works the same way: an address added later isn't counted in the
+  bankroll (and so in the max bets) until you confirm it with `node scripts/admin.mjs reserve-addresses <address>...`;
+  one you take out stops counting at once.
 - **Back up the hot key** (`deploy/secrets/house.json`) offline. If the server's disk is lost, so is whatever the hot
   wallet holds; that's why it stays small.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
@@ -271,6 +273,7 @@ The numbers name no wallet address, no run and no path a visitor typed: answers 
 | Anything you don't understand involving money | `npm run admin -- pause play deposits withdrawals`. Balances are safe while paused; queued withdrawals wait. |
 | "The hot wallet can't pay a queued withdrawal" | Send SOL from the cold multisig to the hot address. The queue sends by itself within seconds. |
 | A withdrawal stuck in `sending` | It's waiting for the chain to settle it; it re-sends by itself only once the old transaction can no longer land. If it's stuck for more than 10 minutes, check the RPC provider's status. Never pay it by hand while it's `sending`. |
+| An alert says RESERVE_ADDRESSES lists an address the bankroll has never counted | If your team added it, check it is the house's, then `node scripts/admin.mjs reserve-addresses <address>` (a second admin confirms). If nobody did, take it out and treat the `.env` as tampered with, as for COLD_ADDRESS below. Until then max bets don't grow on it. |
 | An alert says COLD_ADDRESS changed and sweeps still go to the old cold wallet | If your team changed it (a new multisig vault), check the new address against Squads, then `node scripts/admin.mjs cold-address <new address>` (a second admin confirms with `confirm <id>`). If nobody did, someone edited the server's `.env`: put the old address back, restart, change every secret in that file and look at who can reach the host. Nothing went to the new address. |
 | The hot wallet's key may be exposed | `node scripts/admin.mjs evacuate "why"`: it pauses withdrawals and moves everything in the hot wallet to `COLD_ADDRESS` at once, with the top priority fee (a thief with the key is racing you for it). Then make a new key (`keygen`), put the old address in `RETIRED_HOUSE_ADDRESSES`, restart with the new one, fund it from the cold wallet, resume. Players' balances are in the database, not in the key. |
 | "arrived from a wallet that has never signed in" | Someone sent SOL straight to the house address. If they sign in with that wallet and report the deposit it's credited automatically; otherwise `npm run admin -- unmatched <signature> <from> credit` after they sign in, or send it back by hand and mark it `refunded`. |
@@ -354,3 +357,11 @@ complete on its last line (`"complete": true`); one without it was cut short, an
 - A load test: 200 players in parallel against the devnet deployment.
 - A restore drill: restore the database backup to a fresh server and check `ledger-check` and `overview`.
 - Real players' tap-precision numbers: recalibrate the bot check's bounds (`lib/botcheck.mjs`) from them.
+- `npm audit --omit=dev` in `server/`: at the time of writing it reports 4 moderate issues, all inside the RPC client
+  of `@solana/web3.js` 1.x (`stream-json`, `uuid`). Players can't reach them, only the RPC provider's answers can, and
+  the only fix is a major upgrade of `@solana/web3.js`. Look at that upgrade again before mainnet, and run the whole
+  server suite on it.
+- Tell players, on the site and in the help or terms, to sign in only at your own address: a look-alike site can show
+  the same "Sign in to SOL DUNK" request, and whoever holds that signature can play the player's balance (for example,
+  lose it to themselves in a duel), even though withdrawals only go to the player's own wallet. Wallets show the site
+  asking on the first line of the sign-in message (`DOMAIN` sets it): players should check it is your domain.

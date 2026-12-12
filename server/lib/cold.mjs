@@ -39,3 +39,40 @@ export async function confirmCold(t, holder, address, by) {
   await t.audit(by, 'cold.change', address, { from });
   return v;
 }
+
+// RESERVE_ADDRESSES, the other house addresses the bankroll counts (max bets follow the bankroll), pinned the same way:
+// an address added in the .env (one that holds a lot, like an exchange's wallet, would let players bet far more than
+// the house can pay) isn't counted until it is confirmed through the operator API; one taken out stops counting at
+// once, since that only makes the bankroll smaller. Without RESERVE_ADDRESSES the bankroll counts the cold wallet.
+const RKEY = 'reserveAddresses';
+export async function pinReserves({ db, CFG, log, house }) {
+  const holder = { list: [], pending: [] };
+  if (CFG.reservesFromCold || !CFG.reserveAddresses.length) return holder;
+  const want = [...new Set(CFG.reserveAddresses)].filter((a) => a !== house);
+  const pin = await db.tx(async (t) => {
+    const cur = await t.setting(RKEY, null);
+    if (cur && Array.isArray(cur.addresses)) return { cur, fresh: false };
+    const v = { addresses: want, at: new Date().toISOString(), by: 'system' };
+    await t.putSetting(RKEY, v);
+    await t.audit('system', 'reserves.pin', want.join(','), {});
+    return { cur: v, fresh: true };
+  });
+  const known = new Set(pin.cur.addresses);
+  holder.list = want.filter((a) => known.has(a));
+  holder.pending = want.filter((a) => !known.has(a));
+  // one taken out is forgotten, so putting it back later needs confirming again
+  if (!pin.fresh && holder.list.length < pin.cur.addresses.length) {
+    const gone = pin.cur.addresses.filter((a) => !want.includes(a));
+    await db.tx(async (t) => { await t.putSetting(RKEY, { ...pin.cur, addresses: holder.list }); await t.audit('system', 'reserves.remove', gone.join(','), {}); });
+  }
+  if (pin.fresh) log.alert('reserves-pinned', `The bankroll counts these house addresses besides the hot wallet: ${want.join(', ')}. Check that each one is yours: from now on an address added to RESERVE_ADDRESSES isn't counted until it is confirmed (npm run admin -- reserve-addresses <address>...).`, { everyMs: 0 });
+  if (holder.pending.length) log.alert('reserves-added', `RESERVE_ADDRESSES now also lists ${holder.pending.join(', ')}, which the bankroll has never counted. It isn't counted (so max bets don't grow on it) until it is confirmed with npm run admin -- reserve-addresses ${holder.pending.join(' ')}. If nobody on your team added it, someone has edited the server's settings: take it out and look at who can reach the host.`, { level: 'error', everyMs: 6 * 60 * 60 * 1000 });
+  return holder;
+}
+
+export async function confirmReserves(t, holder, by) {
+  const addresses = [...holder.list, ...holder.pending];
+  await t.putSetting(RKEY, { addresses, at: new Date().toISOString(), by });
+  await t.audit(by, 'reserves.add', holder.pending.join(','), { counted: addresses });
+  return addresses;
+}

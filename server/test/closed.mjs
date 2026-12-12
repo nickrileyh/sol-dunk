@@ -1,6 +1,20 @@
 // An account closed to play at the player's request (self-exclusion, set by an operator): deposits and paid play stop,
 // for some days or for good; withdrawals, claims and finishing a run already open go on. Reopening early needs a note.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+
+const require = createRequire(import.meta.url);
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const E = require(path.join(root, 'src/engine.cjs')), B = require(path.join(root, 'src/bot.cjs'));
+// one level flown by the flawless bot: the taps it made
+function perfectTaps(seed, di, L) {
+  const st = E.createState(E.generateLevel(seed, di, L)), bot = B.createBot('perfect', E.makeRng('closed' + L));
+  const taps = [0]; let tap = true;
+  while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+  return { taps, result: st.result };
+}
 
 const SOL = 1e9, ADM = 'closed-test-admin-' + 'k'.repeat(40);
 try {
@@ -44,6 +58,25 @@ try {
   const forGood = apiClient(s.url); const g = await forGood.signIn();
   await forGood.api('/api/dev/faucet', { lamports: 1 * SOL });
   const fg = await op(`/users/${g.address}/close`, {});
+  // a run at a checkpoint when the account closes: the next level would stake its winnings again, so only cash out
+  const k = apiClient(s.url); const kAddr = (await k.signIn()).address;
+  await k.api('/api/dev/faucet', { lamports: 1 * SOL });
+  let cpRun = null;
+  for (let i = 0; i < 6 && !cpRun; i++) {
+    const st = await k.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'closedcp' + i });
+    const p = perfectTaps(st.levelSeed, 0, 1);
+    const lv = await k.api('/api/run/level', { runId: st.runId, level: 1, taps: p.taps });
+    if (lv.status === 'checkpoint') cpRun = { runId: st.runId, total: lv.total };
+  }
+  check(!!cpRun, 'a run reaches a checkpoint');
+  if (cpRun) {
+    await op(`/users/${kAddr}/close`, { days: 7 });
+    const ct = await k.api('/api/run/continue', { runId: cpRun.runId, from: 1 });
+    check(ct.status === 403 && ct.code === 'closed' && /can only be cashed out/.test(ct.error), 'once closed, Continue at the checkpoint is refused: ' + JSON.stringify(ct));
+    const before = (await k.api('/api/me')).balance;
+    const co = await k.api('/api/run/cashout', { runId: cpRun.runId });
+    check(co.status === 200 && co.payoutLamports > 0 && (await k.api('/api/me')).balance === before + co.payoutLamports, 'and Cash out pays what it has won: ' + JSON.stringify(co).slice(0, 160));
+  }
   check(fg.ok && fg.closed && fg.closed.until === null, 'no days closes it for good');
   const r2 = await forGood.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'closedseed3' });
   check(r2.code === 'closed' && /closed to play\. You can still withdraw/.test(r2.error), 'with no date in the words: ' + r2.error);

@@ -107,6 +107,42 @@ try {
   check(r.ok && r.cold === V, 'with one admin token the change goes through on its own: ' + JSON.stringify(r));
   one.kill(); await sleep(300);
 
+  // ---- RESERVE_ADDRESSES: an address added later isn't counted in the bankroll until confirmed; one taken out stops at once
+  const r1 = Keypair.generate().publicKey.toBase58(), big = O; // O holds 100 SOL: counted by mistake it would raise every max bet
+  await rpc.ctl({ airdrop: { address: r1, lamports: 2 * SOL } });
+  check(loadConfig({ RESERVE_ADDRESSES: r1 + ',' + r1.slice(0, -4) }).errors.some((e) => /RESERVE_ADDRESSES: .* is not a Solana address/.test(e)), 'a reserve address cut short is refused');
+  got.length = 0;
+  let rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1}` }, { dbUrl, dataDir });
+  let RA = admin(rs.url, T('a')), RB = admin(rs.url, T('b'));
+  ov = await RA('/overview');
+  check(ov.bankroll.reserves.cold.map((c) => c.address).sort().join() === [V, r1].sort().join() && !ov.reservesPending, 'the first RESERVE_ADDRESSES are counted: ' + JSON.stringify(ov.bankroll.reserves.cold));
+  check(got.some((t) => /The bankroll counts these house addresses .*Check that each one is yours/.test(t)), 'and the operator is told to check them');
+  rs.kill(); await sleep(300);
+  got.length = 0;
+  rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1},${big}` }, { dbUrl, dataDir });
+  RA = admin(rs.url, T('a')); RB = admin(rs.url, T('b'));
+  ov = await RA('/overview');
+  check(!ov.bankroll.reserves.cold.some((c) => c.address === big) && ov.bankroll.reserves.cold.length === 2, 'an address added to RESERVE_ADDRESSES is not counted: ' + JSON.stringify(ov.bankroll.reserves.cold));
+  check(JSON.stringify(ov.reservesPending) === JSON.stringify([big]) && got.some((t) => new RegExp(`RESERVE_ADDRESSES now also lists ${big}`).test(t)), 'it waits, with an alert naming it');
+  r = await RA('/reserve-addresses', { addresses: [r1] });
+  check(r.status === 400 && /exactly the addresses added/.test(r.error || ''), 'confirming anything but the added addresses is refused');
+  r = await RA('/reserve-addresses', { addresses: [big] });
+  check(r.pending === true, 'with two admins it waits for a second');
+  r = await RB('/reserve-addresses', { addresses: [big], approval: r.approval });
+  check(r.ok && r.counted.includes(big), 'a second admin confirms it: ' + JSON.stringify(r));
+  ov = await RA('/overview');
+  check(ov.bankroll.reserves.cold.some((c) => c.address === big) && !ov.reservesPending, 'and the bankroll counts it from then on');
+  rs.kill(); await sleep(300);
+  rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1}` }, { dbUrl, dataDir });
+  ov = await admin(rs.url, T('a'))('/overview');
+  check(!ov.bankroll.reserves.cold.some((c) => c.address === big) && !ov.reservesPending, 'an address taken out stops counting at once, with nothing to confirm');
+  rs.kill(); await sleep(300);
+  got.length = 0;
+  rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1},${big}` }, { dbUrl, dataDir });
+  ov = await admin(rs.url, T('a'))('/overview');
+  check(!ov.bankroll.reserves.cold.some((c) => c.address === big) && JSON.stringify(ov.reservesPending) === JSON.stringify([big]), 'putting it back later needs confirming again');
+  rs.kill(); await sleep(300);
+
   // ---- the hot wallet itself is never the cold wallet
   let refused = '';
   try { await bootServer({ ...base, COLD_ADDRESS: H }, { waitMs: 8000 }); } catch (e) { refused = String(e.message); }

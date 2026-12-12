@@ -27,7 +27,7 @@ import { streamExport } from './lib/export.mjs';
 import { createMetrics } from './lib/metrics.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { pinCold } from './lib/cold.mjs';
+import { pinCold, pinReserves } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
@@ -145,7 +145,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   let cold;
   try { cold = await pinCold({ db, CFG, log, house: chain.address }); }
   catch (e) { await db.close?.(); await lock.release(); throw e; }
+  // and the other addresses the bankroll counts: one added to RESERVE_ADDRESSES waits for the same confirmation
+  const reserves = await pinReserves({ db, CFG, log, house: chain.address });
   if (CFG.reservesFromCold && cold.address) chain.reserveList = [cold.address];
+  else if (!CFG.reservesFromCold && CFG.reserveAddresses.length) chain.reserveList = reserves.list;
   const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs, cold });
   const backups = createBackupWatch(CFG, log);
   // every hot wallet address this database has run with: after a key change, the old one belongs in
@@ -1307,9 +1310,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     if (run.status === 'playing' && from != null && Number(from) + 1 === run.level && run.levels.length === Number(from)) return { level: run.level, levelSeed: levelSeed(run, run.level), again: true };
     if (run.status !== 'checkpoint') throw bad('Nothing to continue');
     if (staleRules(run)) return { __refuse: await staleRun(t, u, run) };
+    // closed to play since the run started: the level in flight was theirs to finish, the next one is a new stake
+    // of what the run has won, so at a checkpoint it can only be cashed out
+    if (closedView(u)) return { __closed: true };
     run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.levelMono = clock.mark(); run.updatedAt = Date.now();
     return { level: run.level, levelSeed: levelSeed(run, run.level) };
-  }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; })));
+  }).then((out) => {
+    if (out.__refuse) throw bad(out.__refuse);
+    if (out.__closed) throw Object.assign(new HttpError(403, 'Your account is closed to play, so this run can only be cashed out now. Cash out to keep what it has won.'), { code: 'closed' });
+    return out;
+  })));
 
   app.post('/api/run/cashout', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
@@ -1736,7 +1746,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, cold, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s

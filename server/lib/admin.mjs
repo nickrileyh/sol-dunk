@@ -7,10 +7,10 @@ import { validAddress } from './chain.mjs';
 import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 import { streamExport } from './export.mjs';
-import { confirmCold } from './cold.mjs';
+import { confirmCold, confirmReserves } from './cold.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, cold = { address: '' }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
+  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -139,7 +139,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -479,6 +479,23 @@ export function mountAdmin(app, ctx) {
       log.alert('cold-change-' + Date.now(), `The cold wallet is now ${address} (was ${v.from}), confirmed by ${nameOf(req)}. Sweeps and evacuations go there from now on.`, { everyMs: 0 });
     });
     return { ok: true, cold: address, was: v.from };
+  })));
+  // addresses added to RESERVE_ADDRESSES: counted in the bankroll only once confirmed here (lib/cold.mjs), exactly the
+  // ones the .env added, by a second admin when there are two
+  r.post('/reserve-addresses', wrap(async (req) => tx(async (t) => {
+    const add = Array.isArray(req.body?.addresses) ? req.body.addresses.map(String) : [];
+    if (!reserves.pending.length) throw bad('No address in RESERVE_ADDRESSES is waiting: the bankroll already counts every one listed there.');
+    if ([...add].sort().join(',') !== [...reserves.pending].sort().join(',')) throw bad(`Confirm exactly the addresses added to RESERVE_ADDRESSES: ${reserves.pending.join(' ')}`);
+    const pend = await second(t, req, { action: 'reserves.add', target: [...reserves.pending].sort().join(','), lamports: 0, always: true });
+    if (pend) return pend;
+    const all = await confirmReserves(t, reserves, actor(req));
+    const added = reserves.pending.slice();
+    t.afterCommit(() => {
+      reserves.list = all; reserves.pending = [];
+      chain.reserveList = all; chain.invalidate?.();
+      log.alert('reserves-add-' + Date.now(), `The bankroll now also counts ${added.join(', ')}, confirmed by ${nameOf(req)}.`, { everyMs: 0 });
+    });
+    return { ok: true, counted: all };
   })));
   r.post('/sweep', wrap(async (req) => { const id = await payments.sweep(); await tx((t) => t.audit(actor(req), 'sweep.manual', id, {})); return { ok: true, transfer: id }; }));
   r.post('/reconcile', wrap(async () => { await payments.reconcile(); await payments.processQueue(); await settlePots(); return { ok: true }; }));

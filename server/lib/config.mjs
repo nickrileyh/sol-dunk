@@ -274,6 +274,7 @@ export function loadConfig(env = process.env) {
   for (const a of CFG.retiredHouse) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`RETIRED_HOUSE_ADDRESSES: ${a.slice(0, 48)} is not a Solana address`);
   if (CFG.coldAddress && CFG.retiredHouse.includes(CFG.coldAddress)) errors.push('RETIRED_HOUSE_ADDRESSES must not list COLD_ADDRESS');
   // a multisig vault is an address off the curve, so this only checks it is 32 bytes of base58, not that it can sign
+  for (const a of CFG.reserveAddresses) if (!isPubkey(a)) errors.push(`RESERVE_ADDRESSES: ${a.slice(0, 48)} is not a Solana address`);
   if (CFG.coldAddress && !isPubkey(CFG.coldAddress)) errors.push(`COLD_ADDRESS: ${CFG.coldAddress.slice(0, 48)} is not a Solana address (sweeps would fail: check for characters missing or added)`);
   if (CFG.balanceMax && !(CFG.balanceMax >= CFG.minDeposit)) errors.push('BALANCE_MAX_LAMPORTS must be at least MIN_DEPOSIT_LAMPORTS (or 0 for no limit)');
   if (CFG.fundsMax && !(CFG.fundsMax >= CFG.minDeposit)) errors.push('PLAYER_FUNDS_MAX_LAMPORTS must be at least MIN_DEPOSIT_LAMPORTS (or 0 for no limit)');
