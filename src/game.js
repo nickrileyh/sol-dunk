@@ -1820,14 +1820,21 @@
     if (!run.told.rec && profile.tot.streak > 1 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
   }
   // the next goal, shown under each level's banner: the mission nearest done
+  // rings still to pass to beat the practice record (the record as this practice run began), or null where the
+  // record line doesn't apply: a drill from a later level, a replay, or a record under 5 rings
+  function pracLeft() {
+    if (!practicing() || run.pracAt !== 1 || run.watch) return null;
+    const b = run.pracFrom != null ? run.pracFrom : pracBest();
+    return b < 5 ? null : b + 1 - run.hoops;
+  }
   function goalLine() {
     if (course()) return '';
     if (practicing()) {
       // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
       // (the record as this run began: one already passed reads as passed). A drill from a later level, a replay or a
       // record under 5 rings keeps the plain line. Display only.
-      const b = run.pracFrom != null ? run.pracFrom : pracBest(), left = b + 1 - run.hoops;
-      if (run.pracAt !== 1 || run.watch || b < 5) return 'Practice · nothing is at stake';
+      const left = pracLeft(), b = left == null ? 0 : left + run.hoops - 1;
+      if (left == null) return 'Practice · nothing is at stake';
       return left > 0 ? 'Your best is ' + b + ' rings · ' + left + ' more to beat it' : 'Past your best · every ring is a new record';
     }
     const m = nearestMission(runFacts(0));
@@ -2291,7 +2298,7 @@
     const g = run.ghostOf, k = run.dk;
     if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.sw) return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '');
+    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
@@ -2299,6 +2306,7 @@
     const g = run.ghostOf;
     if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     const fr = run.dk.from;
+    if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
     if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
     if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
@@ -2375,7 +2383,7 @@
       const title = how === 'clear' ? 'Every ring a swish' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
       const cls = how === 'clear' || (up && prev) ? 'win' : '';
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
-      const sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '');
+      const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       setTimeout(() => showResult(title, String(n), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
       return;
@@ -2435,7 +2443,7 @@
   function dunkField(day) {
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
-      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [];
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [], lead = [];
       // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
       // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
       const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
@@ -2448,8 +2456,9 @@
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes)); rs.push(st.result === 'clear' ? -1 : st.outcomes.length);
+        let n = 0; while (n < st.outcomes.length && st.outcomes[n] === 'S') n++; lead.push(n); // its Swish only: the swishes in a row from ring 1
       }
-      ddField.list = out; ddField.ks = ks; ddField.rings = rs;
+      ddField.list = out; ddField.ks = ks; ddField.rings = rs; ddField.lead = lead;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
       return out;
     })();
@@ -2457,6 +2466,8 @@
     return p;
   }
   const DD_SK = ['novice', 'casual', 'average', 'good', 'pro'];
+  // the streak to beat in Swish only: the most swishes in a row from ring 1 among the day's autopilot flights (null until the field is in)
+  const dunkSwTop = (day) => (ddField && ddField.day === day && ddField.lead ? Math.max(0, ...ddField.lead) : null);
   // Ring by ring: how many of the day's autopilot flights went out at each ring (cleared flights count nowhere), and the
   // ring that ended the most of them (the first such, and only once it ended two or more), or null until the field is in
   function dunkOuts(day, N) {
@@ -3201,7 +3212,9 @@
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
     // the last level of a regular run or free practice says so on its banner (after the checkpoint choice is made)
     const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
+    const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
