@@ -1340,7 +1340,7 @@ body.lobby-up #tabbar::after { display: none; }
    Each trophy pays a little SOL (the owner asked for small SOL rewards with a claim button). Under a trophy: what it
    pays; a green Claim key once it can be claimed (green takes money, like Cash out); how much more to bet until then;
    or what was claimed. */
-.tro-sol { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: -2px 4px 12px; font-size: 13px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.tro-sol { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: -2px 2px 12px; /* inset like the section headings */ font-size: 13px; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .tro-sol b { font-family: var(--font-round); font-weight: 700; color: var(--green); white-space: nowrap; }
 .tro-claim { margin: auto 0 3px; height: 30px; padding: 0 12px; border-radius: 15px; font-family: var(--font-round); font-size: 12.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums;
   background: linear-gradient(180deg, #4df8b1, #14f195); color: var(--green-ink); box-shadow: 0 3px 0 var(--green-edge), 0 8px 18px rgba(20, 241, 149, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.4);
@@ -1513,6 +1513,7 @@ input { caret-color: var(--accent-hi); }
 .pboard.mini { margin: 0 16px 4px; padding: 0; background: none; box-shadow: none; }
 .pboard.mini li { min-height: 34px; padding: 0 2px; grid-template-columns: 38px minmax(0, 1fr) 48px; } /* rings are hidden here, so the points sit at the right edge, not one empty column in */
 .pboard.mini .sc { display: none; }
+.cc-open + .pboard.mini { margin-top: 8px; } /* the top three stand a little apart from the pot's blurb, as the stake row does from a band */
 .sec-h .sec-k { font-size: 12px; font-weight: 600; color: var(--label-3); }
 .tiles.places b { color: var(--green); }
 /* a desktop run from the Play tab plays inside its window (the owner asked to play in the preview window instead of
@@ -5747,7 +5748,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const parts = [];
   function spawn(o) { if (parts.length > 420) parts.shift(); parts.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, life: 0.6, max: 0.6, size: 3, color: '#fff', kind: 0, rot: 0, vr: 0, drag: 0 }, o)); }
   const texts = [];
-  function floatText(x, y, text, sub, color, size) { texts.push({ x, y, text, sub, color, size: size || 20, life: 1.0, max: 1.0 }); }
+  function floatText(x, y, text, sub, color, size, glow) { texts.push({ x, y, text, sub, color, size: size || 20, life: 1.0, max: 1.0, glow }); }
 
   // ---------------------------------------------------------------- game state
   const ball = {
@@ -7522,7 +7523,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.mode === 'duel') { duelFinish('clear'); return; }
     if (run.mode === 'pot') { potFinish('clear'); return; }
     if (run.mode === 'dunk') { dunkFinish('clear'); return; }
-    if (run.mode === 'run') profile.lv[run.di][run.level - 1][1]++;
+    if (run.mode === 'run') {
+      const rec = profile.lv[run.di][run.level - 1];
+      // a level that had beaten every earlier try (3 or more) is finally cleared: the checkpoint's record has been
+      // saying "You haven't cleared level N yet in M tries", so the moment it falls gets said. Display only.
+      if (rec[1] === 0 && rec[0] >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared on try ' + rec[0], 'gold');
+      rec[1]++;
+    }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
     if (!REDUCED) {
       view.shake = Math.max(view.shake, 2);
@@ -8268,9 +8275,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
       const label = called ? '+' + pts : (center ? 'Dead center' : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
-      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
+      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      const glow = o === 'S' ? (streak >= 5 ? heatRgb(1) : streak >= 3 ? heatRgb(0) : h.cp ? RING_GLOW.cp : RING_GLOW.ring) : null;
       // up and behind the ball's path, so the label never sits on the ball
-      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
+      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17, glow);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
     }
   }
@@ -9946,10 +9955,12 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const bx = view.drawX, by = view.drawY, r = RV + 4;
       const onBall = bx != null && !ball.hidden && Math.abs(bx - t.x) < half + r && by > t.y - t.size - r && by < t.y + 18 + r;
       t.dim = lerp(t.dim == null ? 1 : t.dim, onBall ? 0.28 : 1, 1 - Math.exp(-dt * 16));
+      // a faint light under a swish's label, in its ring's colour
+      if (t.glow) { c.globalCompositeOperation = 'lighter'; softGlow(c, t.x, t.y - t.size * 0.36, half * 0.95, t.size * 0.85, t.glow, 0.13 * clamp(a, 0, 1) * t.dim, 0); c.globalCompositeOperation = 'source-over'; }
       c.globalAlpha = clamp(a, 0, 1) * t.dim;
       drawText(c, sp, t.x, t.y - t.size * 0.36, 1.25 * K, s); // the sprite is centred on the text's middle, not its baseline
       if (t.sub) {
-        const ss = t.ss || (t.ss = textSprite(t.sub, 700, 12 * K, FONT_DISPLAY, 'rgba(47,211,107,0.95)'));
+        const ss = t.ss || (t.ss = textSprite(t.sub, 700, 12 * K, FONT_DISPLAY, 'rgba(20,241,149,0.95)'));
         drawText(c, ss, t.x, t.y + 15 - 4.3, K);
       }
     }
