@@ -1487,7 +1487,7 @@
   const parts = [];
   function spawn(o) { if (parts.length > 420) parts.shift(); parts.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, life: 0.6, max: 0.6, size: 3, color: '#fff', kind: 0, rot: 0, vr: 0, drag: 0 }, o)); }
   const texts = [];
-  function floatText(x, y, text, sub, color, size) { texts.push({ x, y, text, sub, color, size: size || 20, life: 1.0, max: 1.0 }); }
+  function floatText(x, y, text, sub, color, size, glow) { texts.push({ x, y, text, sub, color, size: size || 20, life: 1.0, max: 1.0, glow }); }
 
   // ---------------------------------------------------------------- game state
   const ball = {
@@ -3280,7 +3280,13 @@
     if (run.mode === 'duel') { duelFinish('clear'); return; }
     if (run.mode === 'pot') { potFinish('clear'); return; }
     if (run.mode === 'dunk') { dunkFinish('clear'); return; }
-    if (run.mode === 'run') profile.lv[run.di][run.level - 1][1]++;
+    if (run.mode === 'run') {
+      const rec = profile.lv[run.di][run.level - 1];
+      // a level that had beaten every earlier try (3 or more) is finally cleared: the checkpoint's record has been
+      // saying "You haven't cleared level N yet in M tries", so the moment it falls gets said. Display only.
+      if (rec[1] === 0 && rec[0] >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared on try ' + rec[0], 'gold');
+      rec[1]++;
+    }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
     if (!REDUCED) {
       view.shake = Math.max(view.shake, 2);
@@ -3994,13 +4000,16 @@
     if (o === 'S') {
       const nova = streak >= 5, hot = streak >= 3, pal = hot ? flameHex(nova) : null;
       for (let i = 0; i < 16; i++) { const a = rnd(0, Math.PI * 2), s = rnd(60, 230); spawn({ x: hx, y: hy + 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.55 - 30, life: 0.55, max: 0.55, size: rnd(1.4, 2.8), color: pal ? pal[i % 4] : '#ffffff', kind: 0, drag: 2.2 }); }
-      const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : '#ffffff', lc = h.cp ? RING_GLOW.cp : nova ? heatRgb(1) : hot ? heatRgb(0) : '214,196,255';
+      // the ripples ring out in the ring's own light: pale violet, pale green off the checkpoint ring, the flame's
+      // colours on a streak; the wider second ripple is the deeper tone, so it reads as light, not a grey line
+      const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff';
+      const rc2 = hot ? rc : h.cp ? '#4cf0ae' : '#b28aff', lc = h.cp ? RING_GLOW.cp : nova ? heatRgb(1) : hot ? heatRgb(0) : '214,196,255';
       const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0; // an upright ring's ripple stands up with it
       spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: hw / 2 + P.RP, color: rc, rot });
       if (!REDUCED) {
         // a wider, softer ripple after the first, and a shaft of light dropping through the ring (or, through an
         // upright one, a burst of light out the far side)
-        spawn({ x: hx, y: hy, kind: 3, life: 0.75, max: 0.75, size: hw / 2 + P.RP, grow: 64 + 8 * Math.min(streak, 5), lw: 5, a: 0.3, color: rc, rot });
+        spawn({ x: hx, y: hy, kind: 3, life: 0.75, max: 0.75, size: hw / 2 + P.RP, grow: 64 + 8 * Math.min(streak, 5), lw: 5, a: 0.34, color: rc2, rot });
         if (h.v) spawn({ x: hx + 30, y: hy, kind: 13, life: 0.5, max: 0.5, size: 26, grow: 46 + 6 * Math.min(streak, 5), ry: 0.45, a: 0.24 + 0.035 * Math.min(streak, 5), color: lc });
         else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
       }
@@ -4023,9 +4032,11 @@
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
       const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
       const label = called ? '+' + pts : (center ? 'Dead center' : shave ? 'Close shave' : o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim') + (pts ? ' +' + pts : '');
-      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : '#ffffff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
+      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      const glow = o === 'S' ? (streak >= 5 ? heatRgb(1) : streak >= 3 ? heatRgb(0) : h.cp ? RING_GLOW.cp : RING_GLOW.ring) : null;
       // up and behind the ball's path, so the label never sits on the ball
-      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17);
+      floatText(hx - 10, hy - 70, label, called && center ? 'Dead center' : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17, glow);
       if (o === 'S' && (streak === 3 || streak === 5 || streak === 10)) Sound.fire();
     }
   }
@@ -4443,8 +4454,11 @@
       run.lastPing = null; hoopVis(lp).flash = 1; Sound.lastRing();
       // every ring of the level so far a swish: the green one decides the perfect level, so say so as it comes in
       // (casual players get here on about 1 level in 60, good ones on 1 in 7; about half make it). Display only.
-      if ((run.mode === 'run' || practicing()) && run.st && run.st.hoops.length === NH && run.lvlSw === NH - 1)
-        callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
+      const onLine = (run.mode === 'run' || practicing()) && run.st && run.st.hoops.length === NH && run.lvlSw === NH - 1;
+      // the last ring of the last level finishes the whole run: said once as it comes in, with the perfect level
+      // folded into it when that's on the line too
+      if (run.mode === 'run' && run.level >= NL) callout('Final ring', onLine ? 'Perfect on the line too' : 'Get through to finish all ' + NL + ' levels', 'gold');
+      else if (onLine) callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
     }
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
@@ -5656,9 +5670,10 @@
       } else if (p.kind === 7) {
         const sz = p.size * (1.7 - 0.7 * t), e = Math.min(1, (1 - t) / 0.15);
         c.globalAlpha = 0.55 * t * e * e * (3 - 2 * e); c.drawImage(smokeSprite(), p.x - sz, p.y - sz, sz * 2, sz * 2);
-      } else if (p.kind === 8) { // an air puff from a flap
+      } else if (p.kind === 8) { // an air puff from a flap, lit faintly violet by the hall (light added, not a grey line)
         const rr = p.size * (1.8 - 0.8 * t);
-        c.globalAlpha = 0.28 * t * Math.min(1, (1 - t) * 6); c.strokeStyle = "#ffffff"; c.lineWidth = 0.6 + 1.8 * t; c.lineCap = 'round';
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.3 * t * Math.min(1, (1 - t) * 6); c.strokeStyle = '#cdb6ff'; c.lineWidth = 0.6 + 1.8 * t; c.lineCap = 'round';
         c.beginPath(); c.arc(p.x, p.y - rr * 0.7, rr, Math.PI * 0.2, Math.PI * 0.8); c.stroke();
       } else if (p.kind === 9) { // a twinkle: a four-point star
         const sz = p.size * (0.4 + 0.6 * Math.sin(t * Math.PI)), q = sz * 0.28;
@@ -5697,10 +5712,12 @@
       const bx = view.drawX, by = view.drawY, r = RV + 4;
       const onBall = bx != null && !ball.hidden && Math.abs(bx - t.x) < half + r && by > t.y - t.size - r && by < t.y + 18 + r;
       t.dim = lerp(t.dim == null ? 1 : t.dim, onBall ? 0.28 : 1, 1 - Math.exp(-dt * 16));
+      // a faint light under a swish's label, in its ring's colour
+      if (t.glow) { c.globalCompositeOperation = 'lighter'; softGlow(c, t.x, t.y - t.size * 0.36, half * 0.95, t.size * 0.85, t.glow, 0.13 * clamp(a, 0, 1) * t.dim, 0); c.globalCompositeOperation = 'source-over'; }
       c.globalAlpha = clamp(a, 0, 1) * t.dim;
       drawText(c, sp, t.x, t.y - t.size * 0.36, 1.25 * K, s); // the sprite is centred on the text's middle, not its baseline
       if (t.sub) {
-        const ss = t.ss || (t.ss = textSprite(t.sub, 700, 12 * K, FONT_DISPLAY, 'rgba(47,211,107,0.95)'));
+        const ss = t.ss || (t.ss = textSprite(t.sub, 700, 12 * K, FONT_DISPLAY, 'rgba(20,241,149,0.95)'));
         drawText(c, ss, t.x, t.y + 15 - 4.3, K);
       }
     }
@@ -5794,10 +5811,10 @@
     if (document.body.classList.contains('nocursor')) document.body.classList.remove('nocursor');
     clearTimeout(cursorTimer); cursorTimer = setTimeout(hideCursor, 1800);
   }, { passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play') pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && (phase === 'play' || resuming)) pause(); }); // the 3-2-1 after Resume too: it would play on unseen
   // On a computer, switching to another window often leaves the tab visible (no visibilitychange), so the ball kept
   // falling behind the other window. Losing focus pauses too (pause() still refuses real SOL runs).
-  window.addEventListener('blur', () => { if (phase === 'play') pause(); });
+  window.addEventListener('blur', () => { if (phase === 'play' || resuming) pause(); });
   // Resuming counts in 3-2-1, so the ball doesn't drop the moment you tap (faster levels leave little slack)
   let resumeTimer = 0, resuming = false;
   // Real SOL can't be paused: a pause is time to study the rings, and the server voids a level handed in much later

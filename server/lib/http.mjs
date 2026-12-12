@@ -1,6 +1,7 @@
 // HTTP hardening: security headers and a content security policy for the game page, rate limits, country blocking,
 // the origin secret (only your proxy may reach the server) and request logs.
 import crypto from 'node:crypto';
+import { BlockList, isIP } from 'node:net';
 
 export const safeEqual = (a, b) => {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
@@ -118,4 +119,19 @@ export function requestLog(log) {
     });
     next();
   };
+}
+
+// Addresses that don't name one player's network: loopback, private and link-local ranges, and carrier-grade NAT
+// (100.64.0.0/10, where a mobile carrier puts many customers behind one address). When the server sees one of these
+// it is either behind a proxy that isn't trusted (TRUST_PROXY) or the player shares the address with many others, so
+// a check that links players by network ignores it.
+const SHARED = new BlockList();
+for (const [a, n] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['127.0.0.0', 8], ['169.254.0.0', 16], ['100.64.0.0', 10], ['0.0.0.0', 8]]) SHARED.addSubnet(a, n, 'ipv4');
+for (const [a, n] of [['::1', 128], ['::', 128], ['fc00::', 7], ['fe80::', 10]]) SHARED.addSubnet(a, n, 'ipv6');
+export function publicIp(ip) {
+  let a = String(ip || '').trim().toLowerCase().replace(/%.*$/, '');
+  const m = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  if (m) a = m[1];
+  const v = isIP(a);
+  return v === 4 ? !SHARED.check(a, 'ipv4') : v === 6 ? !SHARED.check(a, 'ipv6') : false;
 }
