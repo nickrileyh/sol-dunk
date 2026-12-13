@@ -461,6 +461,34 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }));
 
   // ---------------------------------------------------------------- sign-in: sign a one-time message with the wallet
+  // Sign In With Solana (launch prep round 74). A wallet with the Wallet Standard's solana:signIn builds the message
+  // itself from these fields and checks the domain against the page that asked, so a look-alike site asking for a
+  // SOL DUNK sign-in gets a loud warning in the wallet (or, naming its own domain, a signature this server refuses).
+  // The fields come from the stored message, so both ways of signing in carry the same nonce and either uses it up.
+  const siwsHead = () => `${CFG.domain} wants you to sign in with your Solana account:`;
+  const siwsFields = (message) => {
+    const lines = String(message).split('\n'), out = { head: lines[0], address: lines[1] || '' };
+    for (const l of lines.slice(2)) { const m = /^(URI|Version|Chain ID|Nonce|Issued At|Expiration Time|Not Before|Request ID|Resources): (.*)$/.exec(l); if (m) out[m[1]] = m[2]; }
+    const st = lines[2] === '' && lines[3] && !/^[A-Z][A-Za-z ]+: /.test(lines[3]) ? lines[3] : null;
+    if (st) out.statement = st;
+    return out;
+  };
+  const signInInput = (message) => {
+    const f = siwsFields(message);
+    return { domain: CFG.domain, address: f.address, statement: f.statement, uri: f.URI, version: f.Version, chainId: f['Chain ID'], nonce: f.Nonce, issuedAt: f['Issued At'], expirationTime: f['Expiration Time'] };
+  };
+  // the text a wallet signed for solana:signIn: our domain on the first line, the address, and our nonce (the rest of
+  // its fields must match ours where present). Returns a reason it doesn't, or null.
+  const siwsMismatch = (text, address, stored) => {
+    const f = siwsFields(text), want = siwsFields(stored);
+    if (f.head !== siwsHead()) return 'it names another site: ' + String(f.head).replace(/ wants you to sign in.*$/, '').slice(0, 80);
+    if (f.address !== address) return 'it is for another wallet';
+    if (!f.Nonce || f.Nonce !== want.Nonce) return 'its one-time code isn’t this sign-in’s';
+    for (const k of ['URI', 'Chain ID', 'Version']) if (f[k] != null && f[k] !== want[k]) return 'its ' + k + ' isn’t this site’s';
+    if (f['Expiration Time'] && !(Date.parse(f['Expiration Time']) > Date.now())) return 'it has expired';
+    if (f['Not Before'] && !(Date.parse(f['Not Before']) <= Date.now() + 60_000)) return 'it isn’t valid yet';
+    return null;
+  };
   const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
   app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address } = req.body || {};
@@ -473,22 +501,34 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       // message, and replacing it would break that wallet's sign-in while its owner is signing.
       const live = await t.peekNonce(address);
       // txMessage: the same sign-in as a transaction that's never sent, for wallets that can't sign a message (a Ledger)
-      if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message, txMessage: signInTx(address, live.message) };
+      if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message, txMessage: signInTx(address, live.message), signIn: signInInput(live.message) };
       // Sign-In With Solana style, so wallets show which site is asking
       const message = `${CFG.domain} wants you to sign in with your Solana account:\n${address}\n\nSign in to SOL DUNK. This doesn't send a transaction or cost anything.\n\nURI: ${CFG.publicUrl || 'http://' + CFG.domain}\nVersion: 1\nChain ID: ${CFG.network}\nNonce: ${crypto.randomBytes(12).toString('hex')}\nIssued At: ${new Date(now).toISOString()}\nExpiration Time: ${new Date(exp).toISOString()}`;
       await t.putNonce(address, message, exp);
-      return { message, txMessage: signInTx(address, message) };
+      return { message, txMessage: signInTx(address, message), signIn: signInInput(message) };
     });
   }));
   app.post('/api/auth/verify', limit('auth', 30, 60_000), wrap(async (req) => {
-    const { address, signature, signedTx } = req.body || {};
-    if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000)) throw bad('Invalid sign-in');
+    const { address, signature, signedTx, signedMessage } = req.body || {};
+    if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000) ||
+      (signedMessage != null && (typeof signedMessage !== 'string' || signedMessage.length > 2000 || typeof signature !== 'string'))) throw bad('Invalid sign-in');
     return tx(async (t) => {
       const n = await t.peekNonce(address);
       if (!n || n.exp < Date.now()) throw bad('Sign-in expired. Try again.');
       let ok = false;
       if (typeof signedTx === 'string') ok = checkSignInTx(address, n.message, signedTx);
-      else try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
+      else if (typeof signedMessage === 'string') {
+        // solana:signIn: the wallet's own text, signed. Checked word for word against this sign-in before it counts
+        let bytes = null;
+        try { bytes = bs58.decode(signedMessage); ok = nacl.sign.detached.verify(bytes, bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
+        if (ok) {
+          const why = siwsMismatch(Buffer.from(bytes).toString('utf8'), address, n.message);
+          if (why) {
+            log.alert('signin-mismatch-' + address, `A sign-in for ${address} was refused: the wallet signed a sign-in message, but ${why}. A look-alike site may be asking players to sign in.`, { level: 'warn', everyMs: 600_000 });
+            throw new HttpError(401, 'This sign-in wasn’t for this site. Sign in again here.');
+          }
+        }
+      } else try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
       if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
       if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only

@@ -105,7 +105,7 @@
   }
 
   // ---- adapters
-  const SIGN_MSG = 'solana:signMessage', SIGN_TX = 'solana:signTransaction', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
+  const SIGN_IN = 'solana:signIn', SIGN_MSG = 'solana:signMessage', SIGN_TX = 'solana:signTransaction', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
   const asBytes = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
 
   // a Wallet Standard wallet that can sign in and send a Solana transaction
@@ -117,7 +117,7 @@
     const pick = (accounts) => (accounts || []).find((a) => (a.chains || w.chains || []).some((c) => /^solana:/.test(c))) || (accounts || [])[0] || null;
     const a = {
       id: 'std:' + w.name, name: w.name, icon: w.icon || '', standard: true,
-      canSend: !!w.features[SEND_TX], canSignTx: !!w.features[SIGN_TX],
+      canSend: !!w.features[SEND_TX], canSignTx: !!w.features[SIGN_TX], canSignIn: !!w.features[SIGN_IN],
       get address() { return account ? account.address : null; },
       async connect() {
         const r = await w.features[CONNECT].connect();
@@ -130,6 +130,13 @@
         const out = await w.features[SIGN_MSG].signMessage({ account, message: asBytes(bytes) });
         const r = Array.isArray(out) ? out[0] : out;
         return asBytes(r.signature);
+      },
+      // Sign In With Solana: the wallet writes the sign-in text from the server's fields and checks the domain in it
+      // against the page that asked, warning the player on a look-alike site. Returns { address, signedMessage, signature }
+      async signIn(input) {
+        const out = await w.features[SIGN_IN].signIn(input);
+        const r = Array.isArray(out) ? out[0] : out;
+        return { address: r.account && r.account.address, signedMessage: asBytes(r.signedMessage), signature: asBytes(r.signature) };
       },
       // sign (never send) a transaction: the sign-in for wallets that can't sign a message, like a Ledger. Returns the
       // signed transaction's bytes
@@ -165,7 +172,10 @@
     const pk = (x) => (x && x.publicKey ? x.publicKey : p.publicKey);
     return {
       id: 'inj:' + id, name, icon: '', standard: false, canSend: typeof p.request === 'function' || typeof p.signAndSendTransaction === 'function',
+      canSignIn: typeof p.signIn === 'function',
       get address() { return address; },
+      // Phantom's own Sign In With Solana (as fromStandard's)
+      async signIn(input) { const r = await p.signIn(input); return { address: r.address ? r.address.toString() : null, signedMessage: asBytes(r.signedMessage), signature: asBytes(r.signature) }; },
       async connect() { const r = await p.connect(); const k = pk(r); if (!k) throw new Error('The wallet didn’t share an account'); address = k.toString(); return address; },
       async signMessage(bytes) { const s = await p.signMessage(asBytes(bytes), 'utf8'); return asBytes(s && s.signature ? s.signature : s); },
       async signAndSend(msg) {

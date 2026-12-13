@@ -478,3 +478,9 @@ After an upgrade to this version every player is signed out once: tokens from be
   the same "Sign in to SOL DUNK" request, and whoever holds that signature can play the player's balance (for example,
   lose it to themselves in a duel), even though withdrawals only go to the player's own wallet. Wallets show the site
   asking on the first line of the sign-in message (`DOMAIN` sets it): players should check it is your domain.
+  Wallets with Sign In With Solana (the Wallet Standard's `solana:signIn`, which Phantom, Solflare and Backpack have)
+  are asked to sign in that way: the wallet writes the message itself and checks its domain against the page it is on,
+  warning the player on a look-alike site, and the server takes only text that names your domain, the player's own
+  wallet and this sign-in's one-time code (`test/siws.mjs`); one that names another site raises a `signin-mismatch`
+  alert, which means a look-alike site is asking your players to sign in. Wallets without it (and Ledgers, which sign
+  the never-sent transaction) still sign the plain message, so the warning to players above still matters.

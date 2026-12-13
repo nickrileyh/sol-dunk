@@ -4482,7 +4482,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
 
   // ---- adapters
-  const SIGN_MSG = 'solana:signMessage', SIGN_TX = 'solana:signTransaction', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
+  const SIGN_IN = 'solana:signIn', SIGN_MSG = 'solana:signMessage', SIGN_TX = 'solana:signTransaction', SEND_TX = 'solana:signAndSendTransaction', CONNECT = 'standard:connect', EVENTS = 'standard:events', DISCONNECT = 'standard:disconnect';
   const asBytes = (x) => (x instanceof Uint8Array ? x : Uint8Array.from(x));
 
   // a Wallet Standard wallet that can sign in and send a Solana transaction
@@ -4494,7 +4494,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const pick = (accounts) => (accounts || []).find((a) => (a.chains || w.chains || []).some((c) => /^solana:/.test(c))) || (accounts || [])[0] || null;
     const a = {
       id: 'std:' + w.name, name: w.name, icon: w.icon || '', standard: true,
-      canSend: !!w.features[SEND_TX], canSignTx: !!w.features[SIGN_TX],
+      canSend: !!w.features[SEND_TX], canSignTx: !!w.features[SIGN_TX], canSignIn: !!w.features[SIGN_IN],
       get address() { return account ? account.address : null; },
       async connect() {
         const r = await w.features[CONNECT].connect();
@@ -4507,6 +4507,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         const out = await w.features[SIGN_MSG].signMessage({ account, message: asBytes(bytes) });
         const r = Array.isArray(out) ? out[0] : out;
         return asBytes(r.signature);
+      },
+      // Sign In With Solana: the wallet writes the sign-in text from the server's fields and checks the domain in it
+      // against the page that asked, warning the player on a look-alike site. Returns { address, signedMessage, signature }
+      async signIn(input) {
+        const out = await w.features[SIGN_IN].signIn(input);
+        const r = Array.isArray(out) ? out[0] : out;
+        return { address: r.account && r.account.address, signedMessage: asBytes(r.signedMessage), signature: asBytes(r.signature) };
       },
       // sign (never send) a transaction: the sign-in for wallets that can't sign a message, like a Ledger. Returns the
       // signed transaction's bytes
@@ -4542,7 +4549,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const pk = (x) => (x && x.publicKey ? x.publicKey : p.publicKey);
     return {
       id: 'inj:' + id, name, icon: '', standard: false, canSend: typeof p.request === 'function' || typeof p.signAndSendTransaction === 'function',
+      canSignIn: typeof p.signIn === 'function',
       get address() { return address; },
+      // Phantom's own Sign In With Solana (as fromStandard's)
+      async signIn(input) { const r = await p.signIn(input); return { address: r.address ? r.address.toString() : null, signedMessage: asBytes(r.signedMessage), signature: asBytes(r.signature) }; },
       async connect() { const r = await p.connect(); const k = pk(r); if (!k) throw new Error('The wallet didn’t share an account'); address = k.toString(); return address; },
       async signMessage(bytes) { const s = await p.signMessage(asBytes(bytes), 'utf8'); return asBytes(s && s.signature ? s.signature : s); },
       async signAndSend(msg) {
@@ -5635,9 +5645,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (!w) throw new Error(all.length ? 'Pick a wallet' : 'No Solana wallet found in this browser.');
       try {
         const address = await w.connect();
-        const { message, txMessage } = await this.api('/api/auth/nonce', { address });
-        let proof;
-        try { proof = { signature: DunkWallet.b58encode(await w.signMessage(utf8(message))) }; }
+        const { message, txMessage, signIn } = await this.api('/api/auth/nonce', { address });
+        let proof = null;
+        // a wallet with Sign In With Solana checks that the sign-in is for the site the player is on, so a look-alike
+        // site can't pass ours off; one that can't (or fails at it) signs the same message the usual way
+        if (w.canSignIn && signIn) {
+          try {
+            const r = await w.signIn(signIn);
+            if (r.address && r.address !== address) throw new Error('Your wallet signed in with another account. Pick ' + address.slice(0, 4) + '… in your wallet and try again.');
+            proof = { signedMessage: DunkWallet.b58encode(r.signedMessage), signature: DunkWallet.b58encode(r.signature) };
+          } catch (e) { if (DunkWallet.friendly(e) === 'You cancelled in your wallet.' || /another account/.test(e.message || '')) throw e; }
+        }
+        if (!proof) try { proof = { signature: DunkWallet.b58encode(await w.signMessage(utf8(message))) }; }
         catch (e) {
           // a wallet that can't sign a message (a Ledger behind Phantom or Solflare) signs a transaction that's never
           // sent instead; a player who said no in the wallet isn't asked twice

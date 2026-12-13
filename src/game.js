@@ -1030,9 +1030,18 @@
       if (!w) throw new Error(all.length ? 'Pick a wallet' : 'No Solana wallet found in this browser.');
       try {
         const address = await w.connect();
-        const { message, txMessage } = await this.api('/api/auth/nonce', { address });
-        let proof;
-        try { proof = { signature: DunkWallet.b58encode(await w.signMessage(utf8(message))) }; }
+        const { message, txMessage, signIn } = await this.api('/api/auth/nonce', { address });
+        let proof = null;
+        // a wallet with Sign In With Solana checks that the sign-in is for the site the player is on, so a look-alike
+        // site can't pass ours off; one that can't (or fails at it) signs the same message the usual way
+        if (w.canSignIn && signIn) {
+          try {
+            const r = await w.signIn(signIn);
+            if (r.address && r.address !== address) throw new Error('Your wallet signed in with another account. Pick ' + address.slice(0, 4) + '… in your wallet and try again.');
+            proof = { signedMessage: DunkWallet.b58encode(r.signedMessage), signature: DunkWallet.b58encode(r.signature) };
+          } catch (e) { if (DunkWallet.friendly(e) === 'You cancelled in your wallet.' || /another account/.test(e.message || '')) throw e; }
+        }
+        if (!proof) try { proof = { signature: DunkWallet.b58encode(await w.signMessage(utf8(message))) }; }
         catch (e) {
           // a wallet that can't sign a message (a Ledger behind Phantom or Solflare) signs a transaction that's never
           // sent instead; a player who said no in the wallet isn't asked twice
