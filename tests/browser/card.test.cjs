@@ -8,6 +8,8 @@ test.before(launch);
 test.after(close);
 
 const openCard = async (page) => {
+  await page.evaluate(() => document.getElementById('tabProfile').click()); // the Profile tab draws the card
+  await page.waitForSelector('#pfCard', { state: 'attached', timeout: 10000 });
   await page.evaluate(() => document.getElementById('pfCard').click());
   await page.waitForSelector('#panelBody [data-ti]', { timeout: 10000 });
 };
