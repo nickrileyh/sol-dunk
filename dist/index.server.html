@@ -926,6 +926,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .pe-ems { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .pe-ems button { aspect-ratio: 1; border-radius: 14px; display: grid; place-items: center; background: var(--surface-2); color: var(--label-2); }
 .pe-ems button svg { width: 26px; height: 26px; }
+@media (max-height: 500px) { .pe-ems button { aspect-ratio: auto; height: 60px; } } /* a phone on its side: the 520 px sheet's square emblems were 90 px tall, two rows filling the screen */
 .pe-ems button[aria-pressed="true"] { background: var(--av, var(--accent)); color: var(--av-ink, #fff); }
 .pe-titles { display: flex; flex-wrap: wrap; gap: 6px; }
 .pe-titles button { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--label); }
