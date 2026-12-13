@@ -6819,7 +6819,9 @@
   function drillsHtml() {
     const ks = Object.keys(DRILL);
     if (!((prefs.met && prefs.met.mov) || ks.some((k) => drillBest(k) > 0))) return '';
-    const row = (k) => { const b = drillBest(k); return `<button class="drill-r" data-k="${k}"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${DRILL_IC()[k]}</svg></span><span class="drill-t"><b>${DRILL[k].name}</b><span>${b ? 'Your best: ' + ringsText(b) : 'Not flown yet'}</span></span><span class="drill-go">Drill free</span></button>`; };
+    // how deep the best went, as a segment per level like Best scores (a drill level is NH rings, so the rings tell it)
+    const row = (k) => { const b = drillBest(k), lv = b ? Math.min(NL, Math.floor(b / NH) + 1) : 0, all = b >= NL * NH;
+      return `<button class="drill-r" data-k="${k}"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${DRILL_IC()[k]}</svg></span><span class="drill-t"><b>${DRILL[k].name}</b><span>${b ? 'Your best: ' + ringsText(b) + (all ? ', all ' + NL + ' levels' : ', to level ' + lv) : 'Not flown yet'}</span>${b ? `<span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, j) => `<i${j < lv ? ' class="on"' : ''}></i>`).join('')}</span>` : ''}</span><span class="drill-go">Drill free</span></button>`; };
     return `<div class="sec-h"><h3>Ring drills</h3></div><div class="drills">${ks.map(row).join('')}</div><p class="drills-l">Eight free levels of one kind of ring, gentle to hard. Nothing is bet or earned.</p>`;
   }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals

@@ -276,7 +276,8 @@ test('stats: the ring drills card lists each drill with its best and starts one 
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.drill-r', { timeout: 5000 });
     assert.equal(await page.locator('.drill-r').count(), 3);
-    assert.match(await page.textContent('.drill-r[data-k="amp"]'), /Moving rings\s*Your best: 11 rings/);
+    assert.match(await page.textContent('.drill-r[data-k="amp"]'), /Moving rings\s*Your best: 11 rings, to level 2/);
+    assert.equal(await page.locator('.drill-r[data-k="amp"] .deep i.on').count(), 2, 'a segment lit for each level reached');
     assert.match(await page.textContent('.drill-r[data-k="v"]'), /Doors\s*Not flown yet/);
     const bal0 = await page.evaluate(() => __solDunk.bal());
     await page.click('.drill-r[data-k="v"]');

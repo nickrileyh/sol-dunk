@@ -1369,6 +1369,9 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .drill-t b { display: block; font-size: 15px; font-weight: 650; color: var(--label); }
 .drill-t span { display: block; font-size: 13px; color: var(--label-2); }
 .drill-go { font-size: 13px; font-weight: 650; color: var(--accent-hi); white-space: nowrap; }
+.drill-t .deep { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; width: 112px; height: 5px; margin: 7px 0 1px; }
+.drill-t .deep i { border-radius: 1px; background: var(--track); }
+.drill-t .deep i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.5); }
 .bests .deep { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; width: min(132px, 72%); height: 6px; margin: 9px auto 6px; }
 .bests .deep i { border-radius: 1px; background: var(--track); }
 .bests .deep i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.5); }
