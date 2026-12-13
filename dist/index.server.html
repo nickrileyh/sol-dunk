@@ -2761,7 +2761,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // what each place would take of it now
   const placePays = (pool) => PLACES.map((p) => pool * p);
 
-  return { RAKE, ENTRY, DAY_MS, PLACES, RINGS, CUTOFF_MS, THEMES, RETIRED, THEME_BY, rng, dayKey, dayStart, closesAt, themeFor, course, cmp, same, better, standings, placeOf, settle, poolOf, placePays };
+  // While a pot is open its scores are sealed: nobody sees anyone's score, rings or place (their own place included),
+  // only how many are in, the pool and their own best. A planner that flies the public course offline can no longer
+  // aim just past the leader (which kept it under the 92% swish hold that catches a near-perfect flight); it has to
+  // fly near its best, and that hold catches it. The board, places and winners show once the pot closes (lastPot).
+  function seal(v) {
+    v.sealed = true; v.board = []; v.marks = []; v.leader = null;
+    if (v.me) v.me.place = null;
+    return v;
+  }
+  return { RAKE, ENTRY, DAY_MS, PLACES, RINGS, CUTOFF_MS, THEMES, RETIRED, THEME_BY, rng, dayKey, dayStart, closesAt, themeFor, course, cmp, same, better, standings, placeOf, settle, poolOf, placePays, seal };
 });
 </script>
 <script>/* SOL DUNK daily and weekly missions: shared by the browser, the server and the simulator.
@@ -4976,7 +4985,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       await this.roll();
       const s = this.load(), list0 = await this.field(), { list, attempts } = this.entries(list0, Date.now()), T = POTS.THEME_BY[s.theme];
       const mine = list.find((e) => e.id === 'me'), top = list[0];
-      return {
+      return POTS.seal({
         key: s.key, seed: s.seed, theme: { id: T.id, name: T.name, blurb: T.blurb }, rings: POTS.RINGS, legacy: false,
         fee: this.fee, rake: POTS.RAKE, places: POTS.PLACES, pool: round9(POTS.poolOf(attempts * this.fee, s.carryIn)), carryIn: s.carryIn,
         entrants: list.length, attempts, closesAt: POTS.closesAt(s.key), cutoffMs: POTS.CUTOFF_MS, simulated: true,
@@ -4985,7 +4994,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         leader: top ? { rings: top.rings, score: top.score, taps: top.taps, me: top.id === 'me' } : null,
         me: { attempts: s.me.attempts, best: s.me.best ? { rings: s.me.best.rings, score: s.me.best.score, taps: s.me.best.taps } : null, place: mine ? mine.place : null, blocked: false },
         last: this.last
-      };
+      }); // sealed until it closes, as on the server (POTS.seal)
     },
     async start() {
       const v = await this.view(), s = this.s;
@@ -5445,7 +5454,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         return {
           key: j.key, seed: j.seed, theme: j.theme, rings: j.rings, legacy: !!j.legacy, fee: m(j.feeLamports), rake: j.rake, places: j.places,
           pool: m(j.poolLamports), carryIn: m(j.carryInLamports), entrants: j.entrants, attempts: j.attempts, closesAt: j.closesAt, cutoffMs: j.cutoffMs, simulated: false,
-          board: j.board || [], marks: j.marks || [], leader: j.leader || null, me: j.me || null,
+          board: j.board || [], marks: j.marks || [], leader: j.leader || null, me: j.me || null, sealed: !!j.sealed,
           last: L ? { key: L.key, theme: L.theme, entrants: L.entrants, refunded: !!L.refunded, rolled: m(L.rolledLamports), results: (L.results || []).map((r) => ({ who: r.who, rings: r.rings, score: r.score, place: r.place, won: m(r.wonLamports) })), me: L.me ? { place: L.me.place, rings: L.me.rings, score: L.me.score || 0, won: m(L.me.wonLamports) } : null } : null
         };
       },
@@ -6006,7 +6015,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
-      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
+      const b = run.myBest; // a sealed board: no place to show, so race your own best
+      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.sealed ? (b ? (run.score > b.score ? 'Past your best' : pointsText(b.score) + ' to beat') : 'Board sealed till close') : run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
       return;
     }
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
@@ -6446,7 +6456,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const play = me.blocked ? '<div class="empty">The pot isn’t available on this account.</div>'
       : left < (p.cutoffMs || POTS.CUTOFF_MS) ? '<div class="empty">This pot is about to close. The next one opens at midnight UTC.</div>'
       : `<button class="btn btn-primary" id="potPlay">${me.attempts ? 'Fly again' : 'Fly'} for ${fmtBet(p.fee)} SOL</button><div class="err" id="potErr" role="alert"></div>`;
-    const mine = me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' : 'Get into the top three to win a share.'}</span></div></div>` : '';
+    const mine = me.best && p.sealed ? `<div class="pot-me">${ICON.target}<div><b>Your best · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. Where it places shows when the pot closes.</span></div></div>`
+      : me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' : 'Get into the top three to win a share.'}</span></div></div>` : '';
     const L = p.last;
     const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + esc(L.theme) : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + esc(r.who) + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
     return `<div class="pot-goal"><span class="pot-ic">${ICON.trophy}</span><div><b>${T ? T.name : 'Today’s course'}</b><span>${T ? T.blurb : ''} · ${p.rings} rings</span></div></div>
@@ -6455,14 +6466,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       <div class="tiles places">${pays.map((v, i) => `<div><b>${fmtAmt(v)}</b><span>${ordinal(i + 1)} · ${Math.round(p.places[i] * 100)}%</span></div>`).join('')}</div>
       ${play}
       ${mine}
-      ${p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
+      ${p.sealed ? `<div class="empty">${p.entrants ? 'Scores stay sealed until the pot closes at midnight UTC. Then the full board shows and the best three are paid.' : 'Nobody has flown today’s course yet. Scores stay sealed until it closes at midnight UTC.'}</div>` : p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
       <div class="tiles"><div><b>${p.entrants}</b><span>Players</span></div><div><b>${p.attempts}</b><span>Attempts</span></div><div><b class="sm">${left > 0 ? leftText(left) : 'Closing'}</b><span>Left</span></div></div>
       ${rulesHtml([
         ['swish', `Fly today’s course as often as you like. Each attempt costs ${fmtBet(p.fee)} SOL and goes into the pot.`],
         ['star', 'Your best attempt counts: the highest score, then the most rings.'],
         ['fire', 'A rim hit scores 1. A swish scores 2, and each swish in a row 1 more, up to 6.'],
         ['split', `At midnight UTC the best three split the pot: ${p.places.map((x) => Math.round(x * 100) + '%').join(', ')}.` + (p.carryIn > 0 ? ' This pot includes ' + fmtAmt(p.carryIn) + ' SOL rolled over.' : '')],
-        ['rival', p.simulated ? 'You race the leader’s best flight as a pale ball.' : 'You race your own best flight as a pale ball.'],
+        ['rival', p.sealed || !p.simulated ? 'You race your own best flight as a pale ball.' : 'You race the leader’s best flight as a pale ball.'],
+        ...(p.sealed ? [['clock', 'Nobody sees anyone’s score until it closes, so fly your best: the score to beat is hidden.']] : []),
         ['cut', `The house keeps ${Math.round(p.rake * 100)}% of each entry.`]])}
       ${last}
       ${p.simulated ? `<div class="pot-demo"><p>Demo: the other players are simulated. They’re the game’s autopilot, from novice to pro, flying today’s course through the day.</p><button class="btn btn-plain" id="potClose">Close this pot now</button></div>` : ''}`;
@@ -6477,7 +6489,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       r = await bank.pot.start();
       const others = (r.pot.marks || []).map(([rings, score]) => ({ rings, score })), me = r.pot.me && r.pot.me.best;
       if (me) { const i = others.findIndex((o) => o.rings === me.rings && o.score === me.score); if (i >= 0) others.splice(i, 1); } // race the others, not your own best
-      Object.assign(run, { mode: 'pot', recipe: null, theme: r.theme, potSeed: r.seed, ghostOf: r.ghost, others, myBest: me || null, prize: 0, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: r.seed, levelSeed: r.seed, place: 0 }, RUN_FRESH);
+      Object.assign(run, { mode: 'pot', recipe: null, theme: r.theme, potSeed: r.seed, ghostOf: r.ghost, others, myBest: me || null, prize: 0, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: r.seed, levelSeed: r.seed, place: 0, sealed: !!r.pot.sealed }, RUN_FRESH);
       run.log = []; run.told = {}; run.share = '';
       potState = Object.assign(r.pot, { last: potState && potState.last });
     } catch (e) {
@@ -6496,7 +6508,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function potLive() {
     const pl = potPlace();
     if (pl < run.place || !run.place) {
-      if (run.place && pl <= 3 && !run.told['pl' + pl]) { run.told['pl' + pl] = 1; notice('n-pot', ICON.trophy, pl === 1 ? 'In the lead' : 'Into ' + ordinal(pl) + ' place', pl === 1 ? 'Best flight on today’s course so far' : 'In the money if it holds', true); }
+      if (!run.sealed && run.place && pl <= 3 && !run.told['pl' + pl]) { run.told['pl' + pl] = 1; notice('n-pot', ICON.trophy, pl === 1 ? 'In the lead' : 'Into ' + ordinal(pl) + ' place', pl === 1 ? 'Best flight on today’s course so far' : 'In the money if it holds', true); }
       run.place = pl;
     }
     const b = run.myBest;
@@ -6518,7 +6530,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
       const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
-      const sub = r.late ? 'The pot had closed before this flight came in' : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
+      const sub = r.late ? 'The pot had closed before this flight came in' : !r.place ? (r.improved ? 'Your best so far · ' + ringsText(you.rings) + ' · places show at midnight UTC' : best ? 'Your best: ' + pointsText(best.score) + ' · places show at midnight UTC' : '') : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
       const title = r.improved ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
       if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top ? 700 : wait);
@@ -7366,7 +7378,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!p) return '';
     const T = p.theme, me = p.me || {}, open = !p.legacy && p.closesAt - Date.now() >= (p.cutoffMs || POTS.CUTOFF_MS);
     const act = me.blocked ? '<span class="pill off">Not available</span>' : !open ? '<span class="pill off">Closed</span>' : `<button class="pill go" id="chPot" aria-label="Fly today’s pot course for ${fmtBet(p.fee)} SOL">Fly ${fmtBet(p.fee)}</button>`;
-    const you = me.best ? `You: ${ordinal(me.place)} · ${pointsText(me.best.score)}` : p.entrants ? p.entrants + (p.entrants === 1 ? ' player' : ' players') + ' in' : 'Nobody in yet';
+    const you = me.best ? (p.sealed ? `Your best: ${pointsText(me.best.score)}` : `You: ${ordinal(me.place)} · ${pointsText(me.best.score)}`) : p.entrants ? p.entrants + (p.entrants === 1 ? ' player' : ' players') + ' in' : 'Nobody in yet';
     return `<div class="cc pot"><div class="cc-h"><span class="cc-k">${ICON.trophy}Daily pot</span><span class="cc-t">Closes in ${leftOf(p.closesAt - Date.now())}<span class="chev">${ICON.chev}</span></span></div><button class="cc-open" data-page="pot" aria-label="Daily pot: ${fmtAmt(p.pool)} SOL. ${T ? T.name : ''}. Details"><span class="cc-big"><span class="num" data-count="${p.pool}">${fmtAmt(p.pool)}</span><span class="unit">SOL</span></span><span class="cc-g">${T ? T.name : 'Today’s course'}</span><span class="cc-s">${T ? T.blurb : ''} · the best three split it</span></button>
       ${p.board.length ? potBoard({ board: p.board.slice(0, 3), me: null }, 3).replace('class="pboard"', 'class="pboard mini"') : ''}
       <div class="cc-act"><span class="cc-v">${you}</span>${act}</div></div>`;

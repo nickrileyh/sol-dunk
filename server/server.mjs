@@ -498,7 +498,7 @@ export async function createServer(CFG, log) {
       const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
     }
-    return out;
+    return p.settled ? out : POTS.seal(out); // scores, places and the leader stay sealed until the pot closes (POTS.seal)
   }
   async function lastPot(t, u) {
     const p = await t.lastSettledPot();

@@ -126,5 +126,14 @@
   // what each place would take of it now
   const placePays = (pool) => PLACES.map((p) => pool * p);
 
-  return { RAKE, ENTRY, DAY_MS, PLACES, RINGS, CUTOFF_MS, THEMES, RETIRED, THEME_BY, rng, dayKey, dayStart, closesAt, themeFor, course, cmp, same, better, standings, placeOf, settle, poolOf, placePays };
+  // While a pot is open its scores are sealed: nobody sees anyone's score, rings or place (their own place included),
+  // only how many are in, the pool and their own best. A planner that flies the public course offline can no longer
+  // aim just past the leader (which kept it under the 92% swish hold that catches a near-perfect flight); it has to
+  // fly near its best, and that hold catches it. The board, places and winners show once the pot closes (lastPot).
+  function seal(v) {
+    v.sealed = true; v.board = []; v.marks = []; v.leader = null;
+    if (v.me) v.me.place = null;
+    return v;
+  }
+  return { RAKE, ENTRY, DAY_MS, PLACES, RINGS, CUTOFF_MS, THEMES, RETIRED, THEME_BY, rng, dayKey, dayStart, closesAt, themeFor, course, cmp, same, better, standings, placeOf, settle, poolOf, placePays, seal };
 });
