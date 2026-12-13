@@ -443,7 +443,7 @@ test('practice: going back after 3 tries says how the visit went, once', { skip,
 // Round 43: passing a round number of career rings (Stats' rings, not practice) leads the result card's highlights
 test('runs: passing the 100th career ring leads the result card\'s highlights', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
-  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 99 })); } catch { /* storage off */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 99, swishes: 49 })); } catch { /* storage off */ } });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   try {
@@ -464,12 +464,17 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     const rings = await page.evaluate(() => __solDunk.run.hoops);
     const first = await page.evaluate(() => { const e = document.querySelector('#resHl span'); return e ? e.textContent : ''; });
     if (rings > 0) assert.equal(first, 'Your 100th ring'); else assert.notEqual(first, 'Your 100th ring');
+    // Round 44: the 50th career swish joins it
+    const sws = await page.evaluate(() => __solDunk.run.swishes);
+    const hl = await page.evaluate(() => [...document.querySelectorAll('#resHl span')].map((e) => e.textContent));
+    assert.equal(hl.includes('Your 50th swish'), sws > 0);
     await page.click('#lobbyBtn');
     await page.click('#tabbar [data-tab="profile"]');
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.recs', { timeout: 5000 });
     const h = 99 + rings, m = h < 100 ? 100 : 250;
-    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far.');
+    const w = 49 + sws, ms = [50, 100, 250, 500].find((x) => x > w);
+    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
