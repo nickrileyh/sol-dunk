@@ -261,3 +261,34 @@ test('stats: "Where runs end" bars each level\'s misses and practises the worst 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 37: when 3 of the last 5 misses at a ring were at one kind (here moving rings), the result card offers a free
+// drill where every ring is that kind; it keeps its own best and leaves the practice record and reach alone
+test('practice: a ring drill flies only moving rings and keeps its own best, apart from the practice record', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5 });
+  try {
+    const bal0 = await page.evaluate(() => __solDunk.bal());
+    await page.click('#practiceBtn');
+    await fly(page, 'novice');
+    const before = await page.evaluate(() => ({ best: JSON.stringify(__solDunk.prefs.pracBest || null), reach: JSON.stringify(__solDunk.prefs.pracReach || null) }));
+    const off = await page.evaluate(() => { for (let i = 0; i < 3; i++) __solDunk.bustTip('rimout', { amp: 30 }); return __solDunk.drillOffer(); });
+    assert.equal(off, 'amp', 'three misses at moving rings offer the moving ring drill');
+    await page.evaluate(() => { const b = document.getElementById('drillBtn'); b.dataset.k = 'amp'; b.click(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const a = await page.evaluate(() => ({ drill: __solDunk.run.drill, all: __solDunk.run.st.hoops.every((h) => h.amp > 0 && !h.tilt), prompt: document.getElementById('prompt').textContent }));
+    assert.equal(a.drill, 'amp');
+    assert.ok(a.all, 'every ring moves, and none is tilted');
+    assert.match(a.prompt, /Moving rings drill, free\./);
+    await fly(page, 'good');
+    const r = await page.evaluate(() => ({ rings: __solDunk.run.hoops, drill: JSON.parse(localStorage.getItem('soldunk.prefs') || '{}').drill || {}, hl: document.getElementById('resHl').textContent, offer: document.getElementById('drillBtn').hidden, best: JSON.stringify(__solDunk.prefs.pracBest || null), reach: JSON.stringify(__solDunk.prefs.pracReach || null) }));
+    if (r.rings > 0) { assert.equal(r.drill.amp, r.rings, 'the drill keeps its own best'); assert.match(r.hl, /Moving rings drill: \d+ rings|New moving rings drill best/); }
+    assert.equal(r.offer, true, 'no drill offered inside the same drill');
+    assert.deepEqual({ best: r.best, reach: r.reach }, before, 'the practice record and reach are untouched');
+    // each level of a drill is the same kind, a little harder, ending on the green ring
+    const d = await page.evaluate(() => [1, 8].map((L) => { const x = __solDunk.drillDef('t', 'v', L); return { n: x.hoops.length, doors: x.hoops.every((h) => h.v), cp: x.hoops[x.hoops.length - 1].cp, w: x.hoops[0].w }; }));
+    assert.ok(d.every((x) => x.n === 6 && x.doors && x.cp), 'six doors a level, the last the green ring');
+    assert.ok(d[1].w < d[0].w, 'level 8 is tighter than level 1');
+    assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

@@ -277,6 +277,13 @@ function userDoc(u) {
   return doc;
 }
 
+// What a player put in, per address, over ledger rows of kind deposit, faucet, move-in or adjust: deposits, test SOL and
+// a moved balance's own money (move-in; its winnings are move-win, launch prep round 64), plus what
+// operators credited by hand net of what they took back (at least 0). Counting only the positive adjustments let a credit
+// that was put right by a second adjustment (a mistake undone) stay counted as money put in, and that much of the
+// player's winnings then went out past the winner reviews (round 129).
+const PAID_IN = `coalesce(sum(delta) filter (where kind in ('deposit', 'faucet', 'move-in') and delta > 0), 0) + greatest(0, coalesce(sum(delta) filter (where kind = 'adjust'), 0))`;
+
 export class Tx {
   constructor(c, qt = 0) { this.c = c; this.qt = qt; this.wrote = false; this.users = new Map(); this.runs = new Map(); this.after = []; }
   // qt: a longer wait for the database's answer (the slow jobs); wrote: anything but a plain read was sent, so a commit
@@ -454,7 +461,7 @@ export class Tx {
   async autoBeyondSince(since) {
     const r = await this.q(`with today as (select address, sum(lamports) as s from withdrawals where auto and status in ('queued', 'sending', 'sent') and created_at >= $1 group by address),
       outs as (select address, sum(lamports) as o from withdrawals where status in ('review', 'queued', 'sending', 'sent') and address in (select address from today) group by address),
-      ins as (select address, sum(delta) as i from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust', 'move-in') and address in (select address from today) group by address)
+      ins as (select address, ${PAID_IN} as i from ledger where kind in ('deposit', 'faucet', 'adjust', 'move-in') and address in (select address from today) group by address)
       select coalesce(sum(least(t.s, greatest(0, coalesce(o.o, 0) - coalesce(i.i, 0)))), 0)::bigint as s from today t left join outs o using (address) left join ins i using (address)`, [new Date(since)]);
     return r.rows[0].s;
   }
@@ -467,9 +474,9 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('queued', 'sending', 'sent')`, [address]);
     return r.rows[0].s;
   }
-  // what a player put in: deposits, test SOL from the faucet and operator credits
+  // what a player put in: deposits, test SOL from the faucet and operator credits (net of what operators took back)
   async paidInTotal(address) {
-    const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust', 'move-in')`, [address]);
+    const r = await this.q(`select (${PAID_IN})::bigint as s from ledger where address = $1 and kind in ('deposit', 'faucet', 'adjust', 'move-in')`, [address]);
     return r.rows[0].s;
   }
   // a player's own ledger, newest first, a page at a time (before: the last id of the page before)
@@ -490,7 +497,7 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
-      left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust', 'move-in') group by address) p on p.address = u.address
+      left join (select address, ${PAID_IN} as s from ledger where kind in ('deposit', 'faucet', 'adjust', 'move-in') group by address) p on p.address = u.address
       where w.last >= $1 and u.address <> $3
         and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) - coalesce((u.doc->>'cp1')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;

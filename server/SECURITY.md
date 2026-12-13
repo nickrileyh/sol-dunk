@@ -124,7 +124,9 @@ requests for the same player run one after the other.
   server, one win (about 30x, under the big-win hold) to 16 lost runs at 0.08 SOL on Easy was up 95 SOL after 1,500
   runs and never limited; daily limits only spread it out. So any account's winnings taken out past
   `WIN_REVIEW_LAMPORTS` (10 SOL) beyond what it put in wait for a person, counted again from where it stood each time a
-  person approves one of its withdrawals (security.mjs checks both).
+  person approves one of its withdrawals (security.mjs checks both). What a player "put in" for these reviews and the
+  new accounts' budget is their deposits plus operator credits net of what operators took back: a credit put right by
+  a second adjustment used to stay counted, and that much of the player's winnings went out unreviewed (round 129).
   Each of these checks is on by default; a mainnet server warns when one is set to 0 or looser than it was measured at
   (launch prep round 62, security.mjs checks it).
 - **The same kind of bot wins duels.** Both players see the whole duel course when they start, and the rival also sees
