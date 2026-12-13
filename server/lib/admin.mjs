@@ -533,9 +533,13 @@ export function mountAdmin(app, ctx) {
     if (await t.openRun(m.from_address)) throw bad('The old account has a run in play. It ends by itself (or cash it out as the player); then finish the move.');
     const open = (await t.q(`select
       (select count(*) from withdrawals where address = $1 and status in ('review', 'queued', 'sending'))::int as w,
-      (select count(*) from runs where address = $1 and status in ('waiting', 'matched'))::int as d`, [m.from_address])).rows[0];
+      (select count(*) from runs where address = $1 and status in ('waiting', 'matched'))::int as d,
+      (select count(*) from pot_entries e join pots p on p.day = e.day where e.address = $1 and not p.settled)::int as p`, [m.from_address])).rows[0];
     if (open.w) throw bad('The old account has a withdrawal in review, queued or sending. Settle it first.');
     if (open.d) throw bad('The old account has a duel mark waiting. It settles or is refunded by itself; then finish the move.');
+    // a pot the old account entered pays its prize, or refunds its entries, to the old account when it settles: finished
+    // first, that SOL landed on a closed account after the balance had gone (launch prep round 66)
+    if (open.p) throw bad('The old account has attempts in a daily pot that hasn’t settled. It settles at midnight UTC (its prize or refund goes to the old account); then finish the move.');
     // rewards the old account could claim go with the balance, claimed for the player (they count as winnings below)
     const claimed = claimAll ? await claimAll(t, from) : { rakeback: 0, mission: 0, trophy: 0 };
     const lamports = from.balance;

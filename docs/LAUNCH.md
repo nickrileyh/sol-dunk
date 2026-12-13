@@ -402,7 +402,8 @@ a wait (`MOVE_WAIT_HOURS`, 72 by default, at least 24 on mainnet):
    out, with any winnings beyond that as `move-win`, so the winner reviews still see them on the new wallet), carries
    a limit, a hold or a closure over, and the record the winner check, the tap check and the new-account rules judge
    by (bets, results, tap score, the account's age), and closes the old account for good. If the two accounts' play
-   together would be limited, the new one is. It refuses while the old account has a run in play, a withdrawal on its way or a duel mark waiting.
+   together would be limited, the new one is. It refuses while the old account has a run in play, a withdrawal on its way, a duel mark waiting or
+   attempts in a daily pot that hasn't settled (its prize or refund goes to the old account at midnight UTC).
    `moves cancel <id> "why"` stops one.
 
 Rakeback, mission and trophy SOL the player could claim is claimed for them when the move finishes (rakeback,

@@ -6,6 +6,7 @@
 // ('move-win'); the record the checks judge by (bets, results, tap score, the point a person last approved, the account's
 // age) comes along; and the move request shows the two admins how far ahead the old account is and what was held.
 // Round 65: rewards waiting to be claimed (rakeback, mission and trophy SOL) are claimed for the player and go along too.
+// Round 66: a move waits for a daily pot the old account entered to settle, since its prize or refund goes there.
 import pg from 'pg';
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
@@ -97,6 +98,22 @@ try {
   check(hs.lines && hs.lines.some((l) => l.what === 'Moved from your old wallet'), 'the player\'s statement says where it came from');
   const w4 = await h2.api('/api/withdraw', { lamports: 0.5 * SOL });
   check(w4.status && w4.status !== 'review', 'and goes out with no review: ' + w4.status);
+  // ---- round 66: a pot the old account entered pays it when it settles, so the move waits for that
+  const pp = apiClient(s.url); const pOld = (await pp.signIn()).address; await pp.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+  const pst = await pp.api('/api/pot/start', {});
+  const pfin = await pp.api('/api/pot/finish', { runId: pst.runId, taps: [0] });
+  check(pst.runId && pfin && !pfin.error, 'a player has an attempt in today\'s pot: ' + JSON.stringify(pfin).slice(0, 120));
+  const pn = apiClient(s.url); const pNew = (await pn.signIn()).address;
+  const pb = { to: pNew, mode: 'lost', note: 'selfie with ID, pot entry and deposit checked' };
+  const pask = await alice(`/users/${pOld}/move`, pb);
+  await bob(`/users/${pOld}/move`, { ...pb, approval: pask.approval });
+  const pmv = (await bob('/moves')).moves.find((m) => m.from === pOld);
+  const early = await alice(`/moves/${pmv.id}/finish`, {});
+  check(/daily pot that hasn.t settled/.test(early.error || ''), 'the move can\'t finish while the pot is open: ' + JSON.stringify(early).slice(0, 160));
+  await apiClient(s.url).api('/api/dev/pot/advance', {});
+  const won = (await pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and kind in ('pot_win', 'pot_refund')`, [pOld])).rows[0].s;
+  const pdone = await alice(`/moves/${pmv.id}/finish`, {});
+  check(Number(won) > 0 && pdone.ok && (await pn.api('/api/me')).balance === pdone.lamports && (await doc(pOld)).doc && pdone.lamports > 0, 'once it settles, the prize is on the old account and moves with the rest: ' + JSON.stringify({ won: Number(won), moved: pdone.lamports }));
   const books = await bob('/overview');
   check(books && !books.error, 'the operator overview still opens');
 
