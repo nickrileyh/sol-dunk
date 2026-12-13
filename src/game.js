@@ -4441,9 +4441,9 @@
         Sound.cheer(0.18); buzz([6, 30, 10]);
         if (!REDUCED) {
           const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0, lc = h.cp ? RING_GLOW.cp : '214,196,255';
-          spawn({ x: hx, y: hy, kind: 3, life: 0.55, max: 0.55, size: hw / 2 + P.RP, grow: 40, lw: 4, a: 0.32, color: h.cp ? '#c8ffe8' : '#ebe2ff', rot });
+          spawn({ x: hx, y: hy, kind: 3, life: 4, max: 4, size: hw / 2 + P.RP, grow: 40, lw: 4, a: 0.32, color: h.cp ? '#c8ffe8' : '#ebe2ff', rot });
           if (h.v) spawn({ x: hx + 24, y: hy, kind: 13, life: 0.45, max: 0.45, size: 20, grow: 34, ry: 0.45, a: 0.16, color: lc });
-          else spawn({ x: hx, y: hy, kind: 12, life: 0.45, max: 0.45, size: 38, w: hw * 0.3, a: 0.13, color: lc });
+          else spawn({ x: hx, y: hy, kind: 12, life: 4, max: 4, size: 38, w: hw * 0.3, a: 0.13, color: lc });
         }
       }
     }

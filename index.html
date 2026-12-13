@@ -8757,7 +8757,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       Sound.score();
       for (let i = 0; i < (rat ? 12 : 6); i++) { const a = rnd(0, Math.PI * 2), sp = rnd(40, rat ? 190 : 130); spawn({ x: hx, y: hy + 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 20, life: 0.4, max: 0.4, size: rnd(1.2, 2.2), color: rat && i % 2 ? '#ffffff' : '#cdbcf2', kind: 0, drag: 2.4 }); }
       // it rattled in: the crowd lets its breath out
-      if (rat) { Sound.cheer(0.18); buzz([6, 30, 10]); if (!REDUCED) spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: E.hoopW(h, st.tick * DT) / 2 + P.RP, grow: 40, lw: 4, a: 0.35, color: '#ffffff' }); }
+      // it rattled in: the crowd lets its breath out, and the ring lets the ball through in its own light, a quieter
+      // swish: a ripple in pale violet (pale green off the checkpoint ring) that stands up with an upright ring, and a
+      // faint shaft of light dropping through it (a soft burst out the far side of an upright one)
+      if (rat) {
+        Sound.cheer(0.18); buzz([6, 30, 10]);
+        if (!REDUCED) {
+          const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0, lc = h.cp ? RING_GLOW.cp : '214,196,255';
+          spawn({ x: hx, y: hy, kind: 3, life: 4, max: 4, size: hw / 2 + P.RP, grow: 40, lw: 4, a: 0.32, color: h.cp ? '#c8ffe8' : '#ebe2ff', rot });
+          if (h.v) spawn({ x: hx + 24, y: hy, kind: 13, life: 0.45, max: 0.45, size: 20, grow: 34, ry: 0.45, a: 0.16, color: lc });
+          else spawn({ x: hx, y: hy, kind: 12, life: 4, max: 4, size: 38, w: hw * 0.3, a: 0.13, color: lc });
+        }
+      }
     }
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
