@@ -346,6 +346,33 @@ test('practice: the record course offers its hardest level as free practice, the
   } finally { await ctx.close(); }
 });
 
+// Round 41: a kept course (the practice record's, a drill best's) can be sent from Stats any time
+test('stats: send your record course or a drill best to a friend from Stats', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE), A = 'a'.repeat(64), B = 'b'.repeat(16);
+  await ctx.addInitScript(([a, b]) => { try {
+    localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, met: { mov: 1 }, pracBest: [10, 0], pracRec: [{ v: 17, s: a, c: b, lv: [[10, 40]], rings: 10 }, null], drill: { amp: 7 }, drillRec: { amp: { v: 17, s: a, c: b, lv: [[5]], rings: 7 } } }));
+    Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true });
+  } catch { /* storage off */ } }, [A, B]);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.rec-send', { timeout: 5000 });
+    assert.deepEqual(await page.$$eval('.rec-send', (bs) => bs.map((b) => b.textContent)), ['Send your Easy record course', 'Send your moving rings drill']);
+    await page.click('.rec-send[data-t="prac"]');
+    await page.waitForFunction(() => window.__shared, null, { timeout: 3000 });
+    assert.match(await page.evaluate(() => window.__shared), /^SOL DUNK · Practice record: 10 rings on Easy\. Race my course, free: \S+#rec=/);
+    await page.click('.rec-send[data-t="drill"]');
+    await page.waitForFunction(() => /drill/.test(window.__shared), null, { timeout: 3000 });
+    assert.match(await page.evaluate(() => window.__shared), /^SOL DUNK · Moving rings drill: 7 rings\. Race my drill, free: \S+#rec=/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];

@@ -6872,7 +6872,17 @@
     const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
     if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
-    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>`;
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>${sendLinks(E.DIFFS.map((D, i) => [i, D]).filter(([i]) => pracRec(i)).map(([i, D]) => ['prac', i, 'Send your ' + D.name + ' record course']))}`;
+  }
+  // a kept course (a practice record's or a drill best's) can be sent from Stats any time, not only on the card that set it
+  const sendLinks = (xs) => (xs.length ? `<p class="rec-sends">${xs.map(([t, k, label]) => `<button class="link rec-send" data-t="${t}" data-k="${k}">${label}</button>`).join('')}</p>` : '');
+  async function sendKept(t, k) {
+    const rec = t === 'drill' ? drillRec(k) : pracRec(+k);
+    if (!rec) return;
+    Sound.click();
+    const text = t === 'drill' ? drillRecShareText(rec, k) : pracRecShareText(rec, +k);
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your ' + (t === 'drill' ? 'drill' : 'course') + '. Paste it to a friend.' : 'Sharing isn’t available here.');
   }
   // the ring drills a tap away (startDrill): a row per kind with its best, shown once the player has met moving rings
   // (prefs.met.mov) or flown a drill, so a drill isn't only offered after misses. Free practice: nothing rides on it
@@ -6883,7 +6893,7 @@
     // how deep the best went, as a segment per level like Best scores (a drill level is NH rings, so the rings tell it)
     const row = (k) => { const b = drillBest(k), lv = b ? Math.min(NL, Math.floor(b / NH) + 1) : 0, all = b >= NL * NH;
       return `<button class="drill-r" data-k="${k}"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${DRILL_IC()[k]}</svg></span><span class="drill-t"><b>${DRILL[k].name}</b><span>${b ? 'Your best: ' + ringsText(b) + (all ? ', all ' + NL + ' levels' : ', to level ' + lv) : 'Not flown yet'}</span>${b ? `<span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, j) => `<i${j < lv ? ' class="on"' : ''}></i>`).join('')}</span>` : ''}</span><span class="drill-go">Drill free</span></button>`; };
-    return `<div class="sec-h"><h3>Ring drills</h3></div><div class="drills">${ks.map(row).join('')}</div><p class="drills-l">Eight free levels of one kind of ring, gentle to hard. Nothing is bet or earned.</p>`;
+    return `<div class="sec-h"><h3>Ring drills</h3></div><div class="drills">${ks.map(row).join('')}</div><p class="drills-l">Eight free levels of one kind of ring, gentle to hard. Nothing is bet or earned.</p>${sendLinks(ks.filter((k) => drillRec(k)).map((k) => ['drill', k, 'Send your ' + DRILL[k].short + ' drill']))}`;
   }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
@@ -6935,6 +6945,7 @@
     }
     if (kind === 'trophies') document.querySelectorAll('#pgBody [data-claim]').forEach((b) => b.addEventListener('click', () => claimTrophy(b.dataset.claim, b)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .rec-send').forEach((b) => b.addEventListener('click', () => sendKept(b.dataset.t, b.dataset.k)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
     if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => showTour(0), 280); });
     if (kind === 'odds') document.querySelectorAll('#oddsSeg button').forEach((b) => b.addEventListener('click', () => { oddsTier = +b.dataset.t; Sound.click(); renderPage(true); }));
