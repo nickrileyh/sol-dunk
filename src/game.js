@@ -5769,7 +5769,7 @@
   // a little on the swing back), behind the wing itself; it is the wing's own outline, so nothing grows past it.
   // Not with reduced motion.
   function wingSmear(c, r, a, v) {
-    v = -20; const k = (Math.abs(v) - 5) / 15; // TEMP
+    const k = (Math.abs(v) - 5) / 15;
     if (REDUCED || k <= 0) return;
     const wg = eqWing(), s = r * 1.35, al = Math.min(1, k);
     for (let i = 2; i >= 1; i--) {
