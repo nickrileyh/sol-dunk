@@ -9215,9 +9215,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     view.nextRing = st && phase !== 'over' && phase !== 'clearing' ? st.hoops[st.next] || null : null;
     view.ringStreak = phase === 'lobby' ? attract.streak : run.streak;
 
-    for (const o of vis) if (o.h.amp && o.h.st === 0) {
+    // a moving ring's track: a faint dotted line in the hall's violet light (about as bright as the white one it
+    // replaced, so the ring's travel is no easier or harder to read), which fades away once the ring is passed
+    for (const o of vis) if (o.h.amp) {
+      const v = hoopVis(o.h);
+      v.trk = o.h.st === 0 ? 1 : (v.trk || 0) * Math.exp(-dt * 7);
+      if (v.trk < 0.02) continue;
       const x = o.off + o.h.x;
-      c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
+      c.strokeStyle = 'rgba(185,140,255,' + (0.09 * v.trk).toFixed(3) + ')'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
       c.beginPath(); c.moveTo(x, o.h.y0 - o.h.amp); c.lineTo(x, o.h.y0 + o.h.amp); c.stroke(); c.setLineDash([]);
     }
     const tgt = st && !st.done ? st.hoops[st.next] : null;
