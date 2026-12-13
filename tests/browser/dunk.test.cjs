@@ -738,7 +738,7 @@ test('daily dunk: fly yesterday\'s course again, free, against yesterday\'s try'
 // Round 34: the week's best day, when it's an earlier day, gets "Fly it again" after today's try: its course, free
 test('daily dunk: the week\'s best day can be flown again, free, against its score', T, async () => {
   const y = dayAgo(1), d3 = dayAgo(3);
-  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 900, days: 2, top: 1, saved: '', hist: { [y]: 12, [d3]: 900 } }));
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 99999, days: 2, top: 1, saved: '', hist: { [y]: 12, [d3]: 99999 } }));
   try {
     await toChallenges(page);
     assert.equal(await page.$('#chDunkBestDay'), null, 'not before today\'s try');
@@ -753,13 +753,13 @@ test('daily dunk: the week\'s best day can be flown again, free, against its sco
     await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
     const k = await page.evaluate(() => ({ day: __solDunk.run.dk.day, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf, prompt: document.getElementById('prompt').textContent }));
     assert.deepEqual({ day: k.day, counted: k.counted, ghost: k.ghost }, { day: d3, counted: false, ghost: null });
-    assert.match(k.prompt, /’s course, free\. Your try that day: 900 points\./);
+    assert.match(k.prompt, /’s course, free\. Your try that day: 99999 points\./);
     await page.evaluate(() => { __solDunk.autoplay('casual'); __solDunk.tap(); });
     await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
     await page.evaluate(() => __solDunk.autoplay(null));
     await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
     await page.waitForTimeout(400);
-    assert.match(await page.textContent('#resSub'), /’s course · free · your try that day: 900 points/);
+    assert.match(await page.textContent('#resSub'), /’s course · free · your try that day: 99999 points/);
     assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store.hist) + __solDunk.dunk().store.days), before, 'the Daily Dunk record is unchanged');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
