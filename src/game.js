@@ -1618,7 +1618,7 @@
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
       const g = run.ghostOf, d = g ? run.score - g.score : 0;
       ui.mult.textContent = String(run.score);
-      if (run.dk.sw) { const pl = run.dk.swPace; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = pl == null ? 'Swish only' : run.swishes > pl ? 'Past the autopilot' : pl + ' in a row to beat'; potShown = 0; return; } // Swish only: the autopilot's best run of swishes
+      if (run.dk.sw) { const pl = run.dk.swPace; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = pl == null ? 'Swish only' : run.swishes > pl ? (run.dk.swOwn ? 'Past your best' : 'Past the autopilot') : pl + ' in a row to beat'; potShown = 0; return; } // Swish only: the autopilot's best run of swishes
       const nm = g ? null : dunkNextMedal(run.dk.day, run.score), won = !g && !nm && dunkMedalAt(run.dk.day);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = g ? (d > 0 ? d + ' ahead' : pointsText(g.score) + ' to beat') : nm ? medalName(nm[0]) + ' at ' + nm[1] : won ? 'Gold' : run.dk.counted ? 'Today’s try' : 'Free'; potShown = 0;
       return;
@@ -2167,7 +2167,7 @@
     if ('hist' in o) o.hist = map(o.hist, (x) => typeof x === 'number' && isFinite(x));
     if ('mh' in o) o.mh = map(o.mh, (x) => x === 'bronze' || x === 'silver' || x === 'gold');
     if ('medals' in o) { const md = {}; if (obj(o.medals)) for (const k of ['bronze', 'silver', 'gold']) if (n(o.medals[k])) md[k] = n(o.medals[k]); o.medals = md; }
-    if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? { day: o.sw.day, best: n(o.sw.best) } : null;
+    if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
       ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => Object.assign({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) }, Number.isInteger(r.rings) && r.rings >= 0 ? { rings: r.rings } : {})).slice(-8) } : null;
@@ -2234,6 +2234,12 @@
   }
   // the best Swish only run today (a free try where any rim hit ends it): kept for the day, on this device
   const dunkSwBest = (day) => (dunk.sw && dunk.sw.day === day ? dunk.sw.best : 0);
+  // today's best Swish only as a ghost: its own taps, checked to swish exactly that many in a row on today's course
+  function dunkSwOwn(day) {
+    const b = dunk.sw && dunk.sw.day === day && dunk.sw.best > 0 && Array.isArray(dunk.sw.taps) ? dunk.sw : null;
+    if (!b || leadSwishes(DU.fly(DU.generate(ddSeed(day)), b.taps).outcomes) !== b.best) return null;
+    return { name: 'Your best', taps: b.taps.slice(), lead: b.best, score: 0, swOnly: true, own: true };
+  }
   function startDunk(beat, fell, pace, swish, watch) {
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
@@ -2248,11 +2254,12 @@
     const wt = !beat && !fa && !pc && !sw && (wg ? true : watch === true && !!(t.mine && Array.isArray(t.mine.taps))); // after today's try: it flies again by itself
     const wsrc = wg || (wt ? t.mine : null);
     const side = wt && !wg && !(dunk.medal && dunk.medal.day === t.day && dunk.medal.m === 'gold') ? dunkPace(t.day) : null; // today's try flies again beside the gold pace, unless it earned gold itself
-    // Swish only beside the gold pace (unless today's try earned gold itself): its swishes before its first rim are the line
-    const swp = sw ? dunkSwFlight(t.day) : null, swLead = swp ? swp.lead : null;
+    // Swish only beside the autopilot's best Swish only flight; once today's best has passed it, beside that best instead
+    const swa = sw ? dunkSwFlight(t.day) : null, swo = sw ? dunkSwOwn(t.day) : null;
+    const swp = swo && (!swa || swo.lead > swa.lead) ? swo : swa, swLead = swp ? swp.lead : null;
     const gh = sw ? swp : wg ? null : wt ? side : fa && fa.gap ? dunkPace(t.day) : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
-    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, swPace: swLead, watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
+    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, swPace: swLead, swOwn: !!(swp && swp.own), watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
     run.log = []; run.told = {}; run.share = '';
     if (wt) run.watch = { taps: wsrc.taps.slice(), i: 0, end: Infinity }; // the try's own taps on the same course: it goes exactly as it did
     enterRun(null);
@@ -2307,7 +2314,7 @@
     const g = run.ghostOf, k = run.dk;
     if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : '') + (k.swPace != null ? ' It flies beside you.' : ''); }
+    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : '') + (k.swPace != null ? (k.swOwn ? ' Your best flies beside you.' : ' It flies beside you.') : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
@@ -2388,14 +2395,14 @@
     run.prog = null;
     if (k.sw) { // Swish only: the swishes in a row before a rim hit or a miss; nothing counts but today's best on this device
       const n = run.swishes, prev = k.swFrom, up = n > prev;
-      if (up) { dunkLoad(store.get('dunk', null)); if (n > dunkSwBest(k.day)) { dunk.sw = { day: k.day, best: n }; dunkSave(); } }
+      if (up) { dunkLoad(store.get('dunk', null)); if (n > dunkSwBest(k.day)) { dunk.sw = { day: k.day, best: n, taps: run.taps.slice() }; dunkSave(); } }
       const title = how === 'clear' ? 'Every ring a swish' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
       const cls = how === 'clear' || (up && prev) ? 'win' : '';
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
       const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       const pl = k.swPace; // the autopilot's best Swish only beside it: where its run of swishes ended, against yours
-      const tip = pl == null ? '' : n > pl ? 'You out-swished the autopilot: its best run ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with the autopilot: its best run ended at ring ' + (pl + 1) + ' too.' : 'The autopilot’s best run ended at ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past yours.';
+      const tip = pl == null ? '' : k.swOwn ? (n > pl ? 'You passed your best: it ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with your best: it ended at ring ' + (pl + 1) + ' too.' : 'Your best ran to ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past this one.') : n > pl ? 'You out-swished the autopilot: its best run ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with the autopilot: its best run ended at ring ' + (pl + 1) + ' too.' : 'The autopilot’s best run ended at ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past yours.';
       setTimeout(() => { showResult(title, String(n), cls, sub); if (tip) $('resTip').textContent = tip; }, cls ? 700 : REDUCED ? 200 : 650);
       return;
     }
