@@ -112,6 +112,12 @@ requests for the same player run one after the other.
   `NEW_WIN_RESULTS` (75) results as well as ~80 rings, and a limited account's withdrawals always do. Results count
   by stake (`sharpResults`): 75 runs lost at the smallest bet first (0.075 SOL) used to lift that review, and the same
   bot then took out 23.7 SOL in 24 runs at 0.3 SOL before the shared new-account budget stopped it.
+- **Once an account is judged, the same bot can still hide from the winner check.** It picks its own results, so it
+  mixes deep wins with runs it loses on purpose: its return stays under the line and its spread stays wide. On a local
+  server, one win (about 30x, under the big-win hold) to 16 lost runs at 0.08 SOL on Easy was up 95 SOL after 1,500
+  runs and never limited; daily limits only spread it out. So any account's winnings taken out past
+  `WIN_REVIEW_LAMPORTS` (10 SOL) beyond what it put in wait for a person, counted again from where it stood each time a
+  person approves one of its withdrawals (security.mjs checks both).
 - **The same kind of bot wins duels.** Both players see the whole duel course when they start, and the rival also sees
   the mark's score, so a bot can try many human-like flights and send one that wins: offline it won 94% of duels against
   a mixed field (+69% of its stake per duel), against 79% for a pro-level flier, with taps that pass the tap check.

@@ -270,17 +270,19 @@ export function mountAdmin(app, ctx) {
       if (!w) throw new HttpError(404, 'No such withdrawal');
       if (w.status !== 'review') throw bad('That withdrawal is ' + w.status + ', not waiting for review');
       if (screen && screen.has(w.address)) throw bad('That wallet is on the blocked wallets list, so it can’t be paid out. Take legal advice; reject it to return it to the frozen balance.');
-      // a hold, a limit or the new-winner review is there to stop a bot's winnings leaving. Lifting the hold on an account
+      // a hold, a limit or the winner reviews (new account ahead, WIN_REVIEW_LAMPORTS) are there to stop a bot's winnings leaving. Lifting the hold on an account
       // well ahead takes two admins (user.release), so approving the withdrawal it held, which takes the same SOL out
       // with the hold still on, must too, however small: one admin could otherwise pay it out alone under the line
       const u = await t.user(w.address, { create: false });
-      const held = !!u && !!(u.hold || u.flagged || /new account/.test(w.reason || ''));
+      const held = !!u && !!(u.hold || u.flagged || /new account|far ahead of deposits/.test(w.reason || ''));
       const ahead = held ? Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
       const guarded = held && ahead >= CFG.twoPersonLamports;
       pend = await second(t, req, { action: 'withdrawal.approve', target: id, lamports: Number(w.lamports), threshold: CFG.twoPersonWithdrawLamports, always: guarded });
       if (pend && guarded) pend = { ...pend, aheadLamports: ahead, text: `${w.address} is ${ahead / 1e9} SOL ahead of what it put in and was held (${String(w.reason || '').slice(0, 80)}). ` + pend.text };
       if (pend) return;
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
+      // a person has seen how far ahead this player is: the WIN_REVIEW_LAMPORTS review counts on from here (server.mjs)
+      if (u) u.winSeen = Math.max(u.winSeen || 0, Number(await t.withdrawnTotal(w.address)) - Number(await t.paidInTotal(w.address)));
       await resolveRefs(t, id, actor(req), 'approved');
       await t.audit(actor(req), 'withdrawal.approve', id, { lamports: w.lamports, address: w.address, note: (req.body || {}).note });
       // money leaves on this one call, past every automatic check that held it, so the owner hears about each one

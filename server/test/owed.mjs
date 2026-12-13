@@ -70,6 +70,23 @@ try {
   [a, b] = await both();
   check(same(a, b) && Math.abs(b.trophies - full) <= 1, 'back at the game\'s rate, both agree again');
 
+  // runs cashed out at checkpoint 1 don't count toward trophy SOL (cp1, from main): the running total leaves them out too
+  await withTx(async (t) => t.q(`update users set doc = jsonb_set(doc, '{cp1}', to_jsonb(floor(coalesce((doc->>'wagered')::numeric, 0) * 0.9))) where address in ('o5', 'o6', 'o7')`));
+  const byHandCp1 = async () => (await pool.query(`select doc from users`)).rows.reduce((x, { doc: d }) =>
+    x + Math.min(Number(d.trOpen || 0), Math.max(0, TR.RATE * (Number(d.wagered || 0) - Number(d.cp1 || 0)) - Number(d.trophyPaid || 0))), 0);
+  [a, b] = await both();
+  const cp = await byHandCp1();
+  check(same(a, b) && Math.abs(b.trophies - cp) <= 1, `checkpoint 1 cash-outs are left out of the trophy part, tracked and counted alike (${b.trophies} against ${Math.round(cp)})`);
+  // a database whose owed_tr() is from before that: written again at start, and the trophy part counted afresh
+  await pool.query(`create or replace function owed_tr(d jsonb) returns numeric language sql immutable as
+    $$ select least(coalesce((d->>'trOpen')::numeric, 0), greatest(0, ${TR.RATE}::numeric * coalesce((d->>'wagered')::numeric, 0) - coalesce((d->>'trophyPaid')::numeric, 0))) $$;
+    delete from settings where key = 'owed_tr_form'`);
+  const c5 = await pool.connect();
+  let redone;
+  try { redone = await syncOwedRate(c5, quiet); } finally { c5.release(); }
+  [a, b] = await both();
+  check(redone === true && same(a, b) && Math.abs(b.trophies - cp) <= 1, 'an owed_tr() from before checkpoint 1 was left out is written again at start: ' + JSON.stringify([redone, a.trophies, b.trophies]));
+
   // a withdrawal that landed after a reserves reading has left the balances but may still be in that reading
   await pool.query(`insert into withdrawals (id, address, lamports, status, landed_slot) values (gen_random_uuid(), 'o9', 4000000, 'sent', 120), (gen_random_uuid(), 'o9', 3000000, 'sent', 90)`);
   const at = (slot) => withTx((t) => t.owed(slot));

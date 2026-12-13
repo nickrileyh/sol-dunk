@@ -470,7 +470,7 @@ export class Tx {
   }
   // what new accounts that withdrew since `since` have taken out beyond what they put in (each counted from 0, the
   // asking account left out): the budget for new accounts' winnings, so many fresh wallets can't each take a small
-  // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes left
+  // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes, and runs cashed out at checkpoint 1, left
   // out), so a wallet that stops before the winner flag and waits out the days still counts.
   async youngProfitTaken(since, wagered, except) {
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
@@ -478,7 +478,7 @@ export class Tx {
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
       left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust', 'move-in') group by address) p on p.address = u.address
       where w.last >= $1 and u.address <> $3
-        and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
+        and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) - coalesce((u.doc->>'cp1')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;
   }
   youngProfitLock() { return this.q(`select pg_advisory_xact_lock(7311064)`); }
@@ -587,21 +587,25 @@ export class Tx {
 // owed_tr() (migration 4) carries TR.RATE as a number. When the rate the server runs with isn't the one it was written
 // with, write it again and count the trophy part of the base afresh, with players' rows locked so no change slips in
 // between the count and the new function. Runs under the migration lock, at every start.
+const OWED_TR_FORM = 'cp1';
 export async function syncOwedRate(c, log, rate = Number(TR.RATE)) {
   if (!(rate >= 0 && rate < 1)) throw new Error('TR.RATE must be a fraction: ' + rate);
+  // OWED_TR_FORM names the formula: a new one (checkpoint 1 cash-outs left out of the bets, 'cp1') is written again too
   const cur = (await c.query(`select value from settings where key = 'owed_tr_rate'`)).rows[0];
-  if (cur && Number(cur.value) === rate) return false;
+  const form = (await c.query(`select value from settings where key = 'owed_tr_form'`)).rows[0];
+  if (cur && Number(cur.value) === rate && form && form.value === OWED_TR_FORM) return false;
   await c.query('begin');
   try {
     await c.query('lock table users in share mode');
     await c.query(`create or replace function owed_tr(d jsonb) returns numeric language sql immutable as
-      $$ select least(coalesce((d->>'trOpen')::numeric, 0), greatest(0, ${rate.toString()}::numeric * coalesce((d->>'wagered')::numeric, 0) - coalesce((d->>'trophyPaid')::numeric, 0))) $$`);
+      $$ select least(coalesce((d->>'trOpen')::numeric, 0), greatest(0, ${rate.toString()}::numeric * (coalesce((d->>'wagered')::numeric, 0) - coalesce((d->>'cp1')::numeric, 0)) - coalesce((d->>'trophyPaid')::numeric, 0))) $$`);
     // fold what's waiting into the base, then count the trophy part again from every account
     await c.query(`with d as (delete from owed_deltas returning balances, rakeback, missions)
       update owed_base set balances = balances + coalesce((select sum(balances) from d), 0), rakeback = rakeback + coalesce((select sum(rakeback) from d), 0),
         missions = missions + coalesce((select sum(missions) from d), 0) where id = 1`);
     await c.query(`update owed_base set trophies = (select coalesce(sum(owed_tr(doc)), 0) from users) where id = 1`);
     await c.query(`insert into settings (key, value) values ('owed_tr_rate', to_jsonb($1::numeric)) on conflict (key) do update set value = excluded.value`, [rate]);
+    await c.query(`insert into settings (key, value) values ('owed_tr_form', to_jsonb($1::text)) on conflict (key) do update set value = excluded.value`, [OWED_TR_FORM]);
     await c.query('commit');
   } catch (e) { await c.query('rollback'); throw e; }
   log.info('owed trophy rate set', { rate, was: cur ? Number(cur.value) : null });
