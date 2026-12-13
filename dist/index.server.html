@@ -926,6 +926,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .pe-ems { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .pe-ems button { aspect-ratio: 1; border-radius: 14px; display: grid; place-items: center; background: var(--surface-2); color: var(--label-2); }
 .pe-ems button svg { width: 26px; height: 26px; }
+@media (max-height: 500px) { .pe-ems button { aspect-ratio: auto; height: 60px; } } /* a phone on its side: the 520 px sheet's square emblems were 90 px tall, two rows filling the screen */
 .pe-ems button[aria-pressed="true"] { background: var(--av, var(--accent)); color: var(--av-ink, #fff); }
 .pe-titles { display: flex; flex-wrap: wrap; gap: 6px; }
 .pe-titles button { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--label); }
@@ -5934,7 +5935,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
+    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.slow ? 'Practice · 3/4 speed' : 'Practice'; potShown = 0; return; } // a slowed retry says so all the way through, not only on its prompt
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
@@ -7647,8 +7648,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ball.x = view.offset + run.st.ball.x; ball.y = run.st.ball.y; ball.px = ball.x; ball.py = ball.y;
     ball.ox = fx - ball.x; ball.oy = fy - ball.y;
     phase = 'play'; pendingTap = true; acc = DT;
-    if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOff(fx, fy); }
+    if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOffs++; tipOff(fx, fy); }
   }
+  let tipOffs = 0; // how many tip-offs this page has started, for tests
   // The tip-off: the first tap of a run sends a ring of pale violet light out from the ball, a bar of light runs
   // along the LED board and the crowd stirs, with a few phone flashes. Drawn only; none with reduced motion.
   function tipOff(x, y) {
@@ -7789,7 +7791,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
   const FIRST_GOT = [
     ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-    ['tilt', (h) => !!h.tilt, 'Over the high side', 'Your first tilted rim']
+    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim'] // an upright ring's tilt is its standing up, not a raised side
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
@@ -8635,7 +8637,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // a lone swish through a moving ring or over a tilted rim names the ring it beat, in the words of its first-time callout
       // and a swish through a breathing ring near the narrowest point of its breath (before the streak is on fire) says so
       const narrow = o === 'S' && streak < 3 && h.pw > 0 && E.hoopW(h, st.tick * DT) < h.w - h.pw * 0.7;
-      const kindSw = narrow ? 'Caught it narrow' : o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt ? 'High side' : null) : null;
+      const kindSw = narrow ? 'Caught it narrow' : o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt && !h.v ? 'High side' : null) : null;
       const label = called ? '+' + pts : (center ? dc : shave ? 'Close shave' : kindSw || (o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim')) + (pts ? ' +' + pts : '');
       // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
       const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
@@ -11425,6 +11427,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
+    tipOffs: () => tipOffs, // tip-offs started on this page, for tests
     goalLine: () => goalLine(), // the line under a level's banner when nothing else claims it, for tests
     dunkPace: () => { const t = dunkToday(), p = dunkPace(t.day); return p ? { taps: p.taps.slice(), score: p.score, day: t.day } : null; }, // today's gold pace, for tests
     bustTip: (kind, h, hair, over) => bustTip(kind, h || null, !!hair, over == null ? null : over), // the line under a miss, for tests (it counts the miss, as a real one does)
