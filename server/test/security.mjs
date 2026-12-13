@@ -300,6 +300,31 @@ function runConfig(env) {
       check(ap.ok && w3.status === 'sent', 'once a person approves, the account counts on from where it stood: ' + JSON.stringify(got));
       check(w4.status === 'review' && JSON.stringify(r4) === '["far ahead of deposits"]', 'and waits again the next WIN_REVIEW_LAMPORTS on: ' + JSON.stringify(got));
     }
+    // round 129: an operator's credit taken back by a second adjustment (a mistake put right) left the credit counted as
+    // paid in, since only positive lines counted, so that much of the player's winnings then went out past every review
+    {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_RESULTS: '1', WIN_REVIEW_LAMPORTS: String(0.3 * SOL), YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+      const c = apiClient(sv.url), A = adminClient(sv.url, ADMIN); const { address } = await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      for (let runs = 0; runs < 18 && (runs < 5 || (await c.api('/api/me')).balance < 1.2 * SOL); runs++) {
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'takeback' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'tb' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 1500)); // past the young window
+      const bal = (await c.api('/api/me')).balance;
+      const a1 = await A(`/users/${address}/adjust`, { lamports: 2 * SOL, note: 'credited the wrong player' });
+      const a2 = await A(`/users/${address}/adjust`, { lamports: -2 * SOL, note: 'taking back the wrong credit' });
+      const w1 = await c.api('/api/withdraw', { lamports: 0.7 * SOL }); // 0.2 beyond the 0.5 put in
+      const w2 = await c.api('/api/withdraw', { lamports: 0.3 * SOL }); // 0.5 beyond
+      const rv = (await A('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w2.id);
+      sv.kill();
+      const got = { bal, a1: a1.ok, a2: a2.ok, w1: w1.status, w2: w2.status, r2: rv && rv.details.reasons };
+      check(bal >= 1.2 * SOL && a1.ok && a2.ok && w1.status === 'sent' && w2.status === 'review' && JSON.stringify(got.r2) === '["far ahead of deposits"]', 'a credit an operator took back doesn\'t count as money the player put in: ' + JSON.stringify(got));
+    }
   }
 
   // ---- duels: both players see the whole course at the start (and the rival sees the mark's score), so a bot can try
