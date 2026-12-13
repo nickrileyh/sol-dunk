@@ -62,4 +62,16 @@ export function swishWhy(u) {
   const b = u.swishBase || { hoops: 0, swishes: 0 }, h = (u.hoops || 0) - b.hoops, s = (u.swishes || 0) - b.swishes;
   return h >= SWISH.MIN_RINGS && s / h > SWISH.RATE ? 'superhuman swish rate' : null;
 }
+// One duel or pot flight swished at nearly every ring. The pot's course is the same all day and shown to everyone, and a
+// duel's is known when the flight starts, so a bot can plan a flight ring by ring from human-like tries and keep a swish
+// at almost every ring: it passes the tap check, and duels and pots are kept out of the winner check (sharp.mjs). In
+// round 130 such a planner scored about 200 on the pot (37 to 39 swishes of 40) where the best of 30 pro flights scored
+// about 100, and took first place with one entry. Pro bots never got past 31 swishes of 40 on the pot or 26 of 30 in a
+// duel in 3,000 flights each, so FLIGHT.SHARE of the course's rings is well past any human: the account waits for a
+// person to look. (A planner that holds itself below this still wins against people; the withdrawal reviews bound it.)
+export const FLIGHT = { SHARE: 0.92 };
+export function flightWhy(outcomes, rings) {
+  const swishes = (outcomes || []).filter((o) => o === 'S').length;
+  return rings > 0 && swishes >= Math.ceil(FLIGHT.SHARE * rings) ? { swishes, rings } : null;
+}
 export function swishReset(u) { u.swishBase = { hoops: u.hoops || 0, swishes: u.swishes || 0 }; }
