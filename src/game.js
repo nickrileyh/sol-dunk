@@ -6875,10 +6875,15 @@
     return out ? `<div class="sec-h"><h3>Where runs end</h3></div>${out}` : '';
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
+  // the next round number of career rings (RING_MILES; the result card names it when it's passed). Display only
+  function mileLine() {
+    const h = stats.hoops || 0, m = RING_MILES.find((x) => x > h);
+    return h > 0 && m ? `<p class="drills-l mile-l">${(m - h).toLocaleString('en-US')} more ${m - h === 1 ? 'ring' : 'rings'} to your ${m.toLocaleString('en-US')}th, with ${h.toLocaleString('en-US')} so far.</p>` : '';
+  }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
-    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>`;
+    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>${mileLine()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them

@@ -464,6 +464,12 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     const rings = await page.evaluate(() => __solDunk.run.hoops);
     const first = await page.evaluate(() => { const e = document.querySelector('#resHl span'); return e ? e.textContent : ''; });
     if (rings > 0) assert.equal(first, 'Your 100th ring'); else assert.notEqual(first, 'Your 100th ring');
+    await page.click('#lobbyBtn');
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.recs', { timeout: 5000 });
+    const h = 99 + rings, m = h < 100 ? 100 : 250;
+    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far.');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
