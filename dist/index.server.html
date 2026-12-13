@@ -8801,12 +8801,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const nova = streak >= 5, hot = streak >= 3, pal = hot ? flameHex(nova) : null;
       for (let i = 0; i < 16; i++) { const a = rnd(0, Math.PI * 2), s = rnd(60, 230); spawn({ x: hx, y: hy + 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.55 - 30, life: 0.55, max: 0.55, size: rnd(1.4, 2.8), color: pal ? pal[i % 4] : '#ffffff', kind: 0, drag: 2.2 }); }
       // the ripples ring out in the ring's own light: pale violet, pale green off the checkpoint ring, the flame's
-      // colours on a streak; the wider second ripple is the deeper tone, so it reads as light, not a grey line (the
-      // first is tinted enough to read as violet too: a near-white #ebe2ff looked like a thin grey line on the court)
-      const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : h.cp ? '#a6ffd6' : '#cdb0ff';
+      // colours on a streak; the wider second ripple is the deeper tone, so it reads as light, not a grey line
+      const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff';
       const rc2 = hot ? rc : h.cp ? '#4cf0ae' : '#b28aff', lc = h.cp ? RING_GLOW.cp : nova ? heatRgb(1) : hot ? heatRgb(0) : '214,196,255';
       const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0; // an upright ring's ripple stands up with it
-      spawn({ x: hx, y: hy, kind: 3, life: 3, max: 3, size: hw / 2 + P.RP, color: rc, rot });
+      spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: hw / 2 + P.RP, color: rc, rot });
       if (!REDUCED) {
         // a wider, softer ripple after the first, and a shaft of light dropping through the ring (or, through an
         // upright one, a burst of light out the far side)
@@ -9039,8 +9038,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         const o = st.outcomes[st.outcomes.length - 1];
         attract.streak = o === 'S' ? attract.streak + 1 : 0;
         const v = hoopVis(st.hoops[hi]); v.flash = 1;
-        // the lobby's swishes ring out in the ring's pale violet too (pale green off the checkpoint ring), as in a run
-        if (o === 'S') spawn({ x: view.offset + st.hoops[hi].x, y: E.hoopY(st.hoops[hi], st.tick * DT), kind: 3, life: 0.5, max: 0.5, size: st.hoops[hi].w / 2 + P.RP, color: st.hoops[hi].cp ? '#a6ffd6' : '#cdb0ff', rot: st.hoops[hi].v ? -Math.PI / 2 : 0 });
+        if (o === 'S') spawn({ x: view.offset + st.hoops[hi].x, y: E.hoopY(st.hoops[hi], st.tick * DT), kind: 3, life: 0.5, max: 0.5, size: st.hoops[hi].w / 2 + P.RP, color: '#ffffff', rot: st.hoops[hi].v ? -Math.PI / 2 : 0 });
       }
       if (st.done) {
         attract.st = null; attract.wait = 0.15;
