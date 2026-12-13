@@ -5911,7 +5911,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (k >= 1) { COUNTS.splice(i, 1); busy(u.el, false); }
     }
   }
-  let potShown = 0, potUpTimer = 0;
+  let potShown = 0, potUpTimer = 0, multShown = null;
+  // the big number in the HUD (the multiplier, or the points on a score course) rolls up to a gain on a ring instead
+  // of jumping, in the same short roll as the pot; anything else (a new run, a loss, rings against rings) is set
+  const fmtPts = (v) => String(Math.round(v));
+  function setMult(v, fmt, animate) {
+    if (animate && multShown != null && multShown.f === fmt && v > multShown.v) countUp(ui.mult, multShown.v, v, fmt, 320);
+    else { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = fmt(v); }
+    multShown = { v, f: fmt };
+  }
+  function setMultText(t) { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = t; multShown = null; }
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
     const lostRun = !!run.lost && (run.mode === 'run' || run.mode === 'practice'); // a lost run's numbers go grey (a pot or Dunk attempt's score still counts)
@@ -5919,34 +5928,34 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { ui.mult.textContent = fmtMult(run.total); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
+    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
-      ui.mult.textContent = String(run.score);
+      setMult(run.score, fmtPts, animate);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
       return;
     }
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
       const g = run.ghostOf, d = g ? run.score - g.score : 0;
-      ui.mult.textContent = String(run.score);
+      setMult(run.score, fmtPts, animate);
       if (run.dk.sw) { const pl = run.dk.swPace; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = pl == null ? 'Swish only' : run.swishes > pl ? 'Past the autopilot' : pl + ' in a row to beat'; potShown = 0; return; } // Swish only: the autopilot's best run of swishes
       const nm = g ? null : dunkNextMedal(run.dk.day, run.score), won = !g && !nm && dunkMedalAt(run.dk.day);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = g ? (d > 0 ? d + ' ahead' : pointsText(g.score) + ' to beat') : nm ? medalName(nm[0]) + ' at ' + nm[1] : won ? 'Gold' : run.dk.counted ? 'Today’s try' : 'Free'; potShown = 0;
       return;
     }
     if (run.mode === 'duel') { // rings against rings: yours, then the rival's so far
-      ui.mult.textContent = run.hoops + (ghost ? '–' + ghost.st.outcomes.length : '');
+      setMultText(run.hoops + (ghost ? '–' + ghost.st.outcomes.length : ''));
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = fmtAmt(run.prize); potShown = run.prize;
       return;
     }
     if (run.mode === 'special') { // the special pays only for clearing every ring: count the rings, show the prize
       const st = run.st;
-      ui.mult.textContent = (st ? st.outcomes.length : 0) + '/' + (st ? st.hoops.length : 0);
+      setMultText((st ? st.outcomes.length : 0) + '/' + (st ? st.hoops.length : 0));
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = fmtAmt(run.prize); potShown = run.prize;
       return;
     }
     const v = run.bet * run.total;
-    ui.mult.textContent = fmtMult(run.total);
+    setMult(run.total, fmtMult, animate);
     if (animate && v > potShown + 1e-12) { // a green "+gain" under the pot and a brief glow
       ui.delta.textContent = '+' + fmtDelta(v - potShown) + ' SOL';
       if (!REDUCED) hudAnim(ui.delta, 'up', [
@@ -7775,6 +7784,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (practicing() && !run.watch) {
       const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
       if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
+      // a level cleared slowed down has been learned: the next one flies at full speed, the build-up slowing is for
+      // (SLOW_K). Another miss offers "Retry slowed down" again. Practice only, so nothing at stake changes.
+      if (run.slow && run.level < NL) { run.slow = false; callout('Cleared at 3/4 speed', 'Level ' + (run.level + 1) + ' is back to full speed', 'gold'); }
     }
     if (!REDUCED) view.shake = Math.max(view.shake, 2);
     greenLight();
@@ -8036,7 +8048,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const you = r.you, rv = r.rival, rings = (n) => n + (n === 1 ? ' ring' : ' rings');
       const line = rv ? `You ${rings(you.rings)} · rival ${rv.rings}` + (you.rings === rv.rings ? ` · score ${you.score} to ${rv.score}` : '') : `Your mark: ${rings(you.rings)} · score ${you.score}`;
       const wait = bustWait(), net = r.payout - run.bet;
-      if (rv) ui.mult.textContent = you.rings + '–' + rv.rings; // the rival's whole flight, not only as far as the ghost had got
+      if (rv) setMultText(you.rings + '–' + rv.rings); // the rival's whole flight, not only as far as the ghost had got
       if (r.status === 'won') { confetti(ball.x, ball.y - 30, 56); winFx(1.2); setTimeout(() => showResult('Duel won', '+' + fmtSol(net), 'win', line, net), 700); }
       else if (r.status === 'draw') setTimeout(() => showResult('A draw', '−' + fmtBet(-net), 'loss', line + ' · the pot is split'), wait);
       else if (r.status === 'waiting') setTimeout(() => showResult('Mark set', fmtBet(run.bet), 'loss', line + ' · the next player races it'), wait);
