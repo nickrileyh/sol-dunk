@@ -32,6 +32,9 @@
 //   node scripts/admin.mjs behind [done]                 what the start check found when the database was behind the chain (a restored
 //                                                        backup): sends matched to waiting withdrawals, and sends that match nothing; done clears it
 //   node scripts/admin.mjs alert-test                    send a test alert now and say whether the webhook took it
+//   node scripts/admin.mjs tokens [all]                  tokens (USDC and the like) sent to the hot wallet by mistake: never credited
+//   node scripts/admin.mjs tokens return <signature> [token-account]   send one back to the token account it came from
+//   node scripts/admin.mjs tokens done <signature> kept|returned|ignore [note]   mark one handled by hand
 //   node scripts/admin.mjs reserve-addresses <address>... confirm addresses added to RESERVE_ADDRESSES (not counted in the bankroll until then)
 //   node scripts/admin.mjs report [from] [to] [--csv]      money by UTC day (YYYY-MM-DD, to included; the last 30 days by default):
 //                                                        staked, paid, rake, rewards, cash; --csv prints a spreadsheet file
@@ -105,6 +108,7 @@ const cmds = {
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
     if (o.approvalsPending) console.log(`${o.approvalsPending} request(s) waiting for a second admin (npm run admin -- approvals)`);
+    if (o.tokens) console.log(`${o.tokens} token arrival(s) at the hot wallet (sent by mistake, not credited): npm run admin -- tokens`);
     if (o.behind) console.log(`THE DATABASE WAS BEHIND THE CHAIN at ${o.behind.at}: ${o.behind.matched} send(s) matched waiting withdrawals, ${o.behind.unmatched} match nothing (npm run admin -- behind)`);
     if (o.alerts) {
       const a = o.alerts;
@@ -196,6 +200,17 @@ const cmds = {
     for (const m of b.matched) console.log(`matched   ${m.signature}  ${sol(m.lamports)} to ${m.to}: ${m.table} ${m.id} marked sent (not paid twice)`);
     for (const u of b.unmatched) console.log(`UNMATCHED ${u.signature}  ${u.failed ? 'failed on chain' : sol(u.lamports) + ' to ' + u.to}${u.player ? ' (a player: a withdrawal after the backup? their balance is too high by this much: npm run admin -- adjust ' + u.to + ' -' + u.lamports + ' "withdrawn after the backup, ' + u.signature + '")' : ''}`);
     console.log('Withdrawals stay paused. When it is all accounted for: npm run admin -- behind done, then resume withdrawals.');
+  },
+  async tokens() {
+    if (a[0] === 'return') return show(await call('/tokens/return', { signature: a[1], account: a[2] || undefined }));
+    if (a[0] === 'done') return show(await call('/tokens/resolve', { signature: a[1], action: a[2], note: a.slice(3).join(' ') || undefined }));
+    const { tokens } = await call('/tokens' + (a[0] === 'all' ? '?all=1' : ''));
+    if (!tokens.length) return console.log(a[0] === 'all' ? 'No tokens have ever arrived at the hot wallet.' : 'No tokens waiting: nothing sent to the hot wallet by mistake.');
+    for (const x of tokens) {
+      const amt = (() => { const v = BigInt(x.amount), d = 10n ** BigInt(x.decimals); const f = x.decimals ? (v % d).toString().padStart(x.decimals, '0').replace(/0+$/, '') : ''; return (v / d) + (f ? '.' + f : ''); })();
+      console.log(`${x.status.padEnd(9)} ${x.signature}  ${amt} of ${x.mint} from ${x.from_address || 'an unknown sender'}${x.return_signature ? '  return ' + x.return_signature : ''}${x.note ? '  (' + x.note + ')' : ''}`);
+    }
+    if (tokens.some((x) => x.status === 'open')) console.log('Send one back: npm run admin -- tokens return <signature>. The game only takes SOL, so none of these is credited.');
   },
   async 'alert-test'() {
     const r = await call('/alert-test', {});

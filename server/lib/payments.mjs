@@ -15,7 +15,7 @@
 // (/api/deposit/confirm) and a watcher also scans the hot wallet's history, so a deposit is credited even if the
 // player closed the page. A deposit is keyed by (signature, sender), so it is credited once whichever path sees it.
 import crypto from 'node:crypto';
-import { TX_FEE_MARGIN, feeFor } from './chain.mjs';
+import { TX_FEE_MARGIN, TOKEN_PROGRAMS, feeFor } from './chain.mjs';
 import { createJobs } from './jobs.mjs';
 
 const TABLES = new Set(['withdrawals', 'transfers']);
@@ -331,7 +331,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   async function knownSignature(signature) {
     const r = await db.pool.query(`select 1 from deposits where signature = $1 union all select 1 from unmatched_deposits where signature = $1
       union all select 1 from withdrawals where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
-      union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text)) limit 1`, [signature]);
+      union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
+      union all select 1 from token_deposits where signature = $1 or return_signature = $1 or $1 = any(return_history) limit 1`, [signature]);
     return r.rowCount > 0;
   }
   async function watchRetired() {
@@ -358,7 +359,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   // paying out of a wallet someone else can spend while the operator moves what's left and changes the key.
   async function checkOwnSend(signature, tr) {
     const known = await db.pool.query(`select 1 from withdrawals where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
-      union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text)) limit 1`, [signature]);
+      union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
+      union all select 1 from token_deposits where return_signature = $1 or $1 = any(return_history) limit 1`, [signature]);
     if (known.rowCount) return false;
     const out = (tr.transfers || []).filter((x) => x.from === house);
     const lamports = out.reduce((a, x) => a + x.lamports, 0);
@@ -510,6 +512,110 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     log.info('start check done: nothing is signed before it', { looked: sigs.length, matched: matched.length, unmatched: unmatched.length });
   }
 
+  // ---- tokens sent to the hot wallet by mistake. The game only takes SOL, but a player can send USDC (or any token)
+  // to the house's address from their wallet app. The wallet sends it to a token account the hot wallet owns, and
+  // after the first one those transfers don't even name the hot wallet, so the deposit watcher never sees them and
+  // the player's support request would find nothing on record. So every few minutes the server lists the hot wallet's
+  // token accounts and reads each one's new transactions: each arrival is recorded (never credited), with a review and
+  // an alert, until the operator sends it back to the token account it came from (returnToken) or marks it handled.
+  async function recordTokens(signature, tr, programOf) {
+    const out = [];
+    for (const x of tr.tokens || []) {
+      if (x.owner !== house || !(BigInt(x.delta) > 0n)) continue;
+      const src = (tr.tokens || []).find((y) => y.mint === x.mint && BigInt(y.delta) < 0n && y.owner !== house);
+      const from = src ? src.owner : null;
+      const program = x.program || programOf(x.account);
+      if (!TOKEN_PROGRAMS.includes(program)) continue;
+      const frozen = !!from && screen.has(from);
+      out.push(await db.tx(async (t) => {
+        const r = await t.q(`insert into token_deposits (signature, account, mint, program, amount, decimals, from_address, from_account, slot, status, note)
+          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict do nothing`,
+          [signature, x.account, x.mint, program, x.delta, x.decimals, from, src ? src.account : null, tr.slot || null, frozen ? 'frozen' : 'open', frozen ? 'blocked wallet' : null]);
+        if (!r.rowCount) return { account: x.account, duplicate: true };
+        await t.addReview(frozen ? 'blocked_wallet_token' : 'token_deposit', from || house, signature, { mint: x.mint, amount: x.delta, decimals: x.decimals });
+        const amt = tokenText(x.delta, x.decimals);
+        t.afterCommit(() => log.alert('token-' + signature + '-' + x.account, `${amt} of a token (mint ${x.mint}) arrived at the hot wallet${from ? ' from ' + from : ''} (${signature}). The game only takes SOL, so it isn't credited. ${frozen ? 'The sender is on the blocked wallets list: don\'t send it back before taking legal advice.' : from ? `Send it back with \`npm run admin -- tokens return ${signature}\` once you've checked it's theirs.` : 'The sender couldn\'t be read from the transaction: look it up before doing anything with it.'}`, { level: frozen ? 'error' : 'warn', everyMs: 0 }));
+        return { account: x.account, mint: x.mint, amount: x.delta, from, frozen };
+      }));
+    }
+    return out;
+  }
+  async function watchTokens() {
+    const accounts = await chain.tokenAccounts();
+    const programs = new Map(accounts.map((a) => [a.account, a.program]));
+    for (const a of accounts) {
+      const key = 'tokenCursor:' + a.account;
+      const cursor = await db.tx((t) => t.setting(key, null));
+      const { sigs } = await chain.signaturesSince(cursor, 'confirmed', { pages: 5, limit: 100, address: a.account });
+      for (const s of sigs) {
+        const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
+        if (!tr.found) break; // not final yet: read again next time
+        // the hot wallet paid for it: one of the server's own returns (the deposit watcher checks those)
+        if (!tr.failed && tr.payer !== house) await recordTokens(s.signature, tr, (acct) => programs.get(acct));
+        await db.tx((t) => t.putSetting(key, s.signature));
+      }
+    }
+  }
+  const tokenText = (raw, decimals) => {
+    const v = BigInt(raw), d = 10n ** BigInt(decimals || 0);
+    const frac = decimals ? (v % d).toString().padStart(decimals, '0').replace(/0+$/, '') : '';
+    return (v / d).toString() + (frac ? '.' + frac : '');
+  };
+  // send a recorded token back to the token account it came from. The signature is recorded before the broadcast, so
+  // the deposit watcher knows the hot wallet's send as its own; asked again while one is out, it checks that one first
+  // and only signs a new one once the old can never land.
+  async function returnToken(by, signature, account, why) {
+    const q = account ? [`signature = $1 and account = $2`, [signature, account]] : [`signature = $1`, [signature]];
+    const rows = (await db.pool.query(`select * from token_deposits where ${q[0]}`, q[1])).rows;
+    if (!rows.length) return { error: 'No token arrival on record with that signature', status: 404 };
+    if (rows.length > 1) return { error: 'That transaction brought more than one token: name the token account too', status: 400 };
+    const d = rows[0];
+    if (d.status === 'returned') return { error: 'Already sent back (' + d.return_signature + ')', status: 400 };
+    if (d.status === 'frozen') return { error: 'The sender is on the blocked wallets list: take legal advice before sending anything to them', status: 400 };
+    if (d.status !== 'open' && d.status !== 'returning') return { error: 'Already ' + d.status, status: 400 };
+    if (!d.from_account) return { error: 'The token account it came from couldn\'t be read from the transaction, so it can\'t be sent back automatically', status: 400 };
+    if (d.return_signature) {
+      const [st] = await chain.statuses([d.return_signature]);
+      if (st && !st.err) return await settleReturn(d, st);
+      if (!st) {
+        const fin = await chain.finalizedInfo();
+        if (!(fin.height > Number(d.return_last_valid))) return { status: 202, ok: true, state: 'returning', signature: d.return_signature, message: 'The return is on its way; ask again in a minute' };
+      }
+    }
+    const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
+    const job = await db.tx(async (t) => {
+      const cur = (await t.q(`select * from token_deposits where signature = $1 and account = $2 for update`, [d.signature, d.account])).rows[0];
+      if (!cur || (cur.return_signature || null) !== (d.return_signature || null) || !['open', 'returning'].includes(cur.status)) return null;
+      const s = chain.signTokenTransfer({ source: d.account, mint: d.mint, dest: d.from_account, amount: d.amount, decimals: d.decimals, program: d.program }, bh, feeFor(recent, 0, CFG));
+      await t.q(`update token_deposits set status = 'returning', return_signature = $3, return_last_valid = $4,
+        return_history = case when return_signature is null then return_history else return_history || return_signature end, updated_at = now()
+        where signature = $1 and account = $2`, [d.signature, d.account, s.signature, s.lastValid]);
+      await t.audit(by, 'token.return', d.signature, { account: d.account, mint: d.mint, amount: String(d.amount), to: d.from_account, returnSignature: s.signature, why: why || null });
+      return s;
+    });
+    if (!job) return { error: 'Someone else is sending it back right now', status: 409 };
+    try { await chain.broadcast(job.raw); }
+    catch (e) {
+      log.warn('token return: broadcast failed, waiting for the chain to settle it', { signature: d.signature, returnSignature: job.signature, err: e });
+      return { status: 502, error: 'The network refused the return: ' + String(e.message || e).slice(0, 200) + '. Nothing was sent; it can be tried again once the transaction has expired' };
+    }
+    for (let i = 0; i < 40; i++) {
+      const [st] = await chain.statuses([job.signature]);
+      if (st && st.err) return { status: 502, error: 'The return failed on chain: ' + JSON.stringify(st.err) };
+      if (st && (st.status === 'finalized' || (st.status === 'confirmed' && CFG.withdrawCommitment !== 'finalized'))) return await settleReturn({ ...d, return_signature: job.signature }, st);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return { status: 202, ok: true, state: 'returning', signature: job.signature, message: 'Sent; it hasn\'t landed yet. Ask again in a minute' };
+  }
+  async function settleReturn(d, st) {
+    if (st.status !== 'finalized' && !(st.status === 'confirmed' && CFG.withdrawCommitment !== 'finalized')) return { status: 202, ok: true, state: 'returning', signature: d.return_signature, message: 'Landed, not final yet' };
+    await db.tx(async (t) => {
+      const u = await t.q(`update token_deposits set status = 'returned', updated_at = now() where signature = $1 and account = $2 and status = 'returning' and return_signature = $3`, [d.signature, d.account, d.return_signature]);
+      if (u.rowCount) await t.audit('system', 'token.returned', d.signature, { returnSignature: d.return_signature });
+    });
+    return { ok: true, state: 'returned', signature: d.return_signature };
+  }
+
   // ---- the loops
   // the jobs runner (lib/jobs.mjs) alerts when a loop keeps failing or stops finishing; soon: run right after a restart,
   // to pick up what was in flight
@@ -523,7 +629,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     if (!CFG.mock && CFG.watchDeposits && retired.size) every(60_000, 'retired wallet watcher', watchRetired);
     if (!CFG.mock) every(60_000, 'sweep', sweep, false);
     if (!CFG.mock) every(60_000, 'health', watchHealth);
+    if (!CFG.mock && CFG.tokenScanMs) every(CFG.tokenScanMs, 'token watcher', watchTokens);
   }
   const stop = () => { if (!jobs) own.stop(); };
-  return { send, kick, startCheck, checked, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, evacuate, watchHealth, start, stop, notDeposits, retired };
+  return { send, kick, startCheck, checked, watchTokens, returnToken, tokenText, reconcile, processQueue, creditTransfers, setAsideRetired, watchDeposits, watchRetired, sweep, evacuate, watchHealth, start, stop, notDeposits, retired };
 }

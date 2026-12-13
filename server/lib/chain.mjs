@@ -7,9 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import bs58 from 'bs58';
-import { Connection, PublicKey, Keypair, SystemProgram, Transaction, ComputeBudgetProgram } from '@solana/web3.js';
+import { Connection, PublicKey, Keypair, SystemProgram, Transaction, TransactionInstruction, ComputeBudgetProgram } from '@solana/web3.js';
 
 const SYSTEM = SystemProgram.programId.toBase58();
+// the two token programs (SPL Token and Token-2022): USDC and every other token live in accounts one of them owns
+export const TOKEN_PROGRAMS = ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'];
 // lamports the hot wallet keeps back when deciding whether it can pay: its rent-exempt minimum (890,880) plus fees.
 // A transfer that would leave the account below the rent minimum fails on chain.
 export const TX_FEE_MARGIN = 1_000_000;
@@ -239,7 +241,18 @@ export class RpcChain {
     try { keys = msg.getAccountKeys({ accountKeysFromLookups: tx.meta ? tx.meta.loadedAddresses : undefined }); } catch { keys = null; }
     // who paid the fee: the first signer. The hot wallet pays for every transfer the server sends, and only those.
     const payer = keys && keys.get(0) ? keys.get(0).toBase58() : null;
-    if (!tx.meta || tx.meta.err || !keys) return { found: true, failed: true, slot: tx.slot, payer, transfers: [] };
+    if (!tx.meta || tx.meta.err || !keys) return { found: true, failed: true, slot: tx.slot, payer, transfers: [], tokens: [] };
+    // token balances it changed (USDC and the like): who owned each account, and by how much it went up or down
+    const tb = new Map();
+    const tok = (list, k) => { for (const b of list || []) {
+      const acct = keys.get(b.accountIndex);
+      if (!acct || !b.uiTokenAmount) continue;
+      const e = tb.get(b.accountIndex) || { account: acct.toBase58(), mint: b.mint, owner: b.owner || null, program: b.programId || null, decimals: b.uiTokenAmount.decimals, pre: 0n, post: 0n };
+      try { e[k] = BigInt(b.uiTokenAmount.amount); } catch { continue; }
+      tb.set(b.accountIndex, e);
+    } };
+    tok(tx.meta.preTokenBalances, 'pre'); tok(tx.meta.postTokenBalances, 'post');
+    const tokens = [...tb.values()].filter((e) => e.post !== e.pre).map(({ pre, post, ...e }) => ({ ...e, delta: String(post - pre) }));
     const transfers = [];
     for (const ix of msg.compiledInstructions) {
       const program = keys.get(ix.programIdIndex);
@@ -252,7 +265,39 @@ export class RpcChain {
       if (!Number.isSafeInteger(lamports)) continue;
       transfers.push({ from: from.toBase58(), to: to.toBase58(), lamports });
     }
-    return { found: true, failed: false, slot: tx.slot, blockTime: tx.blockTime, payer, transfers };
+    return { found: true, failed: false, slot: tx.slot, blockTime: tx.blockTime, payer, transfers, tokens };
+  }
+  // the hot wallet's token accounts, under both token programs: [{ account, mint, amount (a string), program }]
+  async tokenAccounts() {
+    const out = [];
+    for (const program of TOKEN_PROGRAMS) {
+      const r = await this.conn.getTokenAccountsByOwner(this.house.publicKey, { programId: new PublicKey(program) }, 'confirmed');
+      for (const x of r.value) {
+        const d = Buffer.from(x.account.data);
+        if (d.length < 72) continue;
+        out.push({ account: x.pubkey.toBase58(), mint: new PublicKey(d.subarray(0, 32)).toBase58(), amount: d.readBigUInt64LE(64).toString(), program });
+      }
+    }
+    return out;
+  }
+  // a token transfer out of one of the hot wallet's token accounts (TransferChecked), signed but not sent
+  signTokenTransfer({ source, mint, dest, amount, decimals, program }, { blockhash, lastValidBlockHeight }, fee = this.CFG.priorityFee) {
+    if (!TOKEN_PROGRAMS.includes(program)) throw new Error('not a token program: ' + program);
+    const tx = new Transaction({ feePayer: this.house.publicKey, blockhash, lastValidBlockHeight });
+    if (fee > 0) {
+      tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 20_000 }));
+      tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: fee }));
+    }
+    const data = Buffer.alloc(10);
+    data.writeUInt8(12, 0); data.writeBigUInt64LE(BigInt(amount), 1); data.writeUInt8(decimals, 9);
+    tx.add(new TransactionInstruction({ programId: new PublicKey(program), data, keys: [
+      { pubkey: new PublicKey(source), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(mint), isSigner: false, isWritable: false },
+      { pubkey: new PublicKey(dest), isSigner: false, isWritable: true },
+      { pubkey: this.house.publicKey, isSigner: true, isWritable: false }
+    ] }));
+    tx.sign(this.house);
+    return { signature: bs58.encode(tx.signature), raw: tx.serialize(), lastValid: lastValidBlockHeight };
   }
 
   latestBlockhash() { return this.conn.getLatestBlockhash('confirmed'); }
@@ -371,5 +416,6 @@ export class MockChain {
   async finalizedInfo() { return { slot: 0, height: 0 }; }
   async blockHeight() { return 0; }
   async signaturesSince() { return { sigs: [], complete: true }; }
+  async tokenAccounts() { return []; }
   async health() { return true; }
 }

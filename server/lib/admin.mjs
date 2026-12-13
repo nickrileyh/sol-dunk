@@ -139,7 +139,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), tokens: (await q(`select count(*)::int as n from token_deposits where status in ('open', 'returning', 'frozen')`))[0].n, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -479,6 +479,33 @@ export function mountAdmin(app, ctx) {
     await t.audit(actor(req), 'behind.done', null, { at: b.at, matched: b.matched.length, unmatched: b.unmatched.length });
     return { ok: true, note: 'Cleared. Withdrawals stay paused until you resume them (npm run admin -- resume withdrawals).' };
   })));
+  // tokens (USDC and the like) sent to the hot wallet by mistake: never credited, sent back or marked handled
+  r.get('/tokens', wrap(async (req) => {
+    const all = req.query.all === '1';
+    return { tokens: (await db.pool.query(`select signature, account, mint, program, amount::text, decimals, from_address, from_account, slot, status, note, return_signature, created_at, updated_at
+      from token_deposits ${all ? '' : `where status in ('open', 'returning', 'frozen')`} order by created_at desc limit 200`)).rows };
+  }));
+  r.post('/tokens/return', wrap(async (req) => {
+    const b = req.body || {};
+    if (typeof b.signature !== 'string' || !b.signature) throw bad('signature is required');
+    const r1 = await payments.returnToken(actor(req), b.signature, typeof b.account === 'string' && b.account ? b.account : null, typeof b.why === 'string' ? b.why.slice(0, 200) : null);
+    if (r1.error) throw new HttpError(r1.status || 400, r1.error);
+    if (r1.state === 'returned') await tx((t) => resolveRefs(t, b.signature, actor(req), 'sent back'));
+    return r1;
+  }));
+  r.post('/tokens/resolve', wrap(async (req) => tx(async (t) => {
+    const { signature, account, action, note } = req.body || {};
+    if (!['kept', 'returned', 'ignore'].includes(action)) throw bad('action must be kept, returned (sent back by hand) or ignore');
+    const rows = (await t.q(`select * from token_deposits where signature = $1 ${account ? 'and account = $2' : ''} for update`, account ? [String(signature), String(account)] : [String(signature)])).rows;
+    if (!rows.length) throw new HttpError(404, 'No token arrival on record with that signature');
+    if (rows.length > 1) throw bad('That transaction brought more than one token: name the token account too');
+    const d = rows[0];
+    if (!['open', 'frozen'].includes(d.status)) throw bad(d.status === 'returning' ? 'A return is on its way: run tokens return again to see whether it landed' : 'Already ' + d.status);
+    await t.q(`update token_deposits set status = $3, note = $4, updated_at = now() where signature = $1 and account = $2`, [d.signature, d.account, action, note ? String(note).slice(0, 300) : d.note]);
+    await resolveRefs(t, d.signature, actor(req), action);
+    await t.audit(actor(req), 'token.' + action, d.signature, { account: d.account, mint: d.mint, amount: String(d.amount), note: note || null });
+    return { ok: true };
+  })));
   r.post('/alert-test', wrap(async (req) => {
     if (!log.alertTest) throw new HttpError(500, 'Alerts can\'t be tested on this server');
     const r1 = await log.alertTest(`Test alert from ${actor(req)}. If you can read this, alerts reach this channel.`);
@@ -526,7 +553,7 @@ export function mountAdmin(app, ctx) {
   })));
   r.post('/sweep', wrap(async (req) => { const id = await payments.sweep(); await tx((t) => t.audit(actor(req), 'sweep.manual', id, {})); return { ok: true, transfer: id }; }));
   r.post('/reconcile', wrap(async () => { await payments.reconcile(); await payments.processQueue(); await settlePots(); return { ok: true }; }));
-  r.post('/watch-deposits', wrap(async () => { await payments.watchDeposits(); if (payments.retired.size) await payments.watchRetired(); return { ok: true }; }));
+  r.post('/watch-deposits', wrap(async () => { await payments.watchDeposits(); if (payments.retired.size) await payments.watchRetired(); await payments.watchTokens(); return { ok: true }; }));
 
   app.use('/api/admin', r);
 }

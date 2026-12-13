@@ -133,6 +133,7 @@ export function loadConfig(env = process.env) {
     balanceMax: num('BALANCE_MAX_LAMPORTS', 0),             // a deposit may take a player's balance up to this, 0 = no limit
     fundsMax: num('PLAYER_FUNDS_MAX_LAMPORTS', 0),          // deposits stop while everything owed to players is at this, 0 = no limit
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),
+    tokenScanMs: num('TOKEN_SCAN_MS', 300_000),           // how often the hot wallet's token accounts are read for tokens sent by mistake (0: never)
     behindScan: num('BEHIND_SCAN', 200),                  // with no deposit watcher cursor, how many of the hot wallet's newest transactions the start check reads
     depositScan: { pages: num('DEPOSIT_SCAN_PAGES', 20), limit: num('DEPOSIT_SCAN_PAGE', 1000) }, // what one look of the deposit watcher reads
     depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
@@ -302,6 +303,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.blockedWalletsMaxAgeH >= 0)) errors.push('BLOCKED_WALLETS_MAX_AGE_H must be 0 or more');
   if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');
   if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
+  if (!(Number.isInteger(CFG.tokenScanMs) && (CFG.tokenScanMs === 0 || CFG.tokenScanMs >= 200))) errors.push('TOKEN_SCAN_MS must be 0 (off) or at least 200');
   if (!(Number.isInteger(CFG.behindScan) && CFG.behindScan >= 1 && CFG.behindScan <= 1000)) errors.push('BEHIND_SCAN must be a whole number from 1 to 1000');
   if (!(CFG.alertRetryMs >= 0 && CFG.alertRetryMs <= 600_000)) errors.push('ALERT_RETRY_MS must be from 0 to 600000');
   if (!(Number.isInteger(CFG.alertFailHold) && CFG.alertFailHold >= 1)) errors.push('ALERT_FAIL_HOLD must be a whole number, at least 1');

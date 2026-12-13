@@ -43,21 +43,59 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
     const msg = vtx.message;
     const keys = msg.staticAccountKeys.map((k) => k.toBase58());
     const pre = keys.map((k) => Number(svm.getBalance(new PublicKey(k)) || 0n));
+    const preTok = tokenBalances(keys);
     const res = svm.sendTransaction(vtx);
     const failed = typeof res.err === 'function';
     const post = keys.map((k) => Number(svm.getBalance(new PublicKey(k)) || 0n));
+    const postTok = tokenBalances(keys);
     const rec = {
       slot: height, blockTime: Math.floor(Date.now() / 1000), raw, keys,
       err: failed ? { InstructionError: [0, String(res.err())] } : null,
       fee: pre[0] - post[0] - (failed ? 0 : 0), pre, post,
-      logs: failed ? [] : res.logs(), cu: failed ? 0 : Number(res.computeUnitsConsumed())
+      logs: failed ? [] : res.logs(), cu: failed ? 0 : Number(res.computeUnitsConsumed()),
+      preTok: failed ? [] : preTok, postTok: failed ? [] : postTok
     };
     txs.set(sig, rec);
     for (const k of keys) { if (!byAddress.has(k)) byAddress.set(k, []); byAddress.get(k).push(sig); }
     return rec;
   }
 
+  // token accounts (SPL Token, Token-2022) a transaction touched, as getTransaction's pre/postTokenBalances list them
+  const TOKEN_PROGRAMS = new Set(['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb']);
+  const tokenAccts = new Map(); // address -> program, every token account a landed transaction touched
+  function tokenInfo(k) {
+    const a = svm.getAccount(new PublicKey(k));
+    if (!a || !TOKEN_PROGRAMS.has(new PublicKey(a.owner).toBase58())) return null;
+    const d = Buffer.from(a.data);
+    if (d.length < 165) return null; // a mint, not an account
+    const mint = new PublicKey(d.subarray(0, 32)).toBase58();
+    const m = svm.getAccount(new PublicKey(mint));
+    return { program: new PublicKey(a.owner).toBase58(), mint, owner: new PublicKey(d.subarray(32, 64)).toBase58(), amount: d.readBigUInt64LE(64), decimals: m ? Buffer.from(m.data)[44] : 0 };
+  }
+  function tokenBalances(keys) {
+    const out = [];
+    keys.forEach((k, i) => {
+      const t = tokenInfo(k);
+      if (!t) return;
+      tokenAccts.set(k, t.program);
+      out.push({ accountIndex: i, mint: t.mint, owner: t.owner, programId: t.program, uiTokenAmount: { amount: t.amount.toString(), decimals: t.decimals, uiAmount: null, uiAmountString: '' } });
+    });
+    return out;
+  }
+
   const methods = {
+    getTokenAccountsByOwner: ([owner, filter]) => {
+      const program = filter && filter.programId;
+      const value = [];
+      for (const [k, p] of tokenAccts) {
+        if (program && p !== program) continue;
+        const t = tokenInfo(k);
+        if (!t || t.owner !== owner) continue;
+        const a = svm.getAccount(new PublicKey(k));
+        value.push({ pubkey: k, account: { data: [Buffer.from(a.data).toString('base64'), 'base64'], executable: false, lamports: Number(a.lamports), owner: p, rentEpoch: 0, space: a.data.length } });
+      }
+      return { context: { slot: height }, value };
+    },
     getHealth: () => 'ok',
     getGenesisHash: () => fault.genesis,
     getRecentPrioritizationFees: () => recentFees.map((f, i) => ({ slot: Math.max(0, height - i), prioritizationFee: f })),
@@ -104,7 +142,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
             instructions: m.compiledInstructions.map((ix) => ({ programIdIndex: ix.programIdIndex, accounts: ix.accountKeyIndexes, data: bs58.encode(ix.data) }))
           }
         },
-        meta: { err: r.err, fee: Math.max(0, r.fee), preBalances: r.pre, postBalances: r.post, innerInstructions: [], logMessages: r.logs, preTokenBalances: [], postTokenBalances: [], loadedAddresses: { writable: [], readonly: [] }, computeUnitsConsumed: r.cu }
+        meta: { err: r.err, fee: Math.max(0, r.fee), preBalances: r.pre, postBalances: r.post, innerInstructions: [], logMessages: r.logs, preTokenBalances: r.preTok || [], postTokenBalances: r.postTok || [], loadedAddresses: { writable: [], readonly: [] }, computeUnitsConsumed: r.cu }
       };
     },
     getSignaturesForAddress: ([addr, opts = {}]) => {

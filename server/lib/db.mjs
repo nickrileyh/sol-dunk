@@ -206,6 +206,31 @@ const MIGRATIONS = [
     created_at timestamptz not null default now(),
     primary key (run_id, level)
   );
+  `,
+  // 9: tokens (USDC and the like) sent to the hot wallet by mistake (lib/payments.mjs watchTokens). The game only takes
+  // SOL, so they are never credited: each is kept here until the operator sends it back to the token account it came
+  // from (the return's signature is recorded before it is broadcast, like every house send) or marks it handled.
+  `
+  create table token_deposits (
+    signature text not null,
+    account text not null,
+    mint text not null,
+    program text not null,
+    amount numeric not null check (amount > 0),
+    decimals int not null,
+    from_address text,
+    from_account text,
+    slot bigint,
+    status text not null default 'open',
+    note text,
+    return_signature text,
+    return_last_valid bigint,
+    return_history text[] not null default '{}',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (signature, account)
+  );
+  create index token_deposits_return on token_deposits(return_signature) where return_signature is not null;
   `
 ];
 
