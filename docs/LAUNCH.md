@@ -146,7 +146,8 @@ Before real money:
   Lifting a hold or a limit (`release`, `unflag`) on an account that is ahead of what it put in by
   `TWO_PERSON_LAMPORTS` or more is a request too: once lifted, its withdrawals under the review line go out by
   themselves, so a held win doesn't leave on one person's word. So is approving, however small, a withdrawal from
-  such an account while it is held or limited, or that the new-winner review held: it takes the same SOL out.
+  such an account while it is held or limited, or that a winner review held (`NEW_WIN_REVIEW_LAMPORTS`,
+  `WIN_REVIEW_LAMPORTS`): it takes the same SOL out.
   Putting a hold or a limit on never waits.
 
   Small ones add up, so each admin's credits and approvals done alone are counted over 24 hours. Past 1 SOL of
