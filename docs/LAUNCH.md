@@ -405,8 +405,10 @@ a wait (`MOVE_WAIT_HOURS`, 72 by default, at least 24 on mainnet):
    together would be limited, the new one is. It refuses while the old account has a run in play, a withdrawal on its way or a duel mark waiting.
    `moves cancel <id> "why"` stops one.
 
-Rakeback, mission and trophy SOL waiting to be claimed stay with the old account (`money <old>` shows them): pay them by
-hand if the player asks. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
+Rakeback, mission and trophy SOL the player could claim is claimed for them when the move finishes (rakeback,
+mission and trophy lines on the old account) and moves with the balance as winnings: don't pay rewards by hand with
+`adjust`, which counts as money the player put in. What can't be claimed yet (trophy SOL their bets don't cover yet,
+rakeback building toward the next level) stays on the closed account. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
 alert (from a stolen wallet it may be the thief's: take advice before crediting it to the player).
 
 ## A player sent SOL from an exchange or another wallet

@@ -1186,6 +1186,32 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       list: v.list.map((x) => ({ id: x.id, xp: x.xp, rewardLamports: x.reward, earned: x.earned, claimedLamports: x.claimed, can: x.can, moreLamports: Math.ceil(x.more) })) };
   }
   app.get('/api/trophies', wrap(async (req) => tx(async (t) => ({ trophies: trophyView(await auth(t, req)) }))));
+  // Everything the player could claim right now (rakeback a level up released, mission SOL released, trophy SOL their
+  // bets cover), claimed into the balance as if they'd tapped each Claim. Used when a move finishes (lib/admin.mjs):
+  // left on the closed old account, it had to be paid by hand with a credit that counts as a deposit, so rewards a
+  // winner earned arrived on the new wallet as its own money, and the old account owed it for ever (launch prep round 65).
+  async function claimAll(t, u) {
+    const got = { rakeback: 0, mission: 0, trophy: 0 };
+    u.rb = LV.fix(u.rb);
+    const rb = LV.claim(u.rb);
+    if (rb > 0) { await t.credit(u, rb, 'rakeback', null); u.returned += rb; await t.incSetting('rakebackPaid', rb); got.rakeback = rb; }
+    u.ms = MS.roll(u.ms, potNow());
+    const m = MS.claim(u.ms, null);
+    u.ms = m.s;
+    const ml = Math.floor((m.amount || 0) + 1e-6);
+    if (ml > 0) { await t.credit(u, ml, 'mission', null); u.returned += ml; u.missionPaid = (u.missionPaid || 0) + ml; await t.incSetting('missionPaid', ml); got.mission = ml; }
+    for (const x of TR.view(u.tro, trBets(u), TR_UNIT).list) {
+      if (!x.earned || x.claimed || !x.can) continue;
+      const r = TR.claim(u.tro, x.id, trBets(u), TR_UNIT);
+      if (r.error) continue;
+      u.tro = r.s;
+      await t.credit(u, r.amount, 'trophy', x.id);
+      u.returned += r.amount; u.trophyPaid = (u.trophyPaid || 0) + r.amount; await t.incSetting('trophyPaid', r.amount);
+      got.trophy += r.amount;
+    }
+    u.trOpen = trOpen(u);
+    return got;
+  }
   app.post('/api/trophies/claim', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
     const id = String((req.body || {}).id || '');
@@ -1883,7 +1909,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, screen, syncScreen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s

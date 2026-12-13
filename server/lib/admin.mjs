@@ -10,7 +10,7 @@ import { streamExport } from './export.mjs';
 import { confirmCold, confirmReserves } from './cold.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, screen, syncScreen, jobs, backups } = ctx;
+  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -443,7 +443,7 @@ export function mountAdmin(app, ctx) {
   // - stolen: someone else has the old key. The old wallet can't sign in from the request on, and never again once moved.
   // Starting a move signs the old wallet out everywhere. Finishing it moves the whole balance (move-out, move-in / move-win in the
   // ledger), carries a limit, a hold or a closure over, and closes the old account for good. Rakeback, mission and
-  // trophy SOL waiting to be claimed stay with the old account: pay them by hand (adjust) if the player asks.
+  // trophy SOL the player could claim is claimed for them first and moves with the balance (claimAll in server.mjs).
   // What the winner check, the tap check and the new-account rules judge a player by goes with the balance, so a move
   // doesn't start them afresh (security round 128: the record stayed on the old account and only the limit, the hold
   // and a closure came over). The two accounts' play is added up. takenOut: what the old wallet already took out beyond
@@ -536,6 +536,8 @@ export function mountAdmin(app, ctx) {
       (select count(*) from runs where address = $1 and status in ('waiting', 'matched'))::int as d`, [m.from_address])).rows[0];
     if (open.w) throw bad('The old account has a withdrawal in review, queued or sending. Settle it first.');
     if (open.d) throw bad('The old account has a duel mark waiting. It settles or is refunded by itself; then finish the move.');
+    // rewards the old account could claim go with the balance, claimed for the player (they count as winnings below)
+    const claimed = claimAll ? await claimAll(t, from) : { rakeback: 0, mission: 0, trophy: 0 };
     const lamports = from.balance;
     // Only the part of the balance that is the player's own money (what the old wallet put in and hasn't taken out)
     // arrives as paid in; the rest stays winnings ('move-win'), so the winner reviews still see it. Counted all as paid
@@ -563,9 +565,9 @@ export function mountAdmin(app, ctx) {
     from.closed = { until: null, at: Date.now(), note: 'wallet moved to ' + m.to_address };
     from.tv = (from.tv || 0) + 1;
     await t.q(`update wallet_moves set status = 'done', lamports = $2, updated_at = now() where id = $1`, [m.id, lamports]);
-    await t.audit(actor(req), 'move.finish', m.id, { from: m.from_address, to: m.to_address, lamports, own, won, mode: m.mode });
+    await t.audit(actor(req), 'move.finish', m.id, { from: m.from_address, to: m.to_address, lamports, own, won, claimed, mode: m.mode });
     tellOwner(t, req, `${lamports / 1e9} SOL moved from ${m.from_address} to ${m.to_address} (${m.mode} wallet); the old account is closed${won > 0 ? `. ${won / 1e9} SOL of it was winnings and is still counted as winnings` : ''}`);
-    return { ok: true, lamports, ownLamports: own, winningsLamports: won, move: moveView({ ...m, status: 'done', lamports }) };
+    return { ok: true, lamports, ownLamports: own, winningsLamports: won, claimed, move: moveView({ ...m, status: 'done', lamports }) };
   })));
 
   // ---- deposits from wallets that never signed in

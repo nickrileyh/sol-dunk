@@ -5,6 +5,7 @@
 // Now only the old wallet's own money (what it put in and hadn't taken out) arrives as paid in, the rest as winnings
 // ('move-win'); the record the checks judge by (bets, results, tap score, the point a person last approved, the account's
 // age) comes along; and the move request shows the two admins how far ahead the old account is and what was held.
+// Round 65: rewards waiting to be claimed (rakeback, mission and trophy SOL) are claimed for the player and go along too.
 import pg from 'pg';
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
@@ -65,8 +66,9 @@ try {
   check(ask.pending && ask.aheadLamports > 1 * SOL, 'the move request shows how far ahead the old account is: ' + JSON.stringify({ pending: ask.pending, ahead: ask.aheadLamports }));
   check(Array.isArray(ask.winnerReviews) && ask.winnerReviews.some((r) => r.status === 'rejected' && r.count === 1), 'and the withdrawal a person turned down: ' + JSON.stringify(ask.winnerReviews));
   check(conf.move && /ahead of what it put in/.test(s.output()) && /turned down: 1 rejected/.test(s.output()), 'the alert for the started move says both');
-  check(fin.ok && fin.lamports === balOld && fin.ownLamports === 0 && fin.winningsLamports === balOld, 'all of it was winnings (0.5 in, 0.7 out already): ' + JSON.stringify(fin).slice(0, 160));
-  check((await lines(newAddr)).join() === `move-win:${balOld}`, 'the new wallet gets it as winnings, not paid in: ' + (await lines(newAddr)).join());
+  const extra = fin.claimed ? fin.claimed.rakeback + fin.claimed.mission + fin.claimed.trophy : 0;
+  check(fin.ok && fin.lamports === balOld + extra && fin.ownLamports === 0 && fin.winningsLamports === fin.lamports, 'all of it was winnings (0.5 in, 0.7 out already): ' + JSON.stringify(fin).slice(0, 160));
+  check((await lines(newAddr)).join() === `move-win:${fin.lamports}`, 'the new wallet gets it as winnings, not paid in: ' + (await lines(newAddr)).join());
   const neu = await doc(newAddr);
   check(neu.doc.wagered === old.doc.wagered && neu.doc.runs === old.doc.runs && neu.doc.sharp && neu.doc.sharp.n === old.doc.sharp.n, 'the winner check\'s record came along: ' + JSON.stringify({ w: neu.doc.wagered, runs: neu.doc.runs, n: neu.doc.sharp && neu.doc.sharp.n }));
   check(neu.doc.bot && Math.abs(neu.doc.bot.n - old.doc.bot.n) < 1e-6, 'and the tap score');
@@ -80,9 +82,17 @@ try {
   // ---- an honest player with only their own money: it all arrives as paid in, and goes out with no review
   const h = apiClient(s.url); const hOld = (await h.signIn()).address; await h.api('/api/dev/faucet', { lamports: 0.5 * SOL });
   const h2 = apiClient(s.url); const hNew = (await h2.signIn()).address;
+  // rewards waiting to be claimed on the old account (rakeback a level up released, mission SOL): round 65 claims them
+  // for the player when the move finishes, so they go along as winnings instead of a credit by hand that counts as paid in
+  await pool.query(`update users set doc = doc || jsonb_build_object('rb', coalesce(doc->'rb', '{}'::jsonb) || '{"ready": 3000000}'::jsonb, 'ms', coalesce(doc->'ms', '{}'::jsonb) || '{"ready": 2000000}'::jsonb) where address = $1`, [hOld]);
   const hm = await move(hOld, hNew, 'selfie with ID, old deposit amounts checked');
   check(hm.ask.pending && hm.ask.aheadLamports === 0 && hm.ask.winnerReviews.length === 0, 'the request shows nothing ahead and nothing held');
-  check(hm.fin.ok && hm.fin.ownLamports === 0.5 * SOL && hm.fin.winningsLamports === 0 && (await lines(hNew)).join() === `move-in:${0.5 * SOL}`, 'their own 0.5 SOL arrives as paid in: ' + (await lines(hNew)).join());
+  check(hm.fin.ok && hm.fin.ownLamports === 0.5 * SOL && (await lines(hNew)).join().startsWith(`move-in:${0.5 * SOL}`), 'their own 0.5 SOL arrives as paid in: ' + (await lines(hNew)).join());
+  check(hm.fin.claimed && hm.fin.claimed.rakeback === 3e6 && hm.fin.claimed.mission === 2e6 && hm.fin.winningsLamports === 5e6 && (await lines(hNew)).join() === `move-in:${0.5 * SOL},move-win:5000000`, 'the rakeback and mission SOL waiting to be claimed were claimed for them and moved as winnings: ' + JSON.stringify(hm.fin.claimed) + ' ' + (await lines(hNew)).join());
+  const hod = (await doc(hOld)).doc;
+  check(hod.rb.ready === 0 && hod.ms.ready === 0, 'nothing is left owed on the closed account');
+  const kinds = (await pool.query(`select kind from ledger where address = $1 and kind in ('rakeback', 'mission') order by id`, [hOld])).rows.map((r) => r.kind);
+  check(kinds.join() === 'rakeback,mission', 'the claims are on the old account\'s ledger as claims: ' + kinds.join());
   const hs = await h2.api('/api/statement');
   check(hs.lines && hs.lines.some((l) => l.what === 'Moved from your old wallet'), 'the player\'s statement says where it came from');
   const w4 = await h2.api('/api/withdraw', { lamports: 0.5 * SOL });
