@@ -147,3 +147,39 @@ test('practice: the record keeps its course, and racing it flies the same rings 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('practice: "Retry, swish only" retries the level where a rim ends the try, and toggles back', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5 });
+  try {
+    const bal0 = await page.evaluate(() => __solDunk.bal());
+    await page.click('#practiceBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await fly(page, 'novice');
+    const a = await page.evaluate(() => { const e = document.getElementById('swPracBtn'); return { hidden: e.hidden, text: e.textContent, level: __solDunk.run.level }; });
+    assert.equal(a.hidden, false);
+    assert.equal(a.text, 'Retry, swish only');
+    await page.waitForFunction(() => !document.getElementById('result').classList.contains('arming'), null, { timeout: 5000 });
+    await page.click('#swPracBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const b = await page.evaluate(() => ({ sw: __solDunk.run.swPrac, level: __solDunk.run.level, prompt: document.getElementById('prompt').textContent }));
+    assert.equal(b.sw, true);
+    assert.equal(b.level, a.level, 'the same level');
+    assert.match(b.prompt, /Swish only: a rim ends this try\./);
+    await fly(page, 'casual');
+    const c = await page.evaluate(() => ({ outs: __solDunk.run.st.outcomes.slice(), text: document.getElementById('swPracBtn').textContent, tip: document.getElementById('resTip').textContent }));
+    const last = c.outs[c.outs.length - 1];
+    if (last === 'R') assert.match(c.tip, /Swish only/, 'a rim hit ended it');
+    assert.ok(c.outs.slice(0, -1).every((o) => o === 'S'), 'every ring before the end was a swish');
+    assert.equal(c.text, 'Retry with rims allowed');
+    // its own record: the most swishes in a row in one swish-only go, kept per difficulty and named on the card
+    const r = await page.evaluate(() => ({ run: __solDunk.run.swRun, best: (JSON.parse(localStorage.getItem('soldunk.prefs') || '{}').pracSw || [])[0] || 0, hl: document.getElementById('resHl').textContent }));
+    assert.ok(r.best >= r.run, 'the swish only best is kept');
+    if (r.run > 0) assert.match(r.hl, /Swish only: \d+ in a row|New swish only best/);
+    await page.waitForFunction(() => !document.getElementById('result').classList.contains('arming'), null, { timeout: 5000 });
+    await page.click('#swPracBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => __solDunk.run.swPrac), false, 'toggled back');
+    assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
