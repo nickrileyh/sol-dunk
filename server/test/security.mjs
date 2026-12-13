@@ -767,6 +767,18 @@ function runConfig(env) {
     check(pm.hold && again.status === 400, 'R130: a planned pot flight that swishes at nearly every ring holds the account for a person: ' + JSON.stringify([r.you, pm.hold, again.status]));
   }
 
+  // ---- R131: twelve players withdraw at the same moment under a 1 SOL daily total. Each saw room under the total
+  // before the others' withdrawals were in, and 1.5 to 3 SOL went out. Withdrawals now take turns under the total.
+  {
+    const sv = await bootServer({ WITHDRAW_DAY_TOTAL_LAMPORTS: String(1 * SOL), WITHDRAW_WAIT_MS: '0' });
+    const cs = [];
+    for (let i = 0; i < 12; i++) { const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.6 * SOL }); cs.push(c); }
+    const rs = await Promise.all(cs.map((c) => c.api('/api/withdraw', { lamports: 0.5 * SOL })));
+    sv.kill();
+    const out = rs.filter((r) => r.status && r.status !== 'review').length * 0.5;
+    check(out <= 1 && rs.every((r) => r.status), 'R131: withdrawals at the same moment stay under the daily total: ' + JSON.stringify([out, rs.map((r) => r.status || r.error)]));
+  }
+
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
