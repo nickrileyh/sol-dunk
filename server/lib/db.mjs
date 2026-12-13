@@ -231,6 +231,25 @@ const MIGRATIONS = [
     primary key (signature, account)
   );
   create index token_deposits_return on token_deposits(return_signature) where return_signature is not null;
+  `,
+  // 10: moving a player's balance to a new wallet (a lost wallet, or one whose key was stolen): asked for by support,
+  // confirmed by a second admin, carried out only after a waiting time in which the old wallet can stop it
+  `
+  create table wallet_moves (
+    id uuid primary key,
+    from_address text not null references users(address),
+    to_address text not null references users(address),
+    mode text not null check (mode in ('lost', 'stolen')),
+    status text not null default 'waiting',
+    note text not null,
+    requested_by text,
+    not_before timestamptz not null,
+    lamports bigint,
+    reason text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+  create unique index wallet_moves_one on wallet_moves(from_address) where status = 'waiting';
   `
 ];
 
@@ -424,7 +443,7 @@ export class Tx {
   }
   // what a player put in: deposits, test SOL from the faucet and operator credits
   async paidInTotal(address) {
-    const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
+    const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust', 'move-in')`, [address]);
     return r.rows[0].s;
   }
   // a player's own ledger, newest first, a page at a time (before: the last id of the page before)
@@ -445,7 +464,7 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
-      left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
+      left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust', 'move-in') group by address) p on p.address = u.address
       where w.last >= $1 and u.address <> $3
         and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;

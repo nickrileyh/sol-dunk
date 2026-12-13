@@ -18,6 +18,9 @@
 //   node scripts/admin.mjs reopen <address> [note]       a note is needed before the closure ends
 //   node scripts/admin.mjs kyc <address> none|pending|verified|rejected
 //   node scripts/admin.mjs adjust <address> <lamports> <note>
+//   node scripts/admin.mjs move <old address> <new address> lost|stolen <how they proved who they are>
+//                                                        move a player's balance to a new wallet: two admins, then MOVE_WAIT_HOURS
+//   node scripts/admin.mjs moves [all]  /  moves finish|cancel <id> [note]   waiting moves; finish once the wait is over
 //   node scripts/admin.mjs pause play|deposits|withdrawals ...    and   resume ...
 //   node scripts/admin.mjs allow|disallow <address> ...  /  allowlist
 //   node scripts/admin.mjs blocked-wallets [reload|accept] how many wallets are screened out; reload re-reads BLOCKED_WALLETS_FILE now;
@@ -108,6 +111,7 @@ const cmds = {
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
     console.log('counts', JSON.stringify(o.counts));
     if (o.approvalsPending) console.log(`${o.approvalsPending} request(s) waiting for a second admin (npm run admin -- approvals)`);
+    if (o.counts && o.counts.moves) console.log(`${o.counts.moves} balance move(s) to a new wallet waiting (npm run admin -- moves)`);
     if (o.tokens) console.log(`${o.tokens} token arrival(s) at the hot wallet (sent by mistake, not credited): npm run admin -- tokens`);
     if (o.behind) console.log(`THE DATABASE WAS BEHIND THE CHAIN at ${o.behind.at}: ${o.behind.matched} send(s) matched waiting withdrawals, ${o.behind.unmatched} match nothing (npm run admin -- behind)`);
     if (o.alerts) {
@@ -149,6 +153,13 @@ const cmds = {
   revoke: async () => show(await call(`/users/${a[0]}/revoke`, {})),
   kyc: async () => show(await call(`/users/${a[0]}/kyc`, { status: a[1] })),
   adjust: async () => show(await call(`/users/${a[0]}/adjust`, { lamports: Number(a[1]), note: a.slice(2).join(' ') })),
+  move: async () => show(await call(`/users/${a[0]}/move`, { to: a[1], mode: a[2], note: a.slice(3).join(' ') })),
+  async moves() {
+    if (a[0] === 'finish' || a[0] === 'cancel') return show(await call(`/moves/${a[1]}/${a[0]}`, { note: a.slice(2).join(' ') || undefined }));
+    const r = await call('/moves' + (a[0] === 'all' ? '?all=1' : ''));
+    if (!r.moves.length) return console.log(a[0] === 'all' ? 'no moves yet' : 'no moves waiting');
+    for (const m of r.moves) console.log(`${m.id}  ${m.status}  ${m.mode}  ${m.from} -> ${m.to}  ${m.status === 'waiting' ? (m.notBefore > Date.now() ? 'finish from ' + new Date(m.notBefore).toISOString() : 'ready to finish') : m.lamports != null ? sol(m.lamports) : m.reason || ''}  by ${m.requestedBy}: ${m.note}`);
+  },
   pause: async () => show(await call('/pause', Object.fromEntries(a.map((k) => [k, true])))),
   resume: async () => show(await call('/pause', Object.fromEntries(a.map((k) => [k, false])))),
   allow: async () => show(await call('/allowlist', { add: a })),

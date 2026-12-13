@@ -358,6 +358,29 @@ themselves, or to sign a message with the wallet), and ask your lawyer what you 
 back (the anti-cheat checks and reviews are left out of the player's own copy for that reason). The file says it is
 complete on its last line (`"complete": true`); one without it was cut short, and the CLI saves it as `.partial`.
 
+## A player lost their wallet, or its key was stolen
+
+A balance belongs to a wallet, so a player who loses theirs (a lost phone with no seed phrase) or whose key was stolen
+can't reach it. Don't use `adjust` for this: it moves money on one word and at once. A move takes two admins and then
+a wait (`MOVE_WAIT_HOURS`, 72 by default, at least 24 on mainnet):
+
+1. The player signs in with their new wallet, so it is theirs, and proves to you who they are. Decide what proof is
+   enough before launch (an identity check matched to the account, the amounts and dates of their deposits, the
+   wallet they paid in from); someone posing as the player is the risk here, so a request made only by email isn't.
+2. `node scripts/admin.mjs move <old> <new> lost|stolen "<how they proved it>"`, and a second admin confirms it
+   (`confirm <id>`). The old wallet is signed out everywhere and you get an alert.
+   - lost: if the old wallet signs in during the wait, it isn't lost: the move is cancelled, with an alert. Ask the
+     player; if the request didn't come from them, someone tried to take their balance.
+   - stolen: the old wallet can't sign in from now on, during the wait or after.
+3. `node scripts/admin.mjs moves` lists what's waiting. After the wait, `moves finish <id>` moves the whole balance
+   (a `move-out` and a `move-in` ledger line), carries a limit, a hold or a closure over, and closes the old account
+   for good. It refuses while the old account has a run in play, a withdrawal on its way or a duel mark waiting.
+   `moves cancel <id> "why"` stops one.
+
+Rakeback, mission and trophy SOL waiting to be claimed stay with the old account (`money <old>` shows them): pay them by
+hand if the player asks. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
+alert (from a stolen wallet it may be the thief's: take advice before crediting it to the player).
+
 ## Before opening to the public
 
 - An independent security review of `server/` (the money paths in `lib/payments.mjs` and the withdrawal and deposit

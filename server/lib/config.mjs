@@ -217,6 +217,8 @@ export function loadConfig(env = process.env) {
     // deposit) of at least this much, or approving a withdrawal of at least TWO_PERSON_WITHDRAW_LAMPORTS, waits until a
     // second admin confirms it, so no one person can put SOL in an account and send it out
     twoPersonLamports: num('TWO_PERSON_LAMPORTS', 500_000_000),
+    // a balance moved to a new wallet waits this long after a second admin confirms, so the old wallet's owner can stop it
+    moveWaitHours: num('MOVE_WAIT_HOURS', 72),
     twoPersonWithdrawLamports: num('TWO_PERSON_WITHDRAW_LAMPORTS', 10_000_000_000),
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
@@ -314,6 +316,8 @@ export function loadConfig(env = process.env) {
     if (!(Number.isInteger(v) && v >= 1000)) errors.push(`${k} must be a whole number of milliseconds, at least 1000`);
   for (const [k, v] of [['TWO_PERSON_LAMPORTS', CFG.twoPersonLamports], ['TWO_PERSON_WITHDRAW_LAMPORTS', CFG.twoPersonWithdrawLamports]])
     if (!(Number.isSafeInteger(v) && v >= 0)) errors.push(`${k} must be a whole number of lamports (0: every amount)`);
+  if (!(CFG.moveWaitHours >= 0 && CFG.moveWaitHours <= 24 * 90)) errors.push('MOVE_WAIT_HOURS must be from 0 to 2160');
+  else if (mainnet && CFG.moveWaitHours < 24) errors.push('MOVE_WAIT_HOURS must be at least 24 on mainnet: a wallet move is how someone posing as a player would take their balance, and the wait is the owner\'s chance to stop it');
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
   if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
   if (!(CFG.shutdownWaitMs >= 1000 && CFG.shutdownWaitMs <= 60_000)) errors.push('SHUTDOWN_WAIT_MS must be from 1000 to 60000');

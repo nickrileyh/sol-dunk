@@ -136,7 +136,8 @@ export function mountAdmin(app, ctx) {
       (select count(*) from unmatched_deposits where status = 'open')::int as unmatched,
       (select count(*) from unmatched_deposits where status = 'frozen')::int as frozen,
       (select count(*) from users where hold is not null and hold <> 'null'::jsonb)::int as held,
-      (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited`);
+      (select count(*) from users where flagged is not null and flagged <> 'null'::jsonb)::int as limited,
+      (select count(*) from wallet_moves where status = 'waiting')::int as moves`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
     return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), tokens: (await q(`select count(*)::int as n from token_deposits where status in ('open', 'returning', 'frozen')`))[0].n, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}) };
@@ -384,6 +385,95 @@ export function mountAdmin(app, ctx) {
     t.afterCommit(() => log.alert('adjust-' + u.address + Date.now(), `Manual balance adjustment of ${lamports / 1e9} SOL for ${u.address} by ${by}: ${String(b.note).slice(0, 200)}`, { everyMs: 0 }));
   });
 
+  // ---- moving a balance to a new wallet: the player lost their old wallet or its key was stolen, and has proved to
+  // support who they are (what proof is enough is the owner's call: docs/LAUNCH.md). Always two admins, then a wait
+  // (MOVE_WAIT_HOURS) before it can be finished, so a request made on a false story can be stopped:
+  // - lost: the old wallet is said to be gone. If it signs in during the wait, it isn't gone, and the move is cancelled.
+  // - stolen: someone else has the old key. The old wallet can't sign in from the request on, and never again once moved.
+  // Starting a move signs the old wallet out everywhere. Finishing it moves the whole balance (move-out, move-in in the
+  // ledger), carries a limit, a hold or a closure over, and closes the old account for good. Rakeback, mission and
+  // trophy SOL waiting to be claimed stay with the old account: pay them by hand (adjust) if the player asks.
+  const moveView = (m) => m && { id: m.id, from: m.from_address, to: m.to_address, mode: m.mode, status: m.status, note: m.note, requestedBy: m.requested_by, notBefore: new Date(m.not_before).getTime(), lamports: m.lamports == null ? null : Number(m.lamports), reason: m.reason, createdAt: new Date(m.created_at).getTime() };
+  userAction('move', async (t, u, b, req) => {
+    const to = addr(String(b.to || ''));
+    if (!['lost', 'stolen'].includes(b.mode)) throw bad('mode must be lost (the old wallet is gone) or stolen (someone else has its key)');
+    if (!b.note || String(b.note).length < 10) throw bad('Give a note saying how the player proved who they are');
+    if (to === u.address) throw bad('That is the same wallet');
+    if (screen && (screen.has(u.address) || screen.has(to))) throw bad('One of these wallets is on the blocked wallets list. Take legal advice before moving anything.');
+    const w = await t.user(to, { create: false });
+    if (!w) throw bad('The new wallet hasn’t signed in yet: the player signs in with it first, so it is theirs');
+    if (w.moved) throw bad('The new wallet’s own balance was moved away: pick a wallet the player still controls');
+    const busy = (await t.q(`select id from wallet_moves where status = 'waiting' and (from_address in ($1, $2) or to_address in ($1, $2))`, [u.address, to])).rows[0];
+    if (busy) throw bad('A move involving one of these wallets is already waiting (' + busy.id + '): cancel it first');
+    const pend = await second(t, req, { action: 'wallet.move', target: u.address + '>' + to + ':' + b.mode, lamports: 0, always: true });
+    if (pend) return pend;
+    const id = crypto.randomUUID();
+    const until = Date.now() + CFG.moveWaitHours * 3_600_000;
+    const note = String(b.note).slice(0, 300);
+    await t.q(`insert into wallet_moves (id, from_address, to_address, mode, note, requested_by, not_before) values ($1, $2, $3, $4, $5, $6, $7)`, [id, u.address, to, b.mode, note, actor(req), new Date(until)]);
+    u.moving = { id, mode: b.mode, to, until };
+    u.tv = (u.tv || 0) + 1; // signed out everywhere: the old wallet's sessions can't spend during the wait
+    const when = new Date(until).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+    t.afterCommit(() => log.alert('move-' + id, `A move of ${u.address}'s balance (${u.balance / 1e9} SOL now) to ${to} was started (${b.mode} wallet): ${note}. It can be finished from ${when}: npm run admin -- moves finish ${id}. ${b.mode === 'lost' ? 'If the old wallet signs in before then, it is cancelled.' : 'The old wallet can’t sign in from now on.'} If this isn't right: npm run admin -- moves cancel ${id}`, { everyMs: 0 }));
+    return { move: { id, from: u.address, to, mode: b.mode, notBefore: until } };
+  });
+  r.get('/moves', wrap(async (req) => {
+    const all = req.query.all === '1';
+    const rows = (await db.pool.query(`select * from wallet_moves where ($1 or status = 'waiting') order by created_at desc limit 200`, [all])).rows;
+    return { moves: rows.map(moveView) };
+  }));
+  // the old account's row, locked first (the order every move takes, so two moves can't wait on each other)
+  async function lockMove(t, id) {
+    const m = (await t.q(`select * from wallet_moves where id = $1`, [String(id)])).rows[0];
+    if (!m) throw new HttpError(404, 'No such move');
+    const from = await t.user(m.from_address, { create: false });
+    const to = await t.user(m.to_address, { create: false });
+    const fresh = (await t.q(`select * from wallet_moves where id = $1 for update`, [m.id])).rows[0];
+    if (fresh.status !== 'waiting') throw bad('That move is ' + fresh.status);
+    return { m: fresh, from, to };
+  }
+  r.post('/moves/:id/cancel', wrap(async (req) => tx(async (t) => {
+    if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw new HttpError(404, 'No such move');
+    const { m, from } = await lockMove(t, req.params.id);
+    const reason = String((req.body || {}).note || 'cancelled by an admin').slice(0, 200);
+    await t.q(`update wallet_moves set status = 'cancelled', reason = $2, updated_at = now() where id = $1`, [m.id, reason]);
+    if (from.moving && from.moving.id === m.id) from.moving = null;
+    await t.audit(actor(req), 'move.cancel', m.id, { from: m.from_address, to: m.to_address, reason });
+    tellOwner(t, req, `The move of ${m.from_address}'s balance to ${m.to_address} was cancelled (${reason})`);
+    return { ok: true, move: moveView({ ...m, status: 'cancelled', reason }) };
+  })));
+  r.post('/moves/:id/finish', wrap(async (req) => tx(async (t) => {
+    if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw new HttpError(404, 'No such move');
+    const { m, from, to } = await lockMove(t, req.params.id);
+    const left = new Date(m.not_before).getTime() - Date.now();
+    if (left > 0) throw bad(`The wait isn’t over: it can be finished in ${Math.ceil(left / 3_600_000)} hours (${new Date(m.not_before).toISOString()})`);
+    if (screen && (screen.has(m.from_address) || screen.has(m.to_address))) throw bad('One of these wallets is now on the blocked wallets list. Take legal advice before moving anything.');
+    if (await t.openRun(m.from_address)) throw bad('The old account has a run in play. It ends by itself (or cash it out as the player); then finish the move.');
+    const open = (await t.q(`select
+      (select count(*) from withdrawals where address = $1 and status in ('review', 'queued', 'sending'))::int as w,
+      (select count(*) from runs where address = $1 and status in ('waiting', 'matched'))::int as d`, [m.from_address])).rows[0];
+    if (open.w) throw bad('The old account has a withdrawal in review, queued or sending. Settle it first.');
+    if (open.d) throw bad('The old account has a duel mark waiting. It settles or is refunded by itself; then finish the move.');
+    const lamports = from.balance;
+    if (lamports > 0) {
+      await t.credit(from, -lamports, 'move-out', m.id);
+      await t.credit(to, lamports, 'move-in', m.id);
+    }
+    // a limit, a hold or a closure doesn't come off by changing wallets
+    if (from.flagged && !to.flagged) to.flagged = { ...from.flagged, reason: 'moved from ' + m.from_address + ': ' + String(from.flagged.reason || '').slice(0, 80) };
+    if (from.hold && !to.hold) to.hold = { ...from.hold, reason: 'moved from ' + m.from_address + ': ' + String(from.hold.reason || '').slice(0, 80) };
+    const shut = from.closed && (from.closed.until == null || from.closed.until > Date.now());
+    if (shut && !(to.closed && (to.closed.until == null || (from.closed.until != null && to.closed.until >= from.closed.until)))) to.closed = { ...from.closed };
+    from.moving = null;
+    from.moved = { id: m.id, to: m.to_address, mode: m.mode, at: Date.now() };
+    from.closed = { until: null, at: Date.now(), note: 'wallet moved to ' + m.to_address };
+    from.tv = (from.tv || 0) + 1;
+    await t.q(`update wallet_moves set status = 'done', lamports = $2, updated_at = now() where id = $1`, [m.id, lamports]);
+    await t.audit(actor(req), 'move.finish', m.id, { from: m.from_address, to: m.to_address, lamports, mode: m.mode });
+    tellOwner(t, req, `${lamports / 1e9} SOL moved from ${m.from_address} to ${m.to_address} (${m.mode} wallet); the old account is closed`);
+    return { ok: true, lamports, move: moveView({ ...m, status: 'done', lamports }) };
+  })));
+
   // ---- deposits from wallets that never signed in
   r.post('/unmatched/resolve', wrap(async (req) => tx(async (t) => {
     const { signature, from, action, note } = req.body || {};
@@ -394,6 +484,7 @@ export function mountAdmin(app, ctx) {
       // the sender has since signed in: credit them as an ordinary deposit
       const u = await t.user(d.from_address, { create: false });
       if (!u) throw bad('That wallet hasn’t signed in yet: it needs an account before it can be credited');
+      if (u.moved) throw bad(`That wallet’s balance was moved to ${u.moved.to}: credit the new wallet by hand (adjust), then mark this one ignore`);
       const pend = await second(t, req, { action: 'unmatched.credit', target: d.signature + ':' + d.from_address, lamports: Number(d.lamports), threshold: CFG.twoPersonLamports });
       if (pend) return { ok: true, ...pend };
       if (!(await t.insertDeposit({ signature: d.signature, address: u.address, lamports: d.lamports, slot: d.slot, source: 'admin' }))) throw bad('Already credited');

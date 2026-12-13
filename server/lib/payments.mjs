@@ -218,6 +218,16 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
           }
           return { from, lamports, credited: false, unmatched: true };
         }
+        if (u.moved) {
+          // its balance was moved to a new wallet (a lost or stolen one): don't credit an account nobody should use.
+          // Kept aside for the operator: credit the new wallet by hand (adjust) or send it back, then mark it done.
+          if (await t.insertUnmatched({ signature, from, lamports, slot })) {
+            await t.q(`update unmatched_deposits set note = $3 where signature = $1 and from_address = $2`, [signature, from, `from a wallet whose balance was moved to ${u.moved.to} (${u.moved.mode})`]);
+            await t.addReview('moved_wallet_deposit', from, signature, { lamports, to: u.moved.to, mode: u.moved.mode });
+            t.afterCommit(() => log.alert('moved-deposit-' + signature, `${(lamports / 1e9).toFixed(4)} SOL arrived from ${from}, a wallet whose balance was moved to ${u.moved.to} because it was reported ${u.moved.mode} (${signature}). It isn't credited. ${u.moved.mode === 'stolen' ? 'It may be the thief\'s: take advice before crediting it to the player. ' : ''}Credit the new wallet by hand (npm run admin -- adjust) or send it back, then: npm run admin -- unmatched ${signature} ${from} refunded|ignore "what you did".`, { everyMs: 0 }));
+          }
+          return { from, lamports, credited: false, unmatched: true };
+        }
         // set aside before this wallet signed in? Lock it, so the operator can't send it back while it is credited here,
         // and never credit one the operator has already sent back
         const set = (await t.q(`select status from unmatched_deposits where signature = $1 and from_address = $2 for update`, [signature, from])).rows[0];

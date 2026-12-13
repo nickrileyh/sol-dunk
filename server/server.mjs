@@ -452,6 +452,20 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const u = await t.user(address);
+      // a balance move to a new wallet (lib/admin.mjs): a stolen wallet can't sign in during it or after it; a wallet
+      // said to be lost that signs in during the wait isn't lost, so the move is cancelled and the operator hears it
+      if (u.moved && u.moved.mode === 'stolen' || u.moving && u.moving.mode === 'stolen') {
+        const m = u.moving || u.moved;
+        log.alert('move-signin-' + address, `${address} tried to sign in, but its balance ${u.moved ? 'was moved' : 'is being moved'} to ${m.to} because its key was reported stolen. If the player says it wasn't, check with them another way before you cancel.`, { everyMs: 60 * 60_000 });
+        throw Object.assign(new HttpError(403, 'This wallet is locked: its owner reported its key stolen, and support is moving its balance to their new wallet. Contact support if this is wrong.'), { code: 'moved' });
+      }
+      if (u.moving) {
+        const m = u.moving;
+        await t.q(`update wallet_moves set status = 'cancelled', reason = 'the old wallet signed in', updated_at = now() where id = $1 and status = 'waiting'`, [m.id]);
+        await t.audit('player@' + req.ip, 'move.cancel', m.id, { from: address, to: m.to, reason: 'the old wallet signed in' });
+        u.moving = null;
+        t.afterCommit(() => log.alert('move-cancel-' + m.id, `The move of ${address}'s balance to ${m.to} was cancelled: the "lost" wallet signed in, so the player still has it. If the request didn't come from them, someone tried to take this balance.`, { level: 'error', everyMs: 0 }));
+      }
       return { token: makeToken(u), ...publicMe(u) };
     });
   }));
