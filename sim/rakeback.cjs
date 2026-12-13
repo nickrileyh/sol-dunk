@@ -3,7 +3,7 @@
 // back at once, a win is kept), so this plays ways of betting that lean on that, for each of the simulator's skills,
 // and prints what the house keeps of everything bet after rakeback, mission SOL and trophy SOL.
 //
-//   node sim/rakeback.cjs [accounts per row = 400] [runs per account = 300] [--xp=2] [--flat] [--old] [--rated=2.2,3]
+//   node sim/rakeback.cjs [accounts per row = 400] [runs per account = 300] [--xp=2] [--flat] [--old] [--cp1-counts] [--rated=2.2,3]
 //
 // Each run is played from the levels the bots really flew (sim/out/patterns.json, written by sim/run.cjs: every ring's
 // outcome on every level, for each skill), paid by the live tables, so it's quick. Each account is new: it starts at
@@ -12,6 +12,8 @@
 // their missions). Mission SOL and trophy SOL are counted at the most they can pay (MS.RATE, 0.8%, of every bet; 0.2% of every
 // bet up to 0.085 SOL), so the house's real edge is a little better than printed. --flat counts every ring the same
 // in the rating, whatever its run's bet; --old plays the rakeback from before (20% of the house's cut of every bet).
+// A run cashed out at checkpoint 1 counts toward none of the rewards (the server's rule since Dec 13: level 1 pays at
+// least 1x, so it's no risk for a player who never misses there); --cp1-counts counts it as before.
 //
 // A way of betting that beats the house shows a negative "house keeps" for a skill the tables are priced for (novice
 // to good). Pros beat the regular tables deep into a run with or without rakeback; they're shown for reference.
@@ -26,7 +28,7 @@ const TR = require('../src/trophies.cjs');
 const args = process.argv.slice(2), nums = args.filter((a) => /^\d+$/.test(a));
 const ACCOUNTS = +(nums[0] || 400), RUNS = +(nums[1] || 300);
 const XPM = +((args.find((a) => a.startsWith('--xp=')) || '').slice(5) || 2);
-const FLAT = args.includes('--flat'), OLD = args.includes('--old');
+const FLAT = args.includes('--flat'), OLD = args.includes('--old'), CP1 = args.includes('--cp1-counts');
 const rated = (args.find((a) => a.startsWith('--rated=')) || '').slice(8); // try other ratings for the share's fall, e.g. --rated=2.2,2.8
 if (rated) rated.split(',').forEach((x, i) => { LV.RATED[i] = +x; });
 const SKILLS = ['novice', 'casual', 'average', 'good', 'pro'];
@@ -105,6 +107,7 @@ function rtp(key, di, cashAt) {
 const H = 1, Z = 0;
 const W = {
   'Easy, cash out at checkpoint 1': () => ({ di: Z, cashAt: 1, bet: BET }),
+  'Easy, checkpoint 2': () => ({ di: Z, cashAt: 2, bet: BET }),
   'Easy, checkpoint 3': () => ({ di: Z, cashAt: 3, bet: BET }),
   'Easy, every level': () => ({ di: Z, cashAt: 8, bet: BET }),
   'Hard, checkpoint 1': () => ({ di: H, cashAt: 1, bet: BET }),
@@ -123,16 +126,17 @@ const W = {
 
 function account(key, way, rng) {
   const rb = LV.fix({});
-  let xp = 0, steps = LV.stepsOf(0), bets = 0, pays = 0, take = 0, back = 0, oldBack = 0;
+  let xp = 0, steps = LV.stepsOf(0), bets = 0, counted = 0, pays = 0, take = 0, back = 0, oldBack = 0;
   const st = { i: 0, busts: 0 };
   for (; st.i < RUNS; st.i++) {
     const w = W[way](st), k = w.key || key;
     bets += w.bet; take += w.bet * (1 - rtp(k, w.di, w.cashAt));
-    LV.add(rb, 'run', w.bet);
     oldBack += w.bet * 0.002;
     const r = run(k, w.di, w.cashAt, rng), paid = w.bet * r.m;
     pays += paid;
-    LV.pay(rb, 'run', paid);
+    // a run counts as play when it's over, and not if it was cashed out at checkpoint 1 (--cp1-counts: as before)
+    const counts = CP1 || !(w.cashAt === 1 && r.m > 0);
+    if (counts) { counted += w.bet; LV.add(rb, 'run', w.bet); LV.pay(rb, 'run', paid); }
     for (const l of r.levels) LV.rings(rb, w.di, l.L, l.passes, l.missed, FLAT ? 1 : w.bet);
     st.busts = r.m === 0 ? st.busts + 1 : 0;
     xp += r.xp * XPM;
@@ -141,7 +145,7 @@ function account(key, way, rng) {
     if (w.stopAt && r.m >= w.stopAt) { st.i++; break; }
   }
   if (OLD) back = oldBack;
-  const ms = MS.RATE * bets, tr = Math.min(TR.RATE * bets, 0.085);
+  const ms = MS.RATE * counted, tr = Math.min(TR.RATE * counted, 0.085);
   return { bets, pays, take, back, ms, tr, m: SP.regular(LV.recOf(rb)).m };
 }
 
