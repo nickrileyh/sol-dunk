@@ -288,6 +288,35 @@ test('practice: a new drill best shares as a #rec= link that a friend races as t
   } finally { await ctx2.close(); }
 });
 
+// Round 40: a locked locker item shows how close the player is, from their level, career, best streak or Daily Dunk streak
+test('locker: a locked item shows how close you are to it', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try {
+    localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 }));
+    localStorage.setItem('soldunk.profile', JSON.stringify({ xp: 900, tot: { rbest: 3, swish: 40, streak: 3, perfect: 0 }, career: { ch: 1, p: [0, 0, 0, 0], done: [true, false, true, false] } }));
+    localStorage.setItem('soldunk.dunk', JSON.stringify({ top: 2, streak: 0 }));
+  } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Locker")');
+    await page.waitForSelector('#lkGrid .item.locked', { timeout: 5000 });
+    const read = async (id) => { await page.click(`#lkGrid .item[data-id="${id}"]`); return page.evaluate(() => { const p = document.querySelector('#lkInfo .li-p'); return p ? { t: p.textContent, on: p.querySelectorAll('i.on').length } : null; }); };
+    assert.deepEqual(await read('galaxy'), { t: 'Best streak: 3 of 5 swishes', on: 3 });
+    assert.deepEqual(await read('streak'), { t: 'Best streak: 2 of 3 days', on: 3 });
+    assert.match((await read('chrome')).t, /^On chapter 2 of 3$/);
+    assert.match((await read('camo')).t, /^Level \d+ of 10$/);
+    assert.equal(await read('gold'), null, 'a one-moment trophy has no count');
+    await page.click('#lkGrid .item[data-id="classic"]');
+    assert.equal(await page.locator('#lkInfo .li-p').count(), 0, 'an owned item shows none');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];

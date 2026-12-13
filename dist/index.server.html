@@ -815,6 +815,9 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .lk-info .li-t { min-width: 0; }
 .lk-info b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lk-info .li-s { display: block; margin-top: 2px; font-size: 12.5px; color: var(--label-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lk-info .li-p { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.lk-info .li-p .tro-pm { display: flex; flex: none; gap: 2px; }
+.lk-info .li-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rar { font-weight: 700; }
 .rar.r0 { color: var(--label-3); } .rar.r1 { color: var(--label-2); } .rar.r2 { color: var(--label); } .rar.r3 { color: var(--accent-hi); }
 .lk-info .li-a { flex: none; height: 32px; margin-bottom: 3px; padding: 0 15px; border-radius: 16px; font-family: var(--font-round); font-size: 14px; font-weight: 700; background: var(--accent); color: var(--accent-ink); box-shadow: 0 3px 0 var(--accent-edge); white-space: nowrap; transition: transform 0.25s var(--spring), box-shadow 0.25s var(--spring); }
@@ -11541,13 +11544,26 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     profile.fresh = profile.fresh.filter((k) => !k.startsWith(t + ':'));
     if (profile.fresh.length !== before) { saveAll(); syncBadges(); }
   }
+  // how far toward a locked item, where it can be counted: the player's level, the best Daily Dunk streak, the career
+  // chapter, or a trophy's record (a one-moment trophy has none). Display only: unlocks are decided as before.
+  function unlockProgress(u) {
+    let have, need, txt;
+    if (u.lvl) { const v = lvlOf(profile.xp); have = v.l - 1 + (v.need > 0 ? v.into / v.need : 0); need = u.lvl - 1; txt = 'Level ' + v.l + ' of ' + u.lvl; }
+    else if (u.dd) { have = dunk.top || 0; need = u.dd; txt = 'Best streak: ' + have + ' of ' + need + ' days'; }
+    else if (u.ch != null) { const cs = careerState(); have = cs.ch + (cs.ch === u.ch ? cs.done.filter(Boolean).length / 4 : 0); need = u.ch + 1; txt = cs.ch === u.ch ? 'Chapter ' + (u.ch + 1) + ': ' + cs.done.filter(Boolean).length + ' of 4 done' : 'On chapter ' + (cs.ch + 1) + ' of ' + need; }
+    else if (u.ach === 'nova5') { have = Math.min(5, profile.tot.rbest || 0); need = 5; txt = 'Best streak: ' + have + ' of 5 swishes'; }
+    else return '';
+    if (!(need > 0)) return '';
+    const lit = Math.min(4, Math.floor(Math.max(0, have / need) * 5));
+    return `<span class="li-p"><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span><small>${txt}</small></span>`;
+  }
   function lockerInfo() {
     const t = nav.cat, id = nav.try && nav.try.t === t ? nav.try.id : profile.eq[t], u = UNLOCK_BY[t + ':' + id];
     const has = isOwned(t, id), eq = profile.eq[t] === id, nm = COS[t][id].name + ' ' + TNAME[t].toLowerCase();
     const items = UNLOCKS.filter((x) => x.t === t), own = items.filter((x) => isOwned(t, x.id)).length;
     const sub = has ? `<span class="rar r${u.r}">${RARITY[u.r]}</span> · ${own} of ${items.length} unlocked` : `<span class="rar r${u.r}">${RARITY[u.r]}</span> · ${unlockHow(u)}`;
     const act = eq ? '<button class="li-a on" tabindex="-1">Equipped</button>' : has ? '<button class="li-a" id="lkEquip">Equip</button>' : `<span class="li-a lock">${ICON.lock}Preview</span>`;
-    $('lkInfo').innerHTML = `<div class="li-t"><b>${nm}</b><span class="li-s">${sub}</span></div>${act}`;
+    $('lkInfo').innerHTML = `<div class="li-t"><b>${nm}</b><span class="li-s">${sub}</span>${has ? '' : unlockProgress(u)}</div>${act}`;
     const eb = $('lkEquip');
     if (eb) eb.addEventListener('click', () => lockerTap(t, id));
   }
