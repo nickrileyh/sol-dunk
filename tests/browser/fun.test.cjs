@@ -317,6 +317,35 @@ test('locker: a locked item shows how close you are to it', OPTS, async () => {
   } finally { await ctx.close(); }
 });
 
+// Round 40: tries on the record's own course note the level they end at; once 3 have, the card offers the level that
+// ends most of them as free practice, with the record's own flight on that level beside you
+test('practice: the record course offers its hardest level as free practice, the record beside you', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 9 });
+  try {
+    await page.click('#practiceBtn');
+    await fly(page, 'good');
+    const lv = await page.evaluate(() => { const r = __solDunk.prefs.pracRec && __solDunk.prefs.pracRec[0]; return r ? r.lv.length : 0; });
+    if (lv < 2) return; // the record didn't reach level 2: nothing to offer there
+    await page.evaluate(() => { __solDunk.prefs.pracRec[0].ends = [0, 3, 1, 0, 0, 0, 0, 0]; });
+    await page.click('#recBtn');
+    await fly(page, 'novice');
+    const a = await page.evaluate(() => ({ L: __solDunk.run.level, ends: __solDunk.prefs.pracRec[0].ends.slice(), btn: document.getElementById('pracBtn').hidden ? null : document.getElementById('pracBtn').textContent }));
+    const want = [0, 3, 1, 0, 0, 0, 0, 0]; if (a.L <= 8 && !(a.L === 8 && a.ends[7] === 0)) want[a.L - 1]++;
+    assert.deepEqual(a.ends, want, 'the try that ended counted at its level');
+    if (a.L !== 2) {
+      assert.equal(a.btn, 'Practice level 2, where ' + want[1] + ' of your ' + want.reduce((x, y) => x + y, 0) + ' tries on this course ended');
+      const bal0 = await page.evaluate(() => __solDunk.bal());
+      await page.click('#pracBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      const b = await page.evaluate(() => ({ level: __solDunk.run.level, mode: __solDunk.mode(), ghost: __solDunk.ghost() && __solDunk.ghost().label, prompt: document.getElementById('prompt').textContent }));
+      assert.deepEqual({ level: b.level, mode: b.mode, ghost: b.ghost }, { level: 2, mode: 'practice', ghost: 'Your record' });
+      assert.match(b.prompt, /Level 2 of your record course, where most of your tries on it end\. Your record flies beside you\./);
+      assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
