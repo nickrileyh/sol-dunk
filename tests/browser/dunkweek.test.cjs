@@ -48,8 +48,9 @@ test('daily dunk "Fly it again": named by its weekday; a changed day on the butt
     assert.match(await page.textContent('.dd-wbest'), new RegExp('Best this week: 900 points, ' + weekday(d3)));
     const rec0 = await record(page), m0 = await money(page);
 
-    // the button's day changed in the page: none of these may start a flight
-    for (const bad of [dayAgo(0), dayAgo(7), dayAgo(30), dayAgo(-1), '2026-13-99', 'dailydunk|' + d3, '../' + d3, '']) {
+    // the button's day changed in the page: none of these may start a flight (an empty day is no day at all: the
+    // button then opens today's course as the card's own key does, a later try that counts for nothing)
+    for (const bad of [dayAgo(0), dayAgo(7), dayAgo(30), dayAgo(-1), '2026-13-99', 'dailydunk|' + d3, '../' + d3]) {
       await page.evaluate((d) => document.getElementById('chDunkBestDay').setAttribute('data-day', d), bad);
       await page.click('#chDunkBestDay');
       await page.waitForTimeout(700);
