@@ -159,7 +159,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   position: fixed; left: 50%; top: 63%; transform: translate(-50%, -50%); z-index: 4;
   pointer-events: none; text-align: center; opacity: 0; transition: opacity 0.25s;
   /* as wide as its words, up to the play column: from left 50% it would otherwise only get half the screen and break "Press Space to fly" in two */
-  width: max-content; max-width: min(calc(100vw - 32px), calc(var(--col, 100vw) - 32px)); text-wrap: balance;
+  width: max-content; max-width: min(calc(100vw - 32px), max(calc(var(--col, 100vw) - 32px), 300px)); text-wrap: balance; /* at least 300 px: a phone on its side has a play column under 200 px, and the hall carries on past it */
 }
 #prompt.show { opacity: 1; }
 #prompt .t { font-family: var(--font-title); font-weight: 700; font-size: 26px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5); }
@@ -507,9 +507,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .spr-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .spr-win { font-size: 12.5px; color: var(--label-2); white-space: nowrap; }
 .spr-win b { font-family: var(--font-round); font-size: 14px; font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
-/* meters are lit segments, like the scoreboard's */
+/* meters are lit segments, like the scoreboard's. The second mask layer ends the meter at its last whole segment (a
+   width of 12n - 3px), so a width that doesn't divide by 12 no longer leaves a sliver of a segment at the right end. */
 .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px); mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
+}
+@supports (width: round(down, 100%, 12px)) {
+  .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    -webkit-mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%; mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%;
+    -webkit-mask-repeat: repeat, no-repeat; mask-repeat: repeat, no-repeat;
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
 }
 /* until the specials open: how much regular play is left, on the card and on a special's page */
 .sp-cc .sp-unlock { padding-top: 12px; }
@@ -541,6 +551,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .mxp { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .mxp small { font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--label-2); }
 .mrow.done .mxp small { color: var(--label-3); }
+.mxp small i { font-style: normal; }
 .mrow.done .mxp small.paid { color: var(--green); }
 .mneed, .sp-unlock { padding: 12px 16px 13px; }
 .mneed .mn-h, .sp-unlock .mn-h { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--label-2); }
@@ -749,7 +760,7 @@ button.gain { font: inherit; font-size: 12px; font-weight: 600; color: var(--lab
 .mring .ck svg { width: 18px; height: 18px; transform: none; }
 .mrow.done .mring .ck { display: grid; }
 .mt { min-width: 0; }
-.mt b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); }
+.mt b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); text-wrap: balance; }
 .mt span { display: block; margin-top: 1px; font-size: 12.5px; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .mxp { font-family: var(--font-round); font-size: 12.5px; font-weight: 700; color: var(--label); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mrow.done .mt b { color: var(--label-2); }
@@ -915,12 +926,15 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .pe-ems { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .pe-ems button { aspect-ratio: 1; border-radius: 14px; display: grid; place-items: center; background: var(--surface-2); color: var(--label-2); }
 .pe-ems button svg { width: 26px; height: 26px; }
+@media (max-height: 500px) { .pe-ems button { aspect-ratio: auto; height: 60px; } } /* a phone on its side: the 520 px sheet's square emblems were 90 px tall, two rows filling the screen */
 .pe-ems button[aria-pressed="true"] { background: var(--av, var(--accent)); color: var(--av-ink, #fff); }
 .pe-titles { display: flex; flex-wrap: wrap; gap: 6px; }
 .pe-titles button { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--label); }
 .pe-titles button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
-.pe-titles button[disabled] { color: var(--label-3); background: var(--surface); }
-.pe-titles button[disabled] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button[aria-disabled="true"] { color: var(--label-3); background: var(--surface); }
+.pe-titles button[aria-disabled="true"] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button.peek { color: var(--label-2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); } /* the locked title whose way to earn it shows below */
+#peReq b { color: var(--label); font-weight: 600; }
 .pe-prev { display: flex; align-items: center; gap: 12px; margin: 2px 0 6px; }
 .pe-prev .pav { width: 56px; height: 56px; border-radius: 28px; }
 .pe-prev .pav svg { width: 30px; height: 30px; }
@@ -928,7 +942,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 
 /* ---------- pause ---------- */
 #pauseCard .pause-set { margin: 18px 0 14px; text-align: left; }
-#pauseCard .btn + .btn { margin-top: 4px; height: 46px; font-size: 15px; }
+#pauseCard .btn + .btn { margin-top: 10px; height: 46px; font-size: 15px; } /* clear of Resume's raised edge and its light, like every pair of keys */
 #pauseCard .under.muted { margin-top: 0; }
 #pauseCard .card-title { margin-bottom: 6px; }
 
@@ -1092,6 +1106,12 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 .hud-lobby #heatFrame, .hud-lobby #heatPulse { opacity: 0; }
 body:has(#result:not(.hide)) #heatFrame { opacity: 0; } /* on its own: a browser without :has() (iOS before 15.4) drops the whole rule it is in */
 body.res-up #heatFrame { opacity: 0; } /* the same without :has(): the game sets res-up, card-up, cp-up, pause-up and lobby-up only there */
+/* windows just a little wider than the play column (a phone browser with its address bar showing, about 0.51 to 0.55
+   wide for its height): the frame's brightest edge stood on the column's side as a hard line against the dark past it,
+   so it fades in over the column's outer tenth there instead */
+@media (min-aspect-ratio: 352/690) {
+  #heatFrame, #heatPulse { -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+}
 /* windows wider than the play column (tablets, desktops): the court fades out at the column's sides, so the frame does
    too, and only its top and bottom glow, instead of drawing a lit box round the column */
 @media (min-aspect-ratio: 11/20) {
@@ -1170,6 +1190,9 @@ body.lobby-up #tabbar::after { display: none; }
 .view { background: radial-gradient(130% 360px at 50% -90px, rgba(153, 69, 255, 0.15), rgba(153, 69, 255, 0.05) 55%, rgba(153, 69, 255, 0) 100%), var(--bg); }
 .home::before { content: ""; position: absolute; left: 0; right: 0; top: 0; z-index: 0; height: 300px; pointer-events: none;
   background: radial-gradient(130% 360px at 50% -90px, rgba(153, 69, 255, 0.15), rgba(153, 69, 255, 0.05) 55%, rgba(153, 69, 255, 0) 100%); }
+/* where the Play and Locker column is narrower than the screen (a phone on its side, a tablet), the haze still spans the
+   whole width, like every other page's: kept to the column it ended in two hard edges either side */
+body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw); }
 /* panels are lit from above, like the cards over the court: their top edge catches a little more light */
 .group, .cc, .tiles, .bests, .how, .tbl, .chap, .chlist, .runs, .menu-list, .pcard, .bet, .sp-card, .pot-me, .pot-demo, .empty, .tro, .tro-sum, .vscroll .list, .pe-name, .lk-grid .item {
   border-top-color: rgba(255, 255, 255, 0.12);
@@ -1254,6 +1277,10 @@ body.lobby-up #tabbar::after { display: none; }
   .rd b { font-size: 12px; }
 }
 @container (max-width: 379px) { .rd span i { display: none; } }
+@container (max-width: 359px) { /* the desktop's missions columns at 1280 wide are a small phone's width: the same room in each box */
+  .rounds { gap: 3px; padding: 12px 6px 0; }
+  .rd b { letter-spacing: -0.02em; }
+}
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
 .mfoot span { flex: 1; min-width: 0; }
@@ -1309,6 +1336,7 @@ body.lobby-up #tabbar::after { display: none; }
 .gain.claim.on { cursor: default; }
 .gain.claim.on em { background: var(--green-soft); color: var(--green); }
 .rake { display: grid; grid-template-columns: 29px minmax(0, 1fr) auto; /* the same icon column as the lists under it, so their words line up */ gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 13px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
+.rake:not(.ready) { grid-template-columns: 29px minmax(0, 1fr); } /* no Claim key: no empty column and its gap, so the amount ends where the lists' chevrons do */
 .rk-i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--label-2); }
 .rk-i svg { width: 17px; height: 17px; }
 .rk-t { min-width: 0; }
@@ -1394,6 +1422,7 @@ body.desk .ms-panels .msp { display: block; }
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
   .rd b { font-size: 12px; letter-spacing: -0.02em; }
+  .mxp small i { display: block; } /* "0.0016 SOL" over "waiting", so a done mission's name keeps the row's width and doesn't break after one word */
 }
 
 /* ---------- desktop, second pass (the owner asked to improve the desktop version) ----------
@@ -1663,9 +1692,31 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-course { width: calc(100% - 34px); height: 84px; margin: 12px 16px 0 18px; border-radius: 10px; }
 .dd-cap { margin-top: 6px; padding: 0 16px 0 18px; }
 .dd-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: -4px 16px 10px 18px; }
+/* on the card the free tries are a list of rows, like Profile's lists, not a stack of centred links */
+.cc.dunk .dd-links { display: block; margin: 2px 16px 14px 18px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.cc.dunk .dd-links .dd-fell { position: relative; display: block; width: 100%; min-height: 44px; padding: 12px 36px 12px 14px; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--label); text-align: left; text-wrap: pretty; }
+.cc.dunk .dd-links .dd-fell + .dd-fell::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--sep); }
+.cc.dunk .dd-links .dd-fell::after { content: ""; position: absolute; right: 15px; top: 50%; width: 7px; height: 12px; margin-top: -6px; background: var(--label-3);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cc.dunk .dd-links .dd-fell:active { background: rgba(255, 255, 255, 0.05); }
+@media (max-width: 359px) { /* the smallest phones: "1-day streak" whole beside its two keys, and each free try on one line where it can be */
+  .cc.dunk .cc-act { gap: 6px; padding-right: 10px; }
+  .cc.dunk .cc-v { font-size: 14px; }
+  .cc.dunk .cc-v svg { margin-right: 3px; }
+  .cc.dunk .dd-acts { gap: 6px; }
+  .cc.dunk .dd-acts .pill { padding-left: 11px; padding-right: 11px; }
+  .cc.dunk .dd-links .dd-fell { padding: 12px 28px 12px 12px; font-size: 13.5px; }
+  .cc.dunk .dd-links .dd-fell + .dd-fell::before { left: 12px; }
+  .cc.dunk .dd-links .dd-fell::after { right: 12px; }
+}
 .dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
 .dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
 .dd-month + .recs { margin-top: 10px; }
+/* the week's best day: the flown days a quieter green, the best one lit, and a line naming it */
+.dd-week.has-best .form-seg i.on:not(.best) { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
+.dd-wbest { margin: 8px 0 0; font-size: 13px; color: var(--label-2); }
+.dd-wbest b { font-family: var(--font-round); font-weight: 700; color: var(--green); }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 
@@ -1810,7 +1861,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   <div class="res-rings" id="resRings" role="img"></div>
   <div class="res-tip" id="resTip"></div>
   <button class="link res-prac" id="pracBtn" hidden>Practice this level free</button>
-  <div class="res-pracs"><button class="link res-prac" id="watchBtn" hidden>Watch it again</button><button class="link res-prac" id="guideBtn" hidden>Retry with a guide ball</button><button class="link res-prac" id="slowBtn" hidden>Retry slowed down</button></div>
+  <button class="link res-prac" id="recBtn" hidden>Race your record course</button>
+  <div class="res-pracs"><button class="link res-prac" id="watchBtn" hidden>Watch it again</button><button class="link res-prac" id="guideBtn" hidden>Retry with a guide ball</button><button class="link res-prac" id="slowBtn" hidden>Retry slowed down</button><button class="link res-prac" id="swPracBtn" hidden>Retry, swish only</button></div>
   <div class="tiles" id="resStats"></div>
   <div class="res-hl" id="resHl"></div>
   <div class="xp" id="resXp">
@@ -4288,6 +4340,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // a display amount: fmtSol's precision without the trailing zeros, but at least two decimals (0.13, 0.10, 0.1186)
   function fmtAmt(x) { const [i, f = ''] = fmtSol(x).split('.'), t = f.replace(/0+$/, ''); return i + '.' + (t.length >= 2 ? t : (t + '00').slice(0, 2)); }
   function fmtBet(x) { return (Math.round(x * 1e4) / 1e4).toString(); }
+  // an amount to claim: fmtBet, but one too small for four decimals keeps two significant digits (0.000043), never "0"
+  function fmtClaim(x) { if (!(x > 0) || x >= 0.0001) return fmtBet(x); const d = Math.min(9, Math.ceil(-Math.log10(x)) + 1); return x.toFixed(d).replace(/0+$/, ''); }
   // a share as a percent, e.g. 0.05 -> "5%", 0.035 -> "3.5%"
   const pctTxt = (x) => (Math.round(x * 1000) / 10) + '%';
   function fmtMult(m) { return (m < 10 ? m.toFixed(2) : m < 100 ? m.toFixed(1) : Math.round(m).toString()) + '×'; }
@@ -5403,9 +5457,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       this.cur = { di, serverSeed, clientSeed, nonce: 0, level: L, total: 1, streak: 0, fixed: { L, levelSeed } };
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed };
     },
+    // practice on the course of the player's practice record (its own seeds, kept on this device), from level 1
+    startRec(di, rec) {
+      this.cur = { di, serverSeed: rec.s, clientSeed: rec.c, nonce: 0, level: 1, total: 1, streak: 0 };
+      return { seedHash: hex(sha256(utf8(rec.s))), clientSeed: rec.c, nonce: 0, levelSeed: deriveLevelSeed(rec.s, rec.c, 0, 1) };
+    },
     seedOf(L) { const c = this.cur; return c.fixed && c.fixed.L === L ? c.fixed.levelSeed : deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, L); },
     async level(L, taps) {
       const c = this.cur, def = E.generateLevel(this.seedOf(L), c.di, L), r = E.replay(def, taps);
+      (c.taps || (c.taps = {}))[L] = taps.slice(); // the level's taps, so a record run can be kept with its course
       const a = E.applyLevel(PAY.PAYTABLE[c.di][L - 1], r.outcomes, c.total, E.DIFFS[c.di].maxWin, c.streak);
       c.total = a.total; c.streak = a.streak; c.level = L;
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
@@ -5770,7 +5830,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { watch: null, cRow: 0, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, pracFrom: null, pracAt: 1, showGuide: false, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -5858,7 +5918,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (k >= 1) { COUNTS.splice(i, 1); busy(u.el, false); }
     }
   }
-  let potShown = 0, potUpTimer = 0;
+  let potShown = 0, potUpTimer = 0, multShown = null;
+  // the big number in the HUD (the multiplier, or the points on a score course) rolls up to a gain on a ring instead
+  // of jumping, in the same short roll as the pot; anything else (a new run, a loss, rings against rings) is set
+  const fmtPts = (v) => String(Math.round(v));
+  function setMult(v, fmt, animate) {
+    if (animate && multShown != null && multShown.f === fmt && v > multShown.v) countUp(ui.mult, multShown.v, v, fmt, 320);
+    else { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = fmt(v); }
+    multShown = { v, f: fmt };
+  }
+  function setMultText(t) { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = t; multShown = null; }
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
     const lostRun = !!run.lost && (run.mode === 'run' || run.mode === 'practice'); // a lost run's numbers go grey (a pot or Dunk attempt's score still counts)
@@ -5866,33 +5935,34 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { ui.mult.textContent = fmtMult(run.total); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
+    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.slow ? 'Practice · 3/4 speed' : 'Practice'; potShown = 0; return; } // a slowed retry says so all the way through, not only on its prompt
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
-      ui.mult.textContent = String(run.score);
+      setMult(run.score, fmtPts, animate);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
       return;
     }
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
       const g = run.ghostOf, d = g ? run.score - g.score : 0;
-      ui.mult.textContent = String(run.score);
+      setMult(run.score, fmtPts, animate);
+      if (run.dk.sw) { const pl = run.dk.swPace; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = pl == null ? 'Swish only' : run.swishes > pl ? (run.dk.swOwn ? 'Past your best' : 'Past the autopilot') : pl + ' in a row to beat'; potShown = 0; return; } // Swish only: the autopilot's best run of swishes
       const nm = g ? null : dunkNextMedal(run.dk.day, run.score), won = !g && !nm && dunkMedalAt(run.dk.day);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = g ? (d > 0 ? d + ' ahead' : pointsText(g.score) + ' to beat') : nm ? medalName(nm[0]) + ' at ' + nm[1] : won ? 'Gold' : run.dk.counted ? 'Today’s try' : 'Free'; potShown = 0;
       return;
     }
     if (run.mode === 'duel') { // rings against rings: yours, then the rival's so far
-      ui.mult.textContent = run.hoops + (ghost ? '–' + ghost.st.outcomes.length : '');
+      setMultText(run.hoops + (ghost ? '–' + ghost.st.outcomes.length : ''));
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = fmtAmt(run.prize); potShown = run.prize;
       return;
     }
     if (run.mode === 'special') { // the special pays only for clearing every ring: count the rings, show the prize
       const st = run.st;
-      ui.mult.textContent = (st ? st.outcomes.length : 0) + '/' + (st ? st.hoops.length : 0);
+      setMultText((st ? st.outcomes.length : 0) + '/' + (st ? st.hoops.length : 0));
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = fmtAmt(run.prize); potShown = run.prize;
       return;
     }
     const v = run.bet * run.total;
-    ui.mult.textContent = fmtMult(run.total);
+    setMult(run.total, fmtMult, animate);
     if (animate && v > potShown + 1e-12) { // a green "+gain" under the pot and a brief glow
       ui.delta.textContent = '+' + fmtDelta(v - potShown) + ' SOL';
       if (!REDUCED) hudAnim(ui.delta, 'up', [
@@ -6084,9 +6154,23 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!run.told.rec && profile.tot.streak > 1 && run.best > profile.tot.streak) { run.told.rec = 1; notice('n-rec', ICON.star, 'New record', run.best + ' swishes in a row, past your ' + profile.tot.streak); }
   }
   // the next goal, shown under each level's banner: the mission nearest done
+  // rings still to pass to beat the practice record (the record as this practice run began), or null where the
+  // record line doesn't apply: a drill from a later level, a replay, or a record under 5 rings
+  function pracLeft() {
+    if (!practicing() || run.pracAt !== 1 || run.watch) return null;
+    const b = run.pracFrom != null ? run.pracFrom : pracBest();
+    return b < 5 ? null : b + 1 - run.hoops;
+  }
   function goalLine() {
     if (course()) return '';
-    if (practicing()) return 'Practice · nothing is at stake';
+    if (practicing()) {
+      // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
+      // (the record as this run began: one already passed reads as passed). A drill from a later level, a replay or a
+      // record under 5 rings keeps the plain line. Display only.
+      const left = pracLeft(), b = left == null ? 0 : left + run.hoops - 1;
+      if (left == null) return 'Practice · nothing is at stake';
+      return left > 0 ? 'Your best is ' + b + ' rings · ' + left + ' more to beat it' : 'Past your best · every ring is a new record';
+    }
     const m = nearestMission(runFacts(0));
     return m ? m.text + ' · ' + m.p + '/' + m.n : '';
   }
@@ -6146,6 +6230,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     const lv = run.mode === 'dunk' ? 'Daily Dunk #' + run.dk.n : run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
     if (ui.level.textContent !== lv) { ui.level.textContent = lv; HUD_DIRTY.on = true; }
+  }
+  // a perfect level: a wave of light runs across the level's ring segments, left to right, each lifting and
+  // brightening in turn (none with reduced motion)
+  function pipWave() {
+    if (REDUCED) return;
+    const k = ui.pips.children;
+    for (let i = 0; i < k.length; i++) hudAnim(k[i], 'pop', [{ transform: 'scaleY(1)', filter: 'brightness(1)' }, { transform: 'scaleY(2.2)', filter: 'brightness(2.1)', offset: 0.4 }, { transform: 'scaleY(1)', filter: 'brightness(1)' }], { duration: 460, delay: 120 + i * 60, easing: EASE_OUT });
   }
   function setBalance() {
     ui.bal.textContent = fmtBal(bank.balance());
@@ -6348,7 +6439,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (how === 'clear') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     bank.pot.finish(run.taps.slice()).then((r) => {
@@ -6403,7 +6494,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if ('hist' in o) o.hist = map(o.hist, (x) => typeof x === 'number' && isFinite(x));
     if ('mh' in o) o.mh = map(o.mh, (x) => x === 'bronze' || x === 'silver' || x === 'gold');
     if ('medals' in o) { const md = {}; if (obj(o.medals)) for (const k of ['bronze', 'silver', 'gold']) if (n(o.medals[k])) md[k] = n(o.medals[k]); o.medals = md; }
-    if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? { day: o.sw.day, best: n(o.sw.best) } : null;
+    if ('swRec' in o) o.swRec = obj(o.swRec) && day(o.swRec.day) && n(o.swRec.best) > 0 ? { day: o.swRec.day, best: n(o.swRec.best) } : null;
+    if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
       ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => Object.assign({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) }, Number.isInteger(r.rings) && r.rings >= 0 ? { rings: r.rings } : {})).slice(-8) } : null;
@@ -6469,23 +6561,37 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (phase === 'lobby') { closePage(true); setTab('challenges'); }
   }
   // the best Swish only run today (a free try where any rim hit ends it): kept for the day, on this device
+  // the most swishes in a row in any Swish only on this device (today's best counts too, for saves made before it was kept)
+  const dunkSwRec = () => { const r = dunk.swRec || null, t = dunk.sw && dunk.sw.best > 0 ? { day: dunk.sw.day, best: dunk.sw.best } : null; return r && (!t || r.best >= t.best) ? r : t; };
   const dunkSwBest = (day) => (dunk.sw && dunk.sw.day === day ? dunk.sw.best : 0);
+  // today's best Swish only as a ghost: its own taps, checked to swish exactly that many in a row on today's course
+  function dunkSwOwn(day) {
+    const b = dunk.sw && dunk.sw.day === day && dunk.sw.best > 0 && Array.isArray(dunk.sw.taps) ? dunk.sw : null;
+    if (!b || leadSwishes(DU.fly(DU.generate(ddSeed(day)), b.taps).outcomes) !== b.best) return null;
+    return { name: 'Your best', taps: b.taps.slice(), lead: b.best, score: 0, swOnly: true, own: true };
+  }
   function startDunk(beat, fell, pace, swish, watch) {
     if (run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
     dunkLoad(store.get('dunk', null));
     const bt = store.get('beat', null);
     if (!(bt && bt.id !== TAB && Date.now() - bt.t < 2500)) { const dk = dunkRecover(); if (dk) { toast('Your last Daily Dunk #' + dk.n + ' try counts: ' + pointsText(dk.score)); renderChallenges(true); return; } } // a try cut off when no other tab was flying
-    const fa = !beat && fell ? (fell === 'hard' ? dunkHardAt() : dunkFellAt()) : null; // a free try that starts just past the last ring today's try passed, or just before the day's hardest ring
+    const fa = !beat && fell ? (fell === 'hard' ? dunkHardAt() : fell === 'gap' ? dunkGapAt() : dunkFellAt()) : null; // a free try that starts just past the last ring today's try passed, or just before the day's hardest ring
     const t = dunkToday(), seed = beat ? beat.seed : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = !fa && day === t.day && !t.mine;
     const sw = !beat && !fa && !pace && !!swish && !!t.mine; // after today's try: Swish only, a rim ends it
     const pc = !beat && !fa && pace && t.mine ? dunkPace(t.day) : null; // after today's try: a free race against the gold pace
-    const wt = !beat && !fa && !pc && !sw && !!watch && !!(t.mine && Array.isArray(t.mine.taps)); // after today's try: it flies again by itself
-    const gh = sw || wt ? null : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
+    const wg = !beat && !fa && !pc && !sw && watch === 'gold' && t.mine ? dunkPace(t.day) : null; // after today's try: the gold pace flies by itself
+    const wt = !beat && !fa && !pc && !sw && (wg ? true : watch === true && !!(t.mine && Array.isArray(t.mine.taps))); // after today's try: it flies again by itself
+    const wsrc = wg || (wt ? t.mine : null);
+    const side = wt && !wg && !(dunk.medal && dunk.medal.day === t.day && dunk.medal.m === 'gold') ? dunkPace(t.day) : null; // today's try flies again beside the gold pace, unless it earned gold itself
+    // Swish only beside the autopilot's best Swish only flight; once today's best has passed it, beside that best instead
+    const swa = sw ? dunkSwFlight(t.day) : null, swo = sw ? dunkSwOwn(t.day) : null;
+    const swp = swo && (!swa || swo.lead > swa.lead) ? swo : swa, swLead = swp ? swp.lead : null;
+    const gh = sw ? swp : wg ? null : wt ? side : fa && fa.gap ? dunkPace(t.day) : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
-    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, watch: wt ? { score: t.mine.score, rings: t.mine.rings } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
+    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, swPace: swLead, swOwn: !!(swp && swp.own), watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
     run.log = []; run.told = {}; run.share = '';
-    if (wt) run.watch = { taps: t.mine.taps.slice(), i: 0, end: Infinity }; // the try's own taps on the same course: it goes exactly as it did
+    if (wt) run.watch = { taps: wsrc.taps.slice(), i: 0, end: Infinity }; // the try's own taps on the same course: it goes exactly as it did
     enterRun(null);
   }
   // Where today's counted try went out: the ring it missed and the tick just after it passed the ring before, so a free
@@ -6536,8 +6642,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   function dunkPrompt() {
     const g = run.ghostOf, k = run.dk;
+    if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.sw) return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '');
+    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : '') + (k.swPace != null ? (k.swOwn ? ' Your best flies beside you.' : ' It flies beside you.') : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
@@ -6545,9 +6652,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const g = run.ghostOf;
     if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     const fr = run.dk.from;
+    if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
     if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
-    if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
-    if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
+    if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
+    if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     if (m && run.told.medal !== m) { run.told.medal = m; const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
@@ -6610,26 +6718,30 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (how === 'clear') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     const k = run.dk, g = run.ghostOf, you = DU.fly(DU.generate(run.levelSeed), run.taps.slice());
     run.prog = null;
     if (k.sw) { // Swish only: the swishes in a row before a rim hit or a miss; nothing counts but today's best on this device
       const n = run.swishes, prev = k.swFrom, up = n > prev;
-      if (up) { dunkLoad(store.get('dunk', null)); if (n > dunkSwBest(k.day)) { dunk.sw = { day: k.day, best: n }; dunkSave(); } }
-      const title = how === 'clear' ? 'Every ring a swish' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
-      const cls = how === 'clear' || (up && prev) ? 'win' : '';
+      const rec = dunkSwRec(), ever = n > 0 && rec && rec.day !== k.day && n > rec.best; // past every earlier day's best too
+      if (up) { dunkLoad(store.get('dunk', null)); if (n > dunkSwBest(k.day)) { const r0 = dunkSwRec(); if (!r0 || n > r0.best) dunk.swRec = { day: k.day, best: n }; dunk.sw = { day: k.day, best: n, taps: run.taps.slice() }; dunkSave(); } }
+      const title = how === 'clear' ? 'Every ring a swish' : ever ? 'Your best ever' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
+      const cls = how === 'clear' || ever || (up && prev) ? 'win' : '';
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
-      const sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '');
+      const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (ever ? ', your best ever' : prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
-      setTimeout(() => showResult(title, String(n), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
+      const pl = k.swPace; // the autopilot's best Swish only beside it: where its run of swishes ended, against yours
+      const tip = pl == null ? '' : k.swOwn ? (n > pl ? 'You passed your best: it ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with your best: it ended at ring ' + (pl + 1) + ' too.' : 'Your best ran to ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past this one.') : n > pl ? 'You out-swished the autopilot: its best run ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with the autopilot: its best run ended at ring ' + (pl + 1) + ' too.' : 'The autopilot’s best run ended at ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past yours.';
+      setTimeout(() => { showResult(title, String(n), cls, sub); if (tip) $('resTip').textContent = tip; }, cls ? 700 : REDUCED ? 200 : 650);
       return;
     }
     if (k.watch) { // the replay of today's try: it scores what the try did, and nothing counts
-      const title = how === 'clear' ? 'Course cleared' : 'Today’s try, again';
-      const sub = 'A replay · ' + ringsText(you.rings) + (how === 'clear' ? ', the whole course' : ' · it went out at ring ' + (you.rings + 1)) + ' · nothing counts';
-      setTimeout(() => showResult(title, String(you.score), '', sub), REDUCED ? 200 : 650);
+      const title = k.watch.gold ? 'The gold pace' : how === 'clear' ? 'Course cleared' : 'Today’s try, again';
+      const sub = (k.watch.gold ? 'The autopilot’s cheapest gold flight today · ' : 'A replay · ') + ringsText(you.rings) + (how === 'clear' ? ', the whole course' : ' · it went out at ring ' + (you.rings + 1)) + (k.watch.side != null ? ' · the gold pace: ' + pointsText(k.watch.side) : '') + ' · nothing counts';
+      const gap = k.watch.side != null ? paceGap(you.outcomes, dunkPace(k.day)) : '';
+      setTimeout(() => { showResult(title, String(you.score), '', sub); if (gap) $('resTip').textContent = gap; }, REDUCED ? 200 : 650);
       return;
     }
     if (k.counted) { // another tab counted today's try while this flight was in the air: this one is a free try
@@ -6648,7 +6760,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
     } else if (g) sub = 'A free try · today’s counted try: ' + pointsText(g.score);
     if (k.pace) sub = 'A free race · ' + sub + (you.score >= g.score ? ' · as good as gold today' : ''); // the pace is the day's lowest gold score, so a tie is gold too
-    if (k.from) { const past = you.rings > k.from.ring, hd = k.from.hard; title = how === 'clear' ? 'Course cleared' : past ? (hd ? 'Past the hardest ring' : 'Past where you fell') : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (hd ? ', today’s hardest' : '') + (past ? ' · ' + ringsText(you.rings - k.from.ring) + (hd ? ' past it' : ' further than today’s try') : ' · nothing counts'); }
+    if (k.from && k.from.gap) { const past = you.rings > k.from.ring, sw2 = past && you.outcomes[k.from.ring] === 'S'; title = how === 'clear' ? 'Course cleared' : sw2 ? 'Swished it this time' : past ? 'Through ring ' + (k.from.ring + 1) : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + ', where the pace pulled ahead' + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' from there' : '') + ' · nothing counts'; }
+    else if (k.from) { const past = you.rings > k.from.ring, hd = k.from.hard; title = how === 'clear' ? 'Course cleared' : past ? (hd ? 'Past the hardest ring' : 'Past where you fell') : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (hd ? ', today’s hardest' : '') + (past ? ' · ' + ringsText(you.rings - k.from.ring) + (hd ? ' past it' : ' further than today’s try') : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
@@ -6679,7 +6792,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function dunkField(day) {
     if (ddField && ddField.day === day) return ddField.p;
     const p = (async () => {
-      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [];
+      const r = E.makeRng('ddfield|' + day), def = DU.generate(ddSeed(day)), WT = [0.2, 0.3, 0.3, 0.15, 0.05], out = [], ks = [], rs = [], lead = [];
       // in small steps between frames, starting after the call: run in one go on the tab's first open, five flights took
       // ~30 ms there and each later five another ~30 ms, while the tab's blocks were rising in (the result is the same)
       const gap = () => new Promise((res) => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: 250 }) : setTimeout(res, 16)));
@@ -6692,8 +6805,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         let tap = true;
         while (!st.done) { E.step(st, tap); tap = BOT.decide(bot, st); }
         out.push(DU.score(st.outcomes)); rs.push(st.result === 'clear' ? -1 : st.outcomes.length);
+        let n = 0; while (n < st.outcomes.length && st.outcomes[n] === 'S') n++; lead.push(n); // its Swish only: the swishes in a row from ring 1
       }
-      ddField.list = out; ddField.ks = ks; ddField.rings = rs;
+      ddField.list = out; ddField.ks = ks; ddField.rings = rs; ddField.lead = lead;
       if (phase === 'lobby' && nav.tab === 'challenges' && !nav.page) renderChallenges(true);
       return out;
     })();
@@ -6701,6 +6815,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return p;
   }
   const DD_SK = ['novice', 'casual', 'average', 'good', 'pro'];
+  // the streak to beat in Swish only: the most swishes in a row from ring 1 among the day's autopilot flights (null until the field is in)
+  const dunkSwTop = (day) => (ddField && ddField.day === day && ddField.lead ? Math.max(0, ...ddField.lead) : null);
   // Ring by ring: how many of the day's autopilot flights went out at each ring (cleared flights count nowhere), and the
   // ring that ended the most of them (the first such, and only once it ended two or more), or null until the field is in
   function dunkOuts(day, N) {
@@ -6714,6 +6830,20 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   // The gold pace: the day's autopilot flight that scored the least while still earning gold, flown again for its taps
   // (each field flight is seeded by its place in the field, so it flies the same every time). Null until the field is in.
+  const leadSwishes = (outs) => { let n = 0; while (n < outs.length && outs[n] === 'S') n++; return n; }; // swishes in a row from ring 1
+  // Swish only's rival: the day's autopilot flight with the most swishes in a row from ring 1 (the first such), flown
+  // again for its taps, and gone at its first rim like a Swish only try; null until the field is in, or if none swished
+  function dunkSwFlight(day) {
+    const f = ddField && ddField.day === day ? ddField : null;
+    if (!f || !f.lead || !f.ks) return null;
+    if (f.swf !== undefined) return f.swf;
+    const top = Math.max(0, ...f.lead), i = f.lead.indexOf(top);
+    if (top < 1) return (f.swf = null);
+    const def = DU.generate(ddSeed(day)), st = E.createState(def), bot = BOT.createBot(DD_SK[f.ks[i]], E.makeRng('ddbot|' + day + '|' + i)), taps = [];
+    let tap = true;
+    while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
+    return (f.swf = leadSwishes(DU.fly(def, taps).outcomes) === top ? { name: 'Autopilot', taps, lead: top, score: 0, swOnly: true } : null);
+  }
   function dunkPace(day) {
     const f = ddField && ddField.day === day ? ddField : null, at = dunkMedalAt(day);
     if (!f || !f.list || !f.ks || !at) return null;
@@ -6726,6 +6856,38 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
     const fl = DU.fly(def, taps);
     return (f.pace = fl.score === f.list[i] ? { name: 'Gold pace', taps, rings: fl.rings, score: fl.score } : null);
+  }
+  // Beside the gold pace: the ring where today's try lost the most points to it (a rim hit against its swish, or a
+  // swish on a shorter streak), over the rings both passed; '' when the try never fell behind on a ring
+  function paceGap(mine, pace) {
+    const best = paceGapRing(mine, pace);
+    if (!best) return '';
+    const head = 'Ring ' + best.ring + ' cost the most against the gold pace: ';
+    return head + (best.rim ? 'your rim hit scored 1, its swish ' + best.db + '.' : 'its swish scored ' + best.db + ' on a longer streak, yours ' + best.da + '.');
+  }
+  function paceGapRing(mine, pace) {
+    if (!pace || !Array.isArray(mine)) return null;
+    const b = DU.fly(DU.generate(ddSeed(dunkToday().day)), pace.taps).outcomes, n = Math.min(mine.length, b.length);
+    let best = null, ca = 0, cb = 0;
+    for (let i = 0; i < n; i++) {
+      const sa = DU.score(mine.slice(0, i + 1)), sb = DU.score(b.slice(0, i + 1)), da = sa - ca, db = sb - cb;
+      if (db - da > (best ? best.d : 0)) best = { ring: i + 1, d: db - da, da, db, rim: mine[i] !== 'S', its: b[i] === 'S' };
+      ca = sa; cb = sb;
+    }
+    return best;
+  }
+  // Practice the ring that cost today's try the most against the gold pace: today's try's own taps fly the course to just
+  // past the ring before it, then the ball is yours, with the pace beside you (null with no pace or no such ring)
+  function dunkGapAt() {
+    const t = dunkToday(), m = t.mine, pace = m && (!dunk.medal || dunk.medal.day !== t.day || dunk.medal.m !== 'gold') ? dunkPace(t.day) : null;
+    if (!pace || !Array.isArray(m.taps)) return null;
+    const def = DU.generate(ddSeed(t.day)), g = paceGapRing(DU.fly(def, m.taps).outcomes, pace);
+    if (!g || g.ring < 2) return null; // ring 1 is the start: "Race the gold pace" already flies that
+    const st = E.createState(def), taps = [], r = g.ring - 1;
+    let i = 0;
+    while (!st.done && st.outcomes.length < r && st.tick <= def.maxTicks) { const tap = i < m.taps.length && m.taps[i] === st.tick; if (tap) { taps.push(st.tick); i++; } E.step(st, tap); }
+    if (st.done || st.outcomes.length < r) return null;
+    return { ring: r, tick: st.tick, taps, gap: true };
   }
   // the share of the day's autopilot flights a score beats (a tie counts half), or null until the field is ready
   function dunkPct(day, score) {
@@ -6763,7 +6925,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!n) return '';
     const mc = {}; for (const x of days) { const m = dunk.mh && dunk.mh[x]; if (m) mc[m] = (mc[m] || 0) + 1; }
     const ml = MEDALS.slice().reverse().filter(([k]) => mc[k]).map(([k]) => mc[k] + ' ' + k).join(', ');
-    return `<div class="form dd-week"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on"' : ''}></i>`).join('')}</span></div>`;
+    // the week's best day (the latest of a tie): its segment lit brightest and a line naming it, once two days are flown
+    let bd = null; for (const x of days) if (x in dunk.hist && (bd == null || dunk.hist[x] >= dunk.hist[bd])) bd = x;
+    const wd = bd == null || n < 2 ? '' : bd === days[6] ? 'today' : bd === days[5] ? 'yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(bd + 'T12:00:00Z').getUTCDay()];
+    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}</p>` : '';
+    return `<div class="form dd-week${wd ? ' has-best' : ''}"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on' + (wd && x === bd ? ' best' : '') + '"' : ''}></i>`).join('')}</span>${best}</div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
@@ -6832,7 +6998,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const t = dunkToday(), m = t.mine, st = dunkStreak(), next = Date.parse(t.day + 'T00:00:00Z') + 864e5;
     const big = m ? `<span class="num">${m.score}</span><span class="unit">${m.score === 1 ? 'point' : 'points'}</span>` : `<span class="num">#${t.n}</span>`;
     const swb = m ? dunkSwBest(t.day) : 0;
-    const nr = dunkNextReward(), sv = saverReady(t.day), fell = m ? dunkFellAt() : null, hard = m ? dunkHardAt() : null, pace = m && (!dunk.medal || dunk.medal.day !== t.day || dunk.medal.m !== 'gold') ? dunkPace(t.day) : null;
+    const nr = dunkNextReward(), sv = saverReady(t.day), fell = m ? dunkFellAt() : null, hard = m ? dunkHardAt() : null, gap = m ? dunkGapAt() : null, pace = m && (!dunk.medal || dunk.medal.day !== t.day || dunk.medal.m !== 'gold') ? dunkPace(t.day) : null;
     const risk = dunkAtRisk() ? `Fly today to keep your ${st}-day streak${dunk.last === ddPrev(t.day) ? '' : ' (your saver covers yesterday)'}. ` : '';
     const reward = nr ? ` ${nr.dd}-day streak: the ${itemName(nr)}.` : '';
     const pc = m ? dunkPct(t.day, m.score) : (dunkField(t.day), null);
@@ -6842,7 +7008,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const line = m ? `Today’s try: ${ringsText(m.rings)}${pc != null ? ', ' + (md ? md + ' medal, ' : '') + pctText(pc) : ''}. Share it as a challenge.${reward}` : `${risk}${risk ? '' : dunkYesterday(t)}One course for everyone today. Your first try to reach a ring counts.${reward}${st && !risk ? (sv ? ' Miss a day and your weekly saver keeps the streak.' : ' Your saver is used this week.') : ''}`;
     const v = st ? `${ICON.flame}${st}-day streak` : m ? 'Back tomorrow' : 'Free · no SOL';
     const act = m ? `<button class="pill" id="chDunkShare">Share</button><button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk again, free">Fly free</button>` : `<button class="pill go" id="chDunk" aria-label="Fly today’s Daily Dunk, free">Fly</button>`;
-    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${cap}${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${m ? `<div class="dd-links">${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where you fell</button>` : ''}${hard ? `<button class="link dd-fell" id="chDunkHard">Practice ring ${hard.ring + 1}, today’s hardest</button>` : ''}${pace ? `<button class="link dd-fell" id="chDunkPace">Race the gold pace, ${pointsText(pace.score)}</button>` : ''}<button class="link dd-fell" id="chDunkWatch">Watch today’s try again</button><button class="link dd-fell" id="chDunkSwish">${swb ? 'Swish only, your best ' + swb + ' in a row' : 'Swish only: a rim ends it'}</button></div>` : ''}</div>`;
+    return `<div class="cc dunk"><div class="cc-h"><span class="cc-k">${ICON.spark}Daily Dunk</span><span class="cc-t">New in ${leftOf(next - Date.now())}</span></div><div class="cc-open dd-open"><span class="cc-big">${big}</span><span class="cc-g">${m ? 'Daily Dunk #' + t.n : 'Today’s course'}</span><span class="cc-s">${line}</span></div>${cap}${dunkWeekHtml()}${rivalsHtml()}<div class="cc-act"><span class="cc-v">${v}</span><span class="dd-acts">${act}</span></div>${m ? `<div class="dd-links">${fell ? `<button class="link dd-fell" id="chDunkFell">Practice ring ${fell.ring + 1}, where you fell</button>` : ''}${hard ? `<button class="link dd-fell" id="chDunkHard">Practice ring ${hard.ring + 1}, today’s hardest</button>` : ''}${gap && !(hard && hard.ring === gap.ring) ? `<button class="link dd-fell" id="chDunkGap">Practice ring ${gap.ring + 1}, where the pace pulled ahead</button>` : ''}${pace ? `<button class="link dd-fell" id="chDunkPace">Race the gold pace, ${pointsText(pace.score)}</button><button class="link dd-fell" id="chDunkGold">Watch the gold pace fly it</button>` : ''}<button class="link dd-fell" id="chDunkWatch">${pace ? 'Watch today’s try beside the gold pace' : 'Watch today’s try again'}</button><button class="link dd-fell" id="chDunkSwish">${swb ? 'Swish only, your best ' + swb + ' in a row' : 'Swish only: a rim ends it'}</button></div>` : ''}</div>`;
   }
   // the Daily Dunk card's sketch: today's first rings, or, once today's try is in, the rings up to a little past where it
   // went out, with that ring marked (display only)
@@ -7150,9 +7316,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     on('chBeat', () => startDunk(dunkBeat));
     on('chDunkFell', () => startDunk(null, true));
     on('chDunkHard', () => startDunk(null, 'hard'));
+    on('chDunkGap', () => startDunk(null, 'gap'));
     on('chDunkPace', () => startDunk(null, false, true));
     on('chDunkSwish', () => startDunk(null, false, false, true));
     on('chDunkWatch', () => startDunk(null, false, false, false, true));
+    on('chDunkGold', () => startDunk(null, false, false, false, 'gold'));
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
     on('chDunkShare', () => dunkShareMine());
     on('chDunkWeek', () => dunkShareWeek());
@@ -7288,7 +7456,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.busy || phase !== 'over' || !canRetry()) return;
     Sound.unlock();
     const s = run.lvlSnap, last = run.lastTry;
-    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null });
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null, swRun: 0, swFrom: null, newSwBest: false });
     PracticeBank.retry(run.level, run.total, run.streak);
     if (run.log && run.log.length) run.log.pop(); // the missed try's rings: the retry flies the level again
     enterRun(null);
@@ -7324,7 +7492,34 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const p = pracSess[run.di];
     return p && p.tries >= 3 && p.best > p.first ? 'This session: best ' + p.best + ' rings, up from ' + p.first + ' on your first try' : '';
   }
+  // The practice record's course: when a practice run from level 1 sets the record, its seeds and each level's taps are
+  // kept (prefs.pracRec, per difficulty), so the result card can offer the same course again with the record flying
+  // beside as a ghost ("Your record"). Practice only: the seeds are the device's own, nothing is at stake, and a course
+  // from another engine version isn't offered (its rings would differ).
+  const pracRec = (di) => { const r = (prefs.pracRec || [])[di]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
+  function keepPracRec() {
+    const c = PracticeBank.cur, old = pracRec(run.di);
+    if (!practicing() || run.pracAt !== 1 || run.watch || !c || c.fixed || !c.taps || run.hoops < 1 || run.hoops < pracBest() || (old && run.hoops <= old.rings)) return false;
+    const lv = []; for (let L = 1; L <= run.level; L++) lv.push((c.taps[L] || []).slice());
+    const all = (prefs.pracRec || [null, null]).slice(); all[run.di] = { v: E.VERSION, s: c.serverSeed, c: c.clientSeed, lv, rings: run.hoops };
+    prefs.pracRec = all;
+    return true;
+  }
+  async function startRecCourse() {
+    const rec = pracRec(prefs.di);
+    if (!rec || !canStart()) return;
+    Sound.unlock();
+    const r = PracticeBank.startRec(prefs.di, rec);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { recOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings } });
+    run.log = []; run.told = {}; run.share = '';
+    $('lobbyErr').textContent = '';
+    enterRun(null);
+  }
   function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
+  // Practice, swish only, keeps its own record per difficulty: the most swishes in a row in one swish-only go (from the
+  // retry that turned it on, through the levels it clears, to the rim that ends it). Display only.
+  const pracSwBest = () => ((prefs.pracSw || [])[run.di] || 0);
+  function setPracSw(n) { const b = (prefs.pracSw || [0, 0]).slice(); b[run.di] = n; prefs.pracSw = b; }
   const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
   function guideTaps(def) {
     let best = null;
@@ -7338,6 +7533,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return best.taps;
   }
   // the line under the prompt on a retry: how far the try before got
+  // the rings a practice try passed; in a swish-only retry the rim that ended it doesn't count
+  const tryRings = () => { const o = run.st ? run.st.outcomes : []; return run.swPrac && o.length && o[o.length - 1] !== 'S' ? o.length - 1 : o.length; };
   function lastTryLine(re, def) {
     const n = re.rings, of = def.hoops.length;
     return n <= 0 ? 'Your last try missed the first ring. The pale ball shows its path.' : 'Your last try passed ' + n + ' of ' + of + ' rings. Beat it.';
@@ -7381,9 +7578,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const wa = (practicing() || dk) && run.watch; // watching the missed try again (or today's Daily Dunk try): no ghost, no guide
     if (wa) wa.end = watchEnd(def, wa.taps);
     const re = !wa && practicing() && run.retryOf; // a practice retry races the try before it on the same course
-    const gd = !wa && !re && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
+    const rc = !wa && !re && practicing() && run.recOf && run.recOf.lv[run.level - 1] ? run.recOf.lv[run.level - 1] : null; // the record's own flight on its own course
+    const gd = !wa && !re && !rc && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
     run.showGuide = false;
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try', re.sw) : rc ? newGhost(def, rc, 'Your record') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.retryOf = null;
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -7397,18 +7595,25 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // new ground: a regular-run level this player has never reached before on this difficulty (no tries yet) says so on
     // its banner, after the checkpoint choice is made, so it marks the moment without weighing on cashing out
     const fresh = run.mode === 'run' && run.level > 1 && profile.lv[run.di][run.level - 1][0] === 0;
+    // practice gets its own: a level past both the furthest practice reach and anything a real run has reached
+    const pracFresh = practicing() && !run.watch && run.level > 1 && run.level > ((prefs.pracReach || [])[run.di] || 1) && profile.lv[run.di][run.level - 1][0] === 0;
     if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
     else if (practicing() && run.level > ((prefs.pracReach || [])[run.di] || 1)) { const pr = (prefs.pracReach || [1, 1]).slice(); pr[run.di] = run.level; prefs.pracReach = pr; saveAll(); }
     if (dk && run.dk.from) dunkSkip();
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
     // a level's banner: a streak still burning from the level before says so (it carries on, and the next swish adds to it)
     const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : hot || goalLine(), fresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    // the last level of a regular run or free practice says so on its banner (after the checkpoint choice is made)
+    const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
+    // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
+    const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : re ? lastTryLine(re, def) : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : rc && run.level === 1 ? 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
-    if (wa) showPrompt('Replay', dk ? (run.dk.watch && run.dk.watch.rings >= run.st.hoops.length ? 'Today’s try, flown again. It slows down near the end.' : 'Today’s try, flown again. It slows down near ring ' + ((run.dk.watch ? run.dk.watch.rings : 0) + 1) + ', where it went out.') : 'Your last try, flown again. It slows down near the miss.');
+    if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + (run.swRun === 0 && pracSwBest() > 0 ? 'Your best: ' + pracSwBest() + ' in a row. ' : '') + ui.promptS.textContent;
+    if (wa) { const w = dk && run.dk.watch, who = w && w.gold ? 'The gold pace, flown by the autopilot.' : w && w.side != null ? 'Today’s try, flown again beside the gold pace.' : 'Today’s try, flown again.'; showPrompt('Replay', w ? who + (w.rings >= run.st.hoops.length ? ' It slows down near the end.' : ' It slows down near ring ' + (w.rings + 1) + ', where it went out.') : 'Your last try, flown again. It slows down near the miss.'); }
     ui.prompt.classList.toggle('watch', !!wa); // a replay flies by itself: no tap hint
   }
 
@@ -7443,6 +7648,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ball.x = view.offset + run.st.ball.x; ball.y = run.st.ball.y; ball.px = ball.x; ball.py = ball.y;
     ball.ox = fx - ball.x; ball.oy = fy - ball.y;
     phase = 'play'; pendingTap = true; acc = DT;
+    if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOffs++; tipOff(fx, fy); }
+  }
+  let tipOffs = 0; // how many tip-offs this page has started, for tests
+  // The tip-off: the first tap of a run sends a ring of pale violet light out from the ball, a bar of light runs
+  // along the LED board and the crowd stirs, with a few phone flashes. Drawn only; none with reduced motion.
+  function tipOff(x, y) {
+    if (REDUCED) return;
+    spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.42, color: '#d6c8f5' });
+    spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '214,200,245' });
+    BSWEEP.t = 0; cheer(0.3, 4);
   }
 
   const SWELL_SECS = 0.85; // how long before the green ring the crowd starts to murmur
@@ -7489,7 +7704,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const rattled = (h, st) => !!(run.touch && run.touch.h === h && !h.v && (Math.abs(run.touch.m) < RATTLE_EDGE || (st.tick - run.touch.tick) * DT > RATTLE_SECS));
 
   function onScore(o, h, st) {
-    if (o !== 'S' && run.mode === 'dunk' && run.dk && run.dk.sw) { onBust('rimhit', h); return true; } // Swish only: a rim ends it
+    if (o !== 'S' && ((run.mode === 'dunk' && run.dk && run.dk.sw) || (run.swPrac && practicing() && !run.watch))) { onBust('rimhit', h); return true; } // Swish only (and a swish-only practice retry): a rim ends it
     run.hoops++;
     const was = run.streak;
     run.streak = o === 'S' ? run.streak + 1 : 0;
@@ -7503,6 +7718,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!sp) { run.total = run.total * m; if (run.total >= cap) { run.total = cap; capped = true; } }
     const pts = ringPoints(o, run.streak);
     run.log[run.log.length - 1].push(o === 'S' ? (run.streak >= 5 ? 'N' : run.streak >= 3 ? 'F' : 'S') : 'R');
+    // past the third fire (or second nova) of a run the callout steps aside: the ring's label names it instead, and the
+    // flash, cheer and buzz still play, so a good player's run isn't a stream of the same popup
+    run.quietCall = o === 'S' && ((run.streak === 3 && run.fires > 3) || (run.streak === 5 && run.novas > 2));
     scoreFx(o, h, st, m, run.streak, pts);
     view.pulse = 1;
     setPot(true); setPips(st); setHeat(run.streak); bumpScore(o === 'S' && run.streak >= 3);
@@ -7520,14 +7738,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const nr = rec || trophy ? ' · ' + [rec && 'new record', trophy && 'new trophy +' + ACH_BY[tro].xp + ' XP'].filter(Boolean).join(', ') : '';
       // a second fire or nova in the same run reads as a comeback, not the same popup again (run.fires and run.novas
       // already count this one)
-      if (s === 3) { callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); }
+      const quiet = run.quietCall && !nr;
+      if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
     } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
       setStreakHud('broke');
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
       // flame reads and the next fire has a target (regular runs and practice; display only)
-      if (was >= 5 && (run.mode === 'run' || practicing())) callout(was + '-swish streak', 'A rim ends it. Swish 3 in a row to light it again');
+      // twice a run at most: by the third a player knows how it works, and the hiss and the HUD still mark it
+      if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
     }
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
@@ -7549,6 +7769,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
     }
+    // practice, swish only: its own record, the most swishes in a row in one go; passing it is called out once
+    if (run.swPrac && practicing() && !run.watch) {
+      if (run.swFrom == null) run.swFrom = pracSwBest();
+      run.swRun++;
+      if (run.swRun > pracSwBest()) setPracSw(run.swRun);
+      if (run.swFrom > 0 && run.swRun > run.swFrom && !run.newSwBest) {
+        run.newSwBest = true;
+        if (!calledBeat && !run.newPracBest) { callout('New swish only best', run.swRun + ' in a row, past your ' + run.swFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+      }
+    }
     firstGot(h);
     // one ring left in the level: the green ring pings once as it comes into view, with a soft rising two-note cue,
     // so the finish is felt coming (display and sound only)
@@ -7561,7 +7791,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
   const FIRST_GOT = [
     ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-    ['tilt', (h) => !!h.tilt, 'Over the high side', 'Your first tilted rim']
+    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim'] // an upright ring's tilt is its standing up, not a raised side
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
@@ -7596,14 +7826,17 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       rec[1]++;
     }
     if (practicing()) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
-    if (!REDUCED) {
-      view.shake = Math.max(view.shake, 2);
-      spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
-      spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
+    if (practicing() && !run.watch) {
+      const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
+      if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
+      // a level cleared slowed down has been learned: the next one flies at full speed, the build-up slowing is for
+      // (SLOW_K). Another miss offers "Retry slowed down" again. Practice only, so nothing at stake changes.
+      if (run.slow && run.level < NL) { run.slow = false; callout('Cleared at 3/4 speed', 'Level ' + (run.level + 1) + ' is back to full speed', 'gold'); }
     }
+    if (!REDUCED) view.shake = Math.max(view.shake, 2);
+    greenLight();
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
-    CPSHOW.t = 0; // the hall lights up green (drawCpShow)
     Sound.checkpoint(); buzz([12, 40, 12]);
     if (run.swell) Sound.cheer(clamp(0.2 + 0.08 * run.level, 0.2, 0.7)); // the murmur breaks into a cheer
     // perfect levels back to back are counted on the callout ("2 in a row"): a pro bot strings two on about 1 Easy
@@ -7613,7 +7846,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       run.perfect++;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10);
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
+      pipWave();
     }
     if (run.level < NL) liveGoals();
     ball.glide = null;
@@ -7642,9 +7876,27 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // otherwise go quiet: "long" (the back of the rim, or over), "short" (the front of the rim) and "under" are counted
   // across runs in this visit, and from the third in a row the tip leads with it. Any other miss resets the count.
   const MISS_RUN = { k: '', n: 0 };
+  // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
+  // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
+  const PRAC_MISS = {};
+  // Stuck on a practice level (its 3rd try in a row ended there this visit, see PRAC_MISS): the tip points to the
+  // retry that helps most, once per level a visit: slowed down to learn the timing, or, already slowed, the guide ball
+  // to see a way through. The buttons are on the card already; this says which one to try. Practice only.
+  const STUCK_TOLD = {};
+  function stuckTip(tip) {
+    if (!practicing() || run.watch || !tip) return tip;
+    const pk = run.di + ':' + run.level;
+    if ((PRAC_MISS[pk] || 0) < 3 || STUCK_TOLD[pk] === (run.slow ? 2 : 1)) return tip;
+    if (!run.slow && !STUCK_TOLD[pk]) { STUCK_TOLD[pk] = 1; return tip + ' Stuck here? Retry slowed down to learn its timing.'; }
+    if (run.slow && !run.showGuide && !guideOn()) { STUCK_TOLD[pk] = 2; return tip + ' Still stuck? Retry with a guide ball to see a way through.'; }
+    return tip;
+  }
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
+    // a replay (Watch it again, or today's Daily Dunk try flown again) shows its own miss's tip, and counts toward no
+    // habit or ring kind: the same miss watched three times is not three misses
+    if (run.watch) return missTip(kind, h, hair, over);
     const up = h && h.v, far = run.touch && run.touch.h === h ? run.touch.far : true;
     const k = up ? '' : kind === 'rimout' ? (far ? 'long' : 'short') : kind === 'over' ? 'long' : kind === 'under' ? 'under' : '';
     MISS_RUN.n = k && k === MISS_RUN.k ? MISS_RUN.n + 1 : k ? 1 : 0; MISS_RUN.k = k;
@@ -7659,6 +7911,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
   }
   function missTip(kind, h, hair, over) {
+    if (kind === 'rimhit') return 'Swish only: that ring went in off the rim. Aim for the middle and keep the ball off the rim.';
     const up = h && h.v; // an upright ring is a gate: over and under are about height
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
@@ -7697,12 +7950,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
+    if (practicing() && !run.watch) { const pk = run.di + ':' + run.level; PRAC_MISS[pk] = (PRAC_MISS[pk] || 0) + 1; }
     if (run.streak > 1) setStreakHud('broke');
     const lostPot = run.bet * run.total;
     if (h && kind !== 'wall') hoopVis(h).flash = -1;
     const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
     const over = kind === 'over' && h && !h.v && run.st ? overBy(h, run.st) : null;
     run.tip = bustTip(kind, h, hair, over);
+    run.tip = stuckTip(run.tip);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
     if (hair || (over != null && over < OVER_CLOSE)) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
@@ -7729,11 +7984,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
       if (practicing()) {
-        run.prog = null; run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
+        run.prog = null; run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
         setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
       }
       run.serverSeed = r.serverSeed || '';
-      run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
+      run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
       record(0, 'bust', r.missions);
       setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', run.total > 1 + 1e-9 ? `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}` : `You lost your ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); // before the pot grows it's only the bet
     }).catch(netFail);
@@ -7785,7 +8040,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The rival's taps are replayed on the same course, tick for tick beside the player's own, and drawn as a pale ball
   // at the ball's own size. It only shows where the rival was: the two never touch.
   let ghost = null;
-  function newGhost(def, taps, label) { const st = E.createState(def); return { st, taps, label: label || 'Rival', ti: 0, x: st.ball.x, y: st.ball.y, px: st.ball.x, py: st.ball.y, a: 1 }; }
+  function newGhost(def, taps, label, swOnly) { const st = E.createState(def); return { st, taps, label: label || 'Rival', swOnly: !!swOnly, ti: 0, x: st.ball.x, y: st.ball.y, px: st.ball.x, py: st.ball.y, a: 1 }; }
   function stepGhost() {
     const g = ghost, s = g.st, was = s.outcomes.length;
     g.px = s.ball.x; g.py = s.ball.y;
@@ -7793,8 +8048,19 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (tap) g.ti++;
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
+    if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
     if (s.outcomes.length !== was) setPot();
+    if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
+  }
+  // the ghost's flight ends: where it went out, its light breaks into a faint ring and a few motes that drift up and
+  // fade (pale green if it flew the whole course), so you see where it stopped. Display only; none with reduced motion.
+  function ghostGone(g) {
+    if (REDUCED) return;
+    const x = view.offset + g.x, y = g.y, clear = g.st.result === 'clear', col = clear ? '#c8ffe8' : '#d6c8f5';
+    spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: P.R, grow: 26, ry: 1, lw: 2, a: 0.45, color: col });
+    spawn({ x, y, kind: 13, life: 0.5, max: 0.5, size: P.R, grow: 20, a: 0.16, color: clear ? RING_GLOW.cp : '214,200,245' });
+    for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(25, 60); spawn({ x: x + Math.cos(a) * P.R * 0.6, y: y + Math.sin(a) * P.R * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rnd(0.5, 0.8), max: 0.8, size: rnd(1, 1.8), color: col, kind: 0, drag: 1.6 }); }
   }
   function rivalOut() {
     const n = ghost.st.outcomes.length;
@@ -7831,7 +8097,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (how !== 'bust') {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      Sound.checkpoint(); buzz([12, 40, 12]);
+      if (how === 'clear') greenLight(); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     bank.duel.finish(run.taps.slice(), stop).then((r) => {
@@ -7841,7 +8107,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const you = r.you, rv = r.rival, rings = (n) => n + (n === 1 ? ' ring' : ' rings');
       const line = rv ? `You ${rings(you.rings)} · rival ${rv.rings}` + (you.rings === rv.rings ? ` · score ${you.score} to ${rv.score}` : '') : `Your mark: ${rings(you.rings)} · score ${you.score}`;
       const wait = bustWait(), net = r.payout - run.bet;
-      if (rv) ui.mult.textContent = you.rings + '–' + rv.rings; // the rival's whole flight, not only as far as the ghost had got
+      if (rv) setMultText(you.rings + '–' + rv.rings); // the rival's whole flight, not only as far as the ghost had got
       if (r.status === 'won') { confetti(ball.x, ball.y - 30, 56); winFx(1.2); setTimeout(() => showResult('Duel won', '+' + fmtSol(net), 'win', line, net), 700); }
       else if (r.status === 'draw') setTimeout(() => showResult('A draw', '−' + fmtBet(-net), 'loss', line + ' · the pot is split'), wait);
       else if (r.status === 'waiting') setTimeout(() => showResult('Mark set', fmtBet(run.bet), 'loss', line + ' · the next player races it'), wait);
@@ -7868,7 +8134,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (won) {
       hideStreak();
       if (!REDUCED) view.shake = Math.max(view.shake, 2);
-      confetti(ball.x, ball.y - 30, 56); Sound.checkpoint(); buzz([12, 40, 12]);
+      greenLight(); confetti(ball.x, ball.y - 30, 56); Sound.checkpoint(); buzz([12, 40, 12]);
       ball.glide = null; ball.fall = { vx: Math.max(120, run.st.ball.vx), vy: -240, hover: true, t: 0 };
     }
     const R = SP.BY[run.recipe], n = run.st.hoops.length, at = Math.min(n, run.hoops + 1);
@@ -8033,7 +8299,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
-    if (prac) saveAll(); // keeps the practice record (pracBest)
+    if (prac) { run.recSet = keepPracRec(); saveAll(); } // keeps the practice record (pracBest) and its course
     if (prac && run.lost && run.pracAt === 1 && !run.watch) noteSession(); // a replay is no try
     $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
@@ -8044,7 +8310,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const fell = dk && !run.dk.beat && !run.dk.warm && run.dk.day === ddDay() && (run.dk.counted || run.dk.from) && run.lost ? dunkFellAt() : null; // a Daily Dunk miss: fly again from where today's try went out
     $('pracBtn').hidden = !canPracticeLost() && !fell; $('pracBtn').textContent = fell ? 'Practice ring ' + (fell.ring + 1) + ', where you fell' : 'Practice level ' + run.level + ' free';
     $('watchBtn').hidden = !canRetry();
+    const rec = prac && !run.watch ? pracRec(run.di) : null; // the practice record's course, to fly again beside the record
+    $('recBtn').hidden = !rec; if (rec) $('recBtn').textContent = run.recSet ? 'Fly this course again, your record beside you' : 'Race your record course, ' + rec.rings + ' rings';
     $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
+    $('swPracBtn').hidden = !canRetry(); $('swPracBtn').textContent = run.swPrac ? 'Retry with rims allowed' : 'Retry, swish only';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
     $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
@@ -8057,7 +8326,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // remember. Counts only, from what the player was shown; the engine and the payouts never see them.
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
+    if (practicing() && run.newSwBest) out.push('New swish only best: ' + pracSwBest() + ' in a row');
+    else if (practicing() && run.swPrac && run.swRun > 0 && !run.watch) out.push('Swish only: ' + run.swRun + ' in a row' + (pracSwBest() > run.swRun ? ', your best is ' + pracSwBest() : ''));
     if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
+    else if (practicing() && run.tiedPrac && !run.watch) out.push('Tied your practice best: ' + pracBest() + ' rings'); // a tie the next ring didn't beat
     else if (practicing() && sessionLine()) out.push(sessionLine());
     if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
     if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
@@ -8099,7 +8371,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     });
   }
   // Rakeback: released by a level up, claimed with one tap (on the result card or on Profile).
-  const rakeChip = (x) => `<button class="gain claim" id="rbChip" style="animation-delay:0.3s" aria-label="Claim ${fmtBet(x)} SOL of rakeback">${ICON.gift}<span>Level-up rakeback</span><em>Claim ${fmtBet(x)}<i> SOL</i></em></button>`;
+  const rakeChip = (x) => `<button class="gain claim" id="rbChip" style="animation-delay:0.3s" aria-label="Claim ${fmtClaim(x)} SOL of rakeback">${ICON.gift}<span>Level-up rakeback</span><em>Claim ${fmtClaim(x)}<i> SOL</i></em></button>`;
   let rbBusy = false;
   async function claimRakeback(el) {
     if (rbBusy) return;
@@ -8110,16 +8382,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     rbBusy = false;
     if (!(x > 0)) return;
     const fx = claimFx(el, x, before); syncBadges();
-    if (el && el.id === 'rbChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Rakeback claimed'; el.querySelector('em').textContent = '+' + fmtBet(x) + ' SOL'; }
+    if (el && el.id === 'rbChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Rakeback claimed'; el.querySelector('em').textContent = '+' + fmtClaim(x) + ' SOL'; }
     else {
-      if (!fx) toast('+' + fmtBet(x) + ' SOL rakeback claimed');
+      if (!fx) toast('+' + fmtClaim(x) + ' SOL rakeback claimed');
       if (el) { el.disabled = true; el.classList.add('got'); el.textContent = '+' + fmtBet(x); }
       setTimeout(() => { if (nav.tab === 'profile' && !nav.page) renderProfileView(); }, fx ? 900 : 0);
     }
   }
   // Mission SOL: released when a round's need is played, claimed with a tap (a mission's Claim key on the Missions tab,
   // or the result card's ticket, which claims everything ready)
-  const missionChip = (x) => `<button class="gain claim" id="msChip" style="animation-delay:0.35s" aria-label="Claim ${fmtBet(x)} SOL of mission rewards">${ICON.gift}<span>Mission SOL ready</span><em>Claim ${fmtBet(x)}<i> SOL</i></em></button>`;
+  const missionChip = (x) => `<button class="gain claim" id="msChip" style="animation-delay:0.35s" aria-label="Claim ${fmtClaim(x)} SOL of mission rewards">${ICON.gift}<span>Mission SOL ready</span><em>Claim ${fmtClaim(x)}<i> SOL</i></em></button>`;
   let msBusy = false;
   async function claimMission(win, i, el) {
     if (msBusy) return;
@@ -8132,8 +8404,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     syncBadges();
     if (!(x > 0)) { if (nav.tab === 'missions' && !nav.page) renderMissions(true); return; }
     const fx = claimFx(el, x, before);
-    if (el && el.id === 'msChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Mission SOL claimed'; el.querySelector('em').textContent = '+' + fmtBet(x) + ' SOL'; return; }
-    if (!fx) toast('+' + fmtBet(x) + ' SOL claimed');
+    if (el && el.id === 'msChip') { el.classList.add('on'); el.disabled = true; el.querySelector('span').textContent = 'Mission SOL claimed'; el.querySelector('em').textContent = '+' + fmtClaim(x) + ' SOL'; return; }
+    if (!fx) toast('+' + fmtClaim(x) + ' SOL claimed');
     if (el) { el.disabled = true; el.classList.add('got'); el.innerHTML = ICON.check + '<span>+' + fmtBet(x) + '</span>'; }
     setTimeout(() => { if (nav.tab === 'missions' && !nav.page) renderMissions(true); }, fx ? 950 : 0);
   }
@@ -8361,9 +8633,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     if (m != null) {
       // a ring that sets off a callout (3, 5, every 5th from 10) shows only its points: the callout says the rest
-      const called = o === 'S' && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
+      const called = o === 'S' && !run.quietCall && (streak === 3 || streak === 5 || (streak >= 10 && streak % 5 === 0));
       // a lone swish through a moving ring or over a tilted rim names the ring it beat, in the words of its first-time callout
-      const kindSw = o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt ? 'High side' : null) : null;
+      // and a swish through a breathing ring near the narrowest point of its breath (before the streak is on fire) says so
+      const narrow = o === 'S' && streak < 3 && h.pw > 0 && E.hoopW(h, st.tick * DT) < h.w - h.pw * 0.7;
+      const kindSw = narrow ? 'Caught it narrow' : o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt && !h.v ? 'High side' : null) : null;
       const label = called ? '+' + pts : (center ? dc : shave ? 'Close shave' : kindSw || (o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim')) + (pts ? ' +' + pts : '');
       // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
       const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
@@ -8510,7 +8784,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // a green "+0.002 SOL" that rises under the balance and fades
   function gainUnder(r, amount) {
     if (!gainEl) { gainEl = document.createElement('div'); gainEl.className = 'claim-gain'; gainEl.setAttribute('aria-hidden', 'true'); document.body.appendChild(gainEl); }
-    gainEl.textContent = '+' + fmtBet(amount) + ' SOL';
+    gainEl.textContent = '+' + fmtClaim(amount) + ' SOL';
     gainEl.style.left = (r.left + r.width / 2) + 'px'; gainEl.style.top = (r.bottom + 6) + 'px';
     hudAnim(gainEl, 'up', [{ opacity: 0, transform: 'translate(-50%, -6px) scale(0.9)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1.05)', offset: 0.18 },
       { opacity: 1, transform: 'translate(-50%, 2px) scale(1)', offset: 0.7 }, { opacity: 0, transform: 'translate(-50%, 10px) scale(1)' }], { duration: 1500, easing: 'ease-out' });
@@ -8720,6 +8994,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (Math.abs(ball.ox) + Math.abs(ball.oy) < 0.05) { ball.ox = 0; ball.oy = 0; }
     const dxw = ix + ball.ox, dyw = iy + ball.oy; // the ball as drawn
     pushTrail(dxw, dyw); trailFx(dxw, dyw);
+    // a ball that has come to rest on the floor after a miss gives one last flutter, then its wings sag (`ball.rest`,
+    // drawn only); it springs back the moment it moves again
+    const f = ball.fall, down = !!(f && !f.sim && !f.hover && f.vy === 0 && ball.y >= W.FLOOR - P.R - 0.5);
+    if (down && !(ball.rest > 0) && !REDUCED) ball.flapV = -9;
+    ball.rest = down ? (REDUCED ? 1 : Math.min(1, (ball.rest || 0) + dt / 1.1)) : 0;
     // wing: damped spring; taps kick it down
     ball.flapV += (-200 * ball.flap - 16 * ball.flapV) * dt;
     ball.flap += ball.flapV * dt;
@@ -8795,7 +9074,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // the last ring of the last level finishes the whole run: said once as it comes in, with the perfect level
       // folded into it when that's on the line too
       if (run.mode === 'run' && run.level >= NL) callout('Final ring', onLine ? 'Perfect on the line too' : 'Get through to finish all ' + NL + ' levels', 'gold');
-      else if (onLine) callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
+      // said in full once a run; after that only when it would make perfect levels in a row (the ping still plays),
+      // so a good player isn't told the same thing every level
+      else if (onLine && !run.lineSaid) { run.lineSaid = true; callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold'); }
+      else if (onLine && run.perfRow >= 1) callout((run.perfRow + 1) + ' perfect in a row on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
     }
     view.prevHoops.forEach((p) => springs(p.h));
     view.shake *= Math.exp(-dt * 9);
@@ -8933,9 +9215,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     view.nextRing = st && phase !== 'over' && phase !== 'clearing' ? st.hoops[st.next] || null : null;
     view.ringStreak = phase === 'lobby' ? attract.streak : run.streak;
 
-    for (const o of vis) if (o.h.amp && o.h.st === 0) {
+    // a moving ring's track: a faint dotted line in the hall's violet light (about as bright as the white one it
+    // replaced, so the ring's travel is no easier or harder to read), which fades away once the ring is passed
+    for (const o of vis) if (o.h.amp) {
+      const v = hoopVis(o.h);
+      v.trk = o.h.st === 0 ? 1 : (v.trk || 0) * Math.exp(-dt * 7);
+      if (v.trk < 0.02) continue;
       const x = o.off + o.h.x;
-      c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
+      c.strokeStyle = 'rgba(185,140,255,' + (0.09 * v.trk).toFixed(3) + ')'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
       c.beginPath(); c.moveTo(x, o.h.y0 - o.h.amp); c.lineTo(x, o.h.y0 + o.h.amp); c.stroke(); c.setLineDash([]);
     }
     const tgt = st && !st.done ? st.hoops[st.next] : null;
@@ -9125,7 +9412,30 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, fl: [], up: [] }, CHEER_COL = 30; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4; // a column of the stands that jumps together, in world units
+  // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
+  // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
+  // crowd cheers. Reduced motion keeps a few of them lit and still.
+  const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 9; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
+  function drawScreens(c, left, width, top, shift, e) {
+    const t = view.time, fade = 1 - Math.min(1, e * 1.6);
+    if (fade <= 0) return;
+    c.globalCompositeOperation = 'lighter';
+    for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
+      for (const s of SCREENS) {
+        const q = REDUCED ? (s.ph < 0.35 ? 0.15 : 1) : (t / s.per + s.ph) % 1;
+        if (q >= 0.3) continue; // lit for under a third of its time
+        const a = Math.sin(Math.PI * q / 0.3) * fade, x = u0 + shift + s.u, y = top - s.y;
+        if (a < 0.03 || x < left - 8 || x > left + width + 8) continue;
+        softGlow(c, x, y, 6, 6, '214,196,255', 0.16 * a, 0);
+        c.globalAlpha = 0.6 * a; c.fillStyle = '#e8e0ff'; c.fillRect(x - 0.7, y - 1, 1.4, 2);
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
+  // a stadium wave across the stands for the big moments (the first supernova of a run, every fifth swish from ten in a
+  // row, a perfect level): one at a time, and none with reduced motion
+  function crowdWave() { if (!REDUCED && CROWD.wv < 0) CROWD.wv = 0; }
   function cheer(a, flashes) {
     if (REDUCED || !(a > 0)) return;
     CROWD.e = Math.min(1, Math.max(CROWD.e, a));
@@ -9159,6 +9469,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       g.beginPath(); g.moveTo(w / 2 - top, 0); g.lineTo(w / 2 + top, 0); g.lineTo(w / 2 + bot, h); g.lineTo(w / 2 - bot, h); g.closePath(); g.fill();
     }
     return (beamEl = el);
+  }
+  // the green ring is through: it blooms green and the hall lights up (drawCpShow). A checkpoint, and the finish of a
+  // special, a duel, the pot's course or the Daily Dunk, flown all the way, all get it. Display only.
+  function greenLight() {
+    if (!REDUCED) {
+      spawn({ x: ball.x, y: ball.y - 10, kind: 13, life: 0.7, max: 0.7, size: 50, grow: 230, a: 0.42, color: RING_GLOW.cp });
+      spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow: 150, lw: 6, a: 0.42, color: '#8dffcf' });
+    }
+    CPSHOW.t = 0;
   }
   function drawCpShow(c) {
     const t = CPSHOW.t;
@@ -9208,9 +9527,33 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
+    if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
+    // the signs go up with the noise and come down slower than it dies away
+    CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
+  }
+  // A big cheer: here and there in the stands a fan holds up a small sign, purple or green, on a stick, raised with
+  // the noise and lowered a little slower (CROWD.sg), bobbing with their column. Far below the rings (the stands end 52 units over the floor). Cheers
+  // don't happen with reduced motion, so neither do the signs.
+  function mixHash(j) { let x = Math.imul(j, 0x9e3779b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
+  function drawSigns(c, left, width, top, shift, e) {
+    const k = clamp((CROWD.sg - 0.3) / 0.3, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+      const j = Math.round(u / CHEER_COL), h = mixHash(j); // mixed, so the signs don't fall into a regular pattern
+      if (h > 0.28) continue; // about one column in four
+      const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+      const x = u + shift + 6 + h * 64, base = top - STANDS_H + 8 - lift, y = base - 13 * s, green = h < 0.09;
+      if (x < left - 12 || x > left + width + 12) continue;
+      const rgb = green ? '20,241,149' : '214,196,255'; // pale violet, so it stands out against the purple haze
+      c.globalAlpha = s; c.fillStyle = '#0b0618';
+      c.fillRect(x - 0.6, y + 3, 1.2, base - y + 2); // the stick
+      c.fillRect(x - 6.5, y - 4, 13, 8); // the sign's dark back, a silhouette like the crowd's
+      c.fillStyle = 'rgba(' + rgb + ',0.42)'; c.fillRect(x - 5.5, y - 3, 11, 6); // its face, lit by the hall
+      c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1); // the lit top edge
+    }
+    c.globalAlpha = 1;
   }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
@@ -9235,20 +9578,40 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    if (e > 0.01) {
-      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board
-      const k = tile.width / STANDS_W, amp = 4.2 * e;
-      for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
-        const j = Math.round(u / CHEER_COL), ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
-        const lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
-        const sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
-        c.drawImage(tile, sx * k, 0, CHEER_COL * k, tile.height, u + shift, top - STANDS_H - lift, CHEER_COL + 0.05, STANDS_H + lift);
+    if (e > 0.01 || CROWD.wv >= 0) {
+      // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
+      // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time
+      const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
+      const liftOf = (j) => {
+        const ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
+        let l = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        if (wv >= 0) { const d = (j * CHEER_COL + shift + CHEER_COL / 2 - wx) / 40; l += 12 * Math.exp(-d * d); }
+        return l;
+      };
+      // each column is drawn in COL_SLICES strips, its stretch easing toward its neighbours' at its edges: one hard
+      // step between columns cut heads in two and stretched the slivers into dark lines above the crowd
+      // Strips meet on whole device pixels: strips that overlapped by a sliver drew the faint back row twice there,
+      // a dark hairline down the crowd after every cheer
+      const sw = CHEER_COL / COL_SLICES, M = c.getTransform(), snap = (x) => (Math.round(M.a * x + M.e) - M.e) / M.a;
+      let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL, lp = liftOf(Math.round(u / CHEER_COL) - 1), lc = liftOf(Math.round(u / CHEER_COL));
+      for (; u < left - shift + width; u += CHEER_COL) {
+        const j = Math.round(u / CHEER_COL), ln = liftOf(j + 1), sx = ((u % STANDS_W) + STANDS_W) % STANDS_W;
+        let x0 = snap(u + shift);
+        for (let i = 0; i < COL_SLICES; i++) {
+          const t = ((i + 0.5) / COL_SLICES) * 2 - 1, b = (lc + (t < 0 ? lp : ln)) / 2, lift = lc + (b - lc) * Math.abs(t);
+          const x1 = snap(u + shift + (i + 1) * sw);
+          if (x1 > x0) c.drawImage(tile, (sx + i * sw) * k, 0, sw * k, tile.height, x0, top - STANDS_H - lift, x1 - x0, STANDS_H + lift);
+          x0 = x1;
+        }
+        lp = lc; lc = ln;
       }
     } else {
       for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift + width; u += STANDS_W) {
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
+    drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
       for (const f of CROWD.fl) {
@@ -9766,7 +10129,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function drawBall(c, x, y) {
     const r = RV;
     const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
-    const a = clamp(ball.flap, -0.95, 0.6) + glide;
+    const sag = ball.rest > 0 ? ball.rest * ball.rest * (3 - 2 * ball.rest) : 0;
+    const a = clamp(ball.flap, -0.95, 0.6) + glide - 0.5 * sag;
     // impact squash flattens the ball against the rim, anchored at the contact point so the
     // contact stays exact; otherwise a small takeoff stretch after each flap
     const q = ball.sq > 0.002 ? ball.sq : 0, nx = ball.sqX, ny = ball.sqY;
@@ -9808,8 +10172,24 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.restore();
     }
     c.restore();
-    c.save(); c.rotate(ball.tilt); c.translate(-r * 0.16, -r * 0.42); drawWing(c, r, a, false); c.restore();
+    c.save(); c.rotate(ball.tilt); c.translate(-r * 0.16, -r * 0.42); wingSmear(c, r, a, ball.flapV); drawWing(c, r, a, false); c.restore();
     c.restore();
+  }
+  // A fast wing beat leaves a faint smear: two pale violet copies of the near wing where it was a moment before,
+  // so a flap reads as a quick sweep, not a jump between poses. Only while the wing moves fast (a tap's downstroke,
+  // a little on the swing back), behind the wing itself; it is the wing's own outline, so nothing grows past it.
+  // Not with reduced motion.
+  function wingSmear(c, r, a, v) {
+    const k = (Math.abs(v) - 5) / 15;
+    if (REDUCED || k <= 0) return;
+    const wg = eqWing(), s = r * 1.35, al = Math.min(1, k);
+    for (let i = 2; i >= 1; i--) {
+      const ang = clamp(a - v * 0.013 * i, -1.3, 0.9), fold = 1 - clamp(-ang, 0, 1) * 0.22;
+      c.save(); c.rotate(ang); c.scale(1, fold);
+      wingPath(c, s, wg.shape);
+      c.fillStyle = 'rgba(214,200,255,' + (al * (i === 1 ? 0.2 : 0.1)).toFixed(3) + ')'; c.fill();
+      c.restore();
+    }
   }
 
 
@@ -10180,11 +10560,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
   const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
-    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, run.dk.from ? (run.dk.from.hard ? 'hard' : true) : false, run.dk.pace, run.dk.sw, !!run.dk.watch); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, run.dk.from ? (run.dk.from.hard ? 'hard' : run.dk.from.gap ? 'gap' : true) : false, run.dk.pace, run.dk.sw, run.dk.watch ? (run.dk.watch.gold ? 'gold' : true) : false); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else practiceLost(); });
+  $('recBtn').addEventListener('click', () => { if (!armed(ui.res) || !pracRec(run.di)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startRecCourse(); });
   $('watchBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); watchAgain(); });
   $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
+  $('swPracBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.swPrac = !run.swPrac; retryPractice(false); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
@@ -10499,7 +10881,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const today = ddDay(), days = []; for (let i = 34, d = today; i >= 0; i--) { days.unshift(d); d = ddPrev(d); }
     const n = days.filter((x) => x in (dunk.hist || {})).length, mh = dunk.mh || {};
     const strip = `<div class="form dd-month"><div class="form-h"><span>Last 35 days${Object.keys(mh).length ? ' · the brighter days earned a medal' : ''}</span><b>${n} flown</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in (dunk.hist || {}) ? ` class="on${mh[x] ? ' md' : ''}"` : ''}></i>`).join('')}</span></div>`;
-    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>`;
+    const sr = dunkSwRec(), swl = sr ? `<p class="dd-wbest">Swish only best: <b>${sr.best} in a row</b>, ${sr.day === today ? 'today' : new Date(sr.day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</p>` : '';
+    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${swl}`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
   function formHtml() {
@@ -10687,8 +11070,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // the view (ready, claimed, i), win: its window, for the claim; a career mission has neither.
   function mRow(text, p, n, xp, done, sol, m, win) {
     const ready = !!(m && m.ready), claimed = !!(m && m.claimed);
-    const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtBet(sol)} SOL for ${text}">Claim ${fmtBet(sol)}</button>`
-      : done ? `<b class="got">+${xp} XP</b>` + (sol ? `<small class="${claimed ? 'paid' : ''}">${fmtBet(sol)} SOL ${claimed ? 'claimed' : 'waiting'}</small>` : '')
+    const right = ready ? `<button class="m-claim" data-mclaim="${win}:${m.i}" aria-label="Claim ${fmtClaim(sol)} SOL for ${text}">Claim ${fmtClaim(sol)}</button>`
+      : done ? `<b class="got">+${xp} XP</b>` + (sol ? `<small class="${claimed ? 'paid' : ''}">${fmtBet(sol)} SOL <i>${claimed ? 'claimed' : 'waiting'}</i></small>` : '')
       : `<b>+${xp} XP</b>` + (sol ? `<small>+${fmtBet(sol)} SOL</small>` : '');
     return `<div class="mrow${done ? ' done' : ''}${ready ? ' ready' : ''}">${ring(done ? 1 : p / n)}<span class="mt"><b>${text}</b><span>${done ? (ready ? '+' + xp + ' XP · SOL ready' : 'Done') : p + ' / ' + n}</span></span><span class="mxp">${right}</span></div>`;
   }
@@ -10892,7 +11275,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const lost = rb.loss > 0.00005 ? ` · ${fmtBet(rb.loss)} SOL lost since level ${v.l}` : '';
     const back = rb.share < LV.LOSS - 1e-9 ? `${pctTxt(rb.share)} of your run losses and ${pctTxt(LV.LOSS)} of challenge losses come back at each level up` : `${pctTxt(LV.LOSS)} of what you lose comes back at each level up`;
     const sub = ready ? (rb.acc > 0 ? `${fmtBet(rb.acc)} SOL more at level ${v.l + 1}` : 'Yours from levelling up') : rb.acc > 0 ? `Claim it at level ${v.l + 1}${lost}` : back;
-    return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtBet(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
+    return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtClaim(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   // the player card editor: name, emblem, colour and title
@@ -10901,8 +11284,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return `<div class="pe-prev"><span class="pav" id="peAv" style="${avStyle(c.color)}">${emblemSvg(c.emblem)}</span><span class="pid"><span class="pname" id="peName">${esc(playerName())}</span><span class="ptitle" id="peTitle">${ICON.medal}${(TITLE_BY[c.title] || TITLES[0]).name}</span></span></div>
       <h3>Name</h3><label class="pe-name"><input id="peIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player" value="${esc(c.name)}"><span>16 max</span></label>
       <h3>Emblem</h3><div class="pe-ems" style="${avStyle(c.color)}">${Object.keys(EMBLEMS).map((k) => `<button data-em="${k}" aria-pressed="${k === c.emblem}" aria-label="${k}">${emblemSvg(k)}</button>`).join('')}</div>
-      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` disabled title="${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
-      <p class="reset-note">Locked titles come from trophies, levels and the career.</p>`;
+      <h3>Title</h3><div class="pe-titles">${TITLES.map((T) => { const open = titleOpen(T); return `<button data-ti="${T.id}" aria-pressed="${T.id === c.title}"${open ? '' : ` aria-disabled="true" aria-label="${T.name}, locked: ${titleReq(T)}"`}>${open ? '' : ICON.lock}${T.name}</button>`; }).join('')}</div>
+      <p class="reset-note" id="peReq" aria-live="polite">Locked titles come from trophies, levels and the career. Tap one to see how.</p>`;
   }
   function wireCard() {
     const c = profile.card, redraw = () => { $('panelBody').innerHTML = cardHtml(); wireCard(); renderProfileView(); refreshProfileHud(); };
@@ -10911,7 +11294,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     inp.addEventListener('change', () => { c.name = c.name.trim(); saveAll(); renderProfileView(); });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     document.querySelectorAll('#panelBody [data-em]').forEach((b) => b.addEventListener('click', () => { c.emblem = b.dataset.em; saveAll(); Sound.click(); redraw(); }));
-    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => { c.title = b.dataset.ti; saveAll(); Sound.click(); redraw(); }));
+    document.querySelectorAll('#panelBody [data-ti]').forEach((b) => b.addEventListener('click', () => {
+      const T = TITLE_BY[b.dataset.ti];
+      if (!titleOpen(T)) { // a locked title says how to earn it, under the titles (a phone has no hover tooltip)
+        document.querySelectorAll('#panelBody [data-ti].peek').forEach((x) => x.classList.remove('peek'));
+        b.classList.add('peek'); const r = titleReq(T);
+        $('peReq').innerHTML = `<b>${T.name}</b> unlocks when you ${r.charAt(0).toLowerCase() + r.slice(1)}.`; Sound.click(); return;
+      }
+      c.title = b.dataset.ti; saveAll(); Sound.click(); redraw();
+    }));
   }
 
   // ---------------------------------------------------------------- pause card
@@ -11041,6 +11432,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
+    tipOffs: () => tipOffs, // tip-offs started on this page, for tests
+    goalLine: () => goalLine(), // the line under a level's banner when nothing else claims it, for tests
+    dunkPace: () => { const t = dunkToday(), p = dunkPace(t.day); return p ? { taps: p.taps.slice(), score: p.score, day: t.day } : null; }, // today's gold pace, for tests
     bustTip: (kind, h, hair, over) => bustTip(kind, h || null, !!hair, over == null ? null : over), // the line under a miss, for tests (it counts the miss, as a real one does)
     dunkLink: (seed, taps, name) => shareBase() + '#beat=' + dunkPack(seed, taps, name), // a challenge link, for tests
     ghost: () => (ghost ? { rings: ghost.st.outcomes.length, done: ghost.st.done, tick: ghost.st.tick, a: ghost.a, label: ghost.label } : null), // the rival's flight in a duel

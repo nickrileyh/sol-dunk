@@ -150,7 +150,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   position: fixed; left: 50%; top: 63%; transform: translate(-50%, -50%); z-index: 4;
   pointer-events: none; text-align: center; opacity: 0; transition: opacity 0.25s;
   /* as wide as its words, up to the play column: from left 50% it would otherwise only get half the screen and break "Press Space to fly" in two */
-  width: max-content; max-width: min(calc(100vw - 32px), calc(var(--col, 100vw) - 32px)); text-wrap: balance;
+  width: max-content; max-width: min(calc(100vw - 32px), max(calc(var(--col, 100vw) - 32px), 300px)); text-wrap: balance; /* at least 300 px: a phone on its side has a play column under 200 px, and the hall carries on past it */
 }
 #prompt.show { opacity: 1; }
 #prompt .t { font-family: var(--font-title); font-weight: 700; font-size: 26px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5); }
@@ -498,9 +498,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .spr-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .spr-win { font-size: 12.5px; color: var(--label-2); white-space: nowrap; }
 .spr-win b { font-family: var(--font-round); font-size: 14px; font-weight: 700; color: var(--label); font-variant-numeric: tabular-nums; }
-/* meters are lit segments, like the scoreboard's */
+/* meters are lit segments, like the scoreboard's. The second mask layer ends the meter at its last whole segment (a
+   width of 12n - 3px), so a width that doesn't divide by 12 no longer leaves a sliver of a segment at the right end. */
 .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px); mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
+}
+@supports (width: round(down, 100%, 12px)) {
+  .chap-bar, .xp-bar, .pxp, .mneed .bar, .sp-unlock .bar {
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), linear-gradient(#000, #000);
+    -webkit-mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%; mask-size: auto, calc(round(down, 100% + 3px, 12px) - 3px) 100%;
+    -webkit-mask-repeat: repeat, no-repeat; mask-repeat: repeat, no-repeat;
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
 }
 /* until the specials open: how much regular play is left, on the card and on a special's page */
 .sp-cc .sp-unlock { padding-top: 12px; }
@@ -532,6 +542,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .mxp { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .mxp small { font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--label-2); }
 .mrow.done .mxp small { color: var(--label-3); }
+.mxp small i { font-style: normal; }
 .mrow.done .mxp small.paid { color: var(--green); }
 .mneed, .sp-unlock { padding: 12px 16px 13px; }
 .mneed .mn-h, .sp-unlock .mn-h { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--label-2); }
@@ -740,7 +751,7 @@ button.gain { font: inherit; font-size: 12px; font-weight: 600; color: var(--lab
 .mring .ck svg { width: 18px; height: 18px; transform: none; }
 .mrow.done .mring .ck { display: grid; }
 .mt { min-width: 0; }
-.mt b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); }
+.mt b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); text-wrap: balance; }
 .mt span { display: block; margin-top: 1px; font-size: 12.5px; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .mxp { font-family: var(--font-round); font-size: 12.5px; font-weight: 700; color: var(--label); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mrow.done .mt b { color: var(--label-2); }
@@ -906,12 +917,15 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .pe-ems { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .pe-ems button { aspect-ratio: 1; border-radius: 14px; display: grid; place-items: center; background: var(--surface-2); color: var(--label-2); }
 .pe-ems button svg { width: 26px; height: 26px; }
+@media (max-height: 500px) { .pe-ems button { aspect-ratio: auto; height: 60px; } } /* a phone on its side: the 520 px sheet's square emblems were 90 px tall, two rows filling the screen */
 .pe-ems button[aria-pressed="true"] { background: var(--av, var(--accent)); color: var(--av-ink, #fff); }
 .pe-titles { display: flex; flex-wrap: wrap; gap: 6px; }
 .pe-titles button { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--label); }
 .pe-titles button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
-.pe-titles button[disabled] { color: var(--label-3); background: var(--surface); }
-.pe-titles button[disabled] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button[aria-disabled="true"] { color: var(--label-3); background: var(--surface); }
+.pe-titles button[aria-disabled="true"] svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.pe-titles button.peek { color: var(--label-2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); } /* the locked title whose way to earn it shows below */
+#peReq b { color: var(--label); font-weight: 600; }
 .pe-prev { display: flex; align-items: center; gap: 12px; margin: 2px 0 6px; }
 .pe-prev .pav { width: 56px; height: 56px; border-radius: 28px; }
 .pe-prev .pav svg { width: 30px; height: 30px; }
@@ -919,7 +933,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 
 /* ---------- pause ---------- */
 #pauseCard .pause-set { margin: 18px 0 14px; text-align: left; }
-#pauseCard .btn + .btn { margin-top: 4px; height: 46px; font-size: 15px; }
+#pauseCard .btn + .btn { margin-top: 10px; height: 46px; font-size: 15px; } /* clear of Resume's raised edge and its light, like every pair of keys */
 #pauseCard .under.muted { margin-top: 0; }
 #pauseCard .card-title { margin-bottom: 6px; }
 
@@ -1083,6 +1097,12 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 .hud-lobby #heatFrame, .hud-lobby #heatPulse { opacity: 0; }
 body:has(#result:not(.hide)) #heatFrame { opacity: 0; } /* on its own: a browser without :has() (iOS before 15.4) drops the whole rule it is in */
 body.res-up #heatFrame { opacity: 0; } /* the same without :has(): the game sets res-up, card-up, cp-up, pause-up and lobby-up only there */
+/* windows just a little wider than the play column (a phone browser with its address bar showing, about 0.51 to 0.55
+   wide for its height): the frame's brightest edge stood on the column's side as a hard line against the dark past it,
+   so it fades in over the column's outer tenth there instead */
+@media (min-aspect-ratio: 352/690) {
+  #heatFrame, #heatPulse { -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+}
 /* windows wider than the play column (tablets, desktops): the court fades out at the column's sides, so the frame does
    too, and only its top and bottom glow, instead of drawing a lit box round the column */
 @media (min-aspect-ratio: 11/20) {
@@ -1161,6 +1181,9 @@ body.lobby-up #tabbar::after { display: none; }
 .view { background: radial-gradient(130% 360px at 50% -90px, rgba(153, 69, 255, 0.15), rgba(153, 69, 255, 0.05) 55%, rgba(153, 69, 255, 0) 100%), var(--bg); }
 .home::before { content: ""; position: absolute; left: 0; right: 0; top: 0; z-index: 0; height: 300px; pointer-events: none;
   background: radial-gradient(130% 360px at 50% -90px, rgba(153, 69, 255, 0.15), rgba(153, 69, 255, 0.05) 55%, rgba(153, 69, 255, 0) 100%); }
+/* where the Play and Locker column is narrower than the screen (a phone on its side, a tablet), the haze still spans the
+   whole width, like every other page's: kept to the column it ended in two hard edges either side */
+body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw); }
 /* panels are lit from above, like the cards over the court: their top edge catches a little more light */
 .group, .cc, .tiles, .bests, .how, .tbl, .chap, .chlist, .runs, .menu-list, .pcard, .bet, .sp-card, .pot-me, .pot-demo, .empty, .tro, .tro-sum, .vscroll .list, .pe-name, .lk-grid .item {
   border-top-color: rgba(255, 255, 255, 0.12);
@@ -1245,6 +1268,10 @@ body.lobby-up #tabbar::after { display: none; }
   .rd b { font-size: 12px; }
 }
 @container (max-width: 379px) { .rd span i { display: none; } }
+@container (max-width: 359px) { /* the desktop's missions columns at 1280 wide are a small phone's width: the same room in each box */
+  .rounds { gap: 3px; padding: 12px 6px 0; }
+  .rd b { letter-spacing: -0.02em; }
+}
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
 .mfoot span { flex: 1; min-width: 0; }
@@ -1300,6 +1327,7 @@ body.lobby-up #tabbar::after { display: none; }
 .gain.claim.on { cursor: default; }
 .gain.claim.on em { background: var(--green-soft); color: var(--green); }
 .rake { display: grid; grid-template-columns: 29px minmax(0, 1fr) auto; /* the same icon column as the lists under it, so their words line up */ gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px 12px 13px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
+.rake:not(.ready) { grid-template-columns: 29px minmax(0, 1fr); } /* no Claim key: no empty column and its gap, so the amount ends where the lists' chevrons do */
 .rk-i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--label-2); }
 .rk-i svg { width: 17px; height: 17px; }
 .rk-t { min-width: 0; }
@@ -1385,6 +1413,7 @@ body.desk .ms-panels .msp { display: block; }
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
   .rd b { font-size: 12px; letter-spacing: -0.02em; }
+  .mxp small i { display: block; } /* "0.0016 SOL" over "waiting", so a done mission's name keeps the row's width and doesn't break after one word */
 }
 
 /* ---------- desktop, second pass (the owner asked to improve the desktop version) ----------
@@ -1654,9 +1683,31 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-course { width: calc(100% - 34px); height: 84px; margin: 12px 16px 0 18px; border-radius: 10px; }
 .dd-cap { margin-top: 6px; padding: 0 16px 0 18px; }
 .dd-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: -4px 16px 10px 18px; }
+/* on the card the free tries are a list of rows, like Profile's lists, not a stack of centred links */
+.cc.dunk .dd-links { display: block; margin: 2px 16px 14px 18px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.cc.dunk .dd-links .dd-fell { position: relative; display: block; width: 100%; min-height: 44px; padding: 12px 36px 12px 14px; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--label); text-align: left; text-wrap: pretty; }
+.cc.dunk .dd-links .dd-fell + .dd-fell::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--sep); }
+.cc.dunk .dd-links .dd-fell::after { content: ""; position: absolute; right: 15px; top: 50%; width: 7px; height: 12px; margin-top: -6px; background: var(--label-3);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cc.dunk .dd-links .dd-fell:active { background: rgba(255, 255, 255, 0.05); }
+@media (max-width: 359px) { /* the smallest phones: "1-day streak" whole beside its two keys, and each free try on one line where it can be */
+  .cc.dunk .cc-act { gap: 6px; padding-right: 10px; }
+  .cc.dunk .cc-v { font-size: 14px; }
+  .cc.dunk .cc-v svg { margin-right: 3px; }
+  .cc.dunk .dd-acts { gap: 6px; }
+  .cc.dunk .dd-acts .pill { padding-left: 11px; padding-right: 11px; }
+  .cc.dunk .dd-links .dd-fell { padding: 12px 28px 12px 12px; font-size: 13.5px; }
+  .cc.dunk .dd-links .dd-fell + .dd-fell::before { left: 12px; }
+  .cc.dunk .dd-links .dd-fell::after { right: 12px; }
+}
 .dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
 .dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
 .dd-month + .recs { margin-top: 10px; }
+/* the week's best day: the flown days a quieter green, the best one lit, and a line naming it */
+.dd-week.has-best .form-seg i.on:not(.best) { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
+.dd-wbest { margin: 8px 0 0; font-size: 13px; color: var(--label-2); }
+.dd-wbest b { font-family: var(--font-round); font-weight: 700; color: var(--green); }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 

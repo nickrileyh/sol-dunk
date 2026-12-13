@@ -291,7 +291,7 @@ async function waitFor(fn, ms = 8000, step = 150) {
   // (a second server with the limit set, on the same chain)
   const srv2 = await bootServer({
     MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
-    ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(0.5 * SOL), DEPOSIT_DAY_LIMIT_LAMPORTS: String(3 * SOL), LOG_LEVEL: 'warn', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '2000', HOT_MAX_LAMPORTS: String(100 * SOL), HOT_TARGET_LAMPORTS: String(50 * SOL)
+    ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(0.5 * SOL), KYC_WITHDRAW_LAMPORTS: String(1 * SOL), DEPOSIT_DAY_LIMIT_LAMPORTS: String(3 * SOL), LOG_LEVEL: 'warn', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '2000', HOT_MAX_LAMPORTS: String(100 * SOL), HOT_TARGET_LAMPORTS: String(50 * SOL)
   });
   const q = { c: apiClient(srv2.url), wallet: null };
   const kpq = nacl.sign.keyPair(); q.wallet = Keypair.fromSecretKey(kpq.secretKey); q.address = q.wallet.publicKey.toBase58();
@@ -314,8 +314,77 @@ async function waitFor(fn, ms = 8000, step = 150) {
     const ok = await A2('/users/' + q.address + '/adjust', { lamports: 0.01 * SOL, note: 'test goodwill credit' });
     await sleep(200);
     check(ok.ok && (await q.c.api('/api/me')).balance === before + 0.01 * SOL && /Manual balance adjustment of 0\.01 SOL for \S+ by admin@/.test(srv2.output()), 'a manual change is made and alerted with who made it');
+    // approving a held withdrawal sends money past the checks that held it: the owner hears about each one
+    const ap2 = await A2(`/withdrawals/${q2.id}/approve`, {}); await sleep(300);
+    check(ap2.ok && /Held withdrawal of 0\.4 SOL to \S+ approved by admin@/.test(srv2.output()), 'approving a held withdrawal is alerted with the amount and who approved it');
+    // releasing a hold or lifting a limit opens the way to a withdrawal: alerted when there was one, quiet when not
+    await A2('/users/' + q.address + '/release', {}); await sleep(200);
+    check(!/Hold \(.*\) released for/.test(srv2.output()), 'releasing a player who had no hold says nothing');
+    await A2('/users/' + q.address + '/hold', { reason: 'test look' });
+    await A2('/users/' + q.address + '/release', {}); await sleep(200);
+    check(/Hold \(test look\) released for \S+ by admin@/.test(srv2.output()), 'releasing a hold is alerted with who released it');
+    await A2('/users/' + q.address + '/flag', { reason: 'test sharp' });
+    await A2('/users/' + q.address + '/unflag', {}); await sleep(200);
+    check(/Limit \(test sharp\) lifted for \S+ by admin@/.test(srv2.output()), 'lifting a limit is alerted with who lifted it');
+    // past KYC_WITHDRAW_LAMPORTS in total, a withdrawal needs a verified identity; once verified it goes through
+    const kb = (await q.c.api('/api/me')).balance, kw = await q.c.api('/api/withdraw', { lamports: 0.4 * SOL });
+    check(kw.status === 403 && /verified identity/.test(kw.error || '') && (await q.c.api('/api/me')).balance === kb, 'a withdrawal past the identity limit is refused and nothing is taken: ' + JSON.stringify([kw.status, kw.error]));
+    await A2('/users/' + q.address + '/kyc', { status: 'verified' }); await sleep(200);
+    check(/Identity marked verified for \S+.* by admin@/.test(srv2.output()), 'marking an identity verified is alerted');
+    const kv = await q.c.api('/api/withdraw', { lamports: 0.4 * SOL });
+    check(kv.status !== 403 && kv.id != null, 'with the identity verified, the same withdrawal is taken: ' + JSON.stringify([kv.status, kv.error]));
   }
   srv2.kill();
+
+  // ---- parallel withdrawals against a hot wallet that holds enough for two: two go out, the rest wait for a top-up.
+  // (Each send used to read the balance on its own, so several signed and the extras failed on chain and sat stuck.)
+  {
+    const house3 = Keypair.generate(), hot3 = house3.publicKey.toBase58();
+    const srv3 = await bootServer({
+      MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house3.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
+      ADMIN_TOKEN: ADMIN, HOT_MIN_LAMPORTS: String(0.1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(40 * SOL), WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '3000'
+    });
+    const A3 = adminClient(srv3.url, ADMIN);
+    await rpc.ctl({ airdrop: { address: hot3, lamports: 1.2 * SOL } });
+    const six = [];
+    for (let i = 0; i < 6; i++) {
+      const kp = nacl.sign.keyPair(), c = apiClient(srv3.url), wk = Keypair.fromSecretKey(kp.secretKey), a = wk.publicKey.toBase58();
+      await rpc.ctl({ airdrop: { address: a, lamports: 0.01 * SOL } }); await c.signIn(kp);
+      await A3('/users/' + a + '/adjust', { lamports: 0.5 * SOL, note: 'test credit for the parallel withdrawals' });
+      six.push({ c, a });
+    }
+    const outs = await Promise.all(six.map((p) => p.c.api('/api/withdraw', { lamports: 0.5 * SOL })));
+    // the sends go out in the background: wait until two have landed (a slow CI runner can take several seconds), then
+    // a while longer, so a third that would wrongly go out has the time to (tests round 24: a fixed 1.5 s wait was flaky)
+    const snap = async () => {
+      const rows = [];
+      for (const p of six) rows.push(...((await A3('/users/' + p.a)).withdrawals || []));
+      return { paid: six.filter((p) => rpc.balance(p.a) > 0.2 * SOL).length, signed: rows.filter((w) => w.signature).length, queued: rows.filter((w) => w.status === 'queued').length };
+    };
+    await waitFor(async () => { const x = await snap(); return x.paid >= 2 && x.signed >= 2; }, 20000, 250);
+    await sleep(4000);
+    const { paid, signed, queued } = await snap();
+    check(paid === 2 && signed === 2 && queued === 4, `6 parallel withdrawals of 0.5 from a 1.2 SOL hot wallet: ${paid} paid, ${signed} signed (should be 2 and 2): ` + JSON.stringify(outs.map((x) => x.status)));
+    srv3.kill();
+  }
+
+  // ---- the public config (every page load asks for it) reads the house's balances. When the cached reading runs out,
+  // a burst of requests used to each ask the RPC node for every balance and each sum everything owed; one reading now
+  // serves them all
+  {
+    const house4 = Keypair.generate();
+    const srv4 = await bootServer({
+      MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house4.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
+      HOT_MIN_LAMPORTS: String(0.1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(40 * SOL), WATCH_DEPOSITS: '0'
+    });
+    await rpc.ctl({ airdrop: { address: house4.publicKey.toBase58(), lamports: 1 * SOL } });
+    await fetch(srv4.url + '/api/config'); await sleep(15_500); // past both cached readings
+    const before = rpc.calls.getBalance || 0;
+    const burst = await Promise.all(Array.from({ length: 30 }, () => fetch(srv4.url + '/api/config').then((r) => r.status)));
+    const asked = (rpc.calls.getBalance || 0) - before;
+    check(burst.every((x) => x === 200) && asked <= 3, `30 config requests at once read the balances once (hot and cold: 2 lookups, 3 if the sweep looks then), not once each: ${asked} lookups`);
+    srv4.kill();
+  }
 
   // ---- the readiness probe is open to anyone, so a flood of probes can't each ask the RPC node
   {

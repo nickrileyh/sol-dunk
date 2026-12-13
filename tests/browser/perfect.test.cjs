@@ -66,6 +66,15 @@ test('back-to-back perfect levels count up on the callout, and the green ring is
     assert.ok(onLine.length >= 1, 'a perfect line was called out at least once ' + info);
     // (shown a moment after it is raised, so the green ring may already have dropped: 5 or 6 swishes, never fewer)
     for (const k of onLine) assert.ok(k.sw >= NH - 1, `"Perfect on the line" came with ${k.sw} swishes in the level ` + info);
+    // 0f197a8: said in full once a run; after that only when it would make perfect levels in a row, with the count
+    assert.equal(onLine.length, 1, '"Perfect on the line" in full once a run ' + info);
+    for (const k of calls) {
+      const m = /^(\d+) perfect in a row on the line$/.exec(k.t);
+      if (!m) continue;
+      const prev = cps.find((c) => c.lvl === k.lvl - 1);
+      assert.ok(prev && prev.sw === NH && prev.row === Number(m[1]) - 1, `level ${k.lvl}: "${k.t}" after a row of ${prev && prev.row} ` + info);
+      assert.ok(k.sw >= NH - 1, `"${k.t}" came with ${k.sw} swishes ` + info);
+    }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -161,6 +170,61 @@ test('Finally: a level cleared for the first time on try 3 or later is called ou
         assert.equal(fin.length, 1, 'Finally is called out once ' + info);
         assert.equal(fin[0].s, want, info);
       } else assert.equal(fin.length, 0, 'no Finally ' + info);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
+
+// 21aca38: in practice, a level that ended 3 or more tries in a row says "Finally" when it is cleared. A replay (Watch it
+// again) is no try, and a clear starts the count over. Free practice only.
+test('practice: Finally after 3 misses in a row at a level; a replay is no miss, and a clear starts over', { skip, timeout: 300000 }, async () => {
+  const seed = `localStorage.setItem('soldunk.prefs', ${JSON.stringify(JSON.stringify({ di: 0, pracClears: 5 }))});`;
+  const armed = (page) => page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 60000 });
+  const ready = (page) => page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  // one tap and no more: the ball falls and the try ends at level 1
+  const miss = async (page) => { await ready(page); await page.evaluate(() => { __solDunk.autoplay(null); __solDunk.tap(); }); await armed(page); assert.ok(await page.evaluate(() => __solDunk.run.lost && __solDunk.run.level === 1), 'missed at level 1'); };
+  const retry = async (page) => { await page.waitForTimeout(150); await page.click('#againBtn'); };
+  const clear = async (page) => {
+    await ready(page);
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page.waitForFunction(() => ['checkpoint', 'over'].includes(__solDunk.phase()), null, { timeout: 60000 });
+    await page.waitForTimeout(1500); // the clear's callouts come up
+    assert.equal(await page.evaluate(() => __solDunk.phase()), 'checkpoint', 'the perfect bot cleared level 1');
+    return page.evaluate(() => window.__calls.filter((k) => k.t === 'Finally'));
+  };
+  const start = async () => {
+    const o = await open(PHONE, seed);
+    await o.page.evaluate(() => {
+      window.__calls = [];
+      const t = document.getElementById('callT'), s = document.getElementById('callS');
+      new MutationObserver(() => { if (t.textContent) window.__calls.push({ t: t.textContent, s: s.textContent, lvl: __solDunk.run.level }); })
+        .observe(t, { childList: true, characterData: true, subtree: true });
+    });
+    await o.page.click('#practiceBtn');
+    return o;
+  };
+  // two misses and a replay of the second: still only two, so no Finally
+  {
+    const { ctx, page, errors } = await start();
+    try {
+      await miss(page); await retry(page); await miss(page);
+      await page.waitForTimeout(150); await page.click('#watchBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 });
+      await armed(page);
+      await retry(page);
+      assert.deepEqual(await clear(page), [], 'two misses and a replay are not three misses');
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+  // three misses in a row, then the clear: Finally, once
+  {
+    const { ctx, page, errors } = await start();
+    try {
+      await miss(page); await retry(page); await miss(page); await retry(page); await miss(page); await retry(page);
+      const fin = await clear(page);
+      assert.equal(fin.length, 1, 'Finally once ' + JSON.stringify(fin));
+      assert.equal(fin[0].s, 'Level 1 cleared after 3 misses');
+      assert.equal(fin[0].lvl, 1);
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }

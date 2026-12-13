@@ -125,8 +125,8 @@ async def main():
         card = await page.evaluate("__solDunk.profile.card")
         check(card['name'] == 'Nick' and card['emblem'] == 'crown', f'player card saves name and emblem {card}')
         check(await page.evaluate("!document.querySelector('#panelBody [data-col]')"), 'the player card has no colour to pick (the colours are Solana\'s)')
-        locked = await page.evaluate("document.querySelectorAll('#panelBody [data-ti][disabled]').length")
-        check(locked >= 8, f'locked titles are disabled ({locked})')
+        locked = await page.evaluate("document.querySelectorAll('#panelBody [data-ti][aria-disabled=true]').length")
+        check(locked >= 8, f'locked titles are marked locked ({locked})')
         await page.click('#panelClose'); await page.wait_for_timeout(300)
         check('Nick' in await page.evaluate("document.getElementById('pBody').textContent"), 'the profile shows the new name')
         # a run: pause card, then mission progress afterwards

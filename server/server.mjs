@@ -19,13 +19,13 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
-import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
+import { sharpAdd, sharpPvp, sharpWhy, sharpResults } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -93,12 +93,20 @@ export async function createServer(CFG, log) {
   // free = reserves (hot + cold) - everything owed. One bet's biggest possible win may use at most RISK_FRACTION of
   // it (and never more than MAX_PAYOUT); the cover check makes sure every open bet could be paid at once.
   let limitCache = { at: 0, v: null };
+  // one count at a time for callers that take a cached answer: when it runs out, a burst of public requests (the
+  // config every page load asks for) would otherwise each read every balance and sum everything owed
+  let bankrollReading = null;
   async function bankroll({ fresh = false } = {}) {
     if (!fresh && limitCache.v && Date.now() - limitCache.at < 10_000) return limitCache.v;
-    const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
-    const v = { reserves: res, owed, free: res.total - owed.total };
-    limitCache = { at: Date.now(), v };
-    return v;
+    if (!fresh && bankrollReading) return bankrollReading;
+    const p = (async () => {
+      const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
+      const v = { reserves: res, owed, free: res.total - owed.total };
+      limitCache = { at: Date.now(), v };
+      return v;
+    })();
+    if (!fresh) { bankrollReading = p; const done = () => { if (bankrollReading === p) bankrollReading = null; }; p.then(done, done); }
+    return p;
   }
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
@@ -175,6 +183,7 @@ export async function createServer(CFG, log) {
   app.disable('x-powered-by');
   app.set('trust proxy', CFG.trustProxy);
   app.use(originGuard(CFG));
+  app.use(clientIp(CFG));
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
   app.use(express.json({ limit: '64kb' }));
@@ -325,9 +334,13 @@ export async function createServer(CFG, log) {
       if (lamports >= CFG.withdrawReview) reasons.push('large withdrawal');
       if (u.flagged) reasons.push('limited account: ' + u.flagged.reason);
       if (u.hold) reasons.push('hold: ' + u.hold.reason);
-      // the tap check needs ~80 rings before it can judge a player, so until then a new account that would take out
-      // more than CFG.newWinReview beyond what it put in waits for a person to look (a bot cashing out early)
-      if (CFG.newWinReview && botScore(u.bot).score == null) {
+      // the tap check needs ~80 rings before it can judge a player, and the winner check (SHARP_Z_MIN_RUNS) a few dozen
+      // results, so until both can, a new account that would take out more than CFG.newWinReview beyond what it put in
+      // waits for a person to look (a bot cashing out early). A bot that plans each level from its seed, picking the
+      // best of many human-like flights, passes the tap check and clears nearly every level: only the winner check
+      // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
+      // Results count by stake (sharpResults), or 75 runs at the smallest bet would stand in for them (round 120).
+      if (CFG.newWinReview && (botScore(u.bot).score == null || sharpResults(u) < CFG.newWinResults)) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
@@ -516,7 +529,7 @@ export async function createServer(CFG, log) {
       e.attempts = (e.attempts || 0) + 1;
       // the public networks it played from (the last few): at the close, two paid places from one network wait for a person
       // (only where the server sees players' own addresses: on mainnet with no TRUST_PROXY they may all be the proxy's)
-      if (publicIp(req.ip) && (CFG.trustProxy || CFG.network !== 'mainnet-beta')) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
+      if (publicIp(req.ip) && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta')) e.nets = [...new Set([...(e.nets || []), netOf(req)])].slice(-4);
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,
@@ -711,7 +724,7 @@ export async function createServer(CFG, log) {
   // cover nobody else is holding. The network is a keyed hash of the address (no raw IPs in the database). Behind a
   // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
   const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + netKey(req.ip)).slice(0, 24); // a whole IPv6 /64 is one network
-  const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.network !== 'mainnet-beta');
+  const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta');
   async function netCover(t, req, free, exposure) {
     if (!netLimitOn()) return null;
     const src = netOf(req), held = await t.openExposureFrom(src);
@@ -786,7 +799,7 @@ export async function createServer(CFG, log) {
       await t.insertRun(run);
       return { runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, level: 1, levelSeed: levelSeed(run, 1), missions: { ready, view: missionView(u) }, ...publicMe(u) };
     });
-    limitCache.at = 0;
+    limitCache.at = 0; bankrollReading = null; // a count already under way may predate this bet
     return out;
   }));
 
@@ -942,7 +955,7 @@ export async function createServer(CFG, log) {
         missions: { ready, view: missionView(u) }, special: await specialView(t, u), ...publicMe(u)
       };
     });
-    limitCache.at = 0;
+    limitCache.at = 0; bankrollReading = null; // a count already under way may predate this bet
     return out;
   }));
   app.post('/api/special/finish', limit('runs', 120, 60_000, who), wrap(async (req) => {

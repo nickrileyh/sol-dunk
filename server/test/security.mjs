@@ -14,6 +14,7 @@ import http from 'node:http';
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
 const B = require('../../src/bot.cjs');
+const DU = require('../../src/duel.cjs');
 const SOL = 1e9;
 const ADMIN = 'security-test-admin-token-' + 'y'.repeat(32);
 
@@ -61,9 +62,12 @@ function runConfig(env) {
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210', HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
-    TRUST_PROXY: '2', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
+  check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
+  check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
   {
     // a long but guessable secret, or one secret used in two places, is refused on mainnet
     const base = { NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', HOUSE_KEY_FILE: '/run/secrets/house_key', COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', TRUST_PROXY: '2' };
@@ -209,6 +213,85 @@ function runConfig(env) {
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
 
+  // ---- a bot that plans each level from its seed (the best of many human-like flights) passes the tap check and clears
+  // nearly every level, so a new account's winnings wait for a person until the winner check has enough results too
+  {
+    const planned = (seed, L, salt) => {
+      const level = E.generateLevel(seed, 0, L); let best = null, bs = -1;
+      for (let j = 0; j < 60; j++) {
+        const st = E.createState(level), bot = B.createBot('good', E.makeRng(salt + ':' + j)), tp = [0]; let tap = true;
+        while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); }
+        const sw = st.outcomes.filter((o) => o === 'S').length / Math.max(1, st.outcomes.length);
+        const sc = (st.result === 'clear' ? 1000 : 0) + (sw <= 0.8 ? 500 : 0) + st.outcomes.length;
+        if (sc > bs) { bs = sc; best = tp; }
+      }
+      return best;
+    };
+    const planner = async (env, pad = 0) => {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, ...env });
+      const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      for (let i = 0; i < pad; i++) { // results at the smallest bet first, each lost at once (round 120)
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.001 * SOL, clientSeed: 'padding' + i });
+        await c.api('/api/run/level', { runId: st.runId, level: 1, taps: [0] });
+      }
+      let runs = 0;
+      while (runs < 12 && (runs < 5 || (await c.api('/api/me')).balance < 1.2 * SOL)) { // five runs give the tap check its ~80 rings
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'planned' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'pl' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+        runs++;
+      }
+      const bal = (await c.api('/api/me')).balance;
+      const w = await c.api('/api/withdraw', { lamports: 1.1 * SOL }); // 0.6 SOL beyond the 0.5 it put in
+      const rv = (await adminClient(sv.url, ADMIN)('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w.id);
+      sv.kill();
+      return { runs, bal, status: w.status, reasons: rv && rv.details.reasons };
+    };
+    const early = await planner({});
+    check(early.bal >= 1.2 * SOL && early.runs < 12, 'a planning bot gets well ahead in a few runs: ' + JSON.stringify(early));
+    check(early.status === 'review' && JSON.stringify(early.reasons) === '["new account ahead"]', 'its winnings wait for review while it has few results, though its taps pass: ' + JSON.stringify(early));
+    const judged = await planner({ NEW_WIN_RESULTS: '1' });
+    check(judged.status === 'sent', 'once the winner check can judge an account (here after 1 result), the same withdrawal goes out: ' + JSON.stringify(judged));
+    // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
+    const padded = await planner({}, 75);
+    check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));
+  }
+
+  // ---- duels: both players see the whole course at the start (and the rival sees the mark's score), so a bot can try
+  // many human-like flights and send one that wins (round 121: 94% of duels against a mixed field, against 79% for a
+  // pro-level flier, with taps that pass the tap check). Duel results aren't play against the house, so the winner
+  // check never judges them: winnings from duels alone wait for a person past NEW_WIN_REVIEW_LAMPORTS, even once the
+  // account is no longer new
+  {
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+    const A9 = adminClient(sv.url, ADMIN);
+    const fly = (def, skill, salt) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(salt)), tp = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); } return tp; };
+    const marks = apiClient(sv.url), bot = apiClient(sv.url);
+    await marks.signIn(); await bot.signIn();
+    await marks.api('/api/dev/faucet', { lamports: 5 * SOL }); await bot.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+    const stake = 0.1 * SOL; let won = 0, n = 0;
+    for (; n < 12; n++) {
+      const m = await marks.api('/api/duel/start', { clientSeed: 'fieldmark' + n, stakeLamports: stake });
+      await marks.api('/api/duel/finish', { runId: m.runId, taps: fly(DU.generate(m.seed), 'average', 'fm' + n) });
+      const d = await bot.api('/api/duel/start', { clientSeed: 'planduel' + n, stakeLamports: stake });
+      const def = DU.generate(d.seed); let best = null, bf = null;
+      for (let j = 0; j < 30; j++) { const t = fly(def, 'good', 'pd' + n + ':' + j), f = DU.fly(def, t); if (!bf || DU.compare(f, bf) > 0) { bf = f; best = t; } if (DU.compare(f, d.rival) > 0) break; }
+      const r = await bot.api('/api/duel/finish', { runId: d.runId, taps: best });
+      if (r.payoutLamports > stake) won++;
+    }
+    const me = await bot.api('/api/me');
+    check(won >= 10 && me.balance >= 1.2 * SOL && !me.flagged, 'a planning bot wins nearly every duel against an average field: ' + JSON.stringify({ won, of: n, balance: me.balance, flagged: me.flagged }));
+    await new Promise((r) => setTimeout(r, 1500)); // past YOUNG_DAYS: no longer a new account by age or by what it bet
+    const w = await bot.api('/api/withdraw', { lamports: 1.1 * SOL });
+    const rv = (await A9('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === w.id);
+    check(w.status === 'review' && rv && JSON.stringify(rv.details.reasons) === '["new account ahead"]', 'its duel winnings wait for a person, though it is no longer new: ' + JSON.stringify([w.status, rv && rv.details.reasons]));
+    sv.kill();
+  }
+
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
   // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
   {
@@ -314,6 +397,53 @@ function runConfig(env) {
     check(cf.difficulties[1].maxBet >= 1_000_000, 'Hard betting stays open for everyone else: ' + cf.difficulties[1].maxBet);
     check((await h.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'honest1' }, HON)).status === 200, 'a player on another network bets as usual');
   }
+  // ---- behind Cloudflare and the bundled Caddy, every request reaches the app from Caddy with X-Forwarded-For set to
+  // the Cloudflare edge that sent it (Caddy replaces the header of a proxy it doesn't trust). Without IP_HEADER the
+  // rate limits counted everyone on one edge as one player, so one player could use up the limit for all of them
+  {
+    const EDGE = '172.70.1.1', SEC = 'a1b2c3d4e5f60789a1b2c3d4e5f60789';
+    const kp = () => bs58.encode(nacl.sign.keyPair().publicKey);
+    const nonce = (url, h) => fetch(url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': EDGE, 'x-origin-secret': SEC, ...h }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status);
+    const s11 = await bootServer({ RATE_LIMIT: '1', TRUST_PROXY: '1', ORIGIN_SECRET: SEC, IP_HEADER: 'cf-connecting-ip' });
+    const one = [];
+    for (let i = 0; i < 35; i++) one.push(await nonce(s11.url, { 'cf-connecting-ip': '198.51.100.61' }));
+    check(one.includes(429), 'one player behind Cloudflare is still rate limited: ' + one.slice(-4));
+    check(await nonce(s11.url, { 'cf-connecting-ip': '203.0.113.62' }) === 200, 'another player on the same Cloudflare edge has a limit of their own');
+    const junk = [];
+    for (let i = 0; i < 35; i++) junk.push(await nonce(s11.url, { 'cf-connecting-ip': 'not-an-ip-' + i }));
+    check(junk.includes(429), 'a cf-connecting-ip that is not an address is ignored (the edge address counts), not a fresh limit each time: ' + junk.slice(-4));
+    const noSecret = await fetch(s11.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status);
+    check(noSecret === 403, 'a request that skips the CDN is still refused, whatever address it claims');
+    s11.kill();
+  }
+  // ---- without IP_HEADER, a cf-connecting-ip a player sends is just a header: it can't buy a fresh rate limit per request
+  {
+    const EDGE = '172.70.1.2';
+    const kp = () => bs58.encode(nacl.sign.keyPair().publicKey);
+    const s12 = await bootServer({ RATE_LIMIT: '1', TRUST_PROXY: '1' });
+    const got = [];
+    for (let i = 0; i < 35; i++) got.push(await fetch(s12.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': EDGE, 'cf-connecting-ip': '198.51.100.' + (i + 1) }, body: JSON.stringify({ address: kp() }) }).then((r) => r.status));
+    check(got.includes(429), 'with no IP_HEADER, a player who changes cf-connecting-ip on every request is still rate limited: ' + got.slice(-4));
+    s12.kill();
+  }
+  // ---- the operator's command-line tool sends the admin token with every request, so it refuses a plain-http server
+  // that isn't this machine (the token would cross the network unencrypted before any redirect to https)
+  {
+    const { spawnSync } = await import('node:child_process');
+    const tool = new URL('../scripts/admin.mjs', import.meta.url).pathname;
+    const run = (url) => spawnSync(process.execPath, [tool, 'overview'], { env: { ...process.env, ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ADMIN_URL: url }, encoding: 'utf8', timeout: 20_000 });
+    const plain = run('http://play.example.com');
+    check(plain.status === 2 && /must be https/.test(plain.stderr), 'the admin tool refuses a plain-http server address: ' + plain.status);
+    // a host that only starts like this machine is not this machine (tests round 22)
+    for (const u of ['http://localhost.example.com', 'http://127.0.0.1.example.com', 'http://127.0.0.1@play.example.com', 'ftp://play.example.com', 'play.example.com']) {
+      const r = run(u);
+      check(r.status === 2 && /must be https/.test(r.stderr), 'the admin tool refuses ' + u + ': ' + r.status);
+    }
+    const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
+    const local = run(sA.url);
+    check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));
+    sA.kill();
+  }
   // ---- one IPv6 network is one network: a home or cloud line gets a whole /64 (billions of addresses), so counting
   // each address alone would let one person dodge the per-network limits and the cover share by changing address
   {
@@ -362,6 +492,95 @@ function runConfig(env) {
     let j = 0;
     while (j < 60 && !(f = await flagOf()).flagged) await playRun(c, 0, 0.001 * SOL, 'perfect', 'swb' + j++);
     check(f.flagged && f.flagged.reason === 'superhuman swish rate', `one who keeps swishing every ring is limited again (${JSON.stringify(f.flagged)} after ${j} more runs)`);
+    // and a limited account can't put money into a duel or the pot, where it would face other players rather than the house
+    const ld = await c.api('/api/duel/start', { clientSeed: 'limitedduel1' });
+    check(ld.status === 400 && /Duels aren.t available on this account/.test(ld.error || ''), 'a limited account cannot start a duel: ' + JSON.stringify([ld.status, ld.error]));
+    const lp = await c.api('/api/pot/start', {});
+    check(lp.status === 400 && /The pot isn.t available on this account/.test(lp.error || ''), 'a limited account cannot enter the pot: ' + JSON.stringify([lp.status, lp.error]));
+    // what the limit does: bets stop at 10 times the minimum (0.01 SOL), though the house would take 0.05 on Hard
+    const lim = await c.api('/api/run/start', { difficulty: 1, lamports: 0.02 * SOL, clientSeed: 'limited1' });
+    check(lim.status === 400 && /Maximum bet on Hard is 0\.01 SOL/.test(lim.error || ''), 'a limited account can bet at most 10 times the minimum: ' + JSON.stringify([lim.status, lim.error]));
+    const ok = await c.api('/api/run/start', { difficulty: 1, lamports: 0.01 * SOL, clientSeed: 'limited2' });
+    check(ok.status === 200, 'a limited account can still bet that much: ' + JSON.stringify([ok.status, ok.error]));
+  }
+
+  // ---- money checks before a duel or pot entry: no stake beyond the balance, and no pot entry in its last minutes,
+  // when a flight might not land before the pot closes and pays out
+  {
+    const sB = await bootServer({});
+    const poor = apiClient(sB.url); await poor.signIn(); await poor.api('/api/dev/faucet', { lamports: 0.005 * SOL });
+    const pd = await poor.api('/api/duel/start', { clientSeed: 'poorduel1' });
+    check(pd.status === 400 && /Not enough balance for that stake/.test(pd.error || ''), 'a duel stake beyond the balance is refused: ' + JSON.stringify([pd.status, pd.error]));
+    const pot0 = await poor.api('/api/pot');
+    check(pot0.feeLamports > 0.005 * SOL, 'the pot entry costs more than the small balance: ' + pot0.feeLamports);
+    {
+      const pp = await poor.api('/api/pot/start', {});
+      check(pp.status === 400 && /Not enough balance for the entry/.test(pp.error || ''), 'a pot entry beyond the balance is refused: ' + JSON.stringify([pp.status, pp.error]));
+    }
+    check((await poor.api('/api/me')).balance === 0.005 * SOL, 'the refused duel and pot entry take nothing');
+    const rich = apiClient(sB.url); await rich.signIn(); await rich.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const left = (await rich.api('/api/pot')).closesAt - Date.now();
+    await rich.api('/api/dev/pot/advance', { ms: Math.max(1, left - 2 * 60000) }); // two minutes before the close
+    const bal = (await rich.api('/api/me')).balance;
+    const late = await rich.api('/api/pot/start', {});
+    check(late.status === 400 && /about to close/.test(late.error || ''), 'a pot entry in its last minutes is refused: ' + JSON.stringify([late.status, late.error, left]));
+    check((await rich.api('/api/me')).balance === bal, 'the refused late entry takes nothing');
+    sB.kill();
+  }
+
+  // ---- the same request sent many times at once pays once: one checkpoint cashed out, a trophy claimed, rakeback
+  // claimed, each by a burst of parallel requests (the player's row lock makes them take turns)
+  {
+    const sR = await bootServer({});
+    const c = apiClient(sR.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const bal = async () => (await c.api('/api/me')).balance;
+    const gains = [];
+    for (let k = 0; k < 3; k++) {
+      const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'racecash' + k });
+      const r = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
+      if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
+      const b0 = await bal();
+      const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
+      const ok = outs.filter((o) => !o.error);
+      gains.push([ok.length, (await bal()) - b0]);
+    }
+    check(gains.length === 3 && gains.every((g) => Array.isArray(g) && g[0] === 1 && g[1] > 0 && g[1] < 0.2 * SOL * 2), 'ten cash-outs of one checkpoint at once: only one goes through ' + JSON.stringify(gains));
+    const can = (await c.api('/api/trophies')).trophies.list.filter((x) => x.can);
+    const tb = await bal();
+    const touts = await Promise.all(can.flatMap((x) => Array.from({ length: 8 }, () => c.api('/api/trophies/claim', { id: x.id }))));
+    check(can.length > 0 && touts.filter((o) => !o.error).length === can.length && (await bal()) - tb === can.reduce((a, x) => a + x.rewardLamports, 0),
+      'claiming each trophy eight times at once pays each once: ' + JSON.stringify([can.length, touts.filter((o) => !o.error).length]));
+    const rb = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/rakeback/claim', {})));
+    check(rb.filter((x) => x.claimedLamports > 0).length <= 1, 'ten rakeback claims at once pay at most once: ' + rb.map((x) => x.claimedLamports));
+    sR.kill();
+  }
+
+  // ---- one player can keep only a few duel marks waiting for a rival, so one wallet can't fill the board alone
+  {
+    const sM = await bootServer({});
+    const c = apiClient(sM.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const d = await c.api('/api/duel/start', { clientSeed: 'markcap' + i });
+      if (d.status !== 200) { out.push(d.error || d.status); break; }
+      await c.api('/api/duel/finish', { runId: d.runId, taps: [0] });
+      out.push('ok');
+    }
+    check(out.length === 4 && out.slice(0, 3).every((x) => x === 'ok') && /You have 3 marks waiting for a rival/.test(out[3]), 'a fourth waiting duel mark is refused: ' + JSON.stringify(out));
+    const bal = (await c.api('/api/me')).balance;
+    const again = await c.api('/api/duel/start', { clientSeed: 'markcap9' });
+    check(again.status === 400 && (await c.api('/api/me')).balance === bal, 'the refused mark takes no stake: ' + JSON.stringify([again.status, bal]));
+    sM.kill();
+  }
+  // ---- MAX_PAYOUT_LAMPORTS caps any one bet's top win, however big the bankroll
+  {
+    const sPay = await bootServer({ MAX_PAYOUT_LAMPORTS: String(5 * SOL) });
+    const c = apiClient(sPay.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const cf = await c.api('/api/config');
+    check(cf.difficulties[1].maxBet === 0.005 * SOL, `Hard's top bet is the payout cap over its top win (0.005 SOL): ${cf.difficulties[1].maxBet}`);
+    const big = await c.api('/api/run/start', { difficulty: 1, lamports: 0.006 * SOL, clientSeed: 'paycap1' });
+    check(big.status === 400 && /Maximum bet on Hard is 0\.005 SOL/.test(big.error || ''), 'a bet whose top win is past the payout cap is refused: ' + JSON.stringify([big.status, big.error]));
+    sPay.kill();
   }
   // ---- a big pot win waits for a person, as a big run or duel win does: the day's course is public, so a bot can plan
   {

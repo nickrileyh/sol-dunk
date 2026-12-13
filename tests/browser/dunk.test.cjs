@@ -110,7 +110,9 @@ const { waitingFor } = require('../helpers.cjs');
 const DD7 = { skip, todo: waitingFor('claude/project-thread-1zjya2', 'src/game.js', 'dunkAtRisk'), timeout: 180000 };
 const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 // a saved streak, written once before the game loads (a reload keeps what the game saved since)
-const seed = (d) => `if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))});`;
+// seed the record on the page's first load only: on a reload of a file:// page, Chromium could read the key as missing
+// at the moment the init script runs, and the seed then wrote over the saved record (the reload read back the seed)
+const seed = (d) => `if (!sessionStorage.getItem('sd.seeded')) { sessionStorage.setItem('sd.seeded', '1'); if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))}); }`;
 const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
 const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
 // The Challenges dot also lights for a new special until it's been seen on the tab. Today's special can arrive while a
@@ -366,6 +368,21 @@ test('daily dunk: after today\'s try, a free race against the gold pace changes 
     assert.match(await page.$eval('#result', (e) => e.textContent), /A free race/);
     const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
     assert.equal(after, before, 'the race changes nothing on the record');
+    // Round 19: "Watch the gold pace fly it" flies the pace by itself, to the pace's own points
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForSelector('#chDunkGold', { timeout: 8000 });
+    await page.evaluate(() => document.getElementById('chDunkGold').click());
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), /The gold pace, flown by the autopilot/);
+    await page.evaluate(() => __solDunk.tap()); // it flies by itself
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.equal(await page.$eval('#resTitle', (e) => e.textContent), 'The gold pace');
+    assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), want, 'the pace\'s own points');
+    const after2 = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
+    assert.equal(after2, before, 'watching changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
@@ -423,18 +440,99 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
     await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
     await toChallenges(page);
+    // round 20: when the card offers the gold pace (the try didn't earn gold), the replay flies beside it as a ghost
+    const side = await page.evaluate(() => !!document.getElementById('chDunkGold'));
+    assert.match(await page.$eval('#chDunkWatch', (e) => e.textContent), side ? /beside the gold pace/ : /Watch today’s try again/);
     await page.evaluate(() => document.getElementById('chDunkWatch').click());
     await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
-    assert.match(await page.$eval('#prompt', (e) => e.textContent), /Today’s try, flown again/);
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), side ? /Today’s try, flown again beside the gold pace/ : /Today’s try, flown again/);
+    assert.equal(await page.evaluate(() => { const g = __solDunk.ghost(); return g && g.label; }), side ? 'Gold pace' : null, 'the gold pace flies beside the replay when offered');
     await page.evaluate(() => __solDunk.tap()); // the player's taps do nothing: it flies by itself
     await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
     await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
     assert.match(await page.$eval('#resTitle', (e) => e.textContent), /^(Today’s try, again|Course cleared)$/);
     assert.equal(parseInt(await page.$eval('#resAmount', (e) => e.textContent), 10), mine.score, 'the same taps, the same score');
-    assert.match(await page.$eval('#resSub', (e) => e.textContent), /A replay · .* nothing counts/);
+    assert.match(await page.$eval('#resSub', (e) => e.textContent), side ? /A replay · .* · the gold pace: \d+ points? · nothing counts/ : /A replay · .* nothing counts/);
+    // round 21: beside the pace, the tip names the ring that cost the most against it (none when the try never fell behind)
+    const tip = await page.$eval('#resTip', (e) => e.textContent);
+    if (side) assert.match(tip, /^$|^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
+    else assert.doesNotMatch(tip, /gold pace/);
+    if (side) {
+      // round 21 (tests): the ring it names is the one where the try lost the most points to the pace, each flown on today's
+      // course from its own taps; the first such ring on a tie, and no line when the try never fell behind on a ring
+      const g = await page.evaluate((taps) => {
+        const p = __solDunk.dunkPace(), DU = window.DunkDuel, def = DU.generate('dailydunk|' + p.day);
+        const a = DU.fly(def, taps).outcomes, b = DU.fly(def, p.taps).outcomes, n = Math.min(a.length, b.length), rows = [];
+        for (let i = 0; i < n; i++) rows.push({ a: a[i], b: b[i], da: DU.score(a.slice(0, i + 1)) - DU.score(a.slice(0, i)), db: DU.score(b.slice(0, i + 1)) - DU.score(b.slice(0, i)) });
+        return rows;
+      }, mine.taps);
+      const lost = g.map((r) => r.db - r.da), most = Math.max(0, ...lost), at = lost.findIndex((d) => d === most);
+      const info = JSON.stringify({ tip, g });
+      if (most <= 0) assert.equal(tip, '', 'never behind on a ring: no line ' + info);
+      else {
+        const r = g[at], ring = 'Ring ' + (at + 1) + ' cost the most against the gold pace: ';
+        const want = ring + (r.a !== 'S' ? (r.b === 'S' ? 'your rim hit scored ' + r.da + ', its swish ' + r.db + '.' : 'your rim hit scored ' + r.da + ', its ' + r.db + '.') : 'its swish scored ' + r.db + ' on a longer streak, yours ' + r.da + '.');
+        assert.equal(tip, want, 'the ring that cost the most, with its points ' + info);
+      }
+    }
     assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('noshare')), true, 'nothing to share');
     assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store)), before, 'the replay changes nothing on the record');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 22: after today's try, "Practice ring N, where the pace pulled ahead" starts a free try just before the ring
+// that cost today's try the most points against the gold pace, with the pace flying beside you
+test('daily dunk: practising the ring where the gold pace pulled ahead starts there, beside the pace, and changes nothing', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    await toChallenges(page);
+    const r = await fly(page, 'casual');
+    if (!r.mine) await fly(page, 'casual');
+    const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
+    const m0 = await money(page);
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    await page.waitForTimeout(500);
+    const label = await page.$eval('#chDunkGap', (b) => b.textContent).catch(() => null);
+    if (!label) return; // no gold pace offered (the try earned gold), or the pace never pulled ahead past ring 1
+    const m = /^Practice ring (\d+), where the pace pulled ahead$/.exec(label);
+    assert.ok(m, 'the link names the ring: ' + label);
+    const ring = +m[1];
+    await page.evaluate(() => document.getElementById('chDunkGap').click());
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    await page.waitForTimeout(400);
+    const k = await page.evaluate(() => ({ from: __solDunk.run.dk.from && { ring: __solDunk.run.dk.from.ring, gap: __solDunk.run.dk.from.gap }, counted: __solDunk.run.dk.counted, hoops: __solDunk.run.hoops, ghost: __solDunk.ghost() && __solDunk.ghost().label }));
+    assert.deepEqual(k.from, { ring: ring - 1, gap: true });
+    assert.ok(!k.counted, 'never the counted try');
+    assert.equal(k.hoops, ring - 1, 'the rings before it are flown for you');
+    assert.equal(k.ghost, 'Gold pace', 'the pace flies beside you');
+    assert.match(await page.$eval('#prompt', (e) => e.textContent), new RegExp('pulled ahead most at ring ' + ring + ' today'));
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    assert.match(await page.$eval('#resSub', (e) => e.textContent), new RegExp('^Free practice from ring ' + ring + ', where the pace pulled ahead .*nothing counts$'));
+    const after = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
+    assert.equal(after, before, 'the practice changes nothing on the record');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 23: the week strip marks the week's best day, lit brightest, with a line naming it
+test('daily dunk: the week strip names and lights the week\'s best day', T, async () => {
+  const y = dayAgo(1), d3 = dayAgo(3), d6 = dayAgo(6), d9 = dayAgo(9);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 50, days: 4, top: 1, saved: '', hist: { [y]: 18, [d3]: 31, [d6]: 12, [d9]: 50 } }));
+  try {
+    await toChallenges(page);
+    const w = await page.evaluate(() => { const el = document.querySelector('.dd-week'); const segs = [...el.querySelectorAll('.form-seg i')]; return { line: (el.querySelector('.dd-wbest') || {}).textContent || '', best: segs.map((i, k) => (i.classList.contains('best') ? k : -1)).filter((k) => k >= 0), on: segs.filter((i) => i.classList.contains('on')).length }; });
+    const wd = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(d3 + 'T12:00:00Z').getUTCDay()];
+    assert.equal(w.line, 'Best this week: 31 points, ' + wd, 'the best of the last 7 days, not the 50 from 9 days back');
+    assert.deepEqual(w.best, [3], 'its segment is the lit one');
+    assert.equal(w.on, 3, 'three days flown this week');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -518,13 +616,14 @@ async function flySwish(page) {
   await page.waitForSelector('#chDunkSwish', { timeout: 8000 });
   await page.click('#chDunkSwish');
   await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
-  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf }));
+  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf ? { name: __solDunk.run.ghostOf.name } : null, prompt: document.getElementById('prompt').textContent }));
   await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
   await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
   await page.evaluate(() => __solDunk.autoplay(null));
   await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
   await page.waitForTimeout(300);
-  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, sw: __solDunk.dunk().store.sw }));
+  await page.waitForTimeout(400);
+  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, tip: document.getElementById('resTip').textContent, sw: __solDunk.dunk().store.sw }));
   await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
   await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
   return { k, ...out };
@@ -542,13 +641,23 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
     const a = await flySwish(page);
     assert.equal(a.k.sw, true);
     assert.ok(!a.k.counted, 'never the counted try');
-    assert.equal(a.k.ghost, null, 'no ghost to follow');
+    // Round 26: the autopilot's best Swish only flies beside it, once the day's field is in
+    assert.ok(a.k.ghost === null || a.k.ghost.name === 'Autopilot', 'the only ghost is the autopilot\'s best');
+    if (a.k.ghost) { assert.match(a.k.prompt, /The autopilot’s best: \d+\. It flies beside you\./); assert.match(a.tip, /autopilot/); }
     assert.equal(a.k.from, 0, 'no swish best yet today');
     assert.match(a.res, /Swish only · free · /);
-    if (a.n > 0) assert.deepEqual(a.sw, { day: dayAgo(0), best: a.n }, 'today\'s best is kept');
+    // Round 24: the autopilot's best swish run today, named before and after
+    const top = /The autopilot’s best: (\d+)\./.exec(a.k.prompt);
+    if (top) assert.match(a.res, a.n > +top[1] ? new RegExp('past the autopilot’s best, ' + top[1]) : new RegExp('the autopilot’s best: ' + top[1]));
+    if (a.n > 0) { assert.deepEqual({ day: a.sw.day, best: a.sw.best }, { day: dayAgo(0), best: a.n }, 'today\'s best is kept'); assert.ok(Array.isArray(a.sw.taps), 'with its taps'); }
     const b = await flySwish(page);
     assert.equal(b.k.from, a.n, 'the next go starts from today\'s best');
+    // Round 27: once today's best has passed the autopilot's, that best flies beside the next go instead
+    if (top && a.n > +top[1]) { assert.equal(b.k.ghost && b.k.ghost.name, 'Your best'); assert.match(b.k.prompt, /Your best flies beside you\./); assert.match(b.tip, /your best/i); }
     assert.equal(b.sw ? b.sw.best : 0, Math.max(a.n, b.n), 'the best only goes up');
+    // Round 28: the best Swish only on this device is kept for Stats, with its day
+    const rec = await page.evaluate(() => __solDunk.dunk().store.swRec || null);
+    if (Math.max(a.n, b.n) > 0) assert.deepEqual(rec, { day: dayAgo(0), best: Math.max(a.n, b.n) });
     assert.equal(await record(page), before, 'the Daily Dunk record is unchanged');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
     assert.deepEqual(errors, []);
