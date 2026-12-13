@@ -455,7 +455,8 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
     assert.match(await page.$eval('#resSub', (e) => e.textContent), side ? /A replay · .* · the gold pace: \d+ points? · nothing counts/ : /A replay · .* nothing counts/);
     // round 21: beside the pace, the tip names the ring that cost the most against it (none when the try never fell behind)
     const tip = await page.$eval('#resTip', (e) => e.textContent);
-    if (side) assert.match(tip, /^$|^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
+    // (a try that never fell behind keeps the replay's own miss line, as any replay does: no pace line)
+    if (side && /gold pace/.test(tip)) assert.match(tip, /^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
     else assert.doesNotMatch(tip, /gold pace/);
     if (side) {
       // round 21 (tests): the ring it names is the one where the try lost the most points to the pace, each flown on today's
@@ -468,7 +469,7 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
       }, mine.taps);
       const lost = g.map((r) => r.db - r.da), most = Math.max(0, ...lost), at = lost.findIndex((d) => d === most);
       const info = JSON.stringify({ tip, g });
-      if (most <= 0) assert.equal(tip, '', 'never behind on a ring: no line ' + info);
+      if (most <= 0) assert.doesNotMatch(tip, /gold pace/, 'never behind on a ring: no pace line (the miss\'s own line may stay) ' + info);
       else {
         const r = g[at], ring = 'Ring ' + (at + 1) + ' cost the most against the gold pace: ';
         const want = ring + (r.a !== 'S' ? (r.b === 'S' ? 'your rim hit scored ' + r.da + ', its swish ' + r.db + '.' : 'your rim hit scored ' + r.da + ', its ' + r.db + '.') : 'its swish scored ' + r.db + ' on a longer streak, yours ' + r.da + '.');
