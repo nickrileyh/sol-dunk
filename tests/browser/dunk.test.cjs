@@ -655,6 +655,9 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
     // Round 27: once today's best has passed the autopilot's, that best flies beside the next go instead
     if (top && a.n > +top[1]) { assert.equal(b.k.ghost && b.k.ghost.name, 'Your best'); assert.match(b.k.prompt, /Your best flies beside you\./); assert.match(b.tip, /your best/i); }
     assert.equal(b.sw ? b.sw.best : 0, Math.max(a.n, b.n), 'the best only goes up');
+    // Round 28: the best Swish only on this device is kept for Stats, with its day
+    const rec = await page.evaluate(() => __solDunk.dunk().store.swRec || null);
+    if (Math.max(a.n, b.n) > 0) assert.deepEqual(rec, { day: dayAgo(0), best: Math.max(a.n, b.n) });
     assert.equal(await record(page), before, 'the Daily Dunk record is unchanged');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
     assert.deepEqual(errors, []);

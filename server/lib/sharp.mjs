@@ -19,9 +19,21 @@ const state = (u) => u.sharp || (u.sharp = { n: 0, dev: 0, sq: 0, over: 0, pb: 0
 export function sharpAdd(u, bet, payout, regular, cfg) {
   const s = state(u);
   const d = (payout - bet) / LAMPORTS;
+  // stakes too, for sharpResults: an account from before this is taken to have bet the same on every result so far
+  if (s.bs == null) { const b0 = bet / LAMPORTS; s.bs = s.n * b0; s.bq = s.n * b0 * b0; }
   s.n++; s.dev += d; s.sq += d * d;
+  s.bs += bet / LAMPORTS; s.bq += (bet / LAMPORTS) ** 2;
   if (regular && payout > cfg.sharpRunCap * bet) s.over += payout - cfg.sharpRunCap * bet;
   return s;
+}
+
+// how many results the winner check has to judge this account by, weighed by stake: (sum of bets)^2 / sum of squared
+// bets. Even bets count one each; 75 runs at the smallest bet before a 0.3 SOL bet count about 1, since the winner check
+// weighs results by what they win or lose and those tiny runs tell it nothing about play at the higher stake (round 120)
+export function sharpResults(u) {
+  const s = u.sharp || {};
+  if (s.bs == null) return s.n || 0;
+  return s.bq > 0 ? (s.bs * s.bs) / s.bq : 0;
 }
 
 // a duel or pot stake (bet, when it counts in u.wagered) or win (won, when it counts in u.returned), in lamports

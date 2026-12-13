@@ -19,7 +19,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
-import { sharpAdd, sharpPvp, sharpWhy } from './lib/sharp.mjs';
+import { sharpAdd, sharpPvp, sharpWhy, sharpResults } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
@@ -339,7 +339,8 @@ export async function createServer(CFG, log) {
       // waits for a person to look (a bot cashing out early). A bot that plans each level from its seed, picking the
       // best of many human-like flights, passes the tap check and clears nearly every level: only the winner check
       // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
-      if (CFG.newWinReview && (botScore(u.bot).score == null || ((u.sharp && u.sharp.n) || 0) < CFG.newWinResults)) {
+      // Results count by stake (sharpResults), or 75 runs at the smallest bet would stand in for them (round 120).
+      if (CFG.newWinReview && (botScore(u.bot).score == null || sharpResults(u) < CFG.newWinResults)) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
