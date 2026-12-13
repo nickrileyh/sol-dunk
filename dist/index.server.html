@@ -9601,6 +9601,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     // the signs go up with the noise and come down slower than it dies away
     CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
+    WISP.t += dt;
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
@@ -9625,6 +9626,21 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1); // the lit top edge
     }
     c.globalAlpha = 1;
+  }
+  // Low haze drifting over the crowd: long, faint wisps of the hall's violet light over the heads, drifting slowly
+  // on their own and a little faster than the stands as the court goes by (between the crowd and the court), each
+  // breathing brighter and dimmer. They sit just over the heads, far below the lowest ring (the stands end 52 units
+  // over the floor and no ring comes within 152), so they never touch the course. Held still with reduced motion.
+  const WISP = { t: 0 }, WISP_SP = 150;
+  function drawWisps(c, left, width, top) {
+    const t = REDUCED ? 0 : WISP.t, shift = view.camX * 0.74 - t * 5;
+    c.globalCompositeOperation = 'lighter';
+    for (let j = Math.floor((left - shift - 240) / WISP_SP); j * WISP_SP + shift < left + width + 240; j++) {
+      const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296; // fixed per wisp
+      const x = j * WISP_SP + shift + h * 70, y = top - STANDS_H - 6 + (h2 - 0.5) * 20 + Math.sin(t * 0.3 + h * 6.28) * 3;
+      softGlow(c, x, y, 100 + h * 80, 9 + h2 * 7, '190,160,255', 0.06 * (0.5 + 0.5 * Math.sin(t * 0.45 + h2 * 6.28)), 0);
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
@@ -9694,6 +9710,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
+    drawWisps(c, left, width, top);
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
