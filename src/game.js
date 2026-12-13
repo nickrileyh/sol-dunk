@@ -2563,6 +2563,12 @@
     return ['SOL DUNK · Daily Dunk #' + ddNum(day), head, log.map((o) => SHARE_EM[o] || '').join(''),
       (vs ? (score > vs.score ? 'Your move: ' : 'Watch me fly it: ') : 'Beat my score: ') + link].join('\n');
   }
+  // Swish only's share: the count as text (no link to race: a swish-only go isn't a flight anyone else can fly against)
+  function dunkSwShareText(n) {
+    const day = run.dk.day, top = dunkSwTop(day);
+    return ['SOL DUNK · Daily Dunk #' + ddNum(day) + ' · Swish only', (n === 1 ? '1 swish in a row' : n + ' swishes in a row') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : ''),
+      SHARE_EM.S.repeat(Math.min(n, 30)) + (n > 30 ? ' +' + (n - 30) : ''), 'A rim ends it. Fly today’s course: ' + shareBase()].join('\n');
+  }
   const dunkShareText = (score) => { const g = run.ghostOf; return dunkLines(run.dk.day, score, run.hoops, run.log[0] || [], run.taps, run.dk.beat && g && !g.mine ? { score: g.score } : null); };
   // rivals: the friends whose links you raced today, with their score and your best against them (kept on this device)
   const dunkRivals = () => (dunk.rivals && dunk.rivals.day === ddDay() ? dunk.rivals.list : []);
@@ -4072,19 +4078,19 @@
     $('resTitle').textContent = title;
     if (rollTo != null) countUp($('resNum'), 0, rollTo, (x) => '+' + fmtAmt(x), 800); else { $('resNum')._cu = ($('resNum')._cu || 0) + 1; $('resNum').textContent = amount; }
     $('resAmount').className = 'big ' + cls;
-    $('resAmount').querySelector('.unit').textContent = run.mode === 'pot' || run.mode === 'dunk' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // a pot attempt's number is its score: the money comes at midnight
+    $('resAmount').querySelector('.unit').textContent = run.mode === 'dunk' && run.dk && run.dk.sw ? (amount === '1' ? 'swish' : 'swishes') : run.mode === 'pot' || run.mode === 'dunk' ? (amount === '1' ? 'point' : 'points') : 'SOL'; // Swish only counts swishes in a row // a pot attempt's number is its score: the money comes at midnight
     $('resSub').textContent = sub;
     $('resTip').textContent = run.lost && run.tip ? run.tip : ''; // after a miss: which way to adjust (bustTip)
     ringStrip();
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
-    run.share = prac ? '' : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
-    const nosh = !!(dk && (run.dk.warm || run.dk.from || run.dk.sw || run.dk.watch)); // a warm-up, or a try that started part way: nothing to challenge anyone with
+    run.share = prac ? '' : dk && run.dk.sw ? dunkSwShareText(+amount) : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    const nosh = !!(dk && (run.dk.warm || run.dk.from || run.dk.watch || (run.dk.sw && !(+amount > 0)))); // Swish only shares its count as text, once it has one // a warm-up, or a try that started part way: nothing to challenge anyone with
     ui.res.classList.toggle('noshare', nosh); if (nosh) run.share = '';
     // the share picture replays the whole flight and draws a 1200x630 image (70 to 90 ms): build it once the card has
     // settled and its buttons are live (armCard below), not in the middle of the card's fade-in, where it showed as a hitch
     run.pic = null; clearTimeout(run.picT);
-    if (dk && run.share) { const want = run.taps; run.picT = setTimeout(() => { const go = () => { if (run.taps !== want || run.mode !== 'dunk' || run.pic) return; Promise.resolve().then(dunkPicture).then((f) => { if (run.taps === want && run.mode === 'dunk') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
+    if (dk && run.share && !run.dk.sw) { const want = run.taps; run.picT = setTimeout(() => { const go = () => { if (run.taps !== want || run.mode !== 'dunk' || run.pic) return; Promise.resolve().then(dunkPicture).then((f) => { if (run.taps === want && run.mode === 'dunk') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
@@ -5004,9 +5010,14 @@
     view.nextRing = st && phase !== 'over' && phase !== 'clearing' ? st.hoops[st.next] || null : null;
     view.ringStreak = phase === 'lobby' ? attract.streak : run.streak;
 
-    for (const o of vis) if (o.h.amp && o.h.st === 0) {
+    // a moving ring's track: a faint dotted line in the hall's violet light (about as bright as the white one it
+    // replaced, so the ring's travel is no easier or harder to read), which fades away once the ring is passed
+    for (const o of vis) if (o.h.amp) {
+      const v = hoopVis(o.h);
+      v.trk = o.h.st === 0 ? 1 : (v.trk || 0) * Math.exp(-dt * 7);
+      if (v.trk < 0.02) continue;
       const x = o.off + o.h.x;
-      c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
+      c.strokeStyle = 'rgba(185,140,255,' + (0.09 * v.trk).toFixed(3) + ')'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
       c.beginPath(); c.moveTo(x, o.h.y0 - o.h.amp); c.lineTo(x, o.h.y0 + o.h.amp); c.stroke(); c.setLineDash([]);
     }
     const tgt = st && !st.done ? st.hoops[st.next] : null;
@@ -6734,6 +6745,7 @@
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       <div class="sec-h"><h3>Records</h3></div>
       ${recordsHtml()}
+      ${pracRecordsHtml()}
       ${dunkRecordsHtml()}
       <div class="sec-h"><h3>Recent runs</h3>${stats.history.length ? '<span>Newest first</span>' : ''}</div>
       ${runsHtml()}`;
@@ -6743,6 +6755,14 @@
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
     return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>`;
+  }
+  // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
+  // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
+  function pracRecordsHtml() {
+    const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
+    if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
+    const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>`;
   }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
