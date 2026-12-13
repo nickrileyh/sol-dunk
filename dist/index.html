@@ -7793,6 +7793,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (practicing() && !run.watch) {
       const pk = run.di + ':' + run.level, n = PRAC_MISS[pk] || 0; PRAC_MISS[pk] = 0;
       if (n >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared after ' + n + ' misses', 'gold');
+      // a level cleared slowed down has been learned: the next one flies at full speed, the build-up slowing is for
+      // (SLOW_K). Another miss offers "Retry slowed down" again. Practice only, so nothing at stake changes.
+      if (run.slow && run.level < NL) { run.slow = false; callout('Cleared at 3/4 speed', 'Level ' + (run.level + 1) + ' is back to full speed', 'gold'); }
     }
     if (!REDUCED) view.shake = Math.max(view.shake, 2);
     greenLight();
