@@ -77,6 +77,29 @@ try {
     const co = await k.api('/api/run/cashout', { runId: cpRun.runId });
     check(co.status === 200 && co.payoutLamports > 0 && (await k.api('/api/me')).balance === before + co.payoutLamports, 'and Cash out pays what it has won: ' + JSON.stringify(co).slice(0, 160));
   }
+  // duel marks waiting for a rival when the account closes go back to it, and nobody is matched with them (round 72):
+  // a rival taking one on afterwards would stake the player's SOL on a result decided after they asked to stop
+  {
+    const stake = 100_000_000, bal = async (a) => Number((await op('/users/' + a)).user.balance);
+    const M = apiClient(s.url), mAddr = (await M.signIn()).address; await M.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const R = apiClient(s.url); await R.signIn(); await R.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const m1 = await M.api('/api/duel/start', { clientSeed: 'closedmark1', stakeLamports: stake });
+    await M.api('/api/duel/finish', { runId: m1.runId, taps: [0] });
+    const m2 = await M.api('/api/duel/start', { clientSeed: 'closedmark2', stakeLamports: stake });
+    await M.api('/api/duel/finish', { runId: m2.runId, taps: [0] });
+    check(((await R.api('/api/duel')).stakes || []).find((x) => x.stakeLamports === stake).waiting === 2, 'two marks wait for a rival');
+    const before = await bal(mAddr);
+    const cm = await op(`/users/${mAddr}/close`, { days: 30, note: 'asked in chat' });
+    check(cm.ok && cm.marksRefunded === 2 && cm.marksRefundedLamports === 2 * stake, 'closing says its 2 waiting marks go back: ' + JSON.stringify([cm.marksRefunded, cm.marksRefundedLamports]));
+    let back = 0;
+    for (let i = 0; i < 30 && back < 2 * stake; i++) { back = await bal(mAddr) - before; if (back < 2 * stake) await new Promise((r) => setTimeout(r, 100)); }
+    check(back === 2 * stake, 'and both entries are back in its balance at once: ' + back / SOL);
+    check(((await R.api('/api/duel')).stakes || []).find((x) => x.stakeLamports === stake).waiting === 0, 'no mark is offered any more');
+    const r = await R.api('/api/duel/start', { clientSeed: 'closedrival1', stakeLamports: stake });
+    check(r.runId && !r.rival, 'a rival is not matched with a closed account\'s mark: ' + JSON.stringify([r.status, r.error, !!r.rival]));
+    await R.api('/api/duel/finish', { runId: r.runId, taps: [0] });
+    check(await bal(mAddr) - before === 2 * stake, 'and the closed account\'s balance stays as it was refunded');
+  }
   check(fg.ok && fg.closed && fg.closed.until === null, 'no days closes it for good');
   const r2 = await forGood.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'closedseed3' });
   check(r2.code === 'closed' && /closed to play\. You can still withdraw/.test(r2.error), 'with no date in the words: ' + r2.error);

@@ -272,6 +272,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // an account closed to play (self-exclusion, set by an operator on the player's request): until a date, or for good.
   // Deposits and paid play stop; withdrawals, claims and finishing a run already open never do
   const closedView = (u) => u.closed && (u.closed.until == null || u.closed.until > Date.now()) ? { until: u.closed.until == null ? null : u.closed.until } : null;
+  // the same in SQL, for a runs row's player (launch prep round 72): a duel mark from an account closed to play is never
+  // taken on and goes back to it. Racing it would stake the player's SOL on a result decided after they asked to stop,
+  // the way a betting exchange cancels an unmatched bet when its owner self-excludes. $N is now in milliseconds.
+  const closedSql = (n) => `exists (select 1 from users x where x.address = runs.address and jsonb_typeof(x.doc->'closed') = 'object' and (x.doc->'closed'->>'until' is null or (x.doc->'closed'->>'until')::bigint > $${n}))`;
   const needTerms = (u) => {
     const c = closedView(u);
     if (c) throw Object.assign(new HttpError(403, c.until == null ? 'Your account is closed to play. You can still withdraw your balance.' : `Your account is closed to play until ${new Date(c.until).toISOString().slice(0, 10)}. You can still withdraw your balance.`), { code: 'closed' });
@@ -1668,7 +1672,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   async function duelView(t, u) {
     const fee = CFG.duelEntry, out = { feeLamports: fee, prizeLamports: DU.pot(fee), rake: DU.RAKE, rings: DU.RINGS, today: { w: 0, l: 0, d: 0 }, last: null, waiting: [] };
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
-    const m = await t.q(`select (doc->>'bet')::bigint as bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 and not (address = any($2::text[])) group by 1`, [u ? u.address : '', screen.list()]);
+    const m = await t.q(`select (doc->>'bet')::bigint as bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 and not (address = any($2::text[])) and not ${closedSql(3)} group by 1`, [u ? u.address : '', screen.list(), Date.now()]);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1776,8 +1780,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking
       // right now, and any from a wallet on the blocked wallets list: its stake must never pass to another player)
-      // (and never a mark flown under other rules: its course isn't the one this release builds from its seed)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 and not (address = any($3::text[])) and coalesce(doc->>'rules', $4) = $4 order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list(), RULES]);
+      // (and never a mark flown under other rules: its course isn't the one this release builds from its seed, nor one
+      // from an account closed to play since it was flown: it goes back to its owner)
+      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 and not (address = any($3::text[])) and coalesce(doc->>'rules', $4) = $4 and not ${closedSql(5)} order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list(), RULES, Date.now()]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -1860,7 +1865,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   async function sweepDuels() {
     // and a mark from a wallet on the blocked wallets list straight away (nobody may take it on; its entry stays frozen in its account)
     // and a mark flown under other rules (an update changed the courses or the physics): nobody can race it fairly now
-    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1 or address = any($2::text[]) or coalesce(doc->>'rules', $3) <> $3) limit 200`, [Date.now() - CFG.duelWaitMs, screen.list(), RULES]);
+    // and a mark from an account closed to play (self-exclusion): its entry goes back to it straight away
+    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1 or address = any($2::text[]) or coalesce(doc->>'rules', $3) <> $3 or ${closedSql(4)}) limit 200`, [Date.now() - CFG.duelWaitMs, screen.list(), RULES, Date.now()]);
     for (const row of r.rows) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
@@ -1933,7 +1939,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s

@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups } = ctx;
+  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels = async () => {}, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -418,6 +418,12 @@ export function mountAdmin(app, ctx) {
     const days = b.days == null ? null : Number(b.days);
     if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 3650)) throw bad('days must be a whole number from 1 to 3650, or left out for good');
     u.closed = { until: days === null ? null : Date.now() + days * 86_400_000, at: Date.now(), note: b.note ? String(b.note).slice(0, 200) : null };
+    // duel marks still waiting for a rival go back to the player once this commits, and from now on nobody is matched
+    // with them (launch prep round 72): a rival taking one on after the closure would stake the player's SOL on a
+    // result decided after they asked to stop. A duel already under way finishes, like a run already open.
+    const marks = await t.q(`select count(*)::int as n, coalesce(sum((doc->>'bet')::bigint), 0)::bigint as l from runs where address = $1 and kind = 'duel' and status = 'waiting'`, [u.address]);
+    if (marks.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a closure failed', { err: e, address: u.address })));
+    return { marksRefunded: marks.rows[0].n, marksRefundedLamports: Number(marks.rows[0].l) };
   });
   userAction('reopen', async (t, u, b) => {
     if (!u.closed) throw bad('This account isn’t closed');
