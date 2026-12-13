@@ -421,6 +421,25 @@ test('stats: the last 7 days against the 7 before, and a run adds to today', OPT
   } finally { await ctx.close(); }
 });
 
+// Round 42: heading back from practice after 3 tries from level 1 says how the visit went, once
+test('practice: going back after 3 tries says how the visit went, once', { skip, timeout: 420000 }, async () => {
+  const { ctx, page, errors } = await open({ tour: 1, pracClears: 9 });
+  try {
+    await page.click('#practiceBtn');
+    await fly(page, 'novice');
+    for (let i = 0; i < 2; i++) { await page.click('#newBtn'); await fly(page, 'novice'); }
+    const best = await page.evaluate(() => __solDunk.prefs.pracBest[0]);
+    assert.equal(await page.textContent('#lobbyBtn'), 'Back');
+    await page.click('#lobbyBtn');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
+    assert.match(await page.textContent('#toast'), new RegExp('^Practice on Easy: 3 tries, best ' + best + ' rings?(, up from \\d+ on your first)?\\.$'));
+    // the next visit to the lobby without new tries says nothing more
+    await page.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 5000 });
+    await page.click('#practiceBtn'); await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];

@@ -3282,6 +3282,13 @@
     p.tries++; if (p.tries === 1) p.first = run.hoops; // each miss ends a try, a retry's included (it counts from the run's start)
     p.best = Math.max(p.best, run.hoops);
   }
+  // leaving practice for the lobby after 3 or more tries from level 1 since the last word on it: one line on the visit
+  function sessionSum() {
+    const p = pracSess[run.di];
+    if (!p || p.tries < 3 || !p.best || p.tries === p.said) return '';
+    p.said = p.tries;
+    return 'Practice on ' + E.DIFFS[run.di].name + ': ' + p.tries + ' tries, best ' + ringsText(p.best) + (p.best > p.first ? ', up from ' + p.first + ' on your first' : '') + '.';
+  }
   function sessionLine() {
     const p = pracSess[run.di];
     return p && p.tries >= 3 && p.best > p.first ? 'This session: best ' + p.best + ' rings, up from ' + p.first + ' on your first try' : '';
@@ -6549,7 +6556,7 @@
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.drill) startDrill(run.drill, run.drillAt); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('drillBtn').addEventListener('click', () => { const k = $('drillBtn').dataset.k; if (!armed(ui.res) || !DRILL[k]) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startDrill(k); });
-  $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
+  $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(), ps = practicing() && !run.watch && !run.drill && run.pracAt === 1 ? sessionSum() : ''; backToLobby(); if (sp) setTab('challenges'); if (ps) toast(ps); });
   $('shareBtn').addEventListener('click', shareRun);
   $('pauseBtn').addEventListener('click', () => { if (phase === 'play') pause(); else if (phase === 'paused') resume(); });
 
