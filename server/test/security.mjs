@@ -212,6 +212,47 @@ function runConfig(env) {
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
 
+  // ---- a bot that plans each level from its seed (the best of many human-like flights) passes the tap check and clears
+  // nearly every level, so a new account's winnings wait for a person until the winner check has enough results too
+  {
+    const planned = (seed, L, salt) => {
+      const level = E.generateLevel(seed, 0, L); let best = null, bs = -1;
+      for (let j = 0; j < 60; j++) {
+        const st = E.createState(level), bot = B.createBot('good', E.makeRng(salt + ':' + j)), tp = [0]; let tap = true;
+        while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); }
+        const sw = st.outcomes.filter((o) => o === 'S').length / Math.max(1, st.outcomes.length);
+        const sc = (st.result === 'clear' ? 1000 : 0) + (sw <= 0.8 ? 500 : 0) + st.outcomes.length;
+        if (sc > bs) { bs = sc; best = tp; }
+      }
+      return best;
+    };
+    const planner = async (env) => {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, ...env });
+      const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      let runs = 0;
+      while (runs < 12 && (runs < 5 || (await c.api('/api/me')).balance < 1.2 * SOL)) { // five runs give the tap check its ~80 rings
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'planned' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'pl' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+        runs++;
+      }
+      const bal = (await c.api('/api/me')).balance;
+      const w = await c.api('/api/withdraw', { lamports: 1.1 * SOL }); // 0.6 SOL beyond the 0.5 it put in
+      const rv = (await adminClient(sv.url, ADMIN)('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w.id);
+      sv.kill();
+      return { runs, bal, status: w.status, reasons: rv && rv.details.reasons };
+    };
+    const early = await planner({});
+    check(early.bal >= 1.2 * SOL && early.runs < 12, 'a planning bot gets well ahead in a few runs: ' + JSON.stringify(early));
+    check(early.status === 'review' && JSON.stringify(early.reasons) === '["new account ahead"]', 'its winnings wait for review while it has few results, though its taps pass: ' + JSON.stringify(early));
+    const judged = await planner({ NEW_WIN_RESULTS: '1' });
+    check(judged.status === 'sent', 'once the winner check can judge an account (here after 1 result), the same withdrawal goes out: ' + JSON.stringify(judged));
+  }
+
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
   // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
   {
@@ -446,6 +487,33 @@ function runConfig(env) {
     check(late.status === 400 && /about to close/.test(late.error || ''), 'a pot entry in its last minutes is refused: ' + JSON.stringify([late.status, late.error, left]));
     check((await rich.api('/api/me')).balance === bal, 'the refused late entry takes nothing');
     sB.kill();
+  }
+
+  // ---- the same request sent many times at once pays once: one checkpoint cashed out, a trophy claimed, rakeback
+  // claimed, each by a burst of parallel requests (the player's row lock makes them take turns)
+  {
+    const sR = await bootServer({});
+    const c = apiClient(sR.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const bal = async () => (await c.api('/api/me')).balance;
+    const gains = [];
+    for (let k = 0; k < 3; k++) {
+      const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'racecash' + k });
+      const r = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
+      if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
+      const b0 = await bal();
+      const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
+      const ok = outs.filter((o) => !o.error);
+      gains.push([ok.length, (await bal()) - b0]);
+    }
+    check(gains.length === 3 && gains.every((g) => Array.isArray(g) && g[0] === 1 && g[1] > 0 && g[1] < 0.2 * SOL * 2), 'ten cash-outs of one checkpoint at once: only one goes through ' + JSON.stringify(gains));
+    const can = (await c.api('/api/trophies')).trophies.list.filter((x) => x.can);
+    const tb = await bal();
+    const touts = await Promise.all(can.flatMap((x) => Array.from({ length: 8 }, () => c.api('/api/trophies/claim', { id: x.id }))));
+    check(can.length > 0 && touts.filter((o) => !o.error).length === can.length && (await bal()) - tb === can.reduce((a, x) => a + x.rewardLamports, 0),
+      'claiming each trophy eight times at once pays each once: ' + JSON.stringify([can.length, touts.filter((o) => !o.error).length]));
+    const rb = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/rakeback/claim', {})));
+    check(rb.filter((x) => x.claimedLamports > 0).length <= 1, 'ten rakeback claims at once pay at most once: ' + rb.map((x) => x.claimedLamports));
+    sR.kill();
   }
 
   // ---- one player can keep only a few duel marks waiting for a rival, so one wallet can't fill the board alone
