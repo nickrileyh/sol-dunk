@@ -149,7 +149,9 @@ Before real money:
   such an account while it is held or limited, or that a winner review held (`NEW_WIN_REVIEW_LAMPORTS`,
   `WIN_REVIEW_LAMPORTS`): it takes the same SOL out. So is marking such an account's identity verified (`kyc`),
   which opens its withdrawals past `KYC_WITHDRAW_LAMPORTS`; any other identity status needs nobody.
-  Putting a hold or a limit on never waits.
+  Putting a hold or a limit on never waits, and it stops withdrawals the account already asked for that haven't
+  gone yet (queued while withdrawals were paused or the hot wallet was low): they go to `reviews` instead. So does
+  starting a wallet move. A withdrawal you approved yourself still goes despite a hold.
 
   The checks that hold a bot's winnings are on by default: the new-account review (`NEW_WIN_REVIEW_LAMPORTS`,
   `NEW_WIN_RESULTS`), the new-account budget (`YOUNG_PROFIT_LAMPORTS`), the winner check (`SHARP_RTP`, `SHARP_Z` and

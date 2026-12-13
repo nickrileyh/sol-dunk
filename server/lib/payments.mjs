@@ -77,6 +77,20 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
             t.afterCommit(() => log.alert('blocked-withdrawal-' + id, `A withdrawal of ${(w.lamports / 1e9).toFixed(4)} SOL to ${w.address}, a wallet on the blocked wallets list, was held instead of sent.`, { level: 'error', everyMs: 0 }));
             return null;
           }
+          // a hold, a limit or a wallet move put on the account after this withdrawal was queued (it can wait a long
+          // time: a pause, a low hot wallet). The request checked them, so a send that doesn't check again pays out what
+          // a person just stopped: a stolen wallet's withdrawal while support moves the balance, or a bot's winnings
+          // held after it asked (launch prep round 68). One a reviewer let through (auto false) goes despite a hold or
+          // a limit, as they decided; nothing goes to a wallet whose balance is being moved.
+          const pu = await t.peekUser(w.address);
+          const why = !pu ? null : pu.moving || pu.moved ? 'wallet move: ' + ((pu.moving || pu.moved).mode || '') + ' wallet'
+            : w.auto && pu.hold ? 'hold: ' + pu.hold.reason : w.auto && pu.flagged ? 'limited account: ' + pu.flagged.reason : null;
+          if (why) {
+            await set(t, table, id, { status: 'review', error: why.slice(0, 200), reason: ((w.reason ? w.reason + '; ' : '') + why).slice(0, 300) });
+            await t.addReview('withdrawal', w.address, id, { reasons: [why], lamports: Number(w.lamports), afterQueued: true });
+            t.afterCommit(() => log.alert('held-withdrawal-' + id, `A queued withdrawal of ${(w.lamports / 1e9).toFixed(4)} SOL to ${w.address} was held for review instead of sent: ${why}, put on after it was asked for.`, { everyMs: 0 }));
+            return null;
+          }
         }
         // what's on its way out first (on this connection, after the last send committed), then the balance: a send that
         // lands in between is counted twice (safe), never missed. Read before this point, a balance could predate a send
