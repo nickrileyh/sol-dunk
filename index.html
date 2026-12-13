@@ -7630,8 +7630,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ball.x = view.offset + run.st.ball.x; ball.y = run.st.ball.y; ball.px = ball.x; ball.py = ball.y;
     ball.ox = fx - ball.x; ball.oy = fy - ball.y;
     phase = 'play'; pendingTap = true; acc = DT;
-    if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOff(fx, fy); }
+    if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOffs++; tipOff(fx, fy); }
   }
+  let tipOffs = 0; // how many tip-offs this page has started, for tests
   // The tip-off: the first tap of a run sends a ring of pale violet light out from the ball, a bar of light runs
   // along the LED board and the crowd stirs, with a few phone flashes. Drawn only; none with reduced motion.
   function tipOff(x, y) {
@@ -11379,6 +11380,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
+    tipOffs: () => tipOffs, // tip-offs started on this page, for tests
     goalLine: () => goalLine(), // the line under a level's banner when nothing else claims it, for tests
     dunkPace: () => { const t = dunkToday(), p = dunkPace(t.day); return p ? { taps: p.taps.slice(), score: p.score, day: t.day } : null; }, // today's gold pace, for tests
     bustTip: (kind, h, hair, over) => bustTip(kind, h || null, !!hair, over == null ? null : over), // the line under a miss, for tests (it counts the miss, as a real one does)

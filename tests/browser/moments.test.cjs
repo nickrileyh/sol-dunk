@@ -228,42 +228,43 @@ test('practice: Watch it again three times shows the same tip each time, as the 
   } finally { await ctx.close(); }
 });
 
-// Round 26: the tip-off (5f0b359). The first tap of a run marks it tipped off, once; a replay (Watch it again) never
-// tips off; the next run starts fresh.
-test('tip-off: once on a run\'s first tap, never on a replay, fresh again on the next run', { skip, timeout: 240000 }, async () => {
+// Round 26: the tip-off (5f0b359). The first tap of a run tips off, once; a replay (Watch it again) never does, though
+// it flies the same first tap; the next run tips off again on its own first tap.
+test('tip-off: once on a run\'s first tap, never on a replay, again on the next run', { skip, timeout: 240000 }, async () => {
   const { ctx, page, errors } = await open(PHONE, seedPrefs({ di: 1, pracClears: 5 }));
   const over = () => page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 90000 });
-  const tipped = () => page.evaluate(() => __solDunk.run.tipped);
+  const tips = () => page.evaluate(() => __solDunk.tipOffs());
   try {
+    assert.equal(await tips(), 0, 'none in the lobby');
     await page.click('#practiceBtn');
     await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
-    assert.equal(await tipped(), false, 'not before the first tap');
+    assert.equal(await tips(), 0, 'not before the first tap');
     await page.evaluate(() => { __solDunk.autoplay('novice'); __solDunk.tap(); });
     await page.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 });
-    assert.equal(await tipped(), true, 'the first tap tips off');
+    assert.equal(await tips(), 1, 'the first tap tips off');
+    assert.equal(await page.evaluate(() => __solDunk.run.tipped), true);
     for (let i = 0; i < 2400; i++) {
       const ph = await page.evaluate(() => __solDunk.phase());
-      if (ph === 'checkpoint') { assert.equal(await tipped(), true, 'still once at a checkpoint'); await page.waitForTimeout(700); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+      if (ph === 'checkpoint') { await page.waitForTimeout(700); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
       else if (ph === 'over') break;
       await page.waitForTimeout(100);
     }
     await page.evaluate(() => __solDunk.autoplay(null));
     await over();
+    assert.equal(await tips(), 1, 'once a run, whatever comes after the first tap');
     await page.waitForTimeout(150);
     await page.click('#watchBtn');
     await page.waitForFunction(() => __solDunk.phase() === 'play' && __solDunk.run.watch, null, { timeout: 10000 });
-    let seen = false;
-    for (let i = 0; i < 600 && (await page.evaluate(() => __solDunk.phase())) !== 'over'; i++) { if (await tipped()) seen = true; await page.waitForTimeout(100); }
-    assert.equal(seen || (await tipped()), false, 'a replay never tips off');
     await over();
+    assert.equal(await tips(), 1, 'a replay never tips off');
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
     await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
     await page.click('#practiceBtn');
     await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
-    assert.equal(await tipped(), false, 'the next run starts fresh');
+    assert.equal(await page.evaluate(() => __solDunk.run.tipped), false, 'the next run starts fresh');
     await page.evaluate(() => __solDunk.tap());
     await page.waitForFunction(() => __solDunk.phase() === 'play', null, { timeout: 10000 });
-    assert.equal(await tipped(), true, 'and tips off on its own first tap');
+    assert.equal(await tips(), 2, 'and tips off on its own first tap');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
