@@ -4517,8 +4517,9 @@
       const narrow = o === 'S' && streak < 3 && h.pw > 0 && E.hoopW(h, st.tick * DT) < h.w - h.pw * 0.7;
       const kindSw = narrow ? 'Caught it narrow' : o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt && !h.v ? 'High side' : null) : null;
       const label = called ? '+' + pts : (center ? dc : shave ? 'Close shave' : kindSw || (o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim')) + (pts ? ' +' + pts : '');
-      // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
-      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
+      // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's
+      // colours on a streak (tinted enough to read as that light: a near-white #ebe2ff read as grey once the label faded)
+      const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#b6ffdc' : '#d9c4ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
       const glow = o === 'S' ? (streak >= 5 ? heatRgb(1) : streak >= 3 ? heatRgb(0) : h.cp ? RING_GLOW.cp : RING_GLOW.ring) : null;
       // up and behind the ball's path, so the label never sits on the ball
       floatText(hx - 10, hy - 70, label, called && center ? dc : called && shave ? 'Close shave' : null, col, o === 'S' ? 19 + Math.min(streak, 5) * 1.1 : 17, glow);
