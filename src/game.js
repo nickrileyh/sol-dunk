@@ -1178,10 +1178,10 @@
       return { seedHash: hex(sha256(utf8(rec.s))), clientSeed: rec.c, nonce: 0, levelSeed: deriveLevelSeed(rec.s, rec.c, 0, 1) };
     },
     // a ring drill (DRILL) from level 1 on a fresh course
-    startDrill(di, k) {
+    startDrill(di, k, L = 1) { // from level L (Stats' "from level N" link); the levels after it are fresh too
       const serverSeed = randomHex(32), clientSeed = randomHex(8);
-      this.cur = { di, serverSeed, clientSeed, nonce: 0, level: 1, total: 1, streak: 0, drill: k };
-      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed: deriveLevelSeed(serverSeed, clientSeed, 0, 1) };
+      this.cur = { di, serverSeed, clientSeed, nonce: 0, level: L, total: 1, streak: 0, drill: k };
+      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed: deriveLevelSeed(serverSeed, clientSeed, 0, L) };
     },
     seedOf(L) { const c = this.cur; return c.fixed && c.fixed.L === L ? c.fixed.levelSeed : deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, L); },
     defOf(L) { const c = this.cur; return c.drill ? drillDef(this.seedOf(L), c.drill, L) : E.generateLevel(this.seedOf(L), c.di, L); },
@@ -1552,7 +1552,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1887,6 +1887,7 @@
   }
   function goalLine() {
     if (course()) return '';
+    if (practicing() && run.drill && run.drillAt > 1) return 'Drill · ' + DRILL[run.drill].short + ' · from level ' + run.drillAt;
     if (practicing() && run.drill) { const b = run.drillFrom != null ? run.drillFrom : drillBest(run.drill); return 'Drill · ' + DRILL[run.drill].short + (b > 0 ? (run.hoops > b ? ' · past your best' : ' · your best is ' + ringsText(b)) : ''); }
     if (practicing()) {
       // a practice run from level 1 is chasing the practice record, so each level's banner says how far off it is
@@ -2183,7 +2184,7 @@
     }).catch(netFail);
   }
   function recordPot(r) {
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.history.unshift({ t: Date.now(), kind: 'pot', theme: run.theme, di: 0, bet: run.bet, payout: 0, level: 1, mult: 0, result: r.improved ? 'best' : 'done', rings: r.you.rings, score: r.you.score, place: r.place, seedHash: '', serverSeed: run.serverSeed, clientSeed: '', nonce: 0 });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; the pot doesn't count toward missions or trophies (its entry counts as play)
@@ -3199,11 +3200,14 @@
     $('lobbyErr').textContent = '';
     enterRun(null);
   }
-  function startDrill(k) {
+  // a drill from level L (L > 1: Stats' link under the drills, for a best that got that far) keeps no best and no course:
+  // the best is the most rings in a drill from level 1
+  function startDrill(k, L = 1) {
     if (!DRILL[k] || run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    L = Math.max(1, Math.min(NL, L | 0 || 1));
     Sound.unlock();
-    const di = prefs.di, r = PracticeBank.startDrill(di, k);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, drill: k });
+    const di = prefs.di, r = PracticeBank.startDrill(di, k, L);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, drill: k, drillAt: L });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -3278,6 +3282,13 @@
     p.tries++; if (p.tries === 1) p.first = run.hoops; // each miss ends a try, a retry's included (it counts from the run's start)
     p.best = Math.max(p.best, run.hoops);
   }
+  // leaving practice for the lobby after 3 or more tries from level 1 since the last word on it: one line on the visit
+  function sessionSum() {
+    const p = pracSess[run.di];
+    if (!p || p.tries < 3 || !p.best || p.tries === p.said) return '';
+    p.said = p.tries;
+    return 'Practice on ' + E.DIFFS[run.di].name + ': ' + p.tries + ' tries, best ' + ringsText(p.best) + (p.best > p.first ? ', up from ' + p.first + ' on your first' : '') + '.';
+  }
   function sessionLine() {
     const p = pracSess[run.di];
     return p && p.tries >= 3 && p.best > p.first ? 'This session: best ' + p.best + ' rings, up from ' + p.first + ' on your first try' : '';
@@ -3328,7 +3339,7 @@
   const drillRec = (k) => { const r = (prefs.drillRec || {})[k]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
   function keepDrillRec() {
     const c = PracticeBank.cur;
-    if (!practicing() || !run.drill || !(run.hoops > (run.drillFrom || 0)) || run.watch || !c || !c.drill || !c.taps) return false;
+    if (!practicing() || !run.drill || run.drillAt > 1 || !(run.hoops > (run.drillFrom || 0)) || run.watch || !c || !c.drill || !c.taps) return false;
     prefs.drillRec = Object.assign({}, prefs.drillRec, { [run.drill]: curDrillRec() });
     return true;
   }
@@ -3496,7 +3507,7 @@
     if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); }
     const nk = sp || du || pt || dk || re || run.drill || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : re ? lastTryLine(re, def) : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
     if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + (run.swRun === 0 && !run.drill && pracSwBest() > 0 ? 'Your best: ' + pracSwBest() + ' in a row. ' : '') + ui.promptS.textContent;
     if (wa) { const w = dk && run.dk.watch, who = w && w.gold ? 'The gold pace, flown by the autopilot.' : w && w.side != null ? 'Today’s try, flown again beside the gold pace.' : 'Today’s try, flown again.'; showPrompt('Replay', w ? who + (w.rings >= run.st.hoops.length ? ' It slows down near the end.' : ' It slows down near ring ' + (w.rings + 1) + ', where it went out.') : 'Your last try, flown again. It slows down near the miss.'); }
@@ -3658,7 +3669,7 @@
       }
     }
     // a ring drill keeps its own best, the most rings in one drill run of that kind; passing it is called out once
-    if (practicing() && run.drill && !run.watch) {
+    if (practicing() && run.drill && run.drillAt === 1 && !run.watch) {
       if (run.drillFrom == null) run.drillFrom = drillBest(run.drill);
       if (run.hoops > drillBest(run.drill)) setDrillBest(run.drill, run.hoops);
       if (run.drillFrom > 0 && run.hoops > run.drillFrom && !run.newDrillBest) {
@@ -4041,7 +4052,7 @@
   }
   function recordDuel(r) {
     stats.returned = round9(stats.returned + r.payout);
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.history.unshift({ t: Date.now(), kind: 'duel', di: 0, bet: run.bet, payout: r.payout, level: 1, mult: r.payout / run.bet, result: r.status, rings: r.you.rings, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; a duel doesn't count toward missions, trophies or the pot
@@ -4074,7 +4085,7 @@
   }
   function recordSpecial(payout, won) {
     stats.returned = round9(stats.returned + payout);
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.history.unshift({ t: Date.now(), kind: 'special', slot: run.slot, recipe: run.recipe, g: run.g, n: run.n, di: run.di, bet: run.bet, payout, level: 1, mult: won ? run.prize / run.bet : 0, result: won ? 'won' : 'lost', seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points; the special doesn't count toward missions, trophies or the pot
@@ -4087,7 +4098,7 @@
   function record(payout, result, missions) {
     const was = { streak: profile.tot.streak, mult: stats.best }; // the records this run may beat (Stats lists them)
     stats.returned = round9(stats.returned + payout);
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.deepest = Math.max(stats.deepest, run.level);
     if (payout > 0) stats.best = Math.max(stats.best, run.total);
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
@@ -4260,7 +4271,8 @@
   // remember. Counts only, from what the player was shown; the engine and the payouts never see them.
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
-    if (practicing() && run.drill && !run.watch && run.hoops > 0) out.push(run.newDrillBest ? 'New ' + DRILL[run.drill].short + ' drill best: ' + ringsText(run.hoops) : DRILL[run.drill].name + ' drill: ' + ringsText(run.hoops) + (drillBest(run.drill) > run.hoops ? ', your best is ' + drillBest(run.drill) : ''));
+    if (practicing() && run.drill && run.drillAt > 1 && !run.watch && run.hoops > 0) out.push(DRILL[run.drill].name + ' drill from level ' + run.drillAt + ': ' + ringsText(run.hoops));
+    else if (practicing() && run.drill && !run.watch && run.hoops > 0) out.push(run.newDrillBest ? 'New ' + DRILL[run.drill].short + ' drill best: ' + ringsText(run.hoops) : DRILL[run.drill].name + ' drill: ' + ringsText(run.hoops) + (drillBest(run.drill) > run.hoops ? ', your best is ' + drillBest(run.drill) : ''));
     if (practicing() && run.newSwBest) out.push('New swish only best: ' + pracSwBest() + ' in a row');
     else if (practicing() && run.swPrac && run.swRun > 0 && !run.watch) out.push('Swish only: ' + run.swRun + ' in a row' + (pracSwBest() > run.swRun ? ', your best is ' + pracSwBest() : ''));
     if (practicing() && run.recOf && run.recOf.friend && !run.watch) out.push(run.hoops > run.recOf.rings ? 'Beat ' + run.recOf.friend + '’s ' + run.recOf.rings + ' rings' : run.recOf.friend + (run.drill ? '’s drill best: ' : '’s record: ') + run.recOf.rings + ' rings, you: ' + run.hoops);
@@ -6535,7 +6547,7 @@
   $('cashBtn').addEventListener('click', cashOut);
   $('goBtn').addEventListener('click', keepGoing);
   const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
-    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, run.dk.from ? (run.dk.from.hard ? 'hard' : run.dk.from.gap ? 'gap' : true) : false, run.dk.pace, run.dk.sw, run.dk.watch ? (run.dk.watch.gold ? 'gold' : true) : false, run.dk.yday); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.drill) startDrill(run.drill); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
+    if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, run.dk.from ? (run.dk.from.hard ? 'hard' : run.dk.from.gap ? 'gap' : true) : false, run.dk.pace, run.dk.sw, run.dk.watch ? (run.dk.watch.gold ? 'gold' : true) : false, run.dk.yday); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.drill) startDrill(run.drill, run.drillAt); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
   $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else if (recHardOffer) practiceRecLevel(recHardOffer.L); else practiceLost(); });
   $('recBtn').addEventListener('click', () => { const fr = run.recOf && run.recOf.friend && friendRec ? friendRec : null; if (!armed(ui.res) || (!fr && !pracRec(run.di))) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startRecCourse(fr); });
@@ -6543,9 +6555,9 @@
   $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
   $('swPracBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.swPrac = !run.swPrac; retryPractice(false); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
-  $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.drill) startDrill(run.drill); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
+  $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.drill) startDrill(run.drill, run.drillAt); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('drillBtn').addEventListener('click', () => { const k = $('drillBtn').dataset.k; if (!armed(ui.res) || !DRILL[k]) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startDrill(k); });
-  $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });
+  $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(), ps = practicing() && !run.watch && !run.drill && run.pracAt === 1 ? sessionSum() : ''; backToLobby(); if (sp) setTab('challenges'); if (ps) toast(ps); });
   $('shareBtn').addEventListener('click', shareRun);
   $('pauseBtn').addEventListener('click', () => { if (phase === 'play') pause(); else if (phase === 'paused') resume(); });
 
@@ -6835,6 +6847,7 @@
     const rtp = stats.wagered > 0 ? (stats.returned / stats.wagered * 100).toFixed(1) + '%' : '–', net = stats.returned - stats.wagered;
     return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
       ${formHtml()}
+      ${lastWeekHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       ${endsHtml()}
@@ -6873,7 +6886,17 @@
     const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
     if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
-    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>`;
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>${sendLinks(E.DIFFS.map((D, i) => [i, D]).filter(([i]) => pracRec(i)).map(([i, D]) => ['prac', i, 'Send your ' + D.name + ' record course']))}`;
+  }
+  // a kept course (a practice record's or a drill best's) can be sent from Stats any time, not only on the card that set it
+  const sendLinks = (xs) => (xs.length ? `<p class="rec-sends">${xs.map(([t, k, label]) => `<button class="link rec-send" data-t="${t}" data-k="${k}">${label}</button>`).join('')}</p>` : '');
+  async function sendKept(t, k) {
+    const rec = t === 'drill' ? drillRec(k) : pracRec(+k);
+    if (!rec) return;
+    Sound.click();
+    const text = t === 'drill' ? drillRecShareText(rec, k) : pracRecShareText(rec, +k);
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your ' + (t === 'drill' ? 'drill' : 'course') + '. Paste it to a friend.' : 'Sharing isn’t available here.');
   }
   // the ring drills a tap away (startDrill): a row per kind with its best, shown once the player has met moving rings
   // (prefs.met.mov) or flown a drill, so a drill isn't only offered after misses. Free practice: nothing rides on it
@@ -6883,9 +6906,12 @@
     if (!((prefs.met && prefs.met.mov) || ks.some((k) => drillBest(k) > 0))) return '';
     // how deep the best went, as a segment per level like Best scores (a drill level is NH rings, so the rings tell it)
     const row = (k) => { const b = drillBest(k), lv = b ? Math.min(NL, Math.floor(b / NH) + 1) : 0, all = b >= NL * NH;
-      return `<button class="drill-r" data-k="${k}"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${DRILL_IC()[k]}</svg></span><span class="drill-t"><b>${DRILL[k].name}</b><span>${b ? 'Your best: ' + ringsText(b) + (all ? ', all ' + NL + ' levels' : ', to level ' + lv) : 'Not flown yet'}</span>${b ? `<span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, j) => `<i${j < lv ? ' class="on"' : ''}></i>`).join('')}</span>` : ''}</span><span class="drill-go">Drill free</span></button>`; };
-    return `<div class="sec-h"><h3>Ring drills</h3></div><div class="drills">${ks.map(row).join('')}</div><p class="drills-l">Eight free levels of one kind of ring, gentle to hard. Nothing is bet or earned.</p>`;
+      return `<button class="drill-r" data-k="${k}"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${DRILL_IC()[k]}</svg></span><span class="drill-t"><b>${DRILL[k].name}</b><span>${b ? 'Your best: ' + ringsText(b) + (all ? ', all ' + NL + ' levels' : ', to level ' + lv + '. ' + (lv * NH - b) + ' more reaches level ' + (lv + 1)) : 'Not flown yet'}</span>${b ? `<span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, j) => `<i${j < lv ? ' class="on"' : ''}></i>`).join('')}</span>` : ''}</span><span class="drill-go">Drill free</span></button>`; };
+    return `<div class="sec-h"><h3>Ring drills</h3></div><div class="drills">${ks.map(row).join('')}</div><p class="drills-l">Eight free levels of one kind of ring, gentle to hard. Nothing is bet or earned.</p>${drillFromLinks(ks)}${sendLinks(ks.filter((k) => drillRec(k)).map((k) => ['drill', k, 'Send your ' + DRILL[k].short + ' drill']))}`;
   }
+  // once a drill best has reached level 3 or further, that level a tap away (a fresh course from there; no best kept)
+  const drillFromLinks = (ks) => { const xs = ks.map((k) => [k, drillBest(k) ? Math.min(NL, Math.floor(drillBest(k) / NH) + 1) : 0]).filter(([, lv]) => lv >= 3);
+    return xs.length ? `<p class="rec-sends">${xs.map(([k, lv]) => `<button class="link drill-from" data-k="${k}" data-l="${lv}">Drill ${DRILL[k].short} from level ${lv}</button>`).join('')}</p>` : ''; };
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
     if (!dunk.days) return '';
@@ -6898,6 +6924,23 @@
     return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${swl}`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
+  // the last 14 days' play, a tally a UTC day (stats.wk[day] = [runs, rings, swishes]: every play Stats counts, not
+  // practice), for Stats' "Last 7 days" against the 7 days before. Display only
+  function noteWeek() {
+    const wk = stats.wk && typeof stats.wk === 'object' && !Array.isArray(stats.wk) ? stats.wk : (stats.wk = {}), d = ddDay(), cut = ddDay(Date.now() - 13 * 864e5);
+    for (const k of Object.keys(wk)) if (k < cut || !Array.isArray(wk[k])) delete wk[k];
+    const t = wk[d] || (wk[d] = [0, 0, 0]);
+    t[0] += 1; t[1] += run.hoops || 0; t[2] += run.swishes || 0;
+  }
+  // shown once both weeks have play: each count this week, and how it moved (green when up; down reads in grey)
+  function lastWeekHtml() {
+    const wk = stats.wk && typeof stats.wk === 'object' ? stats.wk : {}, now = Date.now();
+    const sum = (a, b) => { const s = [0, 0, 0]; for (let i = a; i < b; i++) { const t = wk[ddDay(now - i * 864e5)]; if (Array.isArray(t)) for (let j = 0; j < 3; j++) s[j] += +t[j] || 0; } return s; };
+    const a = sum(0, 7), b = sum(7, 14);
+    if (!a[0] || !b[0]) return '';
+    const row = (label, x, y) => `<div class="wk-r"><span>${label}</span><b class="num">${x}</b><span class="wk-d${x > y ? ' up' : ''}">${x > y ? 'up ' + (x - y) : x < y ? 'down ' + (y - x) : 'same'}, was ${y}</span></div>`;
+    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}</div>`;
+  }
   function formHtml() {
     const hs = stats.history;
     if (!hs.length) return '';
@@ -6936,6 +6979,8 @@
     }
     if (kind === 'trophies') document.querySelectorAll('#pgBody [data-claim]').forEach((b) => b.addEventListener('click', () => claimTrophy(b.dataset.claim, b)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .rec-send').forEach((b) => b.addEventListener('click', () => sendKept(b.dataset.t, b.dataset.k)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
     if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => showTour(0), 280); });
     if (kind === 'odds') document.querySelectorAll('#oddsSeg button').forEach((b) => b.addEventListener('click', () => { oddsTier = +b.dataset.t; Sound.click(); renderPage(true); }));
