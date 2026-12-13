@@ -290,10 +290,13 @@ function runConfig(env) {
   // check never judges them: winnings from duels alone wait for a person past NEW_WIN_REVIEW_LAMPORTS, even once the
   // account is no longer new
   {
-    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+    // one rival losing every duel to one bot is the duel-pair hold's case (test/duel-pair.mjs): here they come from two
+    // networks and the pair's line is out of reach, so this is the review check alone
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0', TRUST_PROXY: '1', DUEL_PAIR_NET_LAMPORTS: String(1000 * SOL) });
     const A9 = adminClient(sv.url, ADMIN);
     const fly = (def, skill, salt) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(salt)), tp = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); } return tp; };
     const marks = apiClient(sv.url), bot = apiClient(sv.url);
+    for (const [cl, ip] of [[marks, '203.0.113.7'], [bot, '198.51.100.9']]) { const api = cl.api; cl.api = (p, body, h = {}) => api(p, body, { 'x-forwarded-for': ip, ...h }); }
     await marks.signIn(); await bot.signIn();
     await marks.api('/api/dev/faucet', { lamports: 5 * SOL }); await bot.api('/api/dev/faucet', { lamports: 0.5 * SOL });
     const stake = 0.1 * SOL; let won = 0, n = 0;
