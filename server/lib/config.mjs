@@ -276,7 +276,11 @@ export function loadConfig(env = process.env) {
     specialDayTries: num('SPECIAL_DAY_TRIES', 0),          // attempts at each special per player per day (0 = no limit)
     missionNeed: { day: num('MISSION_DAY_LAMPORTS', sol(MS.NEED.day)), week: num('MISSION_WEEK_LAMPORTS', sol(MS.NEED.week)) },
     checkpointTimeoutMs: num('CHECKPOINT_TIMEOUT_MS', 10 * 60 * 1000),
-    playingTimeoutMs: num('PLAYING_TIMEOUT_MS', 3 * 60 * 1000),
+    // a level left mid-flight is closed (bet lost) once no hand-in could still count: its course's time, the late
+    // allowance and 30 s (sweepDue), or this, whichever is later. Until then it holds its whole win of the house's cover,
+    // so a long wait here let runs left open tie up the cover longer for the same lost bet (security round 141: 3
+    // minutes became 1; a regular level now closes about 90 s in)
+    playingTimeoutMs: num('PLAYING_TIMEOUT_MS', 60 * 1000),
     devEndpoints: mock || env.DEV_ENDPOINTS === '1'
   };
 
