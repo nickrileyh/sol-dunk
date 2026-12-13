@@ -1738,6 +1738,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-wbest b { font-family: var(--font-round); font-weight: 700; color: var(--green); }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
+.dd-rshare { margin: 8px 0 0; text-align: right; } /* under the friends board: send it to the group as text */
 .dd-wfly { margin-left: 6px; padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 
 /* Until game.js has run (about 4 s on a slow 3G connection, about 1 s on 4G), the lobby is painted but nothing answers a
@@ -7064,7 +7065,22 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!L.length) return '';
     const m = dunkToday().mine, me = Math.max(m ? m.score : 0, ...L.map((r) => r.mine));
     const rows = L.map((r) => ({ who: esc(r.name), score: r.score, rings: r.rings })).concat([{ who: 'You', score: me, me: true, rings: m && m.score === me ? m.rings : undefined }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1)).slice(0, 4);
-    return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc">${b.rings != null ? ringsText(b.rings) : ''}</span><b class="num">${b.score}</b></li>`).join('')}</ol>`;
+    return `<ol class="pboard mini dd-riv" aria-label="Rivals today">${rows.map((b, i) => `<li class="${b.me ? 'me' : ''}${i < 3 ? ' top' : ''}"><span class="pl">${ordinal(i + 1)}</span><span class="who">${b.who}</span><span class="sc">${b.rings != null ? ringsText(b.rings) : ''}</span><b class="num">${b.score}</b></li>`).join('')}</ol>${m ? '<p class="dd-rshare"><button class="link dd-wshare" id="chDunkBoard">Share today’s board</button></p>' : ''}`;
+  }
+  // today's friends board as text to send to the group: every friend raced today and you, by points (kept on this
+  // device, so it reads what this player has raced; names were cut and checked when their links were opened)
+  function dunkBoardText() {
+    const L = dunkRivals(), m = dunkToday().mine;
+    if (!L.length || !m) return '';
+    const me = Math.max(m.score, ...L.map((r) => r.mine)), rows = L.map((r) => ({ who: r.name, score: r.score })).concat([{ who: 'You', score: me, me: true }]).sort((a, b) => b.score - a.score || (a.me ? -1 : 1));
+    return ['SOL DUNK · Daily Dunk #' + ddNum(ddDay()) + ' · today’s board', ...rows.map((b, i) => (i + 1) + '. ' + b.who + ' · ' + pointsText(b.score)), 'Fly today’s course: ' + shareBase()].join('\n');
+  }
+  async function dunkShareBoard() {
+    const text = dunkBoardText();
+    if (!text) return;
+    Sound.click();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied today’s board. Paste it to the group.' : 'Sharing isn’t available here.');
   }
   // the week as a row of squares to send: a medal for a medal day, purple for a day flown, black for a day missed
   const WEEK_EM = { gold: '🥇', silver: '🥈', bronze: '🥉' };
@@ -7423,6 +7439,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
     on('chDunkShare', () => dunkShareMine());
     on('chDunkWeek', () => dunkShareWeek());
+    on('chDunkBoard', () => dunkShareBoard());
     wireStakes($('cBody'), () => renderChallenges(true));
   }
 
@@ -11712,6 +11729,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     special: () => specState, // today's special level as the client sees it
     duel: () => duelState, // the duel as the client sees it
     dunk: () => ({ store: dunk, beat: dunkBeat, today: dunkToday() }), // the Daily Dunk record and a challenge from a link
+    dunkBoardText: () => dunkBoardText(), // today's friends board as the text Share today's board sends
     dunkOuts: () => { const t = dunkToday(); return dunkOuts(t.day, DU.generate(ddSeed(t.day)).hoops.length); }, // where the day's autopilot field went out, for tests
     tipOffs: () => tipOffs, // tip-offs started on this page, for tests
     goalLine: () => goalLine(), // the line under a level's banner when nothing else claims it, for tests
