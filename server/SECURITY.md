@@ -83,7 +83,8 @@ The server holds one key: the hot wallet's. Whoever gets it (or the server) can 
 - automatic withdrawals have a daily circuit breaker (`WITHDRAW_DAY_TOTAL_LAMPORTS`) and a daily limit per player
   (`WITHDRAW_DAY_USER_LAMPORTS`), both counted over the last 24 hours and both required on mainnet, since they are what
   holds a bot that gets past the new-account review to a few SOL a day, and per-player and per-withdrawal review
-  thresholds. The breaker counts players' own deposits going back out too, on purpose: a forged deposit is
+  thresholds. Withdrawals take turns under the limits, so players withdrawing at the same moment can't each see
+  room and all go out (round 131: twelve at once took 1.5 to 3 SOL past a 1 SOL total). The breaker counts players' own deposits going back out too, on purpose: a forged deposit is
   "paid in" as well, and the breaker is the backstop for credits that shouldn't exist. The cost is that a few wallets
   can trip it for everyone with their own money (four wallets returning 5 SOL each, for a fee apiece). Its alert and
   each held withdrawal say how much of the day was winnings and how far ahead the player is, so the operator can tell;
