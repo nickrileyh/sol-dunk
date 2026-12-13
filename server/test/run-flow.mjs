@@ -125,7 +125,7 @@ function playTaps(seed, di, L, skill, salt) {
   check(a1.status === 200 && a1.seed === p0.seed && a1.ghost === null && a1.balance === 1e9 - fee, 'pot: an attempt takes the entry and gives the day\'s course ' + JSON.stringify([a1.status, a1.error]));
   check((await A.api('/api/run/level', { runId: a1.runId, level: 1, taps: [0] })).status === 404 && (await A.api('/api/pot/start', {})).status === 400, 'pot: an attempt can\'t be played as a run, and one is open at a time');
   const fa1 = flyPot(p0.seed, 'good', 'pa1'), ra1 = await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps });
-  check(ra1.status === 200 && ra1.you.rings === fa1.rings && ra1.you.score === fa1.score && ra1.improved && ra1.place === 1 && ra1.pot.entrants === 1 && ra1.pot.board[0].me && ra1.pot.board[0].rings === fa1.rings, 'pot: the flight is replayed on the day\'s course and becomes the best ' + JSON.stringify([ra1.you, fa1.rings]));
+  check(ra1.status === 200 && ra1.you.rings === fa1.rings && ra1.you.score === fa1.score && ra1.improved && ra1.place === null && ra1.pot.entrants === 1 && ra1.pot.sealed && ra1.pot.board.length === 0 && ra1.pot.me.best.rings === fa1.rings, 'pot: the flight is replayed on the day\'s course and becomes the best, with no place shown while the pot is open ' + JSON.stringify([ra1.you, fa1.rings]));
   { // the same finish again (its answer was lost) gets the same answer and adds nothing; other taps are refused
     const again = await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps });
     check(again.again === true && again.you.rings === ra1.you.rings && again.balance === ra1.balance && again.pot.attempts === ra1.pot.attempts, 'pot: the same finish again gets the same answer and adds nothing');
@@ -136,13 +136,12 @@ function playTaps(seed, di, L, skill, salt) {
   const ra2 = await A.api('/api/pot/finish', { runId: a2.runId, taps: [0] });
   check(!ra2.improved && ra2.best.rings === fa1.rings && ra2.pot.attempts === 2 && ra2.pot.entrants === 1 && ra2.pot.poolLamports === Math.floor(2 * fee * (1 - POTS.RAKE)), 'pot: a worse attempt keeps the best, and every attempt adds to the pot ' + JSON.stringify([ra2.best, ra2.pot.poolLamports]));
   const b1 = await Bc.api('/api/pot/start', {});
-  check(b1.ghost === null && b1.pot.leader && b1.pot.leader.rings === fa1.rings && !b1.pot.leader.taps, 'pot: another player sees the leader\'s rings and score but never their taps (they could copy them to tie for first)');
+  check(b1.ghost === null && b1.pot.sealed && b1.pot.leader === null && b1.pot.board.length === 0 && b1.pot.marks.length === 0 && b1.pot.entrants === 1, 'pot: another player sees how many are in but no score, place or taps until the pot closes (a planner can\'t see the score to beat)');
   const fb1 = flyPot(p0.seed, 'perfect', 'pb1'), rb1 = await Bc.api('/api/pot/finish', { runId: b1.runId, taps: fb1.taps });
   const bAhead = POTS.better(fb1, fa1);
-  check(rb1.place === (bAhead ? 1 : 2) && rb1.pot.marks.length === 2 && POTS.cmp({ rings: rb1.pot.marks[0][0], score: rb1.pot.marks[0][1] }, { rings: rb1.pot.marks[1][0], score: rb1.pot.marks[1][1] }) <= 0 && rb1.pot.marks[0][1] >= rb1.pot.marks[1][1], 'pot: standings by score, then rings ' + JSON.stringify([fb1.score, fa1.score, rb1.place]));
+  check(rb1.place === null && rb1.pot.marks.length === 0 && rb1.pot.entrants === 2, 'pot: a finish says nothing about places while the pot is open ' + JSON.stringify([fb1.score, fa1.score, rb1.place]));
   const c1 = await C.api('/api/pot/start', {}); const rc1 = await C.api('/api/pot/finish', { runId: c1.runId, taps: [0] });
-  check(rc1.place === 3 && rc1.you.rings === 0, 'pot: a flight with no rings still takes a place');
-  const balsBefore = await Promise.all([A, Bc, C].map(async (x) => (await x.api('/api/me')).balance)), keyBefore = rc1.pot.key;
+    const balsBefore = await Promise.all([A, Bc, C].map(async (x) => (await x.api('/api/me')).balance)), keyBefore = rc1.pot.key;
   await A.api('/api/dev/pot/advance', {});
   const after = await A.api('/api/pot');
   const pool = 4 * fee - Math.ceil(4 * fee * POTS.RAKE), first = Math.floor(pool * 0.5), second = Math.floor(pool * 0.3), third = Math.floor(pool * 0.2);
@@ -150,6 +149,8 @@ function playTaps(seed, di, L, skill, salt) {
   const [winA, winB] = bAhead ? [second, first] : [first, second];
   check(balsAfter[0] - balsBefore[0] === winA && balsAfter[1] - balsBefore[1] === winB && balsAfter[2] - balsBefore[2] === third, 'pot: the best three take half, three tenths and a fifth of the pot less the house\'s cut ' + JSON.stringify(balsAfter.map((v, i) => v - balsBefore[i])));
   check(after.last && after.last.key === keyBefore && after.last.results.length === 3 && after.last.results[0].wonLamports === first && after.last.me.place === (bAhead ? 2 : 1) && after.last.me.wonLamports === winA, 'pot: the last pot\'s results are shown ' + JSON.stringify(after.last && after.last.results));
+  const res = (after.last && after.last.results) || [];
+  check(res.length === 3 && res[0].score >= res[1].score && res[1].score >= res[2].score && res[2].rings === 0 && res[2].place === 3, 'pot: at close the board shows standings by score, then rings, and a flight with no rings still takes a place ' + JSON.stringify(res));
   check(after.entrants === 0 && after.seed !== p0.seed && after.key !== keyBefore && after.carryInLamports === 0, 'pot: a new pot opens empty, on a new course');
   check(winA + winB + third + Math.ceil(4 * fee * POTS.RAKE) <= 4 * fee, 'pot: the house keeps its cut and the dust, nothing more');
   // the split from the rules alone: ties share their places, fewer than three share it all, nobody rolls over

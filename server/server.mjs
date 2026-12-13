@@ -951,7 +951,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
     }
-    return out;
+    return p.settled ? out : POTS.seal(out); // scores, places and the leader stay sealed until the pot closes (POTS.seal)
   }
   async function lastPot(t, u) {
     const p = await t.lastSettledPot();
@@ -1459,7 +1459,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
         else if (run.level >= E.LEVELS) status = 'final';
         else status = 'checkpoint';
         let payout = 0;
-        if (status === 'checkpoint') run.status = 'checkpoint';
+        // parked at a checkpoint, the run holds only what it would cash out for: the rest of its cover goes back to the
+        // house until the player goes on (/api/run/continue takes it again). Round 135: runs parked at checkpoint 1 (a
+        // Hard level 1 pays at least 1x, so parking there costs nothing) each held 1000x their bet for 10 minutes, and a
+        // few hundred minimum bets from 16 networks stopped every bet on the site.
+        if (status === 'checkpoint') { run.status = 'checkpoint'; run.exposure = Math.floor(run.bet * run.total); }
         else payout = await settle(t, u, run, status);
         return {
           status, total: run.total, outcomes: r.outcomes.slice(0, counted), streak: run.streak,
@@ -1472,23 +1476,36 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
 
-  app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
-    const u = await auth(t, req);
-    const run = await getRun(t, u, (req.body || {}).runId), from = (req.body || {}).from;
-    // the same Continue again (its answer was lost): the level it already opened, its clock left running
-    if (run.status === 'playing' && from != null && Number(from) + 1 === run.level && run.levels.length === Number(from)) return { level: run.level, levelSeed: levelSeed(run, run.level), again: true };
-    if (run.status !== 'checkpoint') throw bad('Nothing to continue');
-    if (staleRules(run)) return { __refuse: await staleRun(t, u, run) };
-    // closed to play since the run started: the level in flight was theirs to finish, the next one is a new stake
-    // of what the run has won, so at a checkpoint it can only be cashed out
-    if (closedView(u)) return { __closed: true };
-    run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.levelMono = clock.mark(); run.updatedAt = Date.now();
-    return { level: run.level, levelSeed: levelSeed(run, run.level) };
-  }).then((out) => {
+  app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => {
+    const reserves = await chain.reserves();
+    const out = await tx(async (t) => {
+      const u = await auth(t, req);
+      const run = await getRun(t, u, (req.body || {}).runId), from = (req.body || {}).from;
+      // the same Continue again (its answer was lost): the level it already opened, its clock left running
+      if (run.status === 'playing' && from != null && Number(from) + 1 === run.level && run.levels.length === Number(from)) return { level: run.level, levelSeed: levelSeed(run, run.level), again: true };
+      if (run.status !== 'checkpoint') throw bad('Nothing to continue');
+      if (staleRules(run)) return { __refuse: await staleRun(t, u, run) };
+      // closed to play since the run started: the level in flight was theirs to finish, the next one is a new stake
+      // of what the run has won, so at a checkpoint it can only be cashed out
+      if (closedView(u)) return { __closed: true };
+      // going on takes back the run's whole cover (its biggest possible win), under the same checks as a new bet
+      const need = run.bet * E.DIFFS[run.di].maxWin, held = Number(run.exposure) || 0;
+      if (need > held) {
+        await t.bankrollLock();
+        const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
+        if (free - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
+        const src = await netCover(t, req, free, need - held);
+        if (src) run.src = src;
+        run.exposure = need;
+      }
+      run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.levelMono = clock.mark(); run.updatedAt = Date.now();
+      return { level: run.level, levelSeed: levelSeed(run, run.level) };
+    });
+    limitCache.at = 0; bankrollReading = null;
     if (out.__refuse) throw bad(out.__refuse);
     if (out.__closed) throw Object.assign(new HttpError(403, 'Your account is closed to play, so this run can only be cashed out now. Cash out to keep what it has won.'), { code: 'closed' });
     return out;
-  })));
+  }));
 
   app.post('/api/run/cashout', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
