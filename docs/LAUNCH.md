@@ -466,10 +466,11 @@ After an upgrade to this version every player is signed out once: tokens from be
 - A load test: 200 players in parallel against the devnet deployment.
 - A restore drill: restore the database backup to a fresh server and check `ledger-check` and `overview`.
 - Real players' tap-precision numbers: recalibrate the bot check's bounds (`lib/botcheck.mjs`) from them.
-- `npm audit --omit=dev` in `server/`: at the time of writing it reports 4 moderate issues, all inside the RPC client
-  of `@solana/web3.js` 1.x (`stream-json`, `uuid`). Players can't reach them, only the RPC provider's answers can, and
-  the only fix is a major upgrade of `@solana/web3.js`. Look at that upgrade again before mainnet, and run the whole
-  server suite on it.
+- `npm audit --omit=dev` in `server/`: it reports 2 moderate issues, `stream-json` inside the RPC client of
+  `@solana/web3.js` 1.x, and jayson for using it. The server never loads `stream-json` (web3.js uses only jayson's
+  browser client), and `test/deps.mjs` fails if that changes; `uuid`'s issue is fixed by an override in
+  `package.json`. If the audit lists anything else, read it before opening. Upgrading web3.js to 2+ would clear these
+  too, but rewrites the chain code: only with the whole server suite run on it.
 - Tell players, on the site and in the help or terms, to sign in only at your own address: a look-alike site can show
   the same "Sign in to SOL DUNK" request, and whoever holds that signature can play the player's balance (for example,
   lose it to themselves in a duel), even though withdrawals only go to the player's own wallet. Wallets show the site

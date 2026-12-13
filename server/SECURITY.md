@@ -162,9 +162,12 @@ requests for the same player run one after the other.
   checks, holds and reviews, which would teach a cheat what is watched. Both copies name no operator, hold no IP address,
   and shorten other players' wallet addresses. An operator copy sent by email is only as safe as the check that the
   person asking owns the wallet: ask for a signed message or have them download it themselves.
-- **Dependencies:** `npm audit --omit=dev` reports moderate advisories in `@solana/web3.js` 1.x's JSON-RPC client
-  (`jayson`: `uuid`, `stream-json`). The server uses that client only to call its own RPC provider. Moving to
-  web3.js 2 (`@solana/kit`) would clear them.
+- **Dependencies:** `npm audit --omit=dev` reports moderate advisories in `@solana/web3.js` 1.x's JSON-RPC client,
+  `jayson`. Its `uuid` is overridden in `package.json` to the fixed one rpc-websockets already uses. Its `stream-json`
+  has no fixed 1.x (2.x and 3.x move its files, and jayson's server half then fails to load), but web3.js loads only
+  jayson's browser client, which never loads it: `test/deps.mjs` runs a deposit, a withdrawal and a sweep on LiteSVM
+  with a hook in the server and fails if `stream-json` is ever loaded. Moving to web3.js 2+ (`@solana/kit`) would clear
+  the rest.
 
 - The daily pot's course is public for the whole day, so a bot can learn it and fly it perfectly. The house doesn't lose (its 10% is taken from every entry); the other players do. The tap-precision hold and limits apply, a limited account can't enter, and the operator sees every attempt (`runs` of kind `pot`). A pot win of `BIG_WIN_LAMPORTS` or more (or `BIG_WIN_X` times the winner's entries, when it pays at least `BIG_WIN_X_MIN_LAMPORTS`) holds the winner's withdrawals for a person to look at, as a big run or duel win does. For a real launch, watch the top of the board for near-perfect flights.
 
