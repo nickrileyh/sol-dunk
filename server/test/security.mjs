@@ -226,9 +226,13 @@ function runConfig(env) {
       }
       return best;
     };
-    const planner = async (env) => {
+    const planner = async (env, pad = 0) => {
       const sv = await bootServer({ ADMIN_TOKEN: ADMIN, ...env });
       const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      for (let i = 0; i < pad; i++) { // results at the smallest bet first, each lost at once (round 120)
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.001 * SOL, clientSeed: 'padding' + i });
+        await c.api('/api/run/level', { runId: st.runId, level: 1, taps: [0] });
+      }
       let runs = 0;
       while (runs < 12 && (runs < 5 || (await c.api('/api/me')).balance < 1.2 * SOL)) { // five runs give the tap check its ~80 rings
         const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'planned' + runs });
@@ -251,6 +255,9 @@ function runConfig(env) {
     check(early.status === 'review' && JSON.stringify(early.reasons) === '["new account ahead"]', 'its winnings wait for review while it has few results, though its taps pass: ' + JSON.stringify(early));
     const judged = await planner({ NEW_WIN_RESULTS: '1' });
     check(judged.status === 'sent', 'once the winner check can judge an account (here after 1 result), the same withdrawal goes out: ' + JSON.stringify(judged));
+    // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
+    const padded = await planner({}, 75);
+    check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));
   }
 
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
