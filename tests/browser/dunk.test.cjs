@@ -301,6 +301,22 @@ test('daily dunk: the friends you raced today show how far they got, on the boar
     assert.deepEqual(rows[0], ['Sam', '5 rings', '9'], 'Sam\'s rings beside the points');
     assert.ok(rows.some((r) => r[0] === 'Old' && r[1] === ''), 'a friend saved before rings were kept shows none');
     assert.match(await page.$eval('.dd-cap', (e) => e.textContent), /Small circles mark where Sam went out\.$/);
+    assert.equal(await page.locator('#chDunkBoard').count(), 0, 'no board to share before today\'s counted try');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 38: after today's counted try, the friends board has "Share today's board", which sends it as plain text
+test('daily dunk: today\'s friends board shares as text, by points', T, async () => {
+  const d = today();
+  const { ctx, page, errors } = await open(PHONE, seed({ day: d, mine: { score: 7, rings: 4, swishes: 2, best: 1, taps: [], log: '' }, streak: 1, last: d, best: 7, days: 1, top: 1, saved: '', hist: { [d]: 7 }, rivals: { day: d, list: [{ name: 'Sam', score: 9, mine: 4, rings: 5 }, { name: 'Jo', score: 3, mine: 2 }] } }));
+  try {
+    await toChallenges(page);
+    await page.waitForSelector('#chDunkBoard', { state: 'visible', timeout: 5000 });
+    const lines = (await page.evaluate(() => __solDunk.dunkBoardText())).split('\n');
+    assert.match(lines[0], /^SOL DUNK · Daily Dunk #\d+ · today’s board$/);
+    assert.deepEqual(lines.slice(1, 4), ['1. Sam · 9 points', '2. You · 7 points', '3. Jo · 3 points']);
+    assert.match(lines[4], /^Fly today’s course: http/);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
