@@ -340,10 +340,17 @@ export async function createServer(CFG, log) {
       // best of many human-like flights, passes the tap check and clears nearly every level: only the winner check
       // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
       // Results count by stake (sharpResults), or 75 runs at the smallest bet would stand in for them (round 120).
+      const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
       if (CFG.newWinReview && (botScore(u.bot).score == null || sharpResults(u) < CFG.newWinResults)) {
-        const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
+      // Any account: a bot that plans each level picks its own results, so it can mix deep wins with runs it loses on
+      // purpose, keeping its return under the line and its spread wide enough that the winner check takes a long time
+      // (round 125: +95 SOL over 1,500 Easy runs at 0.08 SOL, never limited, nothing for a person to look at). So winnings
+      // taken out past CFG.winReview beyond what was put in wait for a person, counted from where the account stood when
+      // a person last approved one of its withdrawals (u.winSeen, set in lib/admin.mjs), so an honest big winner waits
+      // once per CFG.winReview, not on every withdrawal after.
+      if (CFG.winReview && ahead - (u.winSeen || 0) > CFG.winReview) reasons.push('far ahead of deposits');
       // new accounts (made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house) that withdrew in
       // that window share one budget for winnings taken out: one skilled player with many fresh wallets gets the edge of
       // each until the winner flag (a few SOL apiece), and changing networks or waiting out the days doesn't help
