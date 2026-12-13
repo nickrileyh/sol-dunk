@@ -440,6 +440,44 @@ test('practice: going back after 3 tries says how the visit went, once', { skip,
   } finally { await ctx.close(); }
 });
 
+// Round 44: a play that first takes today past an earlier day's best (20 rings or more) says so on the result card
+test('runs: passing your best day of rings leads to "Best day yet" on the result card', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => {
+    const day = (t) => new Date(t).toISOString().slice(0, 10), wk = {};
+    wk[day(Date.now() - 864e5)] = [5, 21, 9]; wk[day(Date.now())] = [3, 18, 5];
+    try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 200, swishes: 70, wk })); } catch { /* storage off */ }
+  });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    const rings = await page.evaluate(() => __solDunk.run.hoops), t = 18 + rings;
+    const hl = await page.evaluate(() => [...document.querySelectorAll('#resHl span')].map((e) => e.textContent));
+    assert.equal(hl.includes('Best day yet: ' + t + ' rings today'), t > 21);
+    await page.click('#lobbyBtn');
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.recs', { timeout: 5000 });
+    const line = await page.textContent('.mile-l');
+    assert.ok(line.endsWith(t > 21 ? 'Your best day was today, with ' + t + ' rings.' : ', with 21 rings.'), line);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 43: passing a round number of career rings (Stats' rings, not practice) leads the result card's highlights
 test('runs: passing the 100th career ring leads the result card\'s highlights', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
@@ -474,7 +512,7 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     await page.waitForSelector('.recs', { timeout: 5000 });
     const h = 99 + rings, m = h < 100 ? 100 : 250;
     const w = 49 + sws, ms = [50, 100, 250, 500].find((x) => x > w);
-    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.');
+    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : ''));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
