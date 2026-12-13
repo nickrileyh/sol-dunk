@@ -592,6 +592,9 @@ export function mountAdmin(app, ctx) {
       const u = await t.user(d.from_address, { create: false });
       if (!u) throw bad('That wallet hasn’t signed in yet: it needs an account before it can be credited');
       if (u.moved) throw bad(`That wallet’s balance was moved to ${u.moved.to}: credit the new wallet by hand (adjust), then mark this one ignore`);
+      // SOL from a wallet reported stolen is set aside while its move waits: credited now, it would go with the move to
+      // the new wallet, before anyone has decided whose it is. Decide the move first.
+      if (u.moving) throw bad(`A move of this wallet’s balance to ${u.moving.to} is waiting: finish or cancel it first. If it finishes, this SOL may be the thief’s or, if the report was false, the owner’s; check before crediting anyone`);
       const pend = await second(t, req, { action: 'unmatched.credit', target: d.signature + ':' + d.from_address, lamports: Number(d.lamports), threshold: CFG.twoPersonLamports });
       if (pend) return { ok: true, ...pend };
       if (!(await t.insertDeposit({ signature: d.signature, address: u.address, lamports: d.lamports, slot: d.slot, source: 'admin' }))) throw bad('Already credited');
@@ -606,6 +609,7 @@ export function mountAdmin(app, ctx) {
       const u = await t.user(to, { create: false });
       if (!u) throw bad('That player hasn’t signed in: they sign in, then claim it from the Wallet page');
       if (u.moved) throw bad(`That wallet’s balance was moved to ${u.moved.to}: credit that one`);
+      if (u.moving) throw bad(`A move of that wallet’s balance to ${u.moving.to} is waiting: finish or cancel it first, then credit the wallet that holds the account`);
       const pend = await second(t, req, { action: 'unmatched.credit-to', target: d.signature + ':' + d.from_address + '>' + to, lamports: Number(d.lamports), threshold: CFG.twoPersonLamports, always: true });
       if (pend) return { ok: true, ...pend };
       if (!(await t.insertDeposit({ signature: d.signature, address: u.address, lamports: d.lamports, slot: d.slot, source: 'claim' }))) throw bad('That player already has a deposit from this transaction');

@@ -416,7 +416,9 @@ refuses to reopen it or to credit it with `adjust` (a lost wallet may be someone
 still withdraw), so anything owed to the player goes to the new wallet. SOL the old wallet sends while the move is waiting
 is handled as soon as it lands: from a "lost" wallet it cancels the move (someone still holds that wallet, as if it
 had signed in) and is credited as usual; from a wallet reported stolen it is set aside, not credited and not moved,
-with an alert to check with the player another way before you finish the move. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
+with an alert to check with the player another way before you finish the move. While the move waits, set-aside SOL
+can't be credited to that account (`credit`, or `credit-to` it from another sender): it would go with the move before
+you've decided whose it is, so finish or cancel the move first. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
 alert (from a stolen wallet it may be the thief's: take advice before crediting it to the player).
 
 ## A player sent SOL from an exchange or another wallet

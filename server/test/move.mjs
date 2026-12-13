@@ -183,6 +183,14 @@ try {
   const srow = (await p2.query(`select status, note from unmatched_deposits where signature = $1`, [ssig])).rows[0];
   check(srow && srow.status === 'open' && /reported stolen/.test(srow.note) && await bal(S) === 0, 'SOL from a wallet reported stolen, while its move waits, is set aside: ' + JSON.stringify(srow) + ' ' + await bal(S));
   check(await until(async () => got.some((g) => /reported stolen whose balance is waiting to be moved/.test(g) && /stolen report may be false/.test(g))), 'with an alert to check with the player before finishing');
+  // crediting it now would send it with the move before anyone has decided whose it is
+  const sEarly = await A('/unmatched/resolve', { signature: ssig, from: S, action: 'credit' });
+  check(/move of this wallet’s balance .* is waiting: finish or cancel it first/.test(sEarly.error || '') && await bal(S) === 0, 'it can\'t be credited while the move waits: ' + JSON.stringify(sEarly).slice(0, 160));
+  // nor can SOL sent from somewhere else (an exchange) be credited to the account while its move waits
+  const xkp = nacl.sign.keyPair(), xsig = await send(xkp, 0.1 * SOL), X = Keypair.fromSecretKey(xkp.secretKey).publicKey.toBase58();
+  await until(async () => (await p2.query(`select 1 from unmatched_deposits where signature = $1`, [xsig])).rows[0]);
+  const early2 = await A('/unmatched/resolve', { signature: xsig, from: X, action: 'credit-to', to: S, note: 'exchange withdrawal record seen' });
+  check(/move of that wallet’s balance .* is waiting/.test(early2.error || '') && await bal(S) === 0, 'nor credited to it from another sender: ' + JSON.stringify(early2).slice(0, 160));
   await p2.query(`update wallet_moves set not_before = now() - interval '1 minute' where id = $1`, [sm.move.id]);
   const sf = await A(`/moves/${sm.move.id}/finish`, {});
   check(sf.ok && sf.lamports === 0 && await bal(SN) === 0, 'and it doesn\'t go to the new wallet with the move: ' + JSON.stringify(sf).slice(0, 120));
