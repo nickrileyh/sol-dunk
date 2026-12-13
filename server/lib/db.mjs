@@ -316,6 +316,11 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('review', 'queued', 'sending', 'sent')`, [address]);
     return r.rows[0].s;
   }
+  // withdrawals on their way or sent (not ones still waiting for review, which a person may yet reject)
+  async sentTotal(address) {
+    const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('queued', 'sending', 'sent')`, [address]);
+    return r.rows[0].s;
+  }
   // what a player put in: deposits, test SOL from the faucet and operator credits
   async paidInTotal(address) {
     const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
