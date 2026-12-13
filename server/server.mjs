@@ -779,16 +779,22 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       const day = Date.now() - 86_400_000;
       if (CFG.withdrawDayTotal) await t.withdrawDayLock();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
+      let breaker = null;
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {
         reasons.push('daily circuit breaker');
-        t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached their limit of ${solText(CFG.withdrawDayTotal)} SOL in 24 hours. New ones wait for review.`));
+        // The breaker counts players' own deposits going back out too, so a few wallets can trip it for everyone with
+        // their own money (round 127). It stays that way, as the backstop for credits that shouldn't exist (a forged
+        // deposit is "paid in" too), but the operator is told how much of the last 24 hours was winnings, to judge quickly.
+        breaker = Number(await t.autoBeyondSince(day));
+        t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached their limit of ${solText(CFG.withdrawDayTotal)} SOL in 24 hours. New ones wait for review. ${solText(breaker)} SOL of the last 24 hours' was beyond what those players had put in; the rest was their own deposits going back.`));
       }
       if (youngAlert) t.afterCommit(() => log.alert('young-profit', youngAlert));
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
       await t.credit(u, -lamports, 'withdraw', id);
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null, clientKey: key || null });
       if (status === 'review') {
-        await t.addReview('withdrawal', u.address, id, { lamports, reasons });
+        // aheadLamports: how far past what they put in this would take the player (below 0: their own money going back)
+        await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }) });
         t.afterCommit(() => log.alert('review-' + id, `Withdrawal of ${solText(lamports)} SOL by ${u.address} is waiting for review (${reasons.join('; ')}).`));
       }
       return { id, status, u: publicMe(u) };

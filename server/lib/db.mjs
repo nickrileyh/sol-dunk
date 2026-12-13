@@ -449,6 +449,15 @@ export class Tx {
       : await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where auto and status in ('queued', 'sending', 'sent') and created_at >= $1`, [new Date(since)]);
     return r.rows[0].s;
   }
+  // of the automatic withdrawals since `since`, the part beyond what each of those players ever put in: winnings, as
+  // against players' own deposits going back out (round 127: four wallets returning their own 5 SOL trip the breaker)
+  async autoBeyondSince(since) {
+    const r = await this.q(`with today as (select address, sum(lamports) as s from withdrawals where auto and status in ('queued', 'sending', 'sent') and created_at >= $1 group by address),
+      outs as (select address, sum(lamports) as o from withdrawals where status in ('review', 'queued', 'sending', 'sent') and address in (select address from today) group by address),
+      ins as (select address, sum(delta) as i from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust') and address in (select address from today) group by address)
+      select coalesce(sum(least(t.s, greatest(0, coalesce(o.o, 0) - coalesce(i.i, 0)))), 0)::bigint as s from today t left join outs o using (address) left join ins i using (address)`, [new Date(since)]);
+    return r.rows[0].s;
+  }
   async withdrawnTotal(address) {
     const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('review', 'queued', 'sending', 'sent')`, [address]);
     return r.rows[0].s;
