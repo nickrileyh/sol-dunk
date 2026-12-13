@@ -236,3 +236,28 @@ test('practice: a record course shares as a #rec= link that a friend races besid
     assert.deepEqual(errors2, []);
   } finally { await ctx2.close(); }
 });
+
+test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.profile', JSON.stringify({ lv: v })); localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); } catch { /* storage off */ } }, lv);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.ends', { timeout: 5000 });
+    assert.equal(await page.locator('.ends').count(), 1, 'Hard has too few misses to show');
+    assert.match(await page.textContent('.ends .form-h'), /Easy · where runs end\s*Most at level 3/);
+    assert.match(await page.textContent('.ends-l'), /5 of 7 tries at level 3 ended there\./);
+    const bal0 = await page.evaluate(() => __solDunk.bal());
+    await page.click('.ends-go');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.deepEqual(await page.evaluate(() => ({ mode: __solDunk.mode(), level: __solDunk.run.level, di: __solDunk.run.di })), { mode: 'practice', level: 3, di: 0 });
+    assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
