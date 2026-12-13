@@ -4,6 +4,7 @@
 // separate networks, parked there, stopped every bet on the site for ten minutes at a time, again and again.
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { loadConfig } from '../lib/config.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -20,6 +21,15 @@ function cli(url, ip) {
   const c = apiClient(url), base = c.api;
   c.api = (p, body) => base(p, body, { 'x-test-ip': ip });
   return c;
+}
+
+// a level left mid-flight holds its whole win of the cover until the sweep closes it, so it is closed as soon as no
+// hand-in could still count (round 141: it waited 3 minutes, about twice as long; 196 s measured, now about 90 s)
+{
+  const C = loadConfig({}).CFG;
+  const longest = E.MAX_TICKS * E.DT * 1000 * (1 + C.lateRatio) + C.maxLateMs; // the latest a regular level can be handed in
+  check(C.playingTimeoutMs <= 60_000, 'a level left mid-flight is closed within about a minute past its last valid hand-in (' + C.playingTimeoutMs + ' ms)');
+  check(longest < C.playingTimeoutMs, 'every valid hand-in of a regular level comes before that minute is up (' + Math.round(longest) + ' ms)');
 }
 
 try {
