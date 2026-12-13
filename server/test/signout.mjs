@@ -46,28 +46,28 @@ try {
   const fresh = apiClient(s.url); await fresh.signIn(kp);
   check((await fresh.api('/api/me')).status === 200, 'signing in again works');
 
-  // a token from before ids (address.expiry.version.signature) still works until it expires; signing it out ends all
+  // a token from before ids (address.expiry.version.signature) is no longer taken: it couldn't be checked against the
+  // sign-ins the server gave out (test/forged.mjs has the rest)
   const db = new pg.Client({ connectionString: dbUrl }); db.on('error', () => {}); await db.connect();
   const tv = (await db.query(`select doc->>'tv' as tv from users where address = $1`, [address])).rows[0].tv || 0;
   const body = `${address}.${Date.now() + 3600_000}.${tv}`;
   const old = apiClient(s.url); old.setToken(Buffer.from(`${body}.${hmac(body)}`).toString('base64url'));
-  check((await old.api('/api/me')).status === 200, 'a token from before this change still works');
-  check((await old.api('/api/auth/signout', {})).everywhere === true && (await fresh.api('/api/me')).status === 401, 'signing it out ends every sign-in (it has no id to end alone)');
+  check((await old.api('/api/me')).status === 401 && (await fresh.api('/api/me')).status === 200, 'a token from before ids is refused, and the others carry on');
+  check((await old.api('/api/auth/signout', {})).status === 200 && (await fresh.api('/api/me')).status === 200, 'signing it out is harmless and ends nothing');
 
-  // the list of ended sign-ins can't grow without end: past the cap, one sign out ends them all
-  const many = apiClient(s.url); await many.signIn(kp);
-  const other = apiClient(s.url); await other.signIn(kp);
-  const later = Date.now() + 86400_000;
-  await db.query(`update users set doc = jsonb_set(doc, '{out}', $2::jsonb) where address = $1`, [address, JSON.stringify(Array.from({ length: 50 }, (_, i) => ({ j: 'old' + i, e: later })))]);
-  check((await many.api('/api/auth/signout', {})).everywhere === true && (await other.api('/api/me')).status === 401, 'with 50 ended sign-ins kept, the next sign out ends them all');
-  const out = (await db.query(`select doc->'out' as out from users where address = $1`, [address])).rows[0].out;
-  check(Array.isArray(out) && out.length === 0, 'and the list starts afresh');
-  // expired entries are dropped as new ones are added
+  // the list of sign-ins can't grow without end: past 50 the oldest one ends
+  await fresh.api('/api/auth/signout', { everywhere: true });
+  const first = apiClient(s.url); await first.signIn(kp);
+  const rest = [];
+  for (let i = 0; i < 50; i++) { const c = apiClient(s.url); await c.signIn(kp); rest.push(c); }
+  const sids = (await db.query(`select doc->'sids' as sids from users where address = $1`, [address])).rows[0].sids;
+  check(Array.isArray(sids) && sids.length === 50, 'at most 50 sign-ins are kept: ' + (sids && sids.length));
+  check((await first.api('/api/me')).status === 401 && (await rest[0].api('/api/me')).status === 200 && (await rest[49].api('/api/me')).status === 200, 'the 51st sign-in ends the oldest; the rest carry on');
+  // sign-ins that have expired are dropped as new ones are added
+  await db.query(`update users set doc = jsonb_set(doc, '{sids}', $2::jsonb) where address = $1`, [address, JSON.stringify([{ h: 'gone', e: Date.now() - 1000 }])]);
   const n1 = apiClient(s.url); await n1.signIn(kp);
-  await db.query(`update users set doc = jsonb_set(doc, '{out}', $2::jsonb) where address = $1`, [address, JSON.stringify([{ j: 'gone', e: Date.now() - 1000 }])]);
-  await n1.api('/api/auth/signout', {});
-  const out2 = (await db.query(`select doc->'out' as out from users where address = $1`, [address])).rows[0].out;
-  check(out2.length === 1 && out2[0].j !== 'gone', 'sign-ins that have expired anyway are forgotten: ' + JSON.stringify(out2));
+  const sids2 = (await db.query(`select doc->'sids' as sids from users where address = $1`, [address])).rows[0].sids;
+  check(sids2.length === 1 && sids2[0].h !== 'gone', 'sign-ins that have expired anyway are forgotten: ' + JSON.stringify(sids2));
   await db.end();
 
   // no token, or a token that isn't one: nothing to end, no error

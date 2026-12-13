@@ -400,6 +400,25 @@ Sending a claimed deposit back (`refunded`) or ignoring it needs a reason. A set
 (credited to a player, sent back, ignored after a manual credit) is never credited to its sender later, even if that
 wallet signs in, so don't fix one with `adjust` and leave it open: settle it with `ignore` and a note.
 
+## The sign-in key leaked
+
+`TOKEN_SECRET` signs players' sign-in tokens. On its own it can't be used to take a balance: the server keeps every
+sign-in it gives out (a hash of its id, on the player's record) and takes no token whose sign-in isn't there. A token
+with a good signature that the server never gave out is refused and raises an alert ("A sign-in token with a good
+signature that this server never gave out"). Unless you have just restored the database from a backup (then the
+players who signed in after that backup simply sign in again), that alert means `TOKEN_SECRET` is known to someone
+else. Change it anyway:
+
+1. Make a new value (`openssl rand -base64 36`) and put it in place of `TOKEN_SECRET` wherever the server's settings
+   are kept. Keep the old value nowhere.
+2. Restart the server. Every player is signed out and signs in again with their wallet; nothing else changes. The
+   "same network" checks on duels and pots (which also use this key) start afresh, so for a few days they hold fewer
+   pairs.
+3. Work out how it leaked (an `.env` committed or pasted, a log, a copy of the deploy folder, a former team member) and
+   close that, then look at `admin audit` and the alerts for anything else from that time.
+
+After an upgrade to this version every player is signed out once: tokens from before it can't be checked.
+
 ## Before opening to the public
 
 - An independent security review of `server/` (the money paths in `lib/payments.mjs` and the withdrawal and deposit

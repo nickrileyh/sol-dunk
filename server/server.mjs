@@ -93,6 +93,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       return s;
     });
   }
+  // when this server started keeping each player's sign-ins (below): a token given out before then isn't on any list,
+  // so it is turned away quietly (the player signs in again); one from after it that isn't on the list was never given
+  // out by this server, and raises an alert
+  const SIDS_SINCE = await tx(async (t) => {
+    let s = Number(await t.setting('sidsSince'));
+    if (!s) { s = Date.now(); await t.putSetting('sidsSince', String(s)); }
+    return s;
+  });
   // the day clock (pots, missions, specials) is real time; in development /api/dev/pot/advance moves it on a day
   // A restart (an update, a crash) stops the server for a moment. A level that was in flight then reaches the server
   // late through no fault of the player's, so it gets the time the server was down on top of the usual allowance for a
@@ -191,21 +199,38 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // ---------------------------------------------------------------- tokens
   // address.expiry.version.id: the id lets one sign-in be ended (Sign out) without ending the player's others; the
   // version ends them all (Sign out on every device, or an operator's revoke)
+  // Every sign-in the server gives out is also kept on the player's record (a hash of its id, and when it expires), and
+  // a token is taken only if its sign-in is there. A token is signed with TOKEN_SECRET, so without this anyone who got
+  // hold of that one value (a leaked .env, a log, a backup of the deploy folder) could make a sign-in for any wallet,
+  // dormant ones included, and lose its balance to themselves in duels or the pot. Now they would also need an id the
+  // server gave out, which never leaves the player's browser: the record holds only its hash.
+  const SIDS_MAX = 50; // sign-ins kept per player; past it the oldest one ends (that device signs in again)
+  const sidOf = (id) => crypto.createHash('sha256').update('sid:' + id).digest('base64url').slice(0, 22);
   function makeToken(u) {
-    const body = `${u.address}.${Date.now() + CFG.tokenDays * 86400_000}.${u.tv || 0}.${crypto.randomBytes(12).toString('base64url')}`;
+    const id = crypto.randomBytes(12).toString('base64url'), exp = Date.now() + CFG.tokenDays * 86400_000, now = Date.now();
+    const all = [...(Array.isArray(u.sids) ? u.sids : []).filter((x) => x && x.e > now), { h: sidOf(id), e: exp }];
+    if (all.length > SIDS_MAX) u.ended = [...(Array.isArray(u.ended) ? u.ended : []).filter((x) => x && x.e > now), ...all.slice(0, all.length - SIDS_MAX)].slice(-SIDS_MAX);
+    u.sids = all.slice(-SIDS_MAX);
+    const body = `${u.address}.${exp}.${u.tv || 0}.${id}`;
     return Buffer.from(`${body}.${hmacHex(TOKEN_SECRET, body)}`).toString('base64url');
+  }
+  // a token whose signature is good but whose sign-in the server never gave out: TOKEN_SECRET is known to someone else,
+  // or the database was restored from a backup older than the sign-in (then expected: the player signs in again)
+  let forgedSeen = 0;
+  function forgedToken(tk) {
+    forgedSeen++;
+    log.alert('token-forged', `A sign-in token with a good signature that this server never gave out was used for ${tk.address} (${forgedSeen} since this server started). Unless you have just restored the database from a backup, TOKEN_SECRET is known to someone else: it was refused, but change TOKEN_SECRET and restart now (docs/LAUNCH.md, "The sign-in key leaked").`, { level: 'error', everyMs: 30 * 60_000 });
   }
   function readToken(tok) {
     try {
       const parts = Buffer.from(tok, 'base64url').toString().split('.');
-      if (parts.length !== 4 && parts.length !== 5) return null; // 4: a token from before ids, good until it expires
-      const sig = parts.pop(), [address, exp, ver, id = ''] = parts;
-      if (!address || !(+exp > Date.now())) return null;
+      if (parts.length !== 5) return null; // address.expiry.version.id.signature (tokens from before ids are no longer taken)
+      const sig = parts.pop(), [address, exp, ver, id] = parts;
+      if (!address || !id || !(+exp > Date.now())) return null;
       if (!safeEqual(sig, hmacHex(TOKEN_SECRET, parts.join('.')))) return null;
       return { address, exp: +exp, ver: +ver, id };
     } catch { return null; }
   }
-  const SIGNED_OUT_MAX = 50; // ended sign-ins remembered per player until they'd have expired anyway
   // the signed-in player, inside a transaction (locked unless lock: false)
   async function auth(t, req, { lock = true } = {}) {
     const h = req.get('authorization') || '';
@@ -213,7 +238,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     if (!tk) throw new HttpError(401, 'Sign in with your wallet first');
     const u = await t.user(tk.address, { lock, create: false });
     if (!u || (u.tv || 0) !== tk.ver) throw new HttpError(401, 'Sign in with your wallet again');
-    if (tk.id && Array.isArray(u.out) && u.out.some((o) => o.j === tk.id)) throw new HttpError(401, 'Sign in with your wallet again');
+    if (!Array.isArray(u.sids) || !u.sids.some((x) => x && x.h === sidOf(tk.id))) {
+      // given out (by its expiry) after sign-ins started being kept, and not one the player signed out (then it was ours)
+      const h = sidOf(tk.id);
+      if (tk.exp - CFG.tokenDays * 86400_000 >= SIDS_SINCE - 60_000 && !(Array.isArray(u.ended) && u.ended.some((x) => x && x.h === h)) && !(Array.isArray(u.out) && u.out.some((o) => o.j === tk.id))) forgedToken(tk);
+      throw new HttpError(401, 'Sign in with your wallet again');
+    }
     if (screen.has(u.address)) throw new HttpError(403, BLOCKED_TEXT);
     if (CFG.access === 'allowlist' && !(await t.allowed(u.address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
     return u;
@@ -478,10 +508,13 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     const u = await t.user(tk.address, { create: false });
     if (!u || (u.tv || 0) !== tk.ver) return { ok: true }; // already ended
     const now = Date.now();
-    const out = (Array.isArray(u.out) ? u.out : []).filter((o) => o.e > now);
-    if (req.body && req.body.everywhere === true || !tk.id || out.length >= SIGNED_OUT_MAX) { u.tv = (u.tv || 0) + 1; u.out = []; return { ok: true, everywhere: true }; }
-    if (!out.some((o) => o.j === tk.id)) out.push({ j: tk.id, e: tk.exp });
-    u.out = out;
+    if (req.body && req.body.everywhere === true) { u.tv = (u.tv || 0) + 1; u.sids = []; u.ended = []; delete u.out; return { ok: true, everywhere: true }; }
+    // ending one sign-in takes it off the player's list, and notes it as ended (until it would have expired), so the copy
+    // that's refused from now on isn't mistaken for a forged one
+    const sid = sidOf(tk.id), had = (Array.isArray(u.sids) ? u.sids : []).find((x) => x && x.h === sid);
+    u.sids = (Array.isArray(u.sids) ? u.sids : []).filter((x) => x && x.e > now && x.h !== sid);
+    if (had) u.ended = [...(Array.isArray(u.ended) ? u.ended : []).filter((x) => x && x.e > now), { h: sid, e: had.e }].slice(-SIDS_MAX);
+    delete u.out;
     return { ok: true, everywhere: false };
   })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
