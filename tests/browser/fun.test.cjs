@@ -330,7 +330,7 @@ test('practice: the record course offers its hardest level as free practice, the
     await page.click('#recBtn');
     await fly(page, 'novice');
     const a = await page.evaluate(() => ({ L: __solDunk.run.level, ends: __solDunk.prefs.pracRec[0].ends.slice(), btn: document.getElementById('pracBtn').hidden ? null : document.getElementById('pracBtn').textContent }));
-    const want = [0, 3, 1, 0, 0, 0, 0, 0]; if (a.L <= 8 && !(a.L === 8 && a.ends[7] === 0)) want[a.L - 1]++;
+    const want = [0, 3, 1, 0, 0, 0, 0, 0]; want[a.L - 1]++; // the novice bot never flies the whole course
     assert.deepEqual(a.ends, want, 'the try that ended counted at its level');
     if (a.L !== 2) {
       assert.equal(a.btn, 'Practice level 2, where ' + want[1] + ' of your ' + want.reduce((x, y) => x + y, 0) + ' tries on this course ended');
