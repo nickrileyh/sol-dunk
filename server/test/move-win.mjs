@@ -114,6 +114,13 @@ try {
   const won = (await pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and kind in ('pot_win', 'pot_refund')`, [pOld])).rows[0].s;
   const pdone = await alice(`/moves/${pmv.id}/finish`, {});
   check(Number(won) > 0 && pdone.ok && (await pn.api('/api/me')).balance === pdone.lamports && (await doc(pOld)).doc && pdone.lamports > 0, 'once it settles, the prize is on the old account and moves with the rest: ' + JSON.stringify({ won: Number(won), moved: pdone.lamports }));
+  // ---- round 67: the closed old account can't be paid by hand or reopened by mistake (a lost wallet may be someone else's now)
+  const adj = await alice(`/users/${pOld}/adjust`, { lamports: 0.1 * SOL, note: 'pot prize paid by hand' });
+  check(/moved to/.test(adj.error || '') && Number((await pool.query('select balance from users where address = $1', [pOld])).rows[0].balance) === 0, 'a credit to the moved account is refused, naming the new wallet: ' + JSON.stringify(adj).slice(0, 160));
+  const reo = await alice(`/users/${pOld}/reopen`, { note: 'player asked to play again' });
+  check(/moved to/.test(reo.error || '') && (await doc(pOld)).doc.closed, 'and it can\'t be reopened: ' + JSON.stringify(reo).slice(0, 160));
+  const adj2 = await alice(`/users/${pNew}/adjust`, { lamports: 0.01 * SOL, note: 'goodwill for the wait' });
+  check(adj2.ok, 'the new wallet can still be credited: ' + JSON.stringify(adj2).slice(0, 120));
   const books = await bob('/overview');
   check(books && !books.error, 'the operator overview still opens');
 

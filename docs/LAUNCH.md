@@ -409,7 +409,9 @@ a wait (`MOVE_WAIT_HOURS`, 72 by default, at least 24 on mainnet):
 Rakeback, mission and trophy SOL the player could claim is claimed for them when the move finishes (rakeback,
 mission and trophy lines on the old account) and moves with the balance as winnings: don't pay rewards by hand with
 `adjust`, which counts as money the player put in. What can't be claimed yet (trophy SOL their bets don't cover yet,
-rakeback building toward the next level) stays on the closed account. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
+rakeback building toward the next level) stays on the closed account. The old account stays closed for good: the server
+refuses to reopen it or to credit it with `adjust` (a lost wallet may be someone else's now, and a closed account can
+still withdraw), so anything owed to the player goes to the new wallet. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
 alert (from a stolen wallet it may be the thief's: take advice before crediting it to the player).
 
 ## A player sent SOL from an exchange or another wallet

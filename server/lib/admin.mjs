@@ -419,6 +419,9 @@ export function mountAdmin(app, ctx) {
   });
   userAction('reopen', async (t, u, b) => {
     if (!u.closed) throw bad('This account isn’t closed');
+    // a moved account is closed for good: its record and its balance went to the new wallet, and a lost wallet may now
+    // be in someone else's hands (launch prep round 67)
+    if (u.moved) throw bad(`This account’s balance was moved to ${u.moved.to}, so it stays closed: the player plays from that wallet`);
     const early = u.closed.until == null || u.closed.until > Date.now();
     if (early && (!b.note || String(b.note).length < 5)) throw bad('The closure hasn’t ended. Give a note saying why it’s lifted early');
     u.closed = null;
@@ -428,6 +431,10 @@ export function mountAdmin(app, ctx) {
     const lamports = Number(b.lamports);
     if (!Number.isSafeInteger(lamports) || lamports === 0) throw bad('lamports must be a whole, non-zero number');
     if (!b.note || String(b.note).length < 5) throw bad('Give a note saying why');
+    // SOL credited to a moved account is paid to whoever holds the old wallet now (a lost one may have been found by
+    // someone else; a stolen one is the thief's), and it can be taken out from a closed account: credit the new wallet
+    // (launch prep round 67). Taking SOL back from it stays possible.
+    if (u.moved && lamports > 0) throw bad(`This account’s balance was moved to ${u.moved.to}: credit that wallet instead`);
     const pend = await second(t, req, { action: 'user.adjust', target: u.address, lamports, threshold: CFG.twoPersonLamports });
     if (pend) return pend;
     await t.credit(u, lamports, 'adjust', String(b.note).slice(0, 200));
