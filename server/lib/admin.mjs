@@ -4,8 +4,8 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { safeEqual, createLimiter } from './http.mjs';
 import { validAddress } from './chain.mjs';
-import { botScore, swishReset } from './botcheck.mjs';
-import { sharpReset } from './sharp.mjs';
+import { botScore, swishReset, swishWhy } from './botcheck.mjs';
+import { sharpReset, sharpWhy } from './sharp.mjs';
 import { streamExport } from './export.mjs';
 import { confirmCold, confirmReserves } from './cold.mjs';
 
@@ -441,9 +441,31 @@ export function mountAdmin(app, ctx) {
   // (MOVE_WAIT_HOURS) before it can be finished, so a request made on a false story can be stopped:
   // - lost: the old wallet is said to be gone. If it signs in during the wait, it isn't gone, and the move is cancelled.
   // - stolen: someone else has the old key. The old wallet can't sign in from the request on, and never again once moved.
-  // Starting a move signs the old wallet out everywhere. Finishing it moves the whole balance (move-out, move-in in the
+  // Starting a move signs the old wallet out everywhere. Finishing it moves the whole balance (move-out, move-in / move-win in the
   // ledger), carries a limit, a hold or a closure over, and closes the old account for good. Rakeback, mission and
   // trophy SOL waiting to be claimed stay with the old account: pay them by hand (adjust) if the player asks.
+  // What the winner check, the tap check and the new-account rules judge a player by goes with the balance, so a move
+  // doesn't start them afresh (security round 128: the record stayed on the old account and only the limit, the hold
+  // and a closure came over). The two accounts' play is added up. takenOut: what the old wallet already took out beyond
+  // what it put in, which the new wallet's own figures don't show, so the point a person last approved (winSeen) moves
+  // down by it and the next review comes no later than it would have on the old wallet.
+  const SUMS = ['wagered', 'returned', 'runs', 'cp1', 'hoops', 'swishes'];
+  const addObj = (a, b, keys) => { const o = {}; for (const k of keys) o[k] = (Number(a && a[k]) || 0) + (Number(b && b[k]) || 0); return o; };
+  function carryRecord(from, to, takenOut) {
+    const toBase = to.sharpBase, fromBase = from.sharpBase, toSw = to.swishBase, fromSw = from.swishBase;
+    for (const k of SUMS) if (from[k] != null || to[k] != null) to[k] = (Number(from[k]) || 0) + (Number(to[k]) || 0);
+    if (from.sharp) {
+      const a = from.sharp, b = to.sharp || {};
+      const s = addObj(a, b, ['n', 'dev', 'sq', 'over', 'pb', 'pw']);
+      if (a.bs != null && (b.bs != null || !b.n)) { s.bs = a.bs + (b.bs || 0); s.bq = (a.bq || 0) + (b.bq || 0); }
+      to.sharp = s;
+    }
+    // a base (from an unflag) stands for history already judged; an account with none had none judged
+    if (toBase || fromBase) to.sharpBase = addObj(fromBase, toBase, ['n', 'dev', 'sq', 'over', 'pb', 'pw', 'wagered', 'returned', 'runs']);
+    if (toSw || fromSw) to.swishBase = addObj(fromSw, toSw, ['hoops', 'swishes']);
+    if (from.bot) to.bot = addObj(from.bot, to.bot, ['n', 's1', 's2', 'sw', 'rings']);
+    to.winSeen = (to.winSeen || 0) + Math.max(0, (from.winSeen || 0) - takenOut);
+  }
   const moveView = (m) => m && { id: m.id, from: m.from_address, to: m.to_address, mode: m.mode, status: m.status, note: m.note, requestedBy: m.requested_by, notBefore: new Date(m.not_before).getTime(), lamports: m.lamports == null ? null : Number(m.lamports), reason: m.reason, createdAt: new Date(m.created_at).getTime() };
   userAction('move', async (t, u, b, req) => {
     const to = addr(String(b.to || ''));
@@ -456,8 +478,15 @@ export function mountAdmin(app, ctx) {
     if (w.moved) throw bad('The new wallet’s own balance was moved away: pick a wallet the player still controls');
     const busy = (await t.q(`select id from wallet_moves where status = 'waiting' and (from_address in ($1, $2) or to_address in ($1, $2))`, [u.address, to])).rows[0];
     if (busy) throw bad('A move involving one of these wallets is already waiting (' + busy.id + '): cancel it first');
+    // what the two admins should see before agreeing: how far the old account is ahead of what it put in, and any
+    // withdrawals a winner review held or a person turned down (a move asked for right after one is worth a closer look)
+    const ahead = Number(u.balance) + Number(await t.sentTotal(u.address)) - Number(await t.paidInTotal(u.address));
+    const held = (await t.q(`select status, count(*)::int as n, coalesce(sum(lamports), 0)::bigint as s from withdrawals
+      where address = $1 and status in ('review', 'rejected') and reason ~ '(new account ahead|far ahead of deposits|winnings limit|hold:|limited account)' group by status`, [u.address])).rows;
+    const winnerReviews = held.map((r) => ({ status: r.status, count: r.n, lamports: Number(r.s) }));
+    const seen = { aheadLamports: ahead, winnerReviews };
     const pend = await second(t, req, { action: 'wallet.move', target: u.address + '>' + to + ':' + b.mode, lamports: 0, always: true });
-    if (pend) return pend;
+    if (pend) return { ...pend, ...seen };
     const id = crypto.randomUUID();
     const until = Date.now() + CFG.moveWaitHours * 3_600_000;
     const note = String(b.note).slice(0, 300);
@@ -465,8 +494,10 @@ export function mountAdmin(app, ctx) {
     u.moving = { id, mode: b.mode, to, until };
     u.tv = (u.tv || 0) + 1; // signed out everywhere: the old wallet's sessions can't spend during the wait
     const when = new Date(until).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-    t.afterCommit(() => log.alert('move-' + id, `A move of ${u.address}'s balance (${u.balance / 1e9} SOL now) to ${to} was started (${b.mode} wallet): ${note}. It can be finished from ${when}: npm run admin -- moves finish ${id}. ${b.mode === 'lost' ? 'If the old wallet signs in before then, it is cancelled.' : 'The old wallet can’t sign in from now on.'} If this isn't right: npm run admin -- moves cancel ${id}`, { everyMs: 0 }));
-    return { move: { id, from: u.address, to, mode: b.mode, notBefore: until } };
+    const aheadText = ahead > 0 ? ` The old account is ${ahead / 1e9} SOL ahead of what it put in; that part stays counted as winnings on the new wallet.` : '';
+    const heldText = winnerReviews.length ? ` It had withdrawals held for review or turned down: ${winnerReviews.map((r) => `${r.count} ${r.status} (${r.lamports / 1e9} SOL)`).join(', ')}.` : '';
+    t.afterCommit(() => log.alert('move-' + id, `A move of ${u.address}'s balance (${u.balance / 1e9} SOL now) to ${to} was started (${b.mode} wallet): ${note}.${aheadText}${heldText} It can be finished from ${when}: npm run admin -- moves finish ${id}. ${b.mode === 'lost' ? 'If the old wallet signs in before then, it is cancelled.' : 'The old wallet can’t sign in from now on.'} If this isn't right: npm run admin -- moves cancel ${id}`, { everyMs: 0 }));
+    return { move: { id, from: u.address, to, mode: b.mode, notBefore: until }, ...seen };
   });
   r.get('/moves', wrap(async (req) => {
     const all = req.query.all === '1';
@@ -506,11 +537,23 @@ export function mountAdmin(app, ctx) {
     if (open.w) throw bad('The old account has a withdrawal in review, queued or sending. Settle it first.');
     if (open.d) throw bad('The old account has a duel mark waiting. It settles or is refunded by itself; then finish the move.');
     const lamports = from.balance;
+    // Only the part of the balance that is the player's own money (what the old wallet put in and hasn't taken out)
+    // arrives as paid in; the rest stays winnings ('move-win'), so the winner reviews still see it. Counted all as paid
+    // in, a move washed winnings: an admin rejected a far-ahead withdrawal, the player had the balance moved to a new
+    // wallet, and the new wallet took all 1.4 SOL out at once with no review (security round 128).
+    const net = Number(await t.paidInTotal(m.from_address)) - Number(await t.sentTotal(m.from_address));
+    const own = Math.max(0, Math.min(lamports, net)), won = lamports - own;
     if (lamports > 0) {
       await t.credit(from, -lamports, 'move-out', m.id);
-      await t.credit(to, lamports, 'move-in', m.id);
+      if (own > 0) await t.credit(to, own, 'move-in', m.id);
+      if (won > 0) await t.credit(to, won, 'move-win', m.id);
     }
-    // a limit, a hold or a closure doesn't come off by changing wallets
+    carryRecord(from, to, Math.max(0, -net));
+    await t.q(`update users set created_at = least(created_at, $2) where address = $1`, [to.address, new Date(from.createdAt)]);
+    if (from.createdAt < to.createdAt) to.createdAt = from.createdAt;
+    // a limit, a hold or a closure doesn't come off by changing wallets, and neither does the record the winner check
+    // judges by: if the two accounts' play together would be limited, the new one is
+    if (!from.flagged && !to.flagged) { const why = sharpWhy(to, CFG) || swishWhy(to); if (why) to.flagged = { reason: why + ' (with the play of ' + m.from_address + ')', at: Date.now() }; }
     if (from.flagged && !to.flagged) to.flagged = { ...from.flagged, reason: 'moved from ' + m.from_address + ': ' + String(from.flagged.reason || '').slice(0, 80) };
     if (from.hold && !to.hold) to.hold = { ...from.hold, reason: 'moved from ' + m.from_address + ': ' + String(from.hold.reason || '').slice(0, 80) };
     const shut = from.closed && (from.closed.until == null || from.closed.until > Date.now());
@@ -520,9 +563,9 @@ export function mountAdmin(app, ctx) {
     from.closed = { until: null, at: Date.now(), note: 'wallet moved to ' + m.to_address };
     from.tv = (from.tv || 0) + 1;
     await t.q(`update wallet_moves set status = 'done', lamports = $2, updated_at = now() where id = $1`, [m.id, lamports]);
-    await t.audit(actor(req), 'move.finish', m.id, { from: m.from_address, to: m.to_address, lamports, mode: m.mode });
-    tellOwner(t, req, `${lamports / 1e9} SOL moved from ${m.from_address} to ${m.to_address} (${m.mode} wallet); the old account is closed`);
-    return { ok: true, lamports, move: moveView({ ...m, status: 'done', lamports }) };
+    await t.audit(actor(req), 'move.finish', m.id, { from: m.from_address, to: m.to_address, lamports, own, won, mode: m.mode });
+    tellOwner(t, req, `${lamports / 1e9} SOL moved from ${m.from_address} to ${m.to_address} (${m.mode} wallet); the old account is closed${won > 0 ? `. ${won / 1e9} SOL of it was winnings and is still counted as winnings` : ''}`);
+    return { ok: true, lamports, ownLamports: own, winningsLamports: won, move: moveView({ ...m, status: 'done', lamports }) };
   })));
 
   // ---- deposits from wallets that never signed in

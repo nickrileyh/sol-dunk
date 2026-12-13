@@ -532,7 +532,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   const LEDGER_WORDS = { deposit: 'Deposit', withdraw: 'Withdrawal', withdraw_refund: 'Withdrawal returned', bet: 'Run bet', payout: 'Run winnings',
     special_entry: 'Special entry', special_prize: 'Special prize', duel_entry: 'Duel entry', duel_prize: 'Duel winnings', duel_refund: 'Duel entry returned',
     pot_entry: 'Pot attempt', pot_win: 'Pot prize', pot_refund: 'Pot entry returned', mission: 'Mission SOL', rakeback: 'Rakeback', trophy: 'Trophy SOL',
-    adjust: 'Correction by support', faucet: 'Test SOL' };
+    adjust: 'Correction by support', faucet: 'Test SOL',
+    'move-out': 'Moved to your new wallet', 'move-in': 'Moved from your old wallet', 'move-win': 'Moved from your old wallet' };
   const statementLine = async (t, l) => {
     let signature = null;
     if (l.kind === 'deposit') signature = l.ref;

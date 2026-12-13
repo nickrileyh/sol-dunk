@@ -1,0 +1,97 @@
+// Launch prep round 64 (security round 128): a wallet move washed winnings past the winner review. A bot got well ahead
+// of what it put in; its next withdrawal waited ("far ahead of deposits") and an admin turned it down. The player then
+// had support move the balance to a new wallet ("lost", two admins), and the whole balance arrived as paid in
+// ('move-in' counted like a deposit), with none of the winner check's record: the new wallet took it all out at once.
+// Now only the old wallet's own money (what it put in and hadn't taken out) arrives as paid in, the rest as winnings
+// ('move-win'); the record the checks judge by (bets, results, tap score, the point a person last approved, the account's
+// age) comes along; and the move request shows the two admins how far ahead the old account is and what was held.
+import pg from 'pg';
+import { createRequire } from 'node:module';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs');
+const B = require('../../src/bot.cjs');
+const SOL = 1e9, T = (c) => c.repeat(40);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// the seed-planning bot from security round 119: the best of many human-like flights at each level
+const planned = (seed, L, salt) => {
+  const level = E.generateLevel(seed, 0, L); let best = null, bs = -1;
+  for (let j = 0; j < 60; j++) {
+    const st = E.createState(level), bot = B.createBot('good', E.makeRng(salt + ':' + j)), tp = [0]; let tap = true;
+    while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); }
+    const sw = st.outcomes.filter((o) => o === 'S').length / Math.max(1, st.outcomes.length);
+    const sc = (st.result === 'clear' ? 1000 : 0) + (sw <= 0.8 ? 500 : 0) + st.outcomes.length;
+    if (sc > bs) { bs = sc; best = tp; }
+  }
+  return best;
+};
+
+try {
+  const s = await bootServer({ LOG_LEVEL: 'warn', ADMIN_TOKENS: `alice=${T('b')},bob=${T('c')}`, NEW_WIN_RESULTS: '1', WIN_REVIEW_LAMPORTS: String(0.3 * SOL), MOVE_WAIT_HOURS: '0', YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+  const pool = new pg.Pool({ connectionString: s.dbUrl }); pool.on('error', () => {});
+  const alice = admin(s.url, T('b')), bob = admin(s.url, T('c'));
+  const doc = async (a) => (await pool.query('select doc, created_at from users where address = $1', [a])).rows[0];
+  const lines = async (a) => (await pool.query(`select kind, delta from ledger where address = $1 and kind like 'move-%' order by id`, [a])).rows.map((r) => r.kind + ':' + Number(r.delta));
+  async function move(from, to, note) {
+    const body = { to, mode: 'lost', note };
+    const ask = await alice(`/users/${from}/move`, body);
+    const conf = await bob(`/users/${from}/move`, { ...body, approval: ask.approval });
+    const mv = (await bob('/moves')).moves.find((m) => m.from === from);
+    const fin = await alice(`/moves/${mv && mv.id}/finish`, {});
+    return { ask, conf, fin };
+  }
+
+  // ---- the bot: well ahead, a far-ahead withdrawal turned down, then a move
+  const c = apiClient(s.url); const oldAddr = (await c.signIn()).address; await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+  for (let runs = 0; runs < 18 && (runs < 5 || (await c.api('/api/me')).balance < 1.65 * SOL); runs++) {
+    const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'mvwin' + runs });
+    let L = 1, seed = st.levelSeed;
+    for (;;) {
+      const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'mw' + runs + ':' + L) });
+      if (r.status !== 'checkpoint') break;
+      const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+    }
+  }
+  await sleep(1500);
+  const w1 = await c.api('/api/withdraw', { lamports: 0.7 * SOL });
+  const w2 = await c.api('/api/withdraw', { lamports: 0.3 * SOL });
+  check(w1.status !== 'review' && w2.status === 'review', 'the bot takes 0.7 SOL out, then waits for review: ' + w1.status + ', ' + w2.status);
+  check((await alice(`/withdrawals/${w2.id}/reject`, { note: 'far ahead, not yet' })).ok, 'an admin turns the second one down');
+  const old = await doc(oldAddr), balOld = (await c.api('/api/me')).balance;
+
+  const nc = apiClient(s.url); const newAddr = (await nc.signIn()).address;
+  const { ask, conf, fin } = await move(oldAddr, newAddr, 'player says they lost the phone with the wallet; old deposits match');
+  check(ask.pending && ask.aheadLamports > 1 * SOL, 'the move request shows how far ahead the old account is: ' + JSON.stringify({ pending: ask.pending, ahead: ask.aheadLamports }));
+  check(Array.isArray(ask.winnerReviews) && ask.winnerReviews.some((r) => r.status === 'rejected' && r.count === 1), 'and the withdrawal a person turned down: ' + JSON.stringify(ask.winnerReviews));
+  check(conf.move && /ahead of what it put in/.test(s.output()) && /turned down: 1 rejected/.test(s.output()), 'the alert for the started move says both');
+  check(fin.ok && fin.lamports === balOld && fin.ownLamports === 0 && fin.winningsLamports === balOld, 'all of it was winnings (0.5 in, 0.7 out already): ' + JSON.stringify(fin).slice(0, 160));
+  check((await lines(newAddr)).join() === `move-win:${balOld}`, 'the new wallet gets it as winnings, not paid in: ' + (await lines(newAddr)).join());
+  const neu = await doc(newAddr);
+  check(neu.doc.wagered === old.doc.wagered && neu.doc.runs === old.doc.runs && neu.doc.sharp && neu.doc.sharp.n === old.doc.sharp.n, 'the winner check\'s record came along: ' + JSON.stringify({ w: neu.doc.wagered, runs: neu.doc.runs, n: neu.doc.sharp && neu.doc.sharp.n }));
+  check(neu.doc.bot && Math.abs(neu.doc.bot.n - old.doc.bot.n) < 1e-6, 'and the tap score');
+  check(neu.created_at.getTime() <= old.created_at.getTime(), 'the new account is as old as the old one');
+  await sleep(1200);
+  const balNew = (await nc.api('/api/me')).balance;
+  const w3 = await nc.api('/api/withdraw', { lamports: balNew });
+  const rv = (await alice('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w3.id);
+  check(w3.status === 'review' && rv && rv.details.reasons.includes('far ahead of deposits'), 'the new wallet\'s withdrawal of it all waits, far ahead of deposits: ' + w3.status + ' ' + JSON.stringify(rv && rv.details.reasons));
+
+  // ---- an honest player with only their own money: it all arrives as paid in, and goes out with no review
+  const h = apiClient(s.url); const hOld = (await h.signIn()).address; await h.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+  const h2 = apiClient(s.url); const hNew = (await h2.signIn()).address;
+  const hm = await move(hOld, hNew, 'selfie with ID, old deposit amounts checked');
+  check(hm.ask.pending && hm.ask.aheadLamports === 0 && hm.ask.winnerReviews.length === 0, 'the request shows nothing ahead and nothing held');
+  check(hm.fin.ok && hm.fin.ownLamports === 0.5 * SOL && hm.fin.winningsLamports === 0 && (await lines(hNew)).join() === `move-in:${0.5 * SOL}`, 'their own 0.5 SOL arrives as paid in: ' + (await lines(hNew)).join());
+  const hs = await h2.api('/api/statement');
+  check(hs.lines && hs.lines.some((l) => l.what === 'Moved from your old wallet'), 'the player\'s statement says where it came from');
+  const w4 = await h2.api('/api/withdraw', { lamports: 0.5 * SOL });
+  check(w4.status && w4.status !== 'review', 'and goes out with no review: ' + w4.status);
+  const books = await bob('/overview');
+  check(books && !books.error, 'the operator overview still opens');
+
+  await pool.end();
+  s.kill();
+} finally { stopAll(); }
+if (failed()) { console.log(`moved winnings: ${failed()} check(s) failed`); process.exit(1); }
+console.log('moved winnings: all checks passed');

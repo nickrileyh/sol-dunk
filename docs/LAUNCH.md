@@ -391,13 +391,18 @@ a wait (`MOVE_WAIT_HOURS`, 72 by default, at least 24 on mainnet):
    enough before launch (an identity check matched to the account, the amounts and dates of their deposits, the
    wallet they paid in from); someone posing as the player is the risk here, so a request made only by email isn't.
 2. `node scripts/admin.mjs move <old> <new> lost|stolen "<how they proved it>"`, and a second admin confirms it
-   (`confirm <id>`). The old wallet is signed out everywhere and you get an alert.
+   (`confirm <id>`). The old wallet is signed out everywhere and you get an alert. The request and the alert show
+   how far the old account is ahead of what it put in and any withdrawals a winner review held or a person turned
+   down: a move asked for soon after a withdrawal was turned down deserves a closer look at the proof.
    - lost: if the old wallet signs in during the wait, it isn't lost: the move is cancelled, with an alert. Ask the
      player; if the request didn't come from them, someone tried to take their balance.
    - stolen: the old wallet can't sign in from now on, during the wait or after.
 3. `node scripts/admin.mjs moves` lists what's waiting. After the wait, `moves finish <id>` moves the whole balance
-   (a `move-out` and a `move-in` ledger line), carries a limit, a hold or a closure over, and closes the old account
-   for good. It refuses while the old account has a run in play, a withdrawal on its way or a duel mark waiting.
+   (a `move-out` line, and a `move-in` line for the player's own money, what the old wallet put in and hadn't taken
+   out, with any winnings beyond that as `move-win`, so the winner reviews still see them on the new wallet), carries
+   a limit, a hold or a closure over, and the record the winner check, the tap check and the new-account rules judge
+   by (bets, results, tap score, the account's age), and closes the old account for good. If the two accounts' play
+   together would be limited, the new one is. It refuses while the old account has a run in play, a withdrawal on its way or a duel mark waiting.
    `moves cancel <id> "why"` stops one.
 
 Rakeback, mission and trophy SOL waiting to be claimed stay with the old account (`money <old>` shows them): pay them by
