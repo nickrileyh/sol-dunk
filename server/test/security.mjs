@@ -448,6 +448,33 @@ function runConfig(env) {
     sB.kill();
   }
 
+  // ---- the same request sent many times at once pays once: one checkpoint cashed out, a trophy claimed, rakeback
+  // claimed, each by a burst of parallel requests (the player's row lock makes them take turns)
+  {
+    const sR = await bootServer({});
+    const c = apiClient(sR.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const bal = async () => (await c.api('/api/me')).balance;
+    const gains = [];
+    for (let k = 0; k < 3; k++) {
+      const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'racecash' + k });
+      const r = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
+      if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
+      const b0 = await bal();
+      const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
+      const ok = outs.filter((o) => !o.error);
+      gains.push([ok.length, (await bal()) - b0]);
+    }
+    check(gains.length === 3 && gains.every((g) => Array.isArray(g) && g[0] === 1 && g[1] > 0 && g[1] < 0.2 * SOL * 2), 'ten cash-outs of one checkpoint at once: only one goes through ' + JSON.stringify(gains));
+    const can = (await c.api('/api/trophies')).trophies.list.filter((x) => x.can);
+    const tb = await bal();
+    const touts = await Promise.all(can.flatMap((x) => Array.from({ length: 8 }, () => c.api('/api/trophies/claim', { id: x.id }))));
+    check(can.length > 0 && touts.filter((o) => !o.error).length === can.length && (await bal()) - tb === can.reduce((a, x) => a + x.rewardLamports, 0),
+      'claiming each trophy eight times at once pays each once: ' + JSON.stringify([can.length, touts.filter((o) => !o.error).length]));
+    const rb = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/rakeback/claim', {})));
+    check(rb.filter((x) => x.claimedLamports > 0).length <= 1, 'ten rakeback claims at once pay at most once: ' + rb.map((x) => x.claimedLamports));
+    sR.kill();
+  }
+
   // ---- one player can keep only a few duel marks waiting for a rival, so one wallet can't fill the board alone
   {
     const sM = await bootServer({});
