@@ -11303,14 +11303,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // practice), for Stats' "Last 7 days" against the 7 days before. Display only
   function noteWeek() {
     const wk = stats.wk && typeof stats.wk === 'object' && !Array.isArray(stats.wk) ? stats.wk : (stats.wk = {}), d = ddDay(), cut = ddDay(Date.now() - 13 * 864e5);
-    for (const k of Object.keys(wk)) if (k < cut || !Array.isArray(wk[k])) delete wk[k];
-    const t = wk[d] || (wk[d] = [0, 0, 0]);
+    // a saved tally may be old or edited: keep only UTC days of the last 14 (none ahead of today), each as three counts
+    for (const k of Object.keys(wk)) if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || k < cut || k > d || !Array.isArray(wk[k])) delete wk[k];
+    const n = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; };
+    const o = wk[d] || [], t = wk[d] = [n(o[0]), n(o[1]), n(o[2])];
     t[0] += 1; t[1] += run.hoops || 0; t[2] += run.swishes || 0;
   }
   // shown once both weeks have play: each count this week, and how it moved (green when up; down reads in grey)
   function lastWeekHtml() {
     const wk = stats.wk && typeof stats.wk === 'object' ? stats.wk : {}, now = Date.now();
-    const sum = (a, b) => { const s = [0, 0, 0]; for (let i = a; i < b; i++) { const t = wk[ddDay(now - i * 864e5)]; if (Array.isArray(t)) for (let j = 0; j < 3; j++) s[j] += +t[j] || 0; } return s; };
+    const sum = (a, b) => { const s = [0, 0, 0]; for (let i = a; i < b; i++) { const t = wk[ddDay(now - i * 864e5)]; if (Array.isArray(t)) for (let j = 0; j < 3; j++) { const x = +t[j]; if (Number.isFinite(x) && x > 0) s[j] += Math.floor(x); } } return s; };
     const a = sum(0, 7), b = sum(7, 14);
     if (!a[0] || !b[0]) return '';
     const row = (label, x, y) => `<div class="wk-r"><span>${label}</span><b class="num">${x}</b><span class="wk-d${x > y ? ' up' : ''}">${x > y ? 'up ' + (x - y) : x < y ? 'down ' + (y - x) : 'same'}, was ${y}</span></div>`;
