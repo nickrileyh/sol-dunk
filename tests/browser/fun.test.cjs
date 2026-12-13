@@ -171,6 +171,10 @@ test('practice: "Retry, swish only" retries the level where a rim ends the try, 
     if (last === 'R') assert.match(c.tip, /Swish only/, 'a rim hit ended it');
     assert.ok(c.outs.slice(0, -1).every((o) => o === 'S'), 'every ring before the end was a swish');
     assert.equal(c.text, 'Retry with rims allowed');
+    // its own record: the most swishes in a row in one swish-only go, kept per difficulty and named on the card
+    const r = await page.evaluate(() => ({ run: __solDunk.run.swRun, best: (JSON.parse(localStorage.getItem('soldunk.prefs') || '{}').pracSw || [])[0] || 0, hl: document.getElementById('resHl').textContent }));
+    assert.ok(r.best >= r.run, 'the swish only best is kept');
+    if (r.run > 0) assert.match(r.hl, /Swish only: \d+ in a row|New swish only best/);
     await page.waitForFunction(() => !document.getElementById('result').classList.contains('arming'), null, { timeout: 5000 });
     await page.click('#swPracBtn');
     await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });

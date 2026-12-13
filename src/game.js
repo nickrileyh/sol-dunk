@@ -1512,7 +1512,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -3138,7 +3138,7 @@
     if (run.busy || phase !== 'over' || !canRetry()) return;
     Sound.unlock();
     const s = run.lvlSnap, last = run.lastTry;
-    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null });
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null, swRun: 0, swFrom: null, newSwBest: false });
     PracticeBank.retry(run.level, run.total, run.streak);
     if (run.log && run.log.length) run.log.pop(); // the missed try's rings: the retry flies the level again
     enterRun(null);
@@ -3198,6 +3198,10 @@
     enterRun(null);
   }
   function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
+  // Practice, swish only, keeps its own record per difficulty: the most swishes in a row in one swish-only go (from the
+  // retry that turned it on, through the levels it clears, to the rim that ends it). Display only.
+  const pracSwBest = () => ((prefs.pracSw || [])[run.di] || 0);
+  function setPracSw(n) { const b = (prefs.pracSw || [0, 0]).slice(); b[run.di] = n; prefs.pracSw = b; }
   const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
   function guideTaps(def) {
     let best = null;
@@ -3290,7 +3294,7 @@
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : rc && run.level === 1 ? 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
-    if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + ui.promptS.textContent;
+    if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + (run.swRun === 0 && pracSwBest() > 0 ? 'Your best: ' + pracSwBest() + ' in a row. ' : '') + ui.promptS.textContent;
     if (wa) { const w = dk && run.dk.watch, who = w && w.gold ? 'The gold pace, flown by the autopilot.' : w && w.side != null ? 'Today’s try, flown again beside the gold pace.' : 'Today’s try, flown again.'; showPrompt('Replay', w ? who + (w.rings >= run.st.hoops.length ? ' It slows down near the end.' : ' It slows down near ring ' + (w.rings + 1) + ', where it went out.') : 'Your last try, flown again. It slows down near the miss.'); }
     ui.prompt.classList.toggle('watch', !!wa); // a replay flies by itself: no tap hint
   }
@@ -3444,6 +3448,16 @@
       if (run.pracFrom > 0 && run.hoops > run.pracFrom && !run.newPracBest) {
         run.newPracBest = true;
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+      }
+    }
+    // practice, swish only: its own record, the most swishes in a row in one go; passing it is called out once
+    if (run.swPrac && practicing() && !run.watch) {
+      if (run.swFrom == null) run.swFrom = pracSwBest();
+      run.swRun++;
+      if (run.swRun > pracSwBest()) setPracSw(run.swRun);
+      if (run.swFrom > 0 && run.swRun > run.swFrom && !run.newSwBest) {
+        run.newSwBest = true;
+        if (!calledBeat && !run.newPracBest) { callout('New swish only best', run.swRun + ' in a row, past your ' + run.swFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
     }
     firstGot(h);
@@ -3993,6 +4007,8 @@
   // remember. Counts only, from what the player was shown; the engine and the payouts never see them.
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
+    if (practicing() && run.newSwBest) out.push('New swish only best: ' + pracSwBest() + ' in a row');
+    else if (practicing() && run.swPrac && run.swRun > 0 && !run.watch) out.push('Swish only: ' + run.swRun + ' in a row' + (pracSwBest() > run.swRun ? ', your best is ' + pracSwBest() : ''));
     if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
     else if (practicing() && run.tiedPrac && !run.watch) out.push('Tied your practice best: ' + pracBest() + ' rings'); // a tie the next ring didn't beat
     else if (practicing() && sessionLine()) out.push(sessionLine());
