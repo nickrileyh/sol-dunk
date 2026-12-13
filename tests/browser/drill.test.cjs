@@ -139,3 +139,30 @@ test('a drill level carries on from the ring before: the next level starts where
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Ideas round 38 (438b8df): Stats lists the ring drills once moving rings have been met or a drill has a best, each row
+// with its own best ("1 ring", not "1 rings"); the Practice records no longer carry drill tiles of their own.
+async function openStats(page) {
+  await page.click('#tabbar [data-tab="profile"]');
+  await page.click('.menu-list button:has-text("Stats")');
+  await page.waitForSelector('#pgBody .sec-h', { timeout: 5000 });
+}
+test('stats: the ring drills card shows only once moving rings are met or a drill has a best, with each best', { skip, timeout: 60000 }, async () => {
+  for (const [p, want] of [
+    [{ di: 0 }, null],
+    [{ di: 0, met: { mov: 1 } }, { amp: 'Not flown yet', tilt: 'Not flown yet', v: 'Not flown yet' }],
+    [{ di: 0, drill: { tilt: 1, v: 12 } }, { amp: 'Not flown yet', tilt: 'Your best: 1 ring', v: 'Your best: 12 rings' }]
+  ]) {
+    const { ctx, page, errors } = await open(PHONE, seedPrefs(p));
+    try {
+      await openStats(page);
+      const got = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('#pgBody .drill-r')];
+        return { rows: rows.length ? Object.fromEntries(rows.map((b) => [b.dataset.k, b.querySelector('.drill-t span').textContent])) : null, tiles: /drill, rings/.test(document.getElementById('pgBody').textContent) };
+      });
+      assert.deepEqual(got.rows, want, JSON.stringify(p));
+      assert.equal(got.tiles, false, 'no drill tiles among the practice records');
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});

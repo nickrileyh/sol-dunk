@@ -806,6 +806,9 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .lk-info .li-t { min-width: 0; }
 .lk-info b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lk-info .li-s { display: block; margin-top: 2px; font-size: 12.5px; color: var(--label-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lk-info .li-p { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.lk-info .li-p .tro-pm { display: flex; flex: none; gap: 2px; }
+.lk-info .li-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rar { font-weight: 700; }
 .rar.r0 { color: var(--label-3); } .rar.r1 { color: var(--label-2); } .rar.r2 { color: var(--label); } .rar.r3 { color: var(--accent-hi); }
 .lk-info .li-a { flex: none; height: 32px; margin-bottom: 3px; padding: 0 15px; border-radius: 16px; font-family: var(--font-round); font-size: 14px; font-weight: 700; background: var(--accent); color: var(--accent-ink); box-shadow: 0 3px 0 var(--accent-edge); white-space: nowrap; transition: transform 0.25s var(--spring), box-shadow 0.25s var(--spring); }
@@ -1369,6 +1372,9 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .drill-t b { display: block; font-size: 15px; font-weight: 650; color: var(--label); }
 .drill-t span { display: block; font-size: 13px; color: var(--label-2); }
 .drill-go { font-size: 13px; font-weight: 650; color: var(--accent-hi); white-space: nowrap; }
+.drill-t .deep { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; width: 112px; height: 5px; margin: 7px 0 1px; }
+.drill-t .deep i { border-radius: 1px; background: var(--track); }
+.drill-t .deep i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.5); }
 .bests .deep { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; width: min(132px, 72%); height: 6px; margin: 9px auto 6px; }
 .bests .deep i { border-radius: 1px; background: var(--track); }
 .bests .deep i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.5); }

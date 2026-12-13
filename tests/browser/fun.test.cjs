@@ -237,6 +237,115 @@ test('practice: a record course shares as a #rec= link that a friend races besid
   } finally { await ctx2.close(); }
 });
 
+// Round 39: a new drill best keeps its course (prefs.drillRec) and shares as a #rec= link; a friend who opens it races
+// that drill, its rings and kind replayed from the taps, with the sender's flight beside them as the ghost
+test('practice: a new drill best shares as a #rec= link that a friend races as that drill, free', { skip, timeout: 420000 }, async () => {
+  const { ctx, page, errors } = await open({ di: 1, pracClears: 5, met: { mov: 1 } });
+  let link;
+  try {
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.drill-r', { timeout: 5000 });
+    await page.click('.drill-r[data-k="tilt"]');
+    await fly(page, 'good');
+    const a = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, share: __solDunk.run.share, cls: document.getElementById('result').classList.contains('recshare'), btn: document.getElementById('shareBtn').textContent.trim(), rec: JSON.stringify(__solDunk.prefs.pracRec || null) }));
+    if (a.hoops < 1) return; // went out before the first ring: no best to share
+    assert.equal(a.cls, true); assert.equal(a.btn, 'Share drill');
+    assert.match(a.share, new RegExp('Tilted rims drill: ' + a.hoops + ' rings\\. Race my drill, free: '));
+    assert.equal(a.rec, 'null', 'the practice record course is untouched');
+    link = /https?:\/\/\S+#rec=[A-Za-z0-9_-]+/.exec(a.share)[0];
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+  // a friend on Easy opens it: the drill's rings don't depend on the difficulty, so it's offered there too
+  const ctx2 = await browser.newContext(PHONE), page2 = await ctx2.newPage(), errors2 = [];
+  page2.on('pageerror', (e) => errors2.push('pageerror: ' + e.message));
+  try {
+    await page2.goto(PAGE + '#rec=' + link.split('#rec=')[1]);
+    await page2.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page2.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page2.waitForSelector('#friendRecBtn:not([hidden])', { timeout: 5000 });
+    assert.match(await page2.textContent('#friendRecBtn'), /^Race A friend’s tilted rims drill, \d+ rings$/);
+    const bal0 = await page2.evaluate(() => __solDunk.bal());
+    await page2.click('#friendRecBtn');
+    await page2.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const c = await page2.evaluate(() => ({ ghost: __solDunk.ghost() && __solDunk.ghost().label, drill: __solDunk.run.drill, tilted: __solDunk.run.st.hoops.every((h) => h.tilt !== 0), prompt: document.getElementById('prompt').textContent, mode: __solDunk.mode() }));
+    assert.deepEqual({ ghost: c.ghost, drill: c.drill, tilted: c.tilted, mode: c.mode }, { ghost: 'A friend', drill: 'tilt', tilted: true, mode: 'practice' });
+    assert.match(c.prompt, /A friend’s tilted rims drill, free\. Every rim is tilted\..* Their best flies beside you: \d+ rings\./);
+    await fly(page2, 'novice');
+    assert.match(await page2.textContent('#resHl'), /A friend’s drill best: \d+ rings, you: \d+|Beat A friend’s \d+ rings/);
+    assert.equal(await page2.textContent('#recBtn'), 'Race A friend’s drill again');
+    assert.equal(await page2.evaluate(() => JSON.stringify(__solDunk.prefs.pracBest || null)), 'null', 'a drill sets no practice record');
+    // Round 40: beating the friend's drill turns Share into "Send it back", a link to the same drill with this flight
+    await page2.click('#recBtn');
+    await fly(page2, 'pro');
+    const b = await page2.evaluate(() => ({ rings: __solDunk.run.hoops, theirs: __solDunk.run.recOf.rings, btn: document.getElementById('shareBtn').textContent.trim(), share: __solDunk.run.share }));
+    if (b.rings > b.theirs) {
+      assert.equal(b.btn, 'Send it back');
+      assert.match(b.share, new RegExp('Tilted rims drill: ' + b.rings + ' rings, past A friend’s ' + b.theirs + '\\. Race it back, free: \\S+#rec='));
+    } else assert.notEqual(b.btn, 'Send it back');
+    assert.equal(await page2.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors2, []);
+  } finally { await ctx2.close(); }
+});
+
+// Round 40: a locked locker item shows how close the player is, from their level, career, best streak or Daily Dunk streak
+test('locker: a locked item shows how close you are to it', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try {
+    localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 }));
+    localStorage.setItem('soldunk.profile', JSON.stringify({ xp: 900, tot: { rbest: 3, swish: 40, streak: 3, perfect: 0 }, career: { ch: 1, p: [0, 0, 0, 0], done: [true, false, true, false] } }));
+    localStorage.setItem('soldunk.dunk', JSON.stringify({ top: 2, streak: 0 }));
+  } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Locker")');
+    await page.waitForSelector('#lkGrid .item.locked', { timeout: 5000 });
+    const read = async (id) => { await page.click(`#lkGrid .item[data-id="${id}"]`); return page.evaluate(() => { const p = document.querySelector('#lkInfo .li-p'); return p ? { t: p.textContent, on: p.querySelectorAll('i.on').length } : null; }); };
+    assert.deepEqual(await read('galaxy'), { t: 'Best streak: 3 of 5 swishes', on: 3 });
+    assert.deepEqual(await read('streak'), { t: 'Best streak: 2 of 3 days', on: 3 });
+    assert.match((await read('chrome')).t, /^On chapter 2 of 3$/);
+    assert.match((await read('camo')).t, /^Level \d+ of 10$/);
+    assert.equal(await read('gold'), null, 'a one-moment trophy has no count');
+    await page.click('#lkGrid .item[data-id="classic"]');
+    assert.equal(await page.locator('#lkInfo .li-p').count(), 0, 'an owned item shows none');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 40: tries on the record's own course note the level they end at; once 3 have, the card offers the level that
+// ends most of them as free practice, with the record's own flight on that level beside you
+test('practice: the record course offers its hardest level as free practice, the record beside you', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 9 });
+  try {
+    await page.click('#practiceBtn');
+    await fly(page, 'good');
+    const lv = await page.evaluate(() => { const r = __solDunk.prefs.pracRec && __solDunk.prefs.pracRec[0]; return r ? r.lv.length : 0; });
+    if (lv < 2) return; // the record didn't reach level 2: nothing to offer there
+    await page.evaluate(() => { __solDunk.prefs.pracRec[0].ends = [0, 3, 1, 0, 0, 0, 0, 0]; });
+    await page.click('#recBtn');
+    await fly(page, 'novice');
+    const a = await page.evaluate(() => ({ L: __solDunk.run.level, ends: __solDunk.prefs.pracRec[0].ends.slice(), btn: document.getElementById('pracBtn').hidden ? null : document.getElementById('pracBtn').textContent }));
+    const want = [0, 3, 1, 0, 0, 0, 0, 0]; want[a.L - 1]++; // the novice bot never flies the whole course
+    assert.deepEqual(a.ends, want, 'the try that ended counted at its level');
+    if (a.L !== 2) {
+      assert.equal(a.btn, 'Practice level 2, where ' + want[1] + ' of your ' + want.reduce((x, y) => x + y, 0) + ' tries on this course ended');
+      const bal0 = await page.evaluate(() => __solDunk.bal());
+      await page.click('#pracBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      const b = await page.evaluate(() => ({ level: __solDunk.run.level, mode: __solDunk.mode(), ghost: __solDunk.ghost() && __solDunk.ghost().label, prompt: document.getElementById('prompt').textContent }));
+      assert.deepEqual({ level: b.level, mode: b.mode, ghost: b.ghost }, { level: 2, mode: 'practice', ghost: 'Your record' });
+      assert.match(b.prompt, /Level 2 of your record course, where most of your tries on it end\. Your record flies beside you\./);
+      assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
@@ -276,7 +385,8 @@ test('stats: the ring drills card lists each drill with its best and starts one 
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.drill-r', { timeout: 5000 });
     assert.equal(await page.locator('.drill-r').count(), 3);
-    assert.match(await page.textContent('.drill-r[data-k="amp"]'), /Moving rings\s*Your best: 11 rings/);
+    assert.match(await page.textContent('.drill-r[data-k="amp"]'), /Moving rings\s*Your best: 11 rings, to level 2/);
+    assert.equal(await page.locator('.drill-r[data-k="amp"] .deep i.on').count(), 2, 'a segment lit for each level reached');
     assert.match(await page.textContent('.drill-r[data-k="v"]'), /Doors\s*Not flown yet/);
     const bal0 = await page.evaluate(() => __solDunk.bal());
     await page.click('.drill-r[data-k="v"]');
