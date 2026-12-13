@@ -623,7 +623,7 @@ async function flySwish(page) {
   await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
   await page.waitForTimeout(300);
   await page.waitForTimeout(400);
-  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, tip: document.getElementById('resTip').textContent, sw: __solDunk.dunk().store.sw }));
+  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, tip: document.getElementById('resTip').textContent, sw: __solDunk.dunk().store.sw, share: __solDunk.run.share, noshare: document.getElementById('result').classList.contains('noshare'), unit: document.querySelector('#resAmount .unit').textContent }));
   await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
   await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
   return { k, ...out };
@@ -650,6 +650,9 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
     const top = /The autopilot’s best: (\d+)\./.exec(a.k.prompt);
     if (top) assert.match(a.res, a.n > +top[1] ? new RegExp('past the autopilot’s best, ' + top[1]) : new RegExp('the autopilot’s best: ' + top[1]));
     if (a.n > 0) { assert.deepEqual({ day: a.sw.day, best: a.sw.best }, { day: dayAgo(0), best: a.n }, 'today\'s best is kept'); assert.ok(Array.isArray(a.sw.taps), 'with its taps'); }
+    // Round 32: its count is in swishes, and a go with one shares it as text, with no link to race
+    assert.equal(a.unit, a.n === 1 ? 'swish' : 'swishes');
+    if (a.n > 0) { assert.equal(a.noshare, false); assert.match(a.share, /Daily Dunk #\d+ · Swish only\n\d+ swish(es)? in a row/); assert.doesNotMatch(a.share, /#beat=/); } else assert.equal(a.noshare, true);
     const b = await flySwish(page);
     assert.equal(b.k.from, a.n, 'the next go starts from today\'s best');
     // Round 27: once today's best has passed the autopilot's, that best flies beside the next go instead
