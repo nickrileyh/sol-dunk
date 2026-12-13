@@ -104,6 +104,7 @@ Set `NETWORK=mainnet-beta` and the closed-beta values from `.env.example`:
 | `WITHDRAW_REVIEW_LAMPORTS` | 2 SOL | you approve anything bigger |
 | `WITHDRAW_DAY_TOTAL_LAMPORTS` | 20 SOL | the circuit breaker: past it, withdrawals wait for you |
 | `WITHDRAW_DAY_USER_LAMPORTS` | 5 SOL | one player's automatic withdrawals a day: a bot that plans each level took 24 SOL out of one account without it, 2.4 SOL with it (security report, round 123) |
+| `WIN_REVIEW_LAMPORTS` | 5 SOL | any player's winnings taken out past this beyond what they put in wait for you, again every 5 SOL after you approve one: a bot that loses on purpose between planned wins was up 95 SOL in 1,500 runs without the winner check limiting it (security report, round 125) |
 | `BIG_WIN_LAMPORTS` | 2 SOL | a payout this big holds that player's withdrawals until you've looked |
 | `SPECIAL_DAY_TRIES` | 20 | limits how fast a strong newcomer can farm the special levels |
 | `SPECIAL_MAX_STAKE_LAMPORTS` | 200000000 (0.2 SOL) | the biggest stake a player can pick at the special levels (from 0.01 SOL; each also needs ten of it in regular-run bets). A strong player who hides their skill gets a head start at each stake, about 6.6 stakes' worth per prize per account (`node sim/stakes.cjs --net`), so raise it only once accounts are verified |

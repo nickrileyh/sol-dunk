@@ -6,15 +6,16 @@
      hold (seconds to stay on each checkpoint card), rest (seconds to stay on the result card after a run ends), src (another page to frame). Nothing is bet: practice only.
      special=0, 1 or 2 flies today's special at that prize instead (2×, 3×, 5×), so walls, doors and breathing rings
      can be watched in play: it marks this browser's demo as having bet enough to open the specials, and each attempt
-     spends the demo's pretend SOL, never real SOL. -->
+     spends the demo's pretend SOL, never real SOL. page=duel or page=pot flies the duel (against the demo's autopilot
+     rival) or the daily pot's course the same way, with the demo's pretend SOL; page=dunk flies the free Daily Dunk. -->
 <html><head><meta charset="utf-8"><title>Sol Dunk preview</title></head>
 <body style="margin:0;background:#222">
 <script>
 const q = new URLSearchParams(location.search), f = document.createElement('iframe');
 f.style.cssText = 'border:0;display:block;width:' + (q.get('w') || 390) + 'px;height:' + (q.get('h') || 844) + 'px';
 f.src = q.get('src') || '../dist/index.html?notour';
-const spSlot = q.has('special') ? Number(q.get('special')) || 0 : -1;
-if (spSlot >= 0) try { // the demo opens the specials after a little betting in regular runs: count that as done here
+const spSlot = q.has('special') ? Number(q.get('special')) || 0 : -1, pg = q.get('page');
+if (spSlot >= 0 || pg) try { // the demo opens the specials after a little betting in regular runs: count that as done here
   const k = 'soldunk.stats', st = JSON.parse(localStorage.getItem(k) || '{}');
   st.runPlayed = Math.max(st.runPlayed || 0, 5); localStorage.setItem(k, JSON.stringify(st));
 } catch (e) { /* storage unavailable */ }
@@ -23,13 +24,18 @@ f.onload = () => setTimeout(() => {
   const w = f.contentWindow, d = w.document, SD = w.__solDunk, skill = q.get('skill') || 'pro';
   if (q.get('mode') === 'hard') { const r = d.querySelector('[role=radio]:nth-child(2)'); r && r.click(); }
   const fly = () => setTimeout(() => { SD.autoplay(skill); SD.tap(); }, 400);
-  const go = spSlot >= 0 ? () => {
+  const go = pg ? () => {
+    d.getElementById('tabChallenges').click();
+    if (pg === 'dunk') { setTimeout(() => { const b = d.getElementById('chDunk'); if (b) { b.click(); fly(); } }, 600); return; }
+    setTimeout(() => { const o = d.querySelector('[data-page="' + pg + '"]'); if (o) o.click();
+      setTimeout(() => { const b = d.getElementById(pg === 'pot' ? 'potPlay' : 'duPlay'); if (b) { b.click(); fly(); } }, 600); }, 600);
+  } : spSlot >= 0 ? () => {
     d.getElementById('tabChallenges').click();
     setTimeout(() => { const o = d.querySelector('.spr-open[data-slot="' + spSlot + '"]'); if (o) o.click();
       setTimeout(() => { const b = d.getElementById('spPlay'); if (b) { b.click(); fly(); } }, 600); }, 600);
   } : () => { d.getElementById('practiceBtn').click(); fly(); };
   go();
-  const wait = spSlot >= 0 ? 4000 : 1500; // a special is a few taps away: give them time before trying again
+  const wait = spSlot >= 0 || pg ? 4000 : 1500; // a special is a few taps away: give them time before trying again
   let busy = Date.now() + wait, cpSeen = 0, overSeen = 0;
   const hold = Number(q.get('hold')) || 0, rest = Number(q.get('rest')) || 0;
   setInterval(() => {

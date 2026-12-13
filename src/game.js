@@ -740,11 +740,12 @@
   };
   // Trophy SOL on demo SOL, by the server's rule (src/trophies.cjs): a trophy earned in a run pays a little SOL, which
   // can be claimed once 0.2% of everything bet covers it. What's been claimed lives in the profile.
+  const trBets = () => Math.max(0, stats.wagered - (stats.cp1 || 0)); // checkpoint 1 cash-outs left out, as on the server
   const DemoTrophies = {
     state() { if (!profile.troc || typeof profile.troc !== 'object') profile.troc = {}; return { e: profile.ach, c: profile.troc, sw: profile.tot.swish }; },
-    view() { return TR.view(this.state(), stats.wagered, TR.UNIT); },
+    view() { return TR.view(this.state(), trBets(), TR.UNIT); },
     claim(id) {
-      const r = TR.claim(this.state(), id, stats.wagered, TR.UNIT);
+      const r = TR.claim(this.state(), id, trBets(), TR.UNIT);
       if (r.error) throw new Error(r.error === 'more' ? 'Bet ' + fmtBet(Math.ceil(r.more * 100) / 100) + ' SOL more to claim this.' : r.error === 'claimed' ? 'Already claimed.' : 'Earn this trophy first.');
       wallet.balance = round9(wallet.balance + r.amount); stats.trophySol = round9((stats.trophySol || 0) + r.amount); saveAll();
       return { amount: r.amount, view: this.view() };
@@ -887,13 +888,12 @@
       if (bet > demoCap(di) + 1e-9) throw new Error('Maximum bet on ' + E.DIFFS[di].name + ' is ' + demoCap(di) + ' SOL');
       if (bet > wallet.balance + 1e-12) throw new Error('Not enough demo SOL for that bet.');
       wallet.balance = round9(wallet.balance - bet);
-      DemoRake.add('run', bet);
-      const ready = DemoMissions.play(bet);
+      // the bet counts as play (mission SOL, rakeback, trophy SOL) when the run is over, as on the server (_over)
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       saveAll();
-      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly' };
+      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly', pc: 1 };
       this.keep();
-      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready } };
+      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready: [] } };
     },
     // Re-verifies the level by replaying the taps, exactly as the server does.
     async level(L, taps) {
@@ -907,13 +907,12 @@
       DemoRake.rings(c.di, L, a.capped ? a.capIndex + 1 : r.outcomes.length, !a.capped && r.result !== 'clear', c.bet); // and for rakeback, by the bet
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
       let payout = 0, missions = null;
-      if (status === 'maxwin' || status === 'final') payout = this._pay();
-      if (status !== 'checkpoint') { missions = DemoMissions.run(c.levels); saveAll(); } // the run is over
+      if (status !== 'checkpoint') missions = this._over(status === 'maxwin' || status === 'final', false); // the run is over
       c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
     async next() { const c = this.cur; c.level++; c.at = 'fly'; this.keep(); return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    async cashout() { const missions = this._over(true, true), payout = this._paid; this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
     // the run in progress is kept in storage, so a reload can settle it the way the server settles an abandoned run
     keep(on) { store.set('run', on === false ? null : this.cur); },
     // after a reload: a run waiting at a checkpoint is cashed out for the player, a level left mid-flight is lost
@@ -922,8 +921,9 @@
       store.set('run', null);
       if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
       this.cur = c;
-      const cp = c.at === 'cp', payout = cp ? this._pay() : 0;
-      DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
+      const cp = c.at === 'cp';
+      DemoMissions.view(); this._over(cp, cp);
+      const payout = this._paid; saveAll();
       this.cur = null;
       return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
     },
@@ -941,7 +941,20 @@
       } catch (e) { DemoSpecial.cur = DemoDuel.cur = DemoPot.cur = null; }
       return null;
     },
-    _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
+    // The run is over: pay it if it paid, count its bet as play and move the missions on, as the server's settle does.
+    // A run cashed out at checkpoint 1 doesn't count as play (level 1 pays at least 1x: no risk for a player who never
+    // misses there); its rings still count toward missions. A run from before this rule counted its bet when it started.
+    _over(paid, cashout) {
+      const c = this.cur, counts = !c.pc || !(cashout && c.level === 1);
+      let ready = [];
+      if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); }
+      if (!counts) stats.cp1 = round9((stats.cp1 || 0) + c.bet);
+      this._paid = 0;
+      if (paid) { this._paid = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + this._paid); if (counts) DemoRake.pay('run', this._paid); }
+      const m = DemoMissions.run(c.levels); m.ready = ready.concat(m.ready);
+      saveAll();
+      return m;
+    },
     pot: {
       async state() { return DemoPot.view(); },
       async start() { return DemoPot.start(); },
@@ -2352,7 +2365,8 @@
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
     if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
-    if (m && run.told.medal !== m) { run.told.medal = m; const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
+    // a medal won mid-flight: the board's bars name it (one to three, drawSweep) and the crowd cheers
+    if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
   }
   // today's counted try, kept: the streak (with its saver), the best, and the flight itself for the ghost
@@ -3318,7 +3332,7 @@
     const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
     // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
     const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); BSWEEP.t = 0; }
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); }
     const nk = sp || du || pt || dk || re || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : rc && run.level === 1 ? 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
@@ -3368,7 +3382,7 @@
     if (REDUCED) return;
     spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.42, color: '#d6c8f5' });
     spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '214,200,245' });
-    BSWEEP.t = 0; cheer(0.3, 4);
+    sweep(1); cheer(0.3, 4);
   }
 
   const SWELL_SECS = 0.85; // how long before the green ring the crowd starts to murmur
@@ -3756,7 +3770,7 @@
     const g = ghost, s = g.st, was = s.outcomes.length;
     g.px = s.ball.x; g.py = s.ball.y;
     const tap = g.ti < g.taps.length && g.taps[g.ti] === s.tick;
-    if (tap) g.ti++;
+    if (tap) { g.ti++; g.kick = 1; } // its wings beat on its own taps (drawGhost)
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
@@ -3789,6 +3803,15 @@
     c.save();
     // a faint violet halo, so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
     c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * 2.4, R * 2.4, '214,200,245', 0.1 * g.a, 0.25); c.globalCompositeOperation = 'source-over';
+    // its wings, as pale outlines of light like the ball: a beat on each of its own taps, on the same spring as yours,
+    // leaning with its climb and fall (drawn only; the ghost never touches anything)
+    if (g.kick) { g.fv = -20; g.kick = 0; }
+    g.fv = (g.fv || 0) + (-200 * (g.fl || 0) - 16 * g.fv) * dt; g.fl = (g.fl || 0) + g.fv * dt;
+    g.tl = (g.tl || 0) + (clamp(g.st.ball.vy / P.VMAX, -1, 1) * 0.2 - (g.tl || 0)) * (1 - Math.exp(-dt * 12));
+    const wa = clamp(g.fl, -0.95, 0.6) + clamp(g.st.ball.vy / 900, -0.4, 0.6) * 0.45;
+    c.save(); c.translate(x, y); c.rotate(g.tl);
+    ghostWing(c, R, wa, true, g.a);
+    c.restore();
     c.globalAlpha = 0.62 * g.a; c.fillStyle = 'rgba(214,200,245,0.2)'; c.strokeStyle = '#d6c8f5'; c.lineWidth = 2;
     c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2); c.fill(); c.stroke();
     // a ball's seams, faint: one across and a curve either side
@@ -3796,8 +3819,23 @@
     c.beginPath(); c.moveTo(x - R, y); c.lineTo(x + R, y);
     c.moveTo(x - R * 0.5, y - R * 0.86); c.quadraticCurveTo(x - R * 0.05, y, x - R * 0.5, y + R * 0.86);
     c.moveTo(x + R * 0.5, y - R * 0.86); c.quadraticCurveTo(x + R * 0.05, y, x + R * 0.5, y + R * 0.86); c.stroke();
+    c.save(); c.translate(x, y); c.rotate(g.tl);
+    ghostWing(c, R, wa, false, g.a);
+    c.restore();
     c.globalAlpha = 0.85 * g.a;
-    drawText(c, textSprite(g.label, 700, 11 * scale * dpr, FONT_DISPLAY, '#d6c8f5'), x, y - P.R - 12, scale * dpr);
+    drawText(c, textSprite(g.label, 700, 11 * scale * dpr, FONT_DISPLAY, '#d6c8f5'), x, y - P.R - 22, scale * dpr);
+    c.restore();
+  }
+  // a ghost's wing: the feathered wing's outline in the ghost's pale violet, faintly filled (the far one fainter, behind the ball)
+  function ghostWing(c, r, a, far, ga) {
+    const s = r * (far ? 1.1 : 1.22), ang = far ? a * 0.9 + 0.08 : a, fold = 1 - clamp(-ang, 0, 1) * 0.22;
+    c.save();
+    if (far) c.translate(r * 0.18, -r * 0.55); else c.translate(-r * 0.16, -r * 0.42);
+    c.rotate(ang); c.scale(1, fold);
+    wingPath(c, s, null);
+    c.globalAlpha = (ga === undefined ? c.globalAlpha : ga) * (far ? 0.3 : 0.55);
+    c.fillStyle = 'rgba(214,200,245,0.16)'; c.fill();
+    c.strokeStyle = '#d6c8f5'; c.lineWidth = 1.3; c.lineJoin = 'round'; c.stroke();
     c.restore();
   }
   // the duel is over (out, the course cleared, or past a rival who's out): the bank replays the flight and settles it
@@ -5217,27 +5255,33 @@
   // A new level: a bar of light runs along the LED board from the left edge of the view to the right, lighting the
   // letters as it passes (and their reflection in the floor). It's on the board, under the court's edge, so it
   // never crosses a ring. Reduced motion leaves it out.
-  const BSWEEP = { t: -1 }, SWEEP_T = 1.15;
-  function sweepAt(left, width) { // where the bar is (world x) and how bright, or null when there is none
-    const t = BSWEEP.t;
-    if (t < 0 || REDUCED) return null;
+  // A medal won mid-flight in the Daily Dunk sends the bar along once for bronze, twice for silver and three times
+  // for gold, one after another (BSWEEP.n bars, SWEEP_GAP apart), so the board says which medal it was.
+  const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
+  function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
+  const sweepEnd = () => SWEEP_T + (BSWEEP.n - 1) * SWEEP_GAP;
+  function sweepAt(left, width, i) { // where bar i is (world x) and how bright, or null when there is none
+    const t = BSWEEP.t - (i || 0) * SWEEP_GAP;
+    if (t < 0 || t > SWEEP_T || REDUCED) return null;
     const u = Math.min(1, t / SWEEP_T), e = u * u * (3 - 2 * u);
     return { x: left - 70 + (width + 140) * e, a: Math.min(1, t / 0.08, (SWEEP_T - t) / 0.25) };
   }
   function drawSweep(c, left, width, top, sp, k) { // k: 1 on the board, the reflection's strength in the floor
-    const sw = sweepAt(left, width);
-    if (!sw || sw.a <= 0) return;
+    const xs = [];
+    for (let i = 0; i < BSWEEP.n; i++) { const sw = sweepAt(left, width, i); if (sw && sw.a > 0) xs.push(sw); }
+    if (!xs.length) return;
     c.globalCompositeOperation = 'lighter';
-    softGlow(c, sw.x, top + BOARD_H / 2, 64, BOARD_H * 0.95, '20,241,149', 0.55 * sw.a * k, 0);
+    for (const sw of xs) softGlow(c, sw.x, top + BOARD_H / 2, 64, BOARD_H * 0.95, '20,241,149', 0.55 * sw.a * k, 0);
     for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) {
-      const n = 1 - Math.abs(x - sw.x) / 95;
-      if (n > 0) { c.globalAlpha = n * n * sw.a * k; drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr); }
+      let n = 0; // the brightest bar on this word lights it
+      for (const sw of xs) n = Math.max(n, (1 - Math.abs(x - sw.x) / 95) * Math.sqrt(sw.a));
+      if (n > 0) { c.globalAlpha = n * n * k; drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr); }
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
-    if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > SWEEP_T) BSWEEP.t = -1; }
+    if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     // the signs go up with the noise and come down slower than it dies away
     CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
@@ -6810,7 +6854,8 @@
       return `<div class="rd ${st}" role="img" aria-label="Round ${r + 1}, ${sol} SOL, ${RD_SAYS[st]}"><span>${st === 'lock' ? ICON.lock : done ? ICON.check : ''}${st === 'now' ? '<i>Round </i>' : ''}${r + 1}</span><b>${sol}</b></div>`;
     }).join('')}</div>`;
   }
-  // A round's SOL pays once this much has been bet in the window (run bets and special level entries). If SOL from an
+  // A round's SOL pays once this much has been bet in the window (run bets and special level entries; a run counts
+  // when it's over, and not if it was cashed out at checkpoint 1, which the row says until it's met). If SOL from an
   // earlier round is still waiting, the bar shows what releases that first.
   function needRow(mv, win) {
     const got = mv.played[win], when = win === 'day' ? 'today' : 'this week';
@@ -6819,7 +6864,7 @@
     const shown = Math.min(need, Math.floor(got * 100 + 1e-6) / 100);
     const text = met ? (mv.ready[win] > 0 ? fmtBet(mv.ready[win]) + ' SOL ready to claim' : 'SOL rewards unlocked ' + when) : owed ? `Bet ${fmtBet(need)} SOL ${when} to collect ${fmtBet(mv.waiting[win])} SOL` : `Bet ${fmtBet(need)} SOL ${when} to unlock SOL rewards`;
     return `<div class="mneed${met ? ' met' : ''}"><div class="mn-h"><span>${text}</span><b>${fmtBet(shown)} / ${fmtBet(need)} SOL</b></div>
-      <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div></div>`;
+      <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div>${met ? '' : '<p class="mn-note">A run cashed out at checkpoint 1 doesn’t count as a bet here.</p>'}</div>`;
   }
   // under a round's three missions: what finishing them opens
   function roundFoot(mv, win) {
