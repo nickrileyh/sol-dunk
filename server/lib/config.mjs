@@ -109,6 +109,10 @@ export function loadConfig(env = process.env) {
     newWinResults: num('NEW_WIN_RESULTS', 75),                 // ... and until it has this many results against the house, for the winner check
                                                                // (SHARP_Z_MIN_RUNS) to judge it: a bot that plans each level from its seed flies
                                                                // like a person, so only its winning shows it (0 = rings only)
+    winReview: num('WIN_REVIEW_LAMPORTS', sol(10)),             // any account: taking out more than this beyond what it put in, counted from where it
+                                                               // stood when a person last approved one of its withdrawals, waits for review. A bot
+                                                               // that picks its own results can stay under the winner check for a long time (round
+                                                               // 125: +95 SOL in 1,500 runs, never limited), so a person looks at each 10 SOL (0 = off)
     youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // new accounts that withdrew in the last YOUNG_DAYS together may take out this much beyond what
     youngDays: num('YOUNG_DAYS', 7),                           // they put in; past it new winners wait for review (many fresh wallets each taking a
                                                                // skilled player's small edge before the winner flag). 0 = off
@@ -197,6 +201,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
     // a bot that plans each level wins steadily, and the winner check can't stop it before it is well ahead (security report, round 123): with no
     // per-player daily limit it took 24 SOL out of one account before being limited, with 5 SOL a day 2.4 SOL
+    if (!CFG.winReview) warnings.push('WIN_REVIEW_LAMPORTS is 0: a player can take out any amount of winnings without a person looking, until the winner check limits them');
     if (!CFG.withdrawDayUser) warnings.push('WITHDRAW_DAY_USER_LAMPORTS is not set: one player\'s automatic withdrawals have no daily limit (deploy/.env.example sets 5 SOL)');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];

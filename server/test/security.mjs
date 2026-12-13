@@ -262,6 +262,38 @@ function runConfig(env) {
     // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
     const padded = await planner({}, 75);
     check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));
+    // any account, judged or not: a bot that picks its own results can mix in lost runs and stay under the winner check
+    // for a long time (round 125: +95 SOL over 1,500 runs, never limited), so winnings taken out past WIN_REVIEW_LAMPORTS
+    // beyond what was put in wait for a person, counted again from where the account stood when a person last approved
+    {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_RESULTS: '1', WIN_REVIEW_LAMPORTS: String(0.3 * SOL), YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+      const c = apiClient(sv.url), A = adminClient(sv.url, ADMIN); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      for (let runs = 0; runs < 14 && (runs < 5 || (await c.api('/api/me')).balance < 1.3 * SOL); runs++) {
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'wonrev' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'wr' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 1500)); // past the young window
+      const bal = (await c.api('/api/me')).balance;
+      const why = async (w) => { const rv = (await A('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w.id); return rv && rv.details.reasons; };
+      const w1 = await c.api('/api/withdraw', { lamports: 0.7 * SOL }); // 0.2 beyond the 0.5 put in
+      const w2 = await c.api('/api/withdraw', { lamports: 0.2 * SOL }); // 0.4 beyond
+      const r2 = await why(w2);
+      const ap = await A(`/withdrawals/${w2.id}/approve`, {});
+      const w3 = await c.api('/api/withdraw', { lamports: 0.2 * SOL }); // 0.6 beyond, 0.2 past what the person saw
+      const w4 = await c.api('/api/withdraw', { lamports: 0.15 * SOL }); // 0.35 past what the person saw
+      const r4 = await why(w4);
+      sv.kill();
+      const got = { bal, w1: w1.status, w2: w2.status, r2, ap: ap.ok, w3: w3.status, w4: w4.status, r4 };
+      check(bal >= 1.3 * SOL && w1.status === 'sent', 'a judged account takes out winnings within WIN_REVIEW_LAMPORTS: ' + JSON.stringify(got));
+      check(w2.status === 'review' && JSON.stringify(r2) === '["far ahead of deposits"]', 'winnings past it wait for a person, even once the winner check can judge the account: ' + JSON.stringify(got));
+      check(ap.ok && w3.status === 'sent', 'once a person approves, the account counts on from where it stood: ' + JSON.stringify(got));
+      check(w4.status === 'review' && JSON.stringify(r4) === '["far ahead of deposits"]', 'and waits again the next WIN_REVIEW_LAMPORTS on: ' + JSON.stringify(got));
+    }
   }
 
   // ---- duels: both players see the whole course at the start (and the rival sees the mark's score), so a bot can try
