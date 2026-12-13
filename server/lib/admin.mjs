@@ -270,7 +270,15 @@ export function mountAdmin(app, ctx) {
       if (!w) throw new HttpError(404, 'No such withdrawal');
       if (w.status !== 'review') throw bad('That withdrawal is ' + w.status + ', not waiting for review');
       if (screen && screen.has(w.address)) throw bad('That wallet is on the blocked wallets list, so it can’t be paid out. Take legal advice; reject it to return it to the frozen balance.');
-      pend = await second(t, req, { action: 'withdrawal.approve', target: id, lamports: Number(w.lamports), threshold: CFG.twoPersonWithdrawLamports });
+      // a hold, a limit or the new-winner review is there to stop a bot's winnings leaving. Lifting the hold on an account
+      // well ahead takes two admins (user.release), so approving the withdrawal it held, which takes the same SOL out
+      // with the hold still on, must too, however small: one admin could otherwise pay it out alone under the line
+      const u = await t.user(w.address, { create: false });
+      const held = !!u && !!(u.hold || u.flagged || /new account/.test(w.reason || ''));
+      const ahead = held ? Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
+      const guarded = held && ahead >= CFG.twoPersonLamports;
+      pend = await second(t, req, { action: 'withdrawal.approve', target: id, lamports: Number(w.lamports), threshold: CFG.twoPersonWithdrawLamports, always: guarded });
+      if (pend && guarded) pend = { ...pend, aheadLamports: ahead, text: `${w.address} is ${ahead / 1e9} SOL ahead of what it put in and was held (${String(w.reason || '').slice(0, 80)}). ` + pend.text };
       if (pend) return;
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
       await resolveRefs(t, id, actor(req), 'approved');

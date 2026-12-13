@@ -2,7 +2,8 @@
 // account) sends the player's withdrawals to review, and a limit does the same. One admin could lift either, and from
 // then on the player's withdrawals under WITHDRAW_REVIEW_LAMPORTS went out by themselves, so one person (or one stolen
 // admin token) could let a held win leave with nobody else looking. Now, with two or more admins, lifting a hold or a
-// limit on an account ahead by TWO_PERSON_LAMPORTS or more is a request a different admin confirms.
+// limit on an account ahead by TWO_PERSON_LAMPORTS or more is a request a different admin confirms, and so is approving
+// a withdrawal that a hold, a limit or the new-winner review sent to review (round 60: it took the same SOL out alone).
 import pg from 'pg';
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
@@ -67,6 +68,21 @@ try {
   const lr = await alice(`/users/${lme.address}/release`, {});
   check(lr.ok && !lr.pending && lr.hold === false, 'an account behind what it put in is released by one admin at once');
   check((await alice(`/users/${addr}/hold`, { reason: 'again' })).hold === true, 'putting a hold on is never held up');
+
+  // ---- approving a withdrawal the hold sent to review: the same SOL out with the hold still on, so the same rule
+  const wh = await winner.api('/api/withdraw', { lamports: 0.1 * SOL });
+  check(wh.status === 'review', 'held again, its withdrawal waits for review: ' + wh.status);
+  const wstat = async (id) => (await pool.query('select status from withdrawals where id = $1', [id])).rows[0].status;
+  const a1 = await alice(`/withdrawals/${wh.id}/approve`, { note: 'small, let it go' });
+  check(a1.pending === true && a1.aheadLamports >= 0.3 * SOL && /was held/.test(a1.text) && await wstat(wh.id) === 'review',
+    'approving it alone, though it is far under the two-person line for withdrawals, is only a request: ' + JSON.stringify(a1).slice(0, 220));
+  check((await alice(`/withdrawals/${wh.id}/approve`, { approval: a1.approval })).status === 403, 'she can\'t confirm it herself');
+  const a2 = await bob(`/withdrawals/${wh.id}/approve`, { approval: a1.approval });
+  check(a2.ok && !a2.pending && ['queued', 'sending', 'sent'].includes(await wstat(wh.id)), 'a second admin confirms it, and it goes out');
+  await alice(`/users/${lme.address}/hold`, { reason: 'checking' });
+  const lw = await loser.api('/api/withdraw', { lamports: 0.1 * SOL });
+  const la = await alice(`/withdrawals/${lw.id}/approve`, {});
+  check(lw.status === 'review' && la.ok && !la.pending && ['queued', 'sending', 'sent'].includes(await wstat(lw.id)), 'a held account behind what it put in: one admin approves its withdrawal, as before');
 
   // ---- a limit
   await alice(`/users/${addr}/flag`, { reason: 'checking' });

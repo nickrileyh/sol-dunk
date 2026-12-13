@@ -14,7 +14,8 @@ const servers = [];
 let rpc = null;
 try {
   // ---- settings: an address with a character missing or added is refused before anything is sent to it
-  const good = Keypair.generate().publicKey.toBase58();
+  // a 44-character one: a 43-character address with one more letter can itself be 32 bytes, a real address (a flaky check)
+  let good; do good = Keypair.generate().publicKey.toBase58(); while (good.length !== 44);
   check(!loadConfig({ COLD_ADDRESS: good }).errors.some((e) => /COLD_ADDRESS/.test(e)), 'a real address is taken');
   check(!loadConfig({ COLD_ADDRESS: '11111111111111111111111111111111' }).errors.some((e) => /COLD_ADDRESS/.test(e)), 'an address off the curve (a multisig vault) is taken');
   check(loadConfig({ COLD_ADDRESS: good.slice(0, -4) }).errors.some((e) => /COLD_ADDRESS: .* is not a Solana address/.test(e)), 'one cut short is refused');
