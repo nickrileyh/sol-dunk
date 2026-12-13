@@ -2176,6 +2176,7 @@
     if ('hist' in o) o.hist = map(o.hist, (x) => typeof x === 'number' && isFinite(x));
     if ('mh' in o) o.mh = map(o.mh, (x) => x === 'bronze' || x === 'silver' || x === 'gold');
     if ('medals' in o) { const md = {}; if (obj(o.medals)) for (const k of ['bronze', 'silver', 'gold']) if (n(o.medals[k])) md[k] = n(o.medals[k]); o.medals = md; }
+    if ('swRec' in o) o.swRec = obj(o.swRec) && day(o.swRec.day) && n(o.swRec.best) > 0 ? { day: o.swRec.day, best: n(o.swRec.best) } : null;
     if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
@@ -2242,6 +2243,8 @@
     if (phase === 'lobby') { closePage(true); setTab('challenges'); }
   }
   // the best Swish only run today (a free try where any rim hit ends it): kept for the day, on this device
+  // the most swishes in a row in any Swish only on this device (today's best counts too, for saves made before it was kept)
+  const dunkSwRec = () => { const r = dunk.swRec || null, t = dunk.sw && dunk.sw.best > 0 ? { day: dunk.sw.day, best: dunk.sw.best } : null; return r && (!t || r.best >= t.best) ? r : t; };
   const dunkSwBest = (day) => (dunk.sw && dunk.sw.day === day ? dunk.sw.best : 0);
   // today's best Swish only as a ghost: its own taps, checked to swish exactly that many in a row on today's course
   function dunkSwOwn(day) {
@@ -2404,11 +2407,12 @@
     run.prog = null;
     if (k.sw) { // Swish only: the swishes in a row before a rim hit or a miss; nothing counts but today's best on this device
       const n = run.swishes, prev = k.swFrom, up = n > prev;
-      if (up) { dunkLoad(store.get('dunk', null)); if (n > dunkSwBest(k.day)) { dunk.sw = { day: k.day, best: n, taps: run.taps.slice() }; dunkSave(); } }
-      const title = how === 'clear' ? 'Every ring a swish' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
-      const cls = how === 'clear' || (up && prev) ? 'win' : '';
+      const rec = dunkSwRec(), ever = n > 0 && rec && rec.day !== k.day && n > rec.best; // past every earlier day's best too
+      if (up) { dunkLoad(store.get('dunk', null)); if (n > dunkSwBest(k.day)) { const r0 = dunkSwRec(); if (!r0 || n > r0.best) dunk.swRec = { day: k.day, best: n }; dunk.sw = { day: k.day, best: n, taps: run.taps.slice() }; dunkSave(); } }
+      const title = how === 'clear' ? 'Every ring a swish' : ever ? 'Your best ever' : up && prev ? 'New swish best' : kind === 'rimhit' ? 'Rim hit' : BUST_TITLES[kind] || 'Missed';
+      const cls = how === 'clear' || ever || (up && prev) ? 'win' : '';
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
-      const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
+      const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (ever ? ', your best ever' : prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
       const pl = k.swPace; // the autopilot's best Swish only beside it: where its run of swishes ended, against yours
       const tip = pl == null ? '' : k.swOwn ? (n > pl ? 'You passed your best: it ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with your best: it ended at ring ' + (pl + 1) + ' too.' : 'Your best ran to ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past this one.') : n > pl ? 'You out-swished the autopilot: its best run ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with the autopilot: its best run ended at ring ' + (pl + 1) + ' too.' : 'The autopilot’s best run ended at ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past yours.';
@@ -6531,7 +6535,8 @@
     const today = ddDay(), days = []; for (let i = 34, d = today; i >= 0; i--) { days.unshift(d); d = ddPrev(d); }
     const n = days.filter((x) => x in (dunk.hist || {})).length, mh = dunk.mh || {};
     const strip = `<div class="form dd-month"><div class="form-h"><span>Last 35 days${Object.keys(mh).length ? ' · the brighter days earned a medal' : ''}</span><b>${n} flown</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in (dunk.hist || {}) ? ` class="on${mh[x] ? ' md' : ''}"` : ''}></i>`).join('')}</span></div>`;
-    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>`;
+    const sr = dunkSwRec(), swl = sr ? `<p class="dd-wbest">Swish only best: <b>${sr.best} in a row</b>, ${sr.day === today ? 'today' : new Date(sr.day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</p>` : '';
+    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${swl}`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
   function formHtml() {
