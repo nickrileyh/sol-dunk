@@ -298,7 +298,7 @@ function runConfig(env) {
     {
       const sv = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_RESULTS: '1', WIN_REVIEW_LAMPORTS: String(0.3 * SOL), YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
       const c = apiClient(sv.url), A = adminClient(sv.url, ADMIN); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
-      for (let runs = 0; runs < 14 && (runs < 5 || (await c.api('/api/me')).balance < 1.3 * SOL); runs++) {
+      for (let runs = 0; runs < 18 && (runs < 5 || (await c.api('/api/me')).balance < 1.65 * SOL); runs++) {
         const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'wonrev' + runs });
         let L = 1, seed = st.levelSeed;
         for (;;) {
@@ -317,9 +317,15 @@ function runConfig(env) {
       const w3 = await c.api('/api/withdraw', { lamports: 0.2 * SOL }); // 0.6 beyond, 0.2 past what the person saw
       const w4 = await c.api('/api/withdraw', { lamports: 0.15 * SOL }); // 0.35 past what the person saw
       const r4 = await why(w4);
+      // round 126: a second withdrawal waiting at the same time mustn't count as seen if the person then rejects it
+      const w5 = await c.api('/api/withdraw', { lamports: 0.3 * SOL });
+      const ap4 = await A(`/withdrawals/${w4.id}/approve`, {}), rj5 = await A(`/withdrawals/${w5.id}/reject`, { note: 'no' });
+      const w6 = await c.api('/api/withdraw', { lamports: 0.32 * SOL }); // 0.32 past what the person approved
+      const r6 = await why(w6);
       sv.kill();
-      const got = { bal, w1: w1.status, w2: w2.status, r2, ap: ap.ok, w3: w3.status, w4: w4.status, r4 };
-      check(bal >= 1.3 * SOL && w1.status === 'sent', 'a judged account takes out winnings within WIN_REVIEW_LAMPORTS: ' + JSON.stringify(got));
+      const got = { bal, w1: w1.status, w2: w2.status, r2, ap: ap.ok, w3: w3.status, w4: w4.status, r4, w5: w5.status, ap4: ap4.ok, rj5: rj5.ok, w6: w6.status, r6 };
+      check(w5.status === 'review' && ap4.ok && rj5.ok && w6.status === 'review' && JSON.stringify(r6) === '["far ahead of deposits"]', 'a withdrawal the person rejected doesn\'t count as winnings they approved: ' + JSON.stringify(got));
+      check(bal >= 1.65 * SOL && w1.status === 'sent', 'a judged account takes out winnings within WIN_REVIEW_LAMPORTS: ' + JSON.stringify(got));
       check(w2.status === 'review' && JSON.stringify(r2) === '["far ahead of deposits"]', 'winnings past it wait for a person, even once the winner check can judge the account: ' + JSON.stringify(got));
       check(ap.ok && w3.status === 'sent', 'once a person approves, the account counts on from where it stood: ' + JSON.stringify(got));
       check(w4.status === 'review' && JSON.stringify(r4) === '["far ahead of deposits"]', 'and waits again the next WIN_REVIEW_LAMPORTS on: ' + JSON.stringify(got));

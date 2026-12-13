@@ -281,8 +281,9 @@ export function mountAdmin(app, ctx) {
       if (pend && guarded) pend = { ...pend, aheadLamports: ahead, text: `${w.address} is ${ahead / 1e9} SOL ahead of what it put in and was held (${String(w.reason || '').slice(0, 80)}). ` + pend.text };
       if (pend) return;
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
-      // a person has seen how far ahead this player is: the WIN_REVIEW_LAMPORTS review counts on from here (server.mjs)
-      if (u) u.winSeen = Math.max(u.winSeen || 0, Number(await t.withdrawnTotal(w.address)) - Number(await t.paidInTotal(w.address)));
+      // a person has seen how far ahead this player is: the WIN_REVIEW_LAMPORTS review counts on from here (server.mjs).
+      // Only withdrawals approved or sent count: another one still waiting may yet be rejected and refunded (round 126)
+      if (u) u.winSeen = Math.max(u.winSeen || 0, Number(await t.sentTotal(w.address)) - Number(await t.paidInTotal(w.address)));
       await resolveRefs(t, id, actor(req), 'approved');
       await t.audit(actor(req), 'withdrawal.approve', id, { lamports: w.lamports, address: w.address, note: (req.body || {}).note });
       // money leaves on this one call, past every automatic check that held it, so the owner hears about each one

@@ -1737,6 +1737,7 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-wbest b { font-family: var(--font-round); font-weight: 700; color: var(--green); }
 .dd-wr { display: inline-flex; align-items: baseline; gap: 10px; }
 .dd-wshare { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
+.dd-wfly { margin-left: 6px; padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 
 /* Until game.js has run (about 4 s on a slow 3G connection, about 1 s on 4G), the lobby is painted but nothing answers a
    tap: say it is loading and dim the buttons, so a tap on Play doesn't look ignored. game.js takes the class off. */
@@ -6303,7 +6304,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const g = run.ghostOf, d = g ? run.score - g.score : 0;
       setMult(run.score, fmtPts, animate);
       if (run.dk.sw) { const pl = run.dk.swPace; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = pl == null ? 'Swish only' : run.swishes > pl ? (run.dk.swOwn ? 'Past your best' : 'Past the autopilot') : pl + ' in a row to beat'; potShown = 0; return; } // Swish only: the autopilot's best run of swishes
-      if (run.dk.yday && !g) { const ys = (dunk.hist || {})[run.dk.day]; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = ys == null ? 'Yesterday' : run.score > ys ? 'Past your ' + ys : pointsText(ys) + ' to beat'; potShown = 0; return; } // yesterday's course with no try kept: its score that day
+      if (run.dk.yday && !g) { const ys = (dunk.hist || {})[run.dk.day]; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = ys == null ? dunkDayName(run.dk.day) : run.score > ys ? 'Past your ' + ys : pointsText(ys) + ' to beat'; potShown = 0; return; } // yesterday's course with no try kept: its score that day
       const nm = g ? null : dunkNextMedal(run.dk.day, run.score), won = !g && !nm && dunkMedalAt(run.dk.day);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = g ? (d > 0 ? d + ' ahead' : pointsText(g.score) + ' to beat') : nm ? medalName(nm[0]) + ' at ' + nm[1] : won ? 'Gold' : run.dk.counted ? 'Today’s try' : 'Free'; potShown = 0;
       return;
@@ -6883,6 +6884,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const dunkLoad = (v) => { if (v && typeof v === 'object' && !Array.isArray(v)) { v = dunkClean(v); if (v.days >= (dunk.days || 0)) Object.assign(dunk, v); } };
   // Yesterday's course, flown again for free: yesterday's own counted try (kept as dunk.mine until today's is counted,
   // then as dunk.prev) flies beside it as a ghost, and the score it set that day is the one to beat; nothing counts
+  // a day of the last week, before today, whose course can be flown again (true means yesterday), else null
+  const dunkPastDay = (d) => { const t = ddDay(), day = d === true ? ddPrev(t) : typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) ? d : null; return day && day < t && ddNum(t) - ddNum(day) <= 6 ? day : null; };
+  const dunkDayName = (d) => (d === ddPrev(ddDay()) ? 'Yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(d + 'T12:00:00Z').getUTCDay()]);
   function dunkYdayTry() {
     const yd = ddPrev(ddDay()), m = dunk.day === yd ? dunk.mine : dunk.prev && dunk.prev.day === yd ? dunk.prev : null;
     return m && Array.isArray(m.taps) && m.taps.length ? { name: 'Your try', mine: true, yday: true, taps: m.taps, rings: m.rings, score: m.score } : null;
@@ -6951,9 +6955,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     dunkLoad(store.get('dunk', null));
     const bt = store.get('beat', null);
     if (!(bt && bt.id !== TAB && Date.now() - bt.t < 2500)) { const dk = dunkRecover(); if (dk) { toast('Your last Daily Dunk #' + dk.n + ' try counts: ' + pointsText(dk.score)); renderChallenges(true); return; } } // a try cut off when no other tab was flying
-    if (yday) { beat = null; fell = pace = swish = watch = false; }
+    if (yday) { beat = null; fell = pace = swish = watch = false; yday = dunkPastDay(yday); if (!yday) return; } // an earlier day's course: yesterday's, or the week's best day
     const fa = !beat && fell ? (fell === 'hard' ? dunkHardAt() : fell === 'gap' ? dunkGapAt() : dunkFellAt()) : null; // a free try that starts just past the last ring today's try passed, or just before the day's hardest ring
-    const t = dunkToday(), seed = beat ? beat.seed : yday ? ddSeed(ddPrev(t.day)) : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = !fa && day === t.day && !t.mine;
+    const t = dunkToday(), seed = beat ? beat.seed : yday ? ddSeed(yday) : ddSeed(t.day), day = DD_RE.exec(seed)[1], counted = !fa && day === t.day && !t.mine;
     const sw = !beat && !fa && !pace && !!swish && !!t.mine; // after today's try: Swish only, a rim ends it
     const pc = !beat && !fa && pace && t.mine ? dunkPace(t.day) : null; // after today's try: a free race against the gold pace
     const wg = !beat && !fa && !pc && !sw && watch === 'gold' && t.mine ? dunkPace(t.day) : null; // after today's try: the gold pace flies by itself
@@ -6963,9 +6967,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // Swish only beside the autopilot's best Swish only flight; once today's best has passed it, beside that best instead
     const swa = sw ? dunkSwFlight(t.day) : null, swo = sw ? dunkSwOwn(t.day) : null;
     const swp = swo && (!swa || swo.lead > swa.lead) ? swo : swa, swLead = swp ? swp.lead : null;
-    const gh = yday ? dunkYdayTry() : sw ? swp : wg ? null : wt ? side : fa && fa.gap ? dunkPace(t.day) : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
+    const gh = yday ? (yday === ddPrev(t.day) ? dunkYdayTry() : null) : sw ? swp : wg ? null : wt ? side : fa && fa.gap ? dunkPace(t.day) : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
-    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, yday: !!yday, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, swPace: swLead, swOwn: !!(swp && swp.own), watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
+    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, yday: yday || null, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, swPace: swLead, swOwn: !!(swp && swp.own), watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
     run.log = []; run.told = {}; run.share = '';
     if (wt) run.watch = { taps: wsrc.taps.slice(), i: 0, end: Infinity }; // the try's own taps on the same course: it goes exactly as it did
     enterRun(null);
@@ -7020,7 +7024,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const g = run.ghostOf, k = run.dk;
     if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.yday) { const ys = g ? g.score : (dunk.hist || {})[k.day]; return 'Yesterday’s course, free.' + (ys != null ? ' Your try that day: ' + pointsText(ys) + '.' + (g ? ' It flies beside you.' : '') : ' Nothing counts.'); }
+    if (k.yday) { const ys = g ? g.score : (dunk.hist || {})[k.day]; return dunkDayName(k.day) + '’s course, free.' + (ys != null ? ' Your try that day: ' + pointsText(ys) + '.' + (g ? ' It flies beside you.' : '') : ' Nothing counts.'); }
     if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : '') + (k.swPace != null ? (k.swOwn ? ' Your best flies beside you.' : ' It flies beside you.') : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
@@ -7142,7 +7146,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const ys = g ? g.score : (dunk.hist || {})[k.day], d = ys == null ? null : you.score - ys;
       if (d != null && d > 0 && how !== 'clear') title = 'Past yesterday’s try';
       cls = d != null && d > 0 ? 'win' : '';
-      sub = 'Yesterday’s course · free · ' + (ys == null ? 'nothing counts' : 'your try that day: ' + pointsText(ys) + (d > 0 ? ', beaten by ' + pointsText(d) : d === 0 ? ', level with it' : ''));
+      sub = dunkDayName(k.day) + '’s course · free · ' + (ys == null ? 'nothing counts' : 'your try that day: ' + pointsText(ys) + (d > 0 ? ', beaten by ' + pointsText(d) : d === 0 ? ', level with it' : ''));
     }
     if (k.pace) sub = 'A free race · ' + sub + (you.score >= g.score ? ' · as good as gold today' : ''); // the pace is the day's lowest gold score, so a tie is gold too
     if (k.from && k.from.gap) { const past = you.rings > k.from.ring, sw2 = past && you.outcomes[k.from.ring] === 'S'; title = how === 'clear' ? 'Course cleared' : sw2 ? 'Swished it this time' : past ? 'Through ring ' + (k.from.ring + 1) : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + ', where the pace pulled ahead' + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' from there' : '') + ' · nothing counts'; }
@@ -7319,7 +7323,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // the week's best day (the latest of a tie): its segment lit brightest and a line naming it, once two days are flown
     let bd = null; for (const x of days) if (x in dunk.hist && (bd == null || dunk.hist[x] >= dunk.hist[bd])) bd = x;
     const wd = bd == null || n < 2 ? '' : bd === days[6] ? 'today' : bd === days[5] ? 'yesterday' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(bd + 'T12:00:00Z').getUTCDay()];
-    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}</p>` : '';
+    const again = wd && bd !== days[6] && dunkToday().mine ? ` <button class="link dd-wfly" id="chDunkBestDay" data-day="${bd}">Fly it again</button>` : ''; // after today's try: that day's course, free
+    const best = wd ? `<p class="dd-wbest">Best this week: <b>${pointsText(dunk.hist[bd])}</b>, ${wd}${again}</p>` : '';
     return `<div class="form dd-week${wd ? ' has-best' : ''}"><div class="form-h"><span>Last 7 days${ml ? ' · ' + ml : ''}</span><span class="dd-wr"><b>${n} of 7</b><button class="link dd-wshare" id="chDunkWeek" aria-label="Share your Daily Dunk week">Share</button></span></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in dunk.hist ? ' class="on' + (wd && x === bd ? ' best' : '') + '"' : ''}></i>`).join('')}</span>${best}</div>`;
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
@@ -7711,6 +7716,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     on('chDunkPace', () => startDunk(null, false, true));
     on('chDunkSwish', () => startDunk(null, false, false, true));
     on('chDunkYday', () => startDunk(null, false, false, false, false, true));
+    on('chDunkBestDay', (e) => startDunk(null, false, false, false, false, e && e.currentTarget ? e.currentTarget.dataset.day : null));
     on('chDunkWatch', () => startDunk(null, false, false, false, true));
     on('chDunkGold', () => startDunk(null, false, false, false, 'gold'));
     on('chBeatX', () => { dunkBeat = null; Sound.click(); renderChallenges(true); });
@@ -9953,6 +9959,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     // the signs go up with the noise and come down slower than it dies away
     CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
+    WISP.t += dt;
     if (CROWD.e > 0) { CROWD.e = CROWD.e < 0.004 ? 0 : CROWD.e * Math.exp(-dt * 1.5); CROWD.t += dt; }
     for (let i = CROWD.fl.length - 1; i >= 0; i--) { const f = CROWD.fl[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.fl.splice(i, 1); }
     for (let i = CROWD.up.length - 1; i >= 0; i--) { const f = CROWD.up[i]; if (f.d > 0) f.d -= dt; else if ((f.life -= dt) <= 0) CROWD.up.splice(i, 1); }
@@ -9977,6 +9984,21 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1); // the lit top edge
     }
     c.globalAlpha = 1;
+  }
+  // Low haze drifting over the crowd: long, faint wisps of the hall's violet light over the heads, drifting slowly
+  // on their own and a little faster than the stands as the court goes by (between the crowd and the court), each
+  // breathing brighter and dimmer. They sit just over the heads, far below the lowest ring (the stands end 52 units
+  // over the floor and no ring comes within 152), so they never touch the course. Held still with reduced motion.
+  const WISP = { t: 0 }, WISP_SP = 210;
+  function drawWisps(c, left, width, top) {
+    const t = REDUCED ? 0 : WISP.t, shift = view.camX * 0.74 - t * 5;
+    c.globalCompositeOperation = 'lighter';
+    for (let j = Math.floor((left - shift - 240) / WISP_SP); j * WISP_SP + shift < left + width + 240; j++) {
+      const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296; // fixed per wisp
+      const x = j * WISP_SP + shift + h * 90, y = top - STANDS_H - 7 + (h2 - 0.5) * 26 + Math.sin(t * 0.3 + h * 6.28) * 3;
+      softGlow(c, x, y, 70 + h * 70, 8 + h2 * 6, '190,160,255', 0.09 * (0.45 + 0.55 * Math.sin(t * 0.45 + h2 * 6.28)), 0); // apart, so each reads as a wisp, not one band
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   function drawArena(c, left, width) {
     const F = W.FLOOR, top = F - BOARD_H, x0 = left - 20, w = width + 40;
@@ -10046,6 +10068,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
+    drawWisps(c, left, width, top);
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
