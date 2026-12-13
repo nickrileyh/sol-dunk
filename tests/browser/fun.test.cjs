@@ -373,6 +373,34 @@ test('stats: send your record course or a drill best to a friend from Stats', OP
   } finally { await ctx.close(); }
 });
 
+// Round 41: a drill best that reached level 3 or further puts that level a tap away on Stats; it keeps no best
+test('stats: a drill best that got far starts that drill from its furthest level, keeping no best', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, met: { mov: 1 }, drill: { amp: 20, tilt: 8 } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.drill-from', { timeout: 5000 });
+    assert.deepEqual(await page.$$eval('.drill-from', (bs) => bs.map((b) => b.textContent)), ['Drill moving rings from level 4'], 'tilted rims got only to level 2');
+    await page.click('.drill-from');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.deepEqual(await page.evaluate(() => ({ mode: __solDunk.mode(), level: __solDunk.run.level, drill: __solDunk.run.drill, at: __solDunk.run.drillAt })), { mode: 'practice', level: 4, drill: 'amp', at: 4 });
+    assert.match(await page.textContent('#prompt'), /Moving rings drill from level 4, free\./);
+    await page.evaluate(() => __solDunk.autoplay('novice'));
+    await page.evaluate(() => __solDunk.tap());
+    await page.waitForFunction(() => /^(over|checkpoint)$/.test(__solDunk.phase()) && __solDunk.run.hoops > 0 || __solDunk.phase() === 'over', null, { timeout: 90000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    assert.deepEqual(await page.evaluate(() => __solDunk.prefs.drill), { amp: 20, tilt: 8 }, 'a drill from a later level keeps no best');
+    assert.equal(await page.evaluate(() => !!(__solDunk.prefs.drillRec && __solDunk.prefs.drillRec.amp)), false);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
