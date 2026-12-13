@@ -262,6 +262,31 @@ test('stats: "Where runs end" bars each level\'s misses and practises the worst 
   } finally { await ctx.close(); }
 });
 
+// Round 38: Stats has a row per ring drill once moving rings have been met, each with its best, and a tap starts it
+test('stats: the ring drills card lists each drill with its best and starts one free', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, met: { mov: 1 }, drill: { amp: 11 } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.drill-r', { timeout: 5000 });
+    assert.equal(await page.locator('.drill-r').count(), 3);
+    assert.match(await page.textContent('.drill-r[data-k="amp"]'), /Moving rings\s*Your best: 11 rings/);
+    assert.match(await page.textContent('.drill-r[data-k="v"]'), /Doors\s*Not flown yet/);
+    const bal0 = await page.evaluate(() => __solDunk.bal());
+    await page.click('.drill-r[data-k="v"]');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.deepEqual(await page.evaluate(() => ({ mode: __solDunk.mode(), drill: __solDunk.run.drill, doors: __solDunk.run.st.hoops.every((h) => h.v) })), { mode: 'practice', drill: 'v', doors: true });
+    assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 37: when 3 of the last 5 misses at a ring were at one kind (here moving rings), the result card offers a free
 // drill where every ring is that kind; it keeps its own best and leaves the practice record and reach alone
 test('practice: a ring drill flies only moving rings and keeps its own best, apart from the practice record', OPTS, async () => {
