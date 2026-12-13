@@ -10858,6 +10858,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       <div class="sec-h"><h3>Records</h3></div>
       ${recordsHtml()}
+      ${pracRecordsHtml()}
       ${dunkRecordsHtml()}
       <div class="sec-h"><h3>Recent runs</h3>${stats.history.length ? '<span>Newest first</span>' : ''}</div>
       ${runsHtml()}`;
@@ -10867,6 +10868,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
     return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>`;
+  }
+  // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
+  // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
+  function pracRecordsHtml() {
+    const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
+    if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
+    const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>`;
   }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
