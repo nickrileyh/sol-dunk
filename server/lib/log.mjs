@@ -30,7 +30,11 @@ export function createLog(CFG) {
   const st = log.alerts = { sent: 0, failed: 0, failRow: 0, lastOk: 0, lastFail: 0, lastStatus: null, lost: 0, lostSince: 0 };
   log.onAlertFail = null;
   const post = async (text) => {
-    const body = JSON.stringify({ text: `SOL DUNK (${CFG.network}): ${text}`, content: `SOL DUNK (${CFG.network}): ${text}` });
+    // Slack reads <...> as links and mentions (<!channel> pings everyone), so its text has &, < and > escaped as its
+    // docs ask; Discord is told to ping nobody. An alert can carry text a player or a chain node wrote, and that
+    // mustn't ping the channel or turn into a link (launch prep round 75)
+    const full = `SOL DUNK (${CFG.network}): ${text}`;
+    const body = JSON.stringify({ text: full.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), content: full, allowed_mentions: { parse: [] } });
     try {
       const r = await fetch(CFG.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(5000) });
       if (r.body) await r.arrayBuffer().catch(() => {});

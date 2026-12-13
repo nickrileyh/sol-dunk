@@ -109,7 +109,8 @@ Before real money:
   add a Transform Rule that sends it as the `x-origin-secret` header, so the country header can't be faked by going
   around Cloudflare.
 - **Alerts.** Put a Slack or Discord webhook in `ALERT_WEBHOOK_URL` and run `npm run admin -- alert-test`: it sends one
-  and says whether the webhook took it. On mainnet the server also says "Server started" on the channel at every start
+  and says whether the webhook took it. Alerts never ping the channel (`@everyone`, `<!channel>`) or carry a live link,
+  whatever text reaches them, so turn on notifications for the channel itself. On mainnet the server also says "Server started" on the channel at every start
   (`ALERT_ON_START`), so a webhook that stopped working shows at the next deploy. A webhook that refuses an alert (a
   revoked or mistyped address answers 404) is tried once more, then counted: `npm run admin -- overview` says
   "alerts NOT ARRIVING", and after `ALERT_FAIL_HOLD` (3) failures in a row the heartbeat is held back, so the uptime

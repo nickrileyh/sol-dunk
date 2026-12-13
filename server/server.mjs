@@ -481,7 +481,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // its fields must match ours where present). Returns a reason it doesn't, or null.
   const siwsMismatch = (text, address, stored) => {
     const f = siwsFields(text), want = siwsFields(stored);
-    if (f.head !== siwsHead()) return 'it names another site: ' + String(f.head).replace(/ wants you to sign in.*$/, '').slice(0, 80);
+    if (f.head !== siwsHead()) return 'it names another site: ' + (String(f.head).replace(/ wants you to sign in.*$/, '').replace(/[^A-Za-z0-9.:-]/g, '').slice(0, 64) || 'unnamed'); // only host characters reach the operator's alert
     if (f.address !== address) return 'it is for another wallet';
     if (!f.Nonce || f.Nonce !== want.Nonce) return 'its one-time code isn’t this sign-in’s';
     for (const k of ['URI', 'Chain ID', 'Version']) if (f[k] != null && f[k] !== want[k]) return 'its ' + k + ' isn’t this site’s';
