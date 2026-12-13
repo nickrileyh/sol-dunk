@@ -13,6 +13,8 @@ const openCard = async (page) => {
   await page.evaluate(() => document.getElementById('pfCard').click());
   await page.waitForSelector('#panelBody [data-ti]', { timeout: 10000 });
 };
+// Playwright counts aria-disabled as not enabled and won't tap it, but a phone does, so the tap goes to the button itself
+const tap = (page, id) => page.$eval(`#panelBody [data-ti="${id}"]`, (b) => b.click());
 const lower1 = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
 test('player card: tapping a locked title says how to earn it and leaves the title as it was; an open one is picked', { skip, timeout: 60000 }, async () => {
@@ -28,14 +30,14 @@ test('player card: tapping a locked title says how to earn it and leaves the tit
     assert.match(fire.label, /^Fire starter, locked: \S/, 'the requirement is in the locked title\'s label');
     assert.match(await page.$eval('#peReq', (e) => e.textContent), /Tap one to see how/);
 
-    await page.click('#panelBody [data-ti="fire"]');
+    await tap(page, 'fire');
     const req = fire.label.replace(/^Fire starter, locked: /, '');
     assert.equal(await page.$eval('#peReq', (e) => e.textContent), 'Fire starter unlocks when you ' + lower1(req) + '.');
     ts = await read();
     assert.deepEqual(ts.filter((t) => t.peek).map((t) => t.id), ['fire'], 'the tapped title is outlined');
     assert.equal(await page.evaluate(() => __solDunk.profile.card.title), t0, 'a locked title is not picked');
 
-    await page.click('#panelBody [data-ti="hooper"]');
+    await tap(page, 'hooper');
     assert.equal(await page.$eval('#peReq', (e) => e.textContent), 'Hooper unlocks when you reach level 5.');
     ts = await read();
     assert.deepEqual(ts.filter((t) => t.peek).map((t) => t.id), ['hooper'], 'one outline at a time');
@@ -48,7 +50,7 @@ test('player card: tapping a locked title says how to earn it and leaves the tit
     await openCard(page);
     ts = await read();
     assert.equal(ts.find((t) => t.id === 'fire').locked, false, 'Fire starter opens with its trophy');
-    await page.click('#panelBody [data-ti="fire"]');
+    await tap(page, 'fire');
     assert.equal(await page.evaluate(() => __solDunk.profile.card.title), 'fire', 'an open title is picked');
     assert.equal(await page.$eval('#panelBody [data-ti="fire"]', (b) => b.getAttribute('aria-pressed')), 'true');
     assert.deepEqual(errors, []);
