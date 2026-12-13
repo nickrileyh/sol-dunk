@@ -1712,7 +1712,7 @@
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
+    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.slow ? 'Practice · 3/4 speed' : 'Practice'; potShown = 0; return; } // a slowed retry says so all the way through, not only on its prompt
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
@@ -3560,7 +3560,7 @@
   // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
   const FIRST_GOT = [
     ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-    ['tilt', (h) => !!h.tilt, 'Over the high side', 'Your first tilted rim']
+    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim'] // an upright ring's tilt is its standing up, not a raised side
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
@@ -4403,7 +4403,7 @@
       // a lone swish through a moving ring or over a tilted rim names the ring it beat, in the words of its first-time callout
       // and a swish through a breathing ring near the narrowest point of its breath (before the streak is on fire) says so
       const narrow = o === 'S' && streak < 3 && h.pw > 0 && E.hoopW(h, st.tick * DT) < h.w - h.pw * 0.7;
-      const kindSw = narrow ? 'Caught it narrow' : o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt ? 'High side' : null) : null;
+      const kindSw = narrow ? 'Caught it narrow' : o === 'S' && streak === 1 ? (h.amp ? 'Timed it' : h.tilt && !h.v ? 'High side' : null) : null;
       const label = called ? '+' + pts : (center ? dc : shave ? 'Close shave' : kindSw || (o === 'S' ? streakName(streak) : rat ? 'Rattled in' : 'Rim')) + (pts ? ' +' + pts : '');
       // a swish's label takes the ring's own light, like its ripples: pale violet, pale green off the checkpoint ring, the flame's colours on a streak
       const col = o === 'S' ? (streak >= 5 ? heatHex(1, 'inner') : streak >= 3 ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff') : rat ? '#ffffff' : 'rgba(222,230,255,0.75)';
