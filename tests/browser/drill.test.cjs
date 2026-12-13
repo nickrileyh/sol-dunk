@@ -151,7 +151,7 @@ test('stats: the ring drills card shows only once moving rings are met or a dril
   for (const [p, want] of [
     [{ di: 0 }, null],
     [{ di: 0, met: { mov: 1 } }, { amp: 'Not flown yet', tilt: 'Not flown yet', v: 'Not flown yet' }],
-    [{ di: 0, drill: { tilt: 1, v: 12 } }, { amp: 'Not flown yet', tilt: 'Your best: 1 ring', v: 'Your best: 12 rings' }]
+    [{ di: 0, drill: { tilt: 1, v: 12 } }, { amp: 'Not flown yet', tilt: 'Your best: 1 ring, to level 1', v: 'Your best: 12 rings, to level 3' }]
   ]) {
     const { ctx, page, errors } = await open(PHONE, seedPrefs(p));
     try {
