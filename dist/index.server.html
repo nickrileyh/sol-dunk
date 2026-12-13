@@ -1685,6 +1685,24 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dd-course { width: calc(100% - 34px); height: 84px; margin: 12px 16px 0 18px; border-radius: 10px; }
 .dd-cap { margin-top: 6px; padding: 0 16px 0 18px; }
 .dd-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: -4px 16px 10px 18px; }
+/* on the card the free tries are a list of rows, like Profile's lists, not a stack of centred links */
+.cc.dunk .dd-links { display: block; margin: 2px 16px 14px 18px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.cc.dunk .dd-links .dd-fell { position: relative; display: block; width: 100%; min-height: 44px; padding: 12px 36px 12px 14px; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--label); text-align: left; text-wrap: pretty; }
+.cc.dunk .dd-links .dd-fell + .dd-fell::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--sep); }
+.cc.dunk .dd-links .dd-fell::after { content: ""; position: absolute; right: 15px; top: 50%; width: 7px; height: 12px; margin-top: -6px; background: var(--label-3);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cc.dunk .dd-links .dd-fell:active { background: rgba(255, 255, 255, 0.05); }
+@media (max-width: 359px) { /* the smallest phones: "1-day streak" whole beside its two keys, and each free try on one line where it can be */
+  .cc.dunk .cc-act { gap: 6px; padding-right: 10px; }
+  .cc.dunk .cc-v { font-size: 14px; }
+  .cc.dunk .cc-v svg { margin-right: 3px; }
+  .cc.dunk .dd-acts { gap: 6px; }
+  .cc.dunk .dd-acts .pill { padding-left: 11px; padding-right: 11px; }
+  .cc.dunk .dd-links .dd-fell { padding: 12px 28px 12px 12px; font-size: 13.5px; }
+  .cc.dunk .dd-links .dd-fell + .dd-fell::before { left: 12px; }
+  .cc.dunk .dd-links .dd-fell::after { right: 12px; }
+}
 .dd-month .form-seg i.on { background: rgba(20, 241, 149, 0.42); box-shadow: none; }
 .dd-month .form-seg i.on.md { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
 .dd-month + .recs { margin-top: 10px; }
@@ -5893,7 +5911,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (k >= 1) { COUNTS.splice(i, 1); busy(u.el, false); }
     }
   }
-  let potShown = 0, potUpTimer = 0;
+  let potShown = 0, potUpTimer = 0, multShown = null;
+  // the big number in the HUD (the multiplier, or the points on a score course) rolls up to a gain on a ring instead
+  // of jumping, in the same short roll as the pot; anything else (a new run, a loss, rings against rings) is set
+  const fmtPts = (v) => String(Math.round(v));
+  function setMult(v, fmt, animate) {
+    if (animate && multShown != null && multShown.f === fmt && v > multShown.v) countUp(ui.mult, multShown.v, v, fmt, 320);
+    else { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = fmt(v); }
+    multShown = { v, f: fmt };
+  }
+  function setMultText(t) { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = t; multShown = null; }
   function fmtDelta(d) { return d >= 0.0001 ? fmtSol(d) : d >= 0.000001 ? d.toFixed(6) : '0'; }
   function setPot(animate) {
     const lostRun = !!run.lost && (run.mode === 'run' || run.mode === 'practice'); // a lost run's numbers go grey (a pot or Dunk attempt's score still counts)
@@ -5901,33 +5928,34 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { ui.mult.textContent = fmtMult(run.total); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
+    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = 'Practice'; potShown = 0; return; }
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
-      ui.mult.textContent = String(run.score);
+      setMult(run.score, fmtPts, animate);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
       return;
     }
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
       const g = run.ghostOf, d = g ? run.score - g.score : 0;
-      ui.mult.textContent = String(run.score);
+      setMult(run.score, fmtPts, animate);
+      if (run.dk.sw) { const pl = run.dk.swPace; ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = pl == null ? 'Swish only' : run.swishes > pl ? 'Past the autopilot' : pl + ' in a row to beat'; potShown = 0; return; } // Swish only: the autopilot's best run of swishes
       const nm = g ? null : dunkNextMedal(run.dk.day, run.score), won = !g && !nm && dunkMedalAt(run.dk.day);
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = g ? (d > 0 ? d + ' ahead' : pointsText(g.score) + ' to beat') : nm ? medalName(nm[0]) + ' at ' + nm[1] : won ? 'Gold' : run.dk.counted ? 'Today’s try' : 'Free'; potShown = 0;
       return;
     }
     if (run.mode === 'duel') { // rings against rings: yours, then the rival's so far
-      ui.mult.textContent = run.hoops + (ghost ? '–' + ghost.st.outcomes.length : '');
+      setMultText(run.hoops + (ghost ? '–' + ghost.st.outcomes.length : ''));
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = fmtAmt(run.prize); potShown = run.prize;
       return;
     }
     if (run.mode === 'special') { // the special pays only for clearing every ring: count the rings, show the prize
       const st = run.st;
-      ui.mult.textContent = (st ? st.outcomes.length : 0) + '/' + (st ? st.hoops.length : 0);
+      setMultText((st ? st.outcomes.length : 0) + '/' + (st ? st.hoops.length : 0));
       ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = fmtAmt(run.prize); potShown = run.prize;
       return;
     }
     const v = run.bet * run.total;
-    ui.mult.textContent = fmtMult(run.total);
+    setMult(run.total, fmtMult, animate);
     if (animate && v > potShown + 1e-12) { // a green "+gain" under the pot and a brief glow
       ui.delta.textContent = '+' + fmtDelta(v - potShown) + ' SOL';
       if (!REDUCED) hudAnim(ui.delta, 'up', [
@@ -6540,9 +6568,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const wt = !beat && !fa && !pc && !sw && (wg ? true : watch === true && !!(t.mine && Array.isArray(t.mine.taps))); // after today's try: it flies again by itself
     const wsrc = wg || (wt ? t.mine : null);
     const side = wt && !wg && !(dunk.medal && dunk.medal.day === t.day && dunk.medal.m === 'gold') ? dunkPace(t.day) : null; // today's try flies again beside the gold pace, unless it earned gold itself
-    const gh = sw || wg ? null : wt ? side : fa && fa.gap ? dunkPace(t.day) : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
+    // Swish only beside the gold pace (unless today's try earned gold itself): its swishes before its first rim are the line
+    const swp = sw ? dunkSwFlight(t.day) : null, swLead = swp ? swp.lead : null;
+    const gh = sw ? swp : wg ? null : wt ? side : fa && fa.gap ? dunkPace(t.day) : beat ? { name: beat.name, taps: beat.taps, rings: beat.flight.rings, score: beat.flight.score } : pc ? pc
       : !counted && t.mine && t.mine.taps ? { name: 'Your try', mine: true, taps: t.mine.taps, rings: t.mine.rings, score: t.mine.score } : null;
-    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
+    Object.assign(run, { mode: 'dunk', dk: { day, n: ddNum(day), counted, beat: beat || null, from: fa, pace: !!pc, sw, swFrom: sw ? dunkSwBest(t.day) : 0, swPace: swLead, watch: wt ? { score: wsrc.score, rings: wsrc.rings, gold: !!wg, side: side ? side.score : null } : null }, recipe: null, theme: null, ghostOf: gh, others: [], myBest: null, prize: 0, di: 0, bet: 0, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: seed, levelSeed: seed, place: 0 }, RUN_FRESH);
     run.log = []; run.told = {}; run.share = '';
     if (wt) run.watch = { taps: wsrc.taps.slice(), i: 0, end: Infinity }; // the try's own taps on the same course: it goes exactly as it did
     enterRun(null);
@@ -6597,7 +6627,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const g = run.ghostOf, k = run.dk;
     if (k.from && k.from.gap) return 'The gold pace pulled ahead most at ring ' + (k.from.ring + 1) + ' today. Fly it from here beside the pace, free.';
     if (k.from) return k.from.hard ? 'Ring ' + (k.from.ring + 1) + ' ended the most autopilot flights today. Fly it from here, free.' : 'Today’s try went out at ring ' + (k.from.ring + 1) + '. Fly it from here, free.';
-    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : ''); }
+    if (k.sw) { const top = dunkSwTop(k.day); return 'Swish only: one rim hit ends it.' + (k.swFrom ? ' Your best today: ' + k.swFrom + ' in a row.' : '') + (top ? ' The autopilot’s best: ' + top + '.' : '') + (k.swPace != null ? ' It flies beside you.' : ''); }
     if (g) return g.mine ? 'A free try. Today’s counted try: ' + pointsText(g.score) + '.' : g.name + ' scored ' + pointsText(g.score) + '. Beat it.' + (k.counted ? ' This is today’s try.' : '');
     return k.counted ? 'Today’s try counts from the first ring' : 'Daily Dunk #' + k.n + ' · free';
   }
@@ -6608,7 +6638,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
     if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
-    if (g && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
+    if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     if (m && run.told.medal !== m) { run.told.medal = m; const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
@@ -6684,7 +6714,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const cnt = n === 1 ? '1 swish in a row' : n ? n + ' swishes in a row' : 'no swish this time';
       const top = dunkSwTop(k.day), sub = 'Swish only · free · ' + cnt + (up ? (prev ? ', up from ' + prev : ', your best today') : prev ? ' · your best today: ' + prev : '') + (top ? (n > top ? ' · past the autopilot’s best, ' + top : ' · the autopilot’s best: ' + top) : '');
       if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
-      setTimeout(() => showResult(title, String(n), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
+      const pl = k.swPace; // the autopilot's best Swish only beside it: where its run of swishes ended, against yours
+      const tip = pl == null ? '' : n > pl ? 'You out-swished the autopilot: its best run ended at ring ' + (pl + 1) + '.' : n === pl ? 'Level with the autopilot: its best run ended at ring ' + (pl + 1) + ' too.' : 'The autopilot’s best run ended at ring ' + (pl + 1) + ', ' + (pl - n === 1 ? 'one ring' : (pl - n) + ' rings') + ' past yours.';
+      setTimeout(() => { showResult(title, String(n), cls, sub); if (tip) $('resTip').textContent = tip; }, cls ? 700 : REDUCED ? 200 : 650);
       return;
     }
     if (k.watch) { // the replay of today's try: it scores what the try did, and nothing counts
@@ -6780,6 +6812,20 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   // The gold pace: the day's autopilot flight that scored the least while still earning gold, flown again for its taps
   // (each field flight is seeded by its place in the field, so it flies the same every time). Null until the field is in.
+  const leadSwishes = (outs) => { let n = 0; while (n < outs.length && outs[n] === 'S') n++; return n; }; // swishes in a row from ring 1
+  // Swish only's rival: the day's autopilot flight with the most swishes in a row from ring 1 (the first such), flown
+  // again for its taps, and gone at its first rim like a Swish only try; null until the field is in, or if none swished
+  function dunkSwFlight(day) {
+    const f = ddField && ddField.day === day ? ddField : null;
+    if (!f || !f.lead || !f.ks) return null;
+    if (f.swf !== undefined) return f.swf;
+    const top = Math.max(0, ...f.lead), i = f.lead.indexOf(top);
+    if (top < 1) return (f.swf = null);
+    const def = DU.generate(ddSeed(day)), st = E.createState(def), bot = BOT.createBot(DD_SK[f.ks[i]], E.makeRng('ddbot|' + day + '|' + i)), taps = [];
+    let tap = true;
+    while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = BOT.decide(bot, st); }
+    return (f.swf = leadSwishes(DU.fly(def, taps).outcomes) === top ? { name: 'Autopilot', taps, lead: top, score: 0, swOnly: true } : null);
+  }
   function dunkPace(day) {
     const f = ddField && ddField.day === day ? ddField : null, at = dunkMedalAt(day);
     if (!f || !f.list || !f.ks || !at) return null;
@@ -7511,7 +7557,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const rc = !wa && !re && practicing() && run.recOf && run.recOf.lv[run.level - 1] ? run.recOf.lv[run.level - 1] : null; // the record's own flight on its own course
     const gd = !wa && !re && !rc && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
     run.showGuide = false;
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name) : re ? newGhost(def, re.taps, 'Last try') : rc ? newGhost(def, rc, 'Your record') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try') : rc ? newGhost(def, rc, 'Your record') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.retryOf = null;
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -7935,7 +7981,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The rival's taps are replayed on the same course, tick for tick beside the player's own, and drawn as a pale ball
   // at the ball's own size. It only shows where the rival was: the two never touch.
   let ghost = null;
-  function newGhost(def, taps, label) { const st = E.createState(def); return { st, taps, label: label || 'Rival', ti: 0, x: st.ball.x, y: st.ball.y, px: st.ball.x, py: st.ball.y, a: 1 }; }
+  function newGhost(def, taps, label, swOnly) { const st = E.createState(def); return { st, taps, label: label || 'Rival', swOnly: !!swOnly, ti: 0, x: st.ball.x, y: st.ball.y, px: st.ball.x, py: st.ball.y, a: 1 }; }
   function stepGhost() {
     const g = ghost, s = g.st, was = s.outcomes.length;
     g.px = s.ball.x; g.py = s.ball.y;
@@ -7943,6 +7989,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (tap) g.ti++;
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
+    if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
     if (s.outcomes.length !== was) setPot();
     if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
@@ -8001,7 +8048,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const you = r.you, rv = r.rival, rings = (n) => n + (n === 1 ? ' ring' : ' rings');
       const line = rv ? `You ${rings(you.rings)} · rival ${rv.rings}` + (you.rings === rv.rings ? ` · score ${you.score} to ${rv.score}` : '') : `Your mark: ${rings(you.rings)} · score ${you.score}`;
       const wait = bustWait(), net = r.payout - run.bet;
-      if (rv) ui.mult.textContent = you.rings + '–' + rv.rings; // the rival's whole flight, not only as far as the ghost had got
+      if (rv) setMultText(you.rings + '–' + rv.rings); // the rival's whole flight, not only as far as the ghost had got
       if (r.status === 'won') { confetti(ball.x, ball.y - 30, 56); winFx(1.2); setTimeout(() => showResult('Duel won', '+' + fmtSol(net), 'win', line, net), 700); }
       else if (r.status === 'draw') setTimeout(() => showResult('A draw', '−' + fmtBet(-net), 'loss', line + ' · the pot is split'), wait);
       else if (r.status === 'waiting') setTimeout(() => showResult('Mark set', fmtBet(run.bet), 'loss', line + ' · the next player races it'), wait);
