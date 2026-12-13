@@ -334,9 +334,12 @@ export async function createServer(CFG, log) {
       if (lamports >= CFG.withdrawReview) reasons.push('large withdrawal');
       if (u.flagged) reasons.push('limited account: ' + u.flagged.reason);
       if (u.hold) reasons.push('hold: ' + u.hold.reason);
-      // the tap check needs ~80 rings before it can judge a player, so until then a new account that would take out
-      // more than CFG.newWinReview beyond what it put in waits for a person to look (a bot cashing out early)
-      if (CFG.newWinReview && botScore(u.bot).score == null) {
+      // the tap check needs ~80 rings before it can judge a player, and the winner check (SHARP_Z_MIN_RUNS) a few dozen
+      // results, so until both can, a new account that would take out more than CFG.newWinReview beyond what it put in
+      // waits for a person to look (a bot cashing out early). A bot that plans each level from its seed, picking the
+      // best of many human-like flights, passes the tap check and clears nearly every level: only the winner check
+      // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
+      if (CFG.newWinReview && (botScore(u.bot).score == null || ((u.sharp && u.sharp.n) || 0) < CFG.newWinResults)) {
         const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
