@@ -763,7 +763,7 @@ function runConfig(env) {
     const r = await P.api('/api/pot/finish', { runId: s.runId, taps: plan.taps });
     const pm = await P.api('/api/me'), again = await P.api('/api/pot/start', {});
     sv.kill();
-    check(r.you.score > honest && r.place === 1, 'R130: the planned flight beats the pro player\'s best: ' + JSON.stringify([r.you, honest, r.place]));
+    check(r.you.score > honest && r.place === null, 'R130: the planned flight beats the pro player\'s best, and the finish shows no place while the pot is open: ' + JSON.stringify([r.you, honest, r.place]));
     check(pm.hold && again.status === 400, 'R130: a planned pot flight that swishes at nearly every ring holds the account for a person: ' + JSON.stringify([r.you, pm.hold, again.status]));
   }
 
