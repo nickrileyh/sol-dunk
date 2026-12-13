@@ -7645,9 +7645,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function keepDrillRec() {
     const c = PracticeBank.cur;
     if (!practicing() || !run.drill || !(run.hoops > (run.drillFrom || 0)) || run.watch || !c || !c.drill || !c.taps) return false;
-    const lv = []; for (let L = 1; L <= run.level; L++) lv.push((c.taps[L] || []).slice());
-    prefs.drillRec = Object.assign({}, prefs.drillRec, { [run.drill]: { v: E.VERSION, s: c.serverSeed, c: c.clientSeed, lv, rings: run.hoops } });
+    prefs.drillRec = Object.assign({}, prefs.drillRec, { [run.drill]: curDrillRec() });
     return true;
+  }
+  // this drill run's own course and flight, as a record (a drill best, or a friend's drill beaten to send back)
+  function curDrillRec() {
+    const c = PracticeBank.cur, lv = [];
+    for (let L = 1; L <= run.level; L++) lv.push(((c.taps || {})[L] || []).slice());
+    return { v: E.VERSION, s: c.serverSeed, c: c.clientSeed, lv, rings: run.hoops };
   }
   async function startRecCourse(fr) {
     const rec = fr ? fr.rec : pracRec(prefs.di);
@@ -7710,6 +7715,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     toast(f.name + '’s ' + (f.rec.k ? DRILL[f.rec.k].short + ' drill' : 'practice course') + ' is on Play: ' + f.rec.rings + ' rings to beat, free.');
   }
   const drillRecShareText = (rec, k) => 'SOL DUNK · ' + DRILL[k].name + ' drill: ' + rec.rings + ' rings. Race my drill, free: ' + shareBase() + '#rec=' + pracRecPack(rec, 0, profile.card.name || '', k);
+  const drillBackShareText = (rec, k, of) => 'SOL DUNK · ' + DRILL[k].name + ' drill: ' + rec.rings + ' rings, past ' + of.friend + '’s ' + of.rings + '. Race it back, free: ' + shareBase() + '#rec=' + pracRecPack(rec, 0, profile.card.name || '', k);
   const pracRecShareText = (rec, di) => 'SOL DUNK · Practice record: ' + rec.rings + ' rings on ' + E.DIFFS[di].name + '. Race my course, free: ' + shareBase() + '#rec=' + pracRecPack(rec, di, profile.card.name || '');
   function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
   // Practice, swish only, keeps its own record per difficulty: the most swishes in a row in one swish-only go (from the
@@ -8533,9 +8539,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
       .map(([v, k, hi]) => `<div${hi ? ' class="hi"' : ''}><b>${v}</b><span>${k}</span></div>`).join('');
     if (prac) { run.recSet = keepPracRec(); run.drillSet = keepDrillRec(); saveAll(); } // keeps the practice record (pracBest) and its course, or a drill best's
-    const drSh = prac && run.drillSet ? drillRec(run.drill) : null; // a new drill best: its course to send a friend
+    const back = prac && !run.watch && run.drill && run.recOf && run.recOf.friend && run.hoops > run.recOf.rings && PracticeBank.cur && PracticeBank.cur.taps ? curDrillRec() : null; // a friend's drill beaten: send it back
+    const drSh = !back && prac && run.drillSet ? drillRec(run.drill) : null; // a new drill best: its course to send a friend
     const recSh = !drSh && prac && !run.watch && !run.drill && (run.recSet || (run.recOf && !run.recOf.friend)) ? pracRec(run.di) : null; // a practice record's course to send a friend
-    ui.res.classList.toggle('recshare', !!(recSh || drSh)); if (drSh) { run.share = drillRecShareText(drSh, run.drill); $('shareBtn').lastChild.textContent = 'Share drill'; } else if (recSh) { run.share = pracRecShareText(recSh, run.di); $('shareBtn').lastChild.textContent = 'Share course'; }
+    ui.res.classList.toggle('recshare', !!(recSh || drSh || back)); if (back) { run.share = drillBackShareText(back, run.drill, run.recOf); $('shareBtn').lastChild.textContent = 'Send it back'; } else if (drSh) { run.share = drillRecShareText(drSh, run.drill); $('shareBtn').lastChild.textContent = 'Share drill'; } else if (recSh) { run.share = pracRecShareText(recSh, run.di); $('shareBtn').lastChild.textContent = 'Share course'; }
     if (prac && run.lost && run.pracAt === 1 && !run.watch) noteSession(); // a replay is no try
     $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;

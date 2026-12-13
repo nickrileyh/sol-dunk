@@ -239,7 +239,7 @@ test('practice: a record course shares as a #rec= link that a friend races besid
 
 // Round 39: a new drill best keeps its course (prefs.drillRec) and shares as a #rec= link; a friend who opens it races
 // that drill, its rings and kind replayed from the taps, with the sender's flight beside them as the ghost
-test('practice: a new drill best shares as a #rec= link that a friend races as that drill, free', OPTS, async () => {
+test('practice: a new drill best shares as a #rec= link that a friend races as that drill, free', { skip, timeout: 420000 }, async () => {
   const { ctx, page, errors } = await open({ di: 1, pracClears: 5, met: { mov: 1 } });
   let link;
   try {
@@ -275,6 +275,14 @@ test('practice: a new drill best shares as a #rec= link that a friend races as t
     assert.match(await page2.textContent('#resHl'), /A friend’s drill best: \d+ rings, you: \d+|Beat A friend’s \d+ rings/);
     assert.equal(await page2.textContent('#recBtn'), 'Race A friend’s drill again');
     assert.equal(await page2.evaluate(() => JSON.stringify(__solDunk.prefs.pracBest || null)), 'null', 'a drill sets no practice record');
+    // Round 40: beating the friend's drill turns Share into "Send it back", a link to the same drill with this flight
+    await page2.click('#recBtn');
+    await fly(page2, 'pro');
+    const b = await page2.evaluate(() => ({ rings: __solDunk.run.hoops, theirs: __solDunk.run.recOf.rings, btn: document.getElementById('shareBtn').textContent.trim(), share: __solDunk.run.share }));
+    if (b.rings > b.theirs) {
+      assert.equal(b.btn, 'Send it back');
+      assert.match(b.share, new RegExp('Tilted rims drill: ' + b.rings + ' rings, past A friend’s ' + b.theirs + '\\. Race it back, free: \\S+#rec='));
+    } else assert.notEqual(b.btn, 'Send it back');
     assert.equal(await page2.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
     assert.deepEqual(errors2, []);
   } finally { await ctx2.close(); }
