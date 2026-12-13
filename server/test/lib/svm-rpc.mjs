@@ -53,7 +53,12 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
       err: failed ? { InstructionError: [0, String(res.err())] } : null,
       fee: pre[0] - post[0] - (failed ? 0 : 0), pre, post,
       logs: failed ? [] : res.logs(), cu: failed ? 0 : Number(res.computeUnitsConsumed()),
-      preTok: failed ? [] : preTok, postTok: failed ? [] : postTok
+      preTok: failed ? [] : preTok, postTok: failed ? [] : postTok,
+      // calls programs made into other programs (a System transfer inside a smart wallet's instruction), as getTransaction lists them
+      inner: failed ? [] : res.innerInstructions().map((list, index) => ({ index, instructions: list.map((x) => {
+        const c = x.instruction();
+        return { programIdIndex: c.programIdIndex(), accounts: [...c.accounts()], data: bs58.encode(Buffer.from(c.data())), stackHeight: x.stackHeight() };
+      }) })).filter((g) => g.instructions.length)
     };
     txs.set(sig, rec);
     for (const k of keys) { if (!byAddress.has(k)) byAddress.set(k, []); byAddress.get(k).push(sig); }
@@ -142,7 +147,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
             instructions: m.compiledInstructions.map((ix) => ({ programIdIndex: ix.programIdIndex, accounts: ix.accountKeyIndexes, data: bs58.encode(ix.data) }))
           }
         },
-        meta: { err: r.err, fee: Math.max(0, r.fee), preBalances: r.pre, postBalances: r.post, innerInstructions: [], logMessages: r.logs, preTokenBalances: r.preTok || [], postTokenBalances: r.postTok || [], loadedAddresses: { writable: [], readonly: [] }, computeUnitsConsumed: r.cu }
+        meta: { err: r.err, fee: Math.max(0, r.fee), preBalances: r.pre, postBalances: r.post, innerInstructions: r.inner || [], logMessages: r.logs, preTokenBalances: r.preTok || [], postTokenBalances: r.postTok || [], loadedAddresses: { writable: [], readonly: [] }, computeUnitsConsumed: r.cu }
       };
     },
     getSignaturesForAddress: ([addr, opts = {}]) => {

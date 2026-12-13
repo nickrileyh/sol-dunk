@@ -250,16 +250,50 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     return out;
   }
 
+  // the hot wallet signed it, in any place: fee payer, co-signer (someone else paid), or the account SOL left
+  const signedByHouse = (tr) => tr.payer === house || (tr.signers || []).includes(house) || (tr.transfers || []).some((x) => x.from === house);
+
+  // SOL that reached the hot wallet with no transfer the server can read: an account closed into it (wrapped SOL, a
+  // token account), a program paying out of an account it owns, a nonce account emptied into it. Nobody can be sure
+  // whose it is, so it is never credited by itself: it is set aside under the fee payer (most likely the sender), for
+  // the operator to credit by hand or send back.
+  async function setAsideUnexplained(signature, tr) {
+    const into = (tr.transfers || []).filter((x) => x.to === house).reduce((a, x) => a + x.lamports, 0);
+    const extra = Number(tr.houseDelta || 0) - into;
+    if (!(extra > 0)) return null;
+    const payer = tr.payer || 'unknown';
+    const key = 'unexplained:' + payer;
+    if (extra < CFG.minDeposit) {
+      log.alert('unmatched-dust', `Transfers below the minimum deposit are arriving from wallets that have never signed in (latest ${signature}). They aren't listed for review; a flood of them is someone spamming the hot wallet.`);
+      return { lamports: extra, dust: true };
+    }
+    const blocked = screen.has(payer);
+    return db.tx(async (t) => {
+      if (!(await t.insertUnmatched({ signature, from: key, lamports: extra, slot: tr.slot }))) return { lamports: extra, duplicate: true };
+      await t.q(`update unmatched_deposits set note = $3${blocked ? ", status = 'frozen'" : ''} where signature = $1 and from_address = $2`,
+        [signature, key, (blocked ? 'blocked wallet; ' : '') + 'arrived with no transfer the server can read; the transaction was paid for by ' + payer]);
+      await t.addReview(blocked ? 'blocked_wallet_deposit' : 'unexplained_deposit', payer, signature, { lamports: extra, programs: tr.programs || [] });
+      const sol = (extra / 1e9).toFixed(4);
+      t.afterCommit(() => log.alert('unexplained-' + signature, blocked
+        ? `${sol} SOL reached the hot wallet in ${signature}, a transaction paid for by ${payer}, a wallet on the blocked wallets list. It is frozen: not credited. Don't send it back before taking legal advice.`
+        : `${sol} SOL reached the hot wallet in ${signature} with no transfer the server can read (an account closed into it, or a program paying out), so it isn't credited to anyone. The transaction was paid for by ${payer}, most likely the sender. Look at it in an explorer, then credit it by hand (npm run admin -- adjust) or send it back, and mark it done: npm run admin -- unmatched ${signature} ${key} refunded|ignore "what you did".`,
+        { level: blocked ? 'error' : 'warn', everyMs: 0 }));
+      return { lamports: extra, setAside: true, frozen: blocked };
+    });
+  }
+
   // credit one transaction the watcher found; false: it isn't at the deposit commitment yet (look again later)
   // (a failed one is read too: one the hot wallet signed has to be one of the server's own sends, failed or not)
   async function watchOne(s) {
     const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
     if (!tr.found) return false;
-    // signed by the hot wallet (it paid the fee, or SOL left it): it has to be one of the server's own sends
-    if (tr.payer === house || (tr.transfers || []).some((x) => x.from === house)) await checkOwnSend(s.signature, tr);
+    // signed by the hot wallet (it paid the fee, co-signed, or SOL left it): it has to be one of the server's own sends
+    const own = signedByHouse(tr);
+    if (own) await checkOwnSend(s.signature, tr);
     if (!tr.failed) {
       const r = await creditTransfers(s.signature, tr.transfers, tr.slot, 'watcher');
       for (const x of r) if (x.credited) log.info('deposit credited by the watcher', { signature: s.signature, from: x.from, lamports: x.lamports });
+      if (!own) await setAsideUnexplained(s.signature, tr);
     }
     return true;
   }
@@ -365,9 +399,12 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     const out = (tr.transfers || []).filter((x) => x.from === house);
     const lamports = out.reduce((a, x) => a + x.lamports, 0);
     const to = [...new Set(out.map((x) => x.to))];
-    const what = out.length ? `${(lamports / 1e9).toFixed(4)} SOL to ${to.join(', ')}` : 'a transaction that moved no SOL from it';
+    const names = { '11111111111111111111111111111111': 'System', [TOKEN_PROGRAMS[0]]: 'Token', [TOKEN_PROGRAMS[1]]: 'Token-2022', ComputeBudget111111111111111111111111111111: 'compute budget', ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL: 'associated token' };
+    const progs = (tr.programs || []).filter((p) => p !== 'ComputeBudget111111111111111111111111111111').map((p) => names[p] || p);
+    const what = out.length ? `${(lamports / 1e9).toFixed(4)} SOL to ${to.join(', ')}`
+      : `a transaction ${tr.payer && tr.payer !== house ? 'that ' + tr.payer + ' paid for and the hot wallet co-signed' : 'that moved no SOL from it'}${progs.length ? ' (programs: ' + progs.join(', ') + ')' : ''}`;
     const paused = await db.tx(async (t) => {
-      await t.addReview('unknown_send', house, signature, { lamports, to, failed: !!tr.failed });
+      await t.addReview('unknown_send', house, signature, { lamports, to, failed: !!tr.failed, payer: tr.payer || null, programs: tr.programs || [] });
       await t.audit('system', 'unknown-send', signature, { lamports, to });
       if (!CFG.pauseOnUnknownSend) return false;
       const cur = await t.setting('pause', {});
@@ -472,7 +509,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       for (let i = 0; i < 5 && !tr.found; i++) { await sleep(500); tr = await chain.readTransfers(x.signature, 'confirmed'); }
       if (!tr.found) throw new Error('start check: ' + x.signature + ' not readable yet'); // tried again in 10 s
       const outs = (tr.transfers || []).filter((y) => y.from === house);
-      if (tr.payer !== house && !outs.length) continue; // a deposit or someone else's transaction
+      if (!signedByHouse(tr)) continue; // a deposit or someone else's transaction
       if (tr.failed || !outs.length) { unmatched.push({ signature: x.signature, failed: !!tr.failed, lamports: 0, to: null }); continue; }
       for (const o of outs) {
         const m = await db.tx(async (t) => {
@@ -551,7 +588,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
         if (!tr.found) break; // not final yet: read again next time
         // the hot wallet paid for it: one of the server's own returns (the deposit watcher checks those)
-        if (!tr.failed && tr.payer !== house) await recordTokens(s.signature, tr, (acct) => programs.get(acct));
+        if (!tr.failed && !signedByHouse(tr)) await recordTokens(s.signature, tr, (acct) => programs.get(acct));
         await db.tx((t) => t.putSetting(key, s.signature));
       }
     }

@@ -484,7 +484,8 @@ function runConfig(env) {
       if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
       const b0 = await bal();
       const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
-      const ok = outs.filter((o) => !o.error);
+      // a repeat answers with what the first paid, marked again (a Cash out whose answer was lost), never a second payout
+      const ok = outs.filter((o) => !o.error && !o.again);
       gains.push([ok.length, (await bal()) - b0]);
     }
     check(gains.length === 3 && gains.every((g) => Array.isArray(g) && g[0] === 1 && g[1] > 0 && g[1] < 0.2 * SOL * 2), 'ten cash-outs of one checkpoint at once: only one goes through ' + JSON.stringify(gains));

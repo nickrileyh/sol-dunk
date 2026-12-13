@@ -241,7 +241,13 @@ export class RpcChain {
     try { keys = msg.getAccountKeys({ accountKeysFromLookups: tx.meta ? tx.meta.loadedAddresses : undefined }); } catch { keys = null; }
     // who paid the fee: the first signer. The hot wallet pays for every transfer the server sends, and only those.
     const payer = keys && keys.get(0) ? keys.get(0).toBase58() : null;
-    if (!tx.meta || tx.meta.err || !keys) return { found: true, failed: true, slot: tx.slot, payer, transfers: [], tokens: [] };
+    // every key that signed it: the hot wallet can sign without paying the fee (a co-signed transaction), and one it
+    // signed has to be one of the server's own, whoever paid
+    const signers = [];
+    const nSig = msg.header ? msg.header.numRequiredSignatures : 1;
+    if (keys) for (let i = 0; i < nSig; i++) { const k = keys.get(i); if (k) signers.push(k.toBase58()); }
+    const programs = keys ? [...new Set(msg.compiledInstructions.map((ix) => keys.get(ix.programIdIndex)).filter(Boolean).map((k) => k.toBase58()))] : [];
+    if (!tx.meta || tx.meta.err || !keys) return { found: true, failed: true, slot: tx.slot, payer, signers, programs, transfers: [], tokens: [], houseDelta: 0 };
     // token balances it changed (USDC and the like): who owned each account, and by how much it went up or down
     const tb = new Map();
     const tok = (list, k) => { for (const b of list || []) {
@@ -253,19 +259,41 @@ export class RpcChain {
     } };
     tok(tx.meta.preTokenBalances, 'pre'); tok(tx.meta.postTokenBalances, 'post');
     const tokens = [...tb.values()].filter((e) => e.post !== e.pre).map(({ pre, post, ...e }) => ({ ...e, delta: String(post - pre) }));
+    // SOL moved by the System program: at the top level, and inside another program (a smart wallet, a multisig vault, an
+    // app that sends in a bundle: those reach the System program through a cross-program call, listed under the
+    // transaction's inner instructions). Transfer debits an account that signed; TransferWithSeed debits an account
+    // derived from a base key, and the base is who signed, so the SOL is the base's.
     const transfers = [];
-    for (const ix of msg.compiledInstructions) {
-      const program = keys.get(ix.programIdIndex);
-      if (!program || program.toBase58() !== SYSTEM) continue;
-      const data = Buffer.from(ix.data);
-      if (data.length !== 12 || data.readUInt32LE(0) !== 2) continue; // SystemInstruction::Transfer { lamports: u64 }
-      const from = keys.get(ix.accountKeyIndexes[0]), to = keys.get(ix.accountKeyIndexes[1]);
-      if (!from || !to) continue;
+    const sys = (programIndex, accts, data, inner) => {
+      const program = keys.get(programIndex);
+      if (!program || program.toBase58() !== SYSTEM || data.length < 12) return;
+      const kind = data.readUInt32LE(0);
+      let from, to;
+      if (kind === 2 && data.length === 12) { from = keys.get(accts[0]); to = keys.get(accts[1]); }
+      else if (kind === 11 && data.length >= 20) { from = keys.get(accts[1]); to = keys.get(accts[2]); } // [funded, base, to]
+      else return;
+      if (!from || !to) return;
       const lamports = Number(data.readBigUInt64LE(4));
-      if (!Number.isSafeInteger(lamports)) continue;
-      transfers.push({ from: from.toBase58(), to: to.toBase58(), lamports });
+      if (!Number.isSafeInteger(lamports) || lamports <= 0) return;
+      transfers.push({ from: from.toBase58(), to: to.toBase58(), lamports, ...(kind === 11 ? { seed: true } : {}), ...(inner ? { inner: true } : {}) });
+    };
+    for (const ix of msg.compiledInstructions) sys(ix.programIdIndex, ix.accountKeyIndexes, Buffer.from(ix.data), false);
+    for (const g of tx.meta.innerInstructions || []) for (const ix of g.instructions || []) {
+      let data;
+      try { data = Buffer.from(typeof ix.data === 'string' ? bs58.decode(ix.data) : ix.data); } catch { continue; }
+      sys(ix.programIdIndex, ix.accounts || ix.accountKeyIndexes || [], data, true);
     }
-    return { found: true, failed: false, slot: tx.slot, blockTime: tx.blockTime, payer, transfers, tokens };
+    // how much the hot wallet's balance went up or down: SOL can also reach it with no transfer at all (an account closed
+    // into it, a program paying out of an account it owns), and the watcher sets that aside rather than miss it
+    let houseDelta = 0;
+    if (this.house && tx.meta.preBalances && tx.meta.postBalances) {
+      const h = this.house.publicKey.toBase58();
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys.get(i);
+        if (k && k.toBase58() === h) { houseDelta = Number(tx.meta.postBalances[i]) - Number(tx.meta.preBalances[i]); break; }
+      }
+    }
+    return { found: true, failed: false, slot: tx.slot, blockTime: tx.blockTime, payer, signers, programs, transfers, tokens, houseDelta };
   }
   // the hot wallet's token accounts, under both token programs: [{ account, mint, amount (a string), program }]
   async tokenAccounts() {
