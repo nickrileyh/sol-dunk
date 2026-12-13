@@ -649,9 +649,11 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
     // Round 24: the autopilot's best swish run today, named before and after
     const top = /The autopilot’s best: (\d+)\./.exec(a.k.prompt);
     if (top) assert.match(a.res, a.n > +top[1] ? new RegExp('past the autopilot’s best, ' + top[1]) : new RegExp('the autopilot’s best: ' + top[1]));
-    if (a.n > 0) assert.deepEqual(a.sw, { day: dayAgo(0), best: a.n }, 'today\'s best is kept');
+    if (a.n > 0) { assert.deepEqual({ day: a.sw.day, best: a.sw.best }, { day: dayAgo(0), best: a.n }, 'today\'s best is kept'); assert.ok(Array.isArray(a.sw.taps), 'with its taps'); }
     const b = await flySwish(page);
     assert.equal(b.k.from, a.n, 'the next go starts from today\'s best');
+    // Round 27: once today's best has passed the autopilot's, that best flies beside the next go instead
+    if (top && a.n > +top[1]) { assert.equal(b.k.ghost && b.k.ghost.name, 'Your best'); assert.match(b.k.prompt, /Your best flies beside you\./); assert.match(b.tip, /your best/i); }
     assert.equal(b.sw ? b.sw.best : 0, Math.max(a.n, b.n), 'the best only goes up');
     assert.equal(await record(page), before, 'the Daily Dunk record is unchanged');
     assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
