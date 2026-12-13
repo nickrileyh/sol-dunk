@@ -7758,13 +7758,12 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOffs++; tipOff(fx, fy); }
   }
   let tipOffs = 0; // how many tip-offs this page has started, for tests
-  // The tip-off: the first tap of a run sends a ring of violet light out from the ball (the rings' own violet: a paler
-  // tint read grey-lavender on the dark court), a bar of light runs along the LED board and the crowd stirs, with a
-  // few phone flashes. Drawn only; none with reduced motion.
+  // The tip-off: the first tap of a run sends a ring of pale violet light out from the ball, a bar of light runs
+  // along the LED board and the crowd stirs, with a few phone flashes. Drawn only; none with reduced motion.
   function tipOff(x, y) {
     if (REDUCED) return;
-    spawn({ x, y, kind: 3, life: 4, max: 4, size: RV, grow: 12, ry: 1, lw: 2.2, a: 0.46, color: '#b28aff' });
-    spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '190,150,255' });
+    spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.42, color: '#d6c8f5' });
+    spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '214,200,245' });
     sweep(1); cheer(0.3, 4);
   }
 
