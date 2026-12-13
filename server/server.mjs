@@ -368,6 +368,9 @@ export async function createServer(CFG, log) {
         }
       }
       const day = utcDayStart();
+      // withdrawals by different players at the same moment take turns here, so they can't each see room under the
+      // total and all go out (round 131: 12 at once took 1.5 SOL past a 1 SOL total)
+      if (CFG.withdrawDayTotal) await t.withdrawDayLock();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
       let breaker = null;
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {

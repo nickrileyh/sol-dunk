@@ -49,7 +49,8 @@ The server holds one key: the hot wallet's. Whoever gets it (or the server) can 
 - it stays small: everything above `HOT_MAX_LAMPORTS` is swept to `COLD_ADDRESS`, a multisig whose keys never touch
   the server, and the server can only send sweeps there;
 - automatic withdrawals have a daily circuit breaker (`WITHDRAW_DAY_TOTAL_LAMPORTS`) and per-player and per-withdrawal
-  review thresholds. The breaker counts players' own deposits going back out too, on purpose: a forged deposit is
+  review thresholds. Withdrawals take turns under the breaker, so players withdrawing at the same moment can't each see
+  room and all go out (round 131: twelve at once took 1.5 to 3 SOL past a 1 SOL total). The breaker counts players' own deposits going back out too, on purpose: a forged deposit is
   "paid in" as well, and the breaker is the backstop for credits that shouldn't exist. The cost is that a few wallets
   can trip it for everyone with their own money (four wallets returning 5 SOL each, for a fee apiece). Its alert and
   each held withdrawal say how much of the day was winnings and how far ahead the player is, so the operator can tell;
