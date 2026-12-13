@@ -9539,7 +9539,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // never crosses a ring. Reduced motion leaves it out.
   // A medal won mid-flight in the Daily Dunk sends the bar along once for bronze, twice for silver and three times
   // for gold, one after another (BSWEEP.n bars, SWEEP_GAP apart), so the board says which medal it was.
-  const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 6, SWEEP_GAP = 1.6;
+  const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
   function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
   const sweepEnd = () => SWEEP_T + (BSWEEP.n - 1) * SWEEP_GAP;
   function sweepAt(left, width, i) { // where bar i is (world x) and how bright, or null when there is none
