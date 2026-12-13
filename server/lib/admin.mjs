@@ -376,9 +376,19 @@ export function mountAdmin(app, ctx) {
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
   userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${String(u.hold.reason).slice(0, 80)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
+  // lifting a hold or a limit is what lets a held win go out with no review (withdrawals under WITHDRAW_REVIEW_LAMPORTS
+  // send by themselves), so on an account ahead by TWO_PERSON_LAMPORTS or more (taken out and still in it, past what it
+  // put in) it takes a second admin, like a credit that size
+  const liftCheck = async (t, u, req, action, on) => {
+    if (!on) return null;
+    const ahead = Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address));
+    if (ahead < CFG.twoPersonLamports) return null;
+    const pend = await second(t, req, { action, target: u.address, lamports: 0, always: true });
+    return pend ? { ...pend, aheadLamports: ahead, text: `${u.address} is ${ahead / 1e9} SOL ahead of what it put in. ` + pend.text } : null;
+  };
+  userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${String(u.hold.reason).slice(0, 80)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
   userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${String(u.flagged.reason).slice(0, 80)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
+  userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${String(u.flagged.reason).slice(0, 80)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);
