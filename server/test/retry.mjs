@@ -77,6 +77,7 @@ try {
       r2 = await q.api('/api/run/start', { difficulty: 0, lamports: 0.1 * SOL, clientSeed: 'openseed' + kk++ });
       const me0 = await q.api('/api/me');
       if (kk === 1) check(me0.open && me0.open.id === r2.runId && me0.open.status === 'playing' && me0.open.kind === 'run' && me0.open.endsAt > Date.now() + 60_000, 'a level in flight shows as open, with when it ends by itself');
+      if (kk === 1) check(me0.open && me0.open.endsAt > Date.now() + 75_000, 'its end time is the sweep’s real close (the course’s own time, the late allowance and 30 s, then one sweep), not PLAYING_TIMEOUT_MS + 15 s');
       pp = taps(r2.levelSeed, 0, 1, 'perfect', 'o' + kk);
       const lv = await q.api('/api/run/level', { runId: r2.runId, level: 1, taps: pp.taps });
       if (lv.status === 'checkpoint' || kk > 20) break;

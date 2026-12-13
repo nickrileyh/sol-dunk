@@ -489,6 +489,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     if (f['Not Before'] && !(Date.parse(f['Not Before']) <= Date.now() + 60_000)) return 'it isn’t valid yet';
     return null;
   };
+  const SWEEP_MS = 15_000; // how often abandoned runs are swept
   const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
   app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address } = req.body || {};
@@ -574,7 +575,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     return { ...publicMe(u),
       withdrawals: (await t.recentWithdrawals(u.address, 5)).map((w) => ({ id: w.id, lamports: Number(w.lamports), status: w.status, signature: w.signature, at: w.created_at })),
       deposits: (await t.recentDeposits(u.address, 5)).map((d) => ({ lamports: Number(d.lamports), signature: d.signature, at: d.created_at })),
-      open: openView(await t.openRunView(u.address)) };
+      open: await openView(t, await t.openRunView(u.address)) };
   })));
 
   // The player's statement: every change to their balance, newest first, in words, with the balance after it. A
@@ -1361,12 +1362,13 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }
   // a run left open (the page was reloaded or closed mid-run): what the Wallet page shows, and when it ends by itself.
   // At a checkpoint it can be cashed out; a level in flight ends on its own (sweepRuns) once its time is up.
-  function openView(run) {
+  // a level in flight shows the sweep's own close (sweepWait) plus one sweep interval, so the time shown is never early
+  async function openView(t, run) {
     if (!run) return null;
     const kind = run.kind || 'run', cp = run.status === 'checkpoint';
     return { id: run.id, kind, status: run.status, level: run.level, total: run.total, betLamports: run.bet,
       potLamports: kind === 'run' ? Math.floor(run.bet * run.total) : 0,
-      endsAt: cp ? run.updatedAt + CFG.checkpointTimeoutMs : run.levelStartedAt + CFG.playingTimeoutMs + 15_000 };
+      endsAt: cp ? run.updatedAt + CFG.checkpointTimeoutMs + SWEEP_MS : run.levelStartedAt + await sweepWait(t, run) + SWEEP_MS };
   }
   async function getRun(t, u, runId) {
     const r = await t.run(String(runId || ''));
@@ -1993,13 +1995,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
   // for the network. A special, pot or duel course runs up to 140 s, so on mainnet's widest timing settings a valid
   // hand-in can come 240 s in, past PLAYING_TIMEOUT_MS: the sweep waits for the later of the two.
-  async function sweepDue(t, run) {
+  async function sweepWait(t, run) { // ms after levelStartedAt before the sweep ends a level in flight
     let ticks = E.MAX_TICKS;
     if (run.kind === 'pot') ticks = potCourse(await t.pot(run.day)).maxTicks;
     else if (run.kind === 'duel') ticks = duelDef(run).maxTicks;
     else if (run.kind === 'special') ticks = SP.generate(levelSeed(run, 'special'), run.recipe, run.grade, run.rings).maxTicks;
     const onTime = ticks * E.DT * 1000 * (1 + CFG.lateRatio) + CFG.maxLateMs + 30_000;
-    return clock.elapsed(run.levelStartedAt, run.levelMono).late > Math.max(CFG.playingTimeoutMs, onTime); // a jump of the clock doesn't end a level in flight
+    return Math.max(CFG.playingTimeoutMs, onTime);
+  }
+  async function sweepDue(t, run) {
+    return clock.elapsed(run.levelStartedAt, run.levelMono).late > await sweepWait(t, run); // a jump of the clock doesn't end a level in flight
   }
   async function sweepRuns() {
     const now = Date.now();
@@ -2128,7 +2133,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     every(CFG.blockedWalletsReloadMs, 'blocked wallets', screenAccounts);
     screenAccounts().catch((e) => log.error('blocked wallets failed', { err: e }));
     every(5_000, 'alive', () => tx((t) => t.putSetting('alive', Date.now())));
-    every(15_000, 'run sweep', sweepRuns);
+    every(SWEEP_MS, 'run sweep', sweepRuns);
     every(60_000, 'duel sweep', sweepDuels);
     every(10_000, 'owed total', () => tx((t) => t.compactOwed()));
     every(60_000, 'pot settlement', settlePots);
