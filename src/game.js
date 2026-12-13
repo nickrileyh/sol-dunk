@@ -740,11 +740,12 @@
   };
   // Trophy SOL on demo SOL, by the server's rule (src/trophies.cjs): a trophy earned in a run pays a little SOL, which
   // can be claimed once 0.2% of everything bet covers it. What's been claimed lives in the profile.
+  const trBets = () => Math.max(0, stats.wagered - (stats.cp1 || 0)); // checkpoint 1 cash-outs left out, as on the server
   const DemoTrophies = {
     state() { if (!profile.troc || typeof profile.troc !== 'object') profile.troc = {}; return { e: profile.ach, c: profile.troc, sw: profile.tot.swish }; },
-    view() { return TR.view(this.state(), stats.wagered, TR.UNIT); },
+    view() { return TR.view(this.state(), trBets(), TR.UNIT); },
     claim(id) {
-      const r = TR.claim(this.state(), id, stats.wagered, TR.UNIT);
+      const r = TR.claim(this.state(), id, trBets(), TR.UNIT);
       if (r.error) throw new Error(r.error === 'more' ? 'Bet ' + fmtBet(Math.ceil(r.more * 100) / 100) + ' SOL more to claim this.' : r.error === 'claimed' ? 'Already claimed.' : 'Earn this trophy first.');
       wallet.balance = round9(wallet.balance + r.amount); stats.trophySol = round9((stats.trophySol || 0) + r.amount); saveAll();
       return { amount: r.amount, view: this.view() };
@@ -887,13 +888,12 @@
       if (bet > demoCap(di) + 1e-9) throw new Error('Maximum bet on ' + E.DIFFS[di].name + ' is ' + demoCap(di) + ' SOL');
       if (bet > wallet.balance + 1e-12) throw new Error('Not enough demo SOL for that bet.');
       wallet.balance = round9(wallet.balance - bet);
-      DemoRake.add('run', bet);
-      const ready = DemoMissions.play(bet);
+      // the bet counts as play (mission SOL, rakeback, trophy SOL) when the run is over, as on the server (_over)
       const serverSeed = randomHex(32), clientSeed = randomHex(8), nonce = wallet.nonce++;
       saveAll();
-      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly' };
+      this.cur = { di, bet, serverSeed, clientSeed, nonce, level: 1, total: 1, streak: 0, levels: [], at: 'fly', pc: 1 };
       this.keep();
-      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready } };
+      return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce, levelSeed: deriveLevelSeed(serverSeed, clientSeed, nonce, 1), missions: { ready: [] } };
     },
     // Re-verifies the level by replaying the taps, exactly as the server does.
     async level(L, taps) {
@@ -907,13 +907,12 @@
       DemoRake.rings(c.di, L, a.capped ? a.capIndex + 1 : r.outcomes.length, !a.capped && r.result !== 'clear', c.bet); // and for rakeback, by the bet
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
       let payout = 0, missions = null;
-      if (status === 'maxwin' || status === 'final') payout = this._pay();
-      if (status !== 'checkpoint') { missions = DemoMissions.run(c.levels); saveAll(); } // the run is over
+      if (status !== 'checkpoint') missions = this._over(status === 'maxwin' || status === 'final', false); // the run is over
       c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
     async next() { const c = this.cur; c.level++; c.at = 'fly'; this.keep(); return { levelSeed: deriveLevelSeed(c.serverSeed, c.clientSeed, c.nonce, c.level) }; },
-    async cashout() { const payout = this._pay(), missions = DemoMissions.run(this.cur.levels); this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
+    async cashout() { const missions = this._over(true, true), payout = this._paid; this.keep(false); saveAll(); return { payout, serverSeed: this.cur.serverSeed, missions }; },
     // the run in progress is kept in storage, so a reload can settle it the way the server settles an abandoned run
     keep(on) { store.set('run', on === false ? null : this.cur); },
     // after a reload: a run waiting at a checkpoint is cashed out for the player, a level left mid-flight is lost
@@ -922,8 +921,9 @@
       store.set('run', null);
       if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
       this.cur = c;
-      const cp = c.at === 'cp', payout = cp ? this._pay() : 0;
-      DemoMissions.view(); DemoMissions.run(c.levels); saveAll();
+      const cp = c.at === 'cp';
+      DemoMissions.view(); this._over(cp, cp);
+      const payout = this._paid; saveAll();
       this.cur = null;
       return { di: c.di, bet: c.bet, level: c.level, total: c.total, payout, cashed: cp, seedHash: hex(sha256(utf8(c.serverSeed))), serverSeed: c.serverSeed, clientSeed: c.clientSeed, nonce: c.nonce };
     },
@@ -941,7 +941,20 @@
       } catch (e) { DemoSpecial.cur = DemoDuel.cur = DemoPot.cur = null; }
       return null;
     },
-    _pay() { const c = this.cur; const payout = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + payout); DemoRake.pay('run', payout); saveAll(); return payout; },
+    // The run is over: pay it if it paid, count its bet as play and move the missions on, as the server's settle does.
+    // A run cashed out at checkpoint 1 doesn't count as play (level 1 pays at least 1x: no risk for a player who never
+    // misses there); its rings still count toward missions. A run from before this rule counted its bet when it started.
+    _over(paid, cashout) {
+      const c = this.cur, counts = !c.pc || !(cashout && c.level === 1);
+      let ready = [];
+      if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); }
+      if (!counts) stats.cp1 = round9((stats.cp1 || 0) + c.bet);
+      this._paid = 0;
+      if (paid) { this._paid = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + this._paid); if (counts) DemoRake.pay('run', this._paid); }
+      const m = DemoMissions.run(c.levels); m.ready = ready.concat(m.ready);
+      saveAll();
+      return m;
+    },
     pot: {
       async state() { return DemoPot.view(); },
       async start() { return DemoPot.start(); },
@@ -6772,7 +6785,8 @@
       return `<div class="rd ${st}" role="img" aria-label="Round ${r + 1}, ${sol} SOL, ${RD_SAYS[st]}"><span>${st === 'lock' ? ICON.lock : done ? ICON.check : ''}${st === 'now' ? '<i>Round </i>' : ''}${r + 1}</span><b>${sol}</b></div>`;
     }).join('')}</div>`;
   }
-  // A round's SOL pays once this much has been bet in the window (run bets and special level entries). If SOL from an
+  // A round's SOL pays once this much has been bet in the window (run bets and special level entries; a run counts
+  // when it's over, and not if it was cashed out at checkpoint 1, which the row says until it's met). If SOL from an
   // earlier round is still waiting, the bar shows what releases that first.
   function needRow(mv, win) {
     const got = mv.played[win], when = win === 'day' ? 'today' : 'this week';
@@ -6781,7 +6795,7 @@
     const shown = Math.min(need, Math.floor(got * 100 + 1e-6) / 100);
     const text = met ? (mv.ready[win] > 0 ? fmtBet(mv.ready[win]) + ' SOL ready to claim' : 'SOL rewards unlocked ' + when) : owed ? `Bet ${fmtBet(need)} SOL ${when} to collect ${fmtBet(mv.waiting[win])} SOL` : `Bet ${fmtBet(need)} SOL ${when} to unlock SOL rewards`;
     return `<div class="mneed${met ? ' met' : ''}"><div class="mn-h"><span>${text}</span><b>${fmtBet(shown)} / ${fmtBet(need)} SOL</b></div>
-      <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div></div>`;
+      <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div>${met ? '' : '<p class="mn-note">A run cashed out at checkpoint 1 doesn’t count as a bet here.</p>'}</div>`;
   }
   // under a round's three missions: what finishing them opens
   function roundFoot(mv, win) {

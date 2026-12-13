@@ -528,7 +528,7 @@ function runConfig(env) {
     sB.kill();
   }
 
-  // ---- the same request sent many times at once pays once: one checkpoint cashed out, a trophy claimed, rakeback
+  // ---- the same request sent many times at once pays once: one checkpoint (2) cashed out, a trophy claimed, rakeback
   // claimed, each by a burst of parallel requests (the player's row lock makes them take turns)
   {
     const sR = await bootServer({});
@@ -537,8 +537,12 @@ function runConfig(env) {
     const gains = [];
     for (let k = 0; k < 3; k++) {
       const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'racecash' + k });
-      const r = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
-      if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
+      // to checkpoint 2: a cash-out at checkpoint 1 counts toward no trophy SOL, which the claims below need
+      const r1 = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
+      if (r1.status !== 'checkpoint') { gains.push('no checkpoint: ' + r1.status); continue; }
+      const nx = await c.api('/api/run/continue', { runId: st.runId });
+      const r = await c.api('/api/run/level', { runId: st.runId, level: 2, taps: taps(nx.levelSeed, 0, 2, 'perfect', 'rc2' + k) });
+      if (r.status !== 'checkpoint') { gains.push('no checkpoint 2: ' + r.status); continue; }
       const b0 = await bal();
       const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
       const ok = outs.filter((o) => !o.error);
