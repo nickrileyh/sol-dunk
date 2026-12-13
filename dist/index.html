@@ -6513,7 +6513,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       run.place = pl;
     }
     const b = run.myBest;
-    if (b && !run.told.pb && run.score > b.score) { run.told.pb = 1; notice('n-pot', ICON.check, 'New best', 'Past your best of ' + pointsText(b.score), true); }
+    if (b && !run.told.pb && run.score > b.score) { run.told.pb = 1; ghostPassed(); notice('n-pot', ICON.check, 'New best', 'Past your best of ' + pointsText(b.score), true); }
     setPot();
   }
   // the attempt is over: the bank replays it and says whether it's the player's best and where it stands
@@ -6748,10 +6748,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const g = run.ghostOf;
     if (run.dk.counted) store.set('dunkFly', { day: run.dk.day, seed: run.levelSeed, taps: run.taps.slice(), swishes: run.swishes, best: run.best });
     const fr = run.dk.from;
-    if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
-    if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
+    if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; if (!run.dk.swOwn) ghostPassed(); notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
+    if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; if (run.dk.swOwn) ghostPassed(); notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
-    if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
+    if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; ghostPassed(); notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     // a medal won mid-flight: the board's bars name it (one to three, drawSweep) and the crowd cheers
     if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
@@ -7952,7 +7952,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // a practice retry: past the ring where the last try went out
     let calledBeat = false;
     if (practicing() && run.recOf && run.recOf.friend && !run.told.fr && run.hoops > run.recOf.rings) { run.told.fr = 1; notice('n-pot', ICON.check, 'Past ' + run.recOf.friend, run.recOf.friend + '’s record was ' + run.recOf.rings + ' rings', true); }
-    if (run.beat != null && st.outcomes.length > run.beat && !st.done) { run.beat = null; calledBeat = true; callout('Past your last try', 'Ring ' + st.outcomes.length + ' of ' + st.hoops.length, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+    if (run.beat != null && st.outcomes.length > run.beat && !st.done) { run.beat = null; calledBeat = true; ghostPassed(); callout('Past your last try', 'Ring ' + st.outcomes.length + ' of ' + st.hoops.length, 'gold'); Sound.best(); buzz([8, 30, 8]); }
     // free practice keeps a record per difficulty: the most rings passed in one practice run. Passing it is called
     // out once (not on a first practice, which has no record to pass), and the card says so after
     if (practicing() && run.pracAt === 1) { // the record is for a run from level 1; one started further on is a drill
@@ -8271,6 +8271,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     spawn({ x, y, kind: 13, life: 0.5, max: 0.5, size: P.R, grow: 20, a: 0.16, color: clear ? RING_GLOW.cp : '190,150,255' });
     for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(25, 60); spawn({ x: x + Math.cos(a) * P.R * 0.6, y: y + Math.sin(a) * P.R * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rnd(0.5, 0.8), max: 0.8, size: rnd(1, 1.8), color: col, kind: 0, drag: 1.6 }); }
   }
+  // the player has just beaten the ghost's mark (the pot's own best, today's try, the last try, the autopilot's
+  // swishes): the ghost answers with one soft flare of its violet light and a ring of it, as if waving you past.
+  // Display only, beside the notice that says so; none with reduced motion.
+  function ghostPassed() {
+    const g = ghost;
+    if (REDUCED || !g || g.st.done || g.a < 0.3 || g.st.tick === 0) return;
+    g.passT = 1;
+    const x = view.offset + g.x, y = g.y;
+    spawn({ x, y, kind: 3, life: 3, max: 3, size: P.R, grow: 8, ry: 1, lw: 2, a: 0.4, color: '#c4a6ff' });
+  }
   function rivalOut() {
     const n = ghost.st.outcomes.length;
     if (ghost.st.result === 'clear') { notice('n-pot', ICON.versus, 'Your rival cleared the course', 'Clear it with a better score to win', true); return; }
@@ -8286,7 +8296,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const x = view.offset + g.px + (g.x - g.px) * alpha, y = g.py + (g.y - g.py) * alpha, R = P.R - 1;
     c.save();
     // a faint violet halo (the rings' violet: the old lavender read as grey), so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
-    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * 2.4, R * 2.4, '190,150,255', 0.1 * g.a, 0.25); c.globalCompositeOperation = 'source-over';
+    // once the player beats its mark it flares once (ghostPassed): brighter and a little wider, easing back over about half a second
+    const pf = g.passT > 0 ? (g.passT = Math.max(0, g.passT - dt * 0.25)) : 0, fl = pf * pf;
+    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + fl), R * (2.4 + fl), '190,150,255', (0.1 + 0.22 * fl) * g.a, 0.25); c.globalCompositeOperation = 'source-over';
     // its wings, as pale outlines of light like the ball: a beat on each of its own taps, on the same spring as yours,
     // leaning with its climb and fall (drawn only; the ghost never touches anything)
     if (g.kick) { g.fv = -20; g.kick = 0; }
