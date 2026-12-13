@@ -1512,7 +1512,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { watch: null, cRow: 0, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -3312,6 +3312,15 @@
     ball.x = view.offset + run.st.ball.x; ball.y = run.st.ball.y; ball.px = ball.x; ball.py = ball.y;
     ball.ox = fx - ball.x; ball.oy = fy - ball.y;
     phase = 'play'; pendingTap = true; acc = DT;
+    if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOff(fx, fy); }
+  }
+  // The tip-off: the first tap of a run sends a ring of pale violet light out from the ball, a bar of light runs
+  // along the LED board and the crowd stirs, with a few phone flashes. Drawn only; none with reduced motion.
+  function tipOff(x, y) {
+    if (REDUCED) return;
+    spawn({ x, y, kind: 3, life: 6, max: 6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.42, color: '#d6c8f5' });
+    spawn({ x, y, kind: 13, life: 5, max: 5, size: RV, grow: 34, a: 0.2, color: '214,200,245' });
+    BSWEEP.t = 0; cheer(0.3, 4);
   }
 
   const SWELL_SECS = 0.85; // how long before the green ring the crowd starts to murmur
@@ -3685,7 +3694,7 @@
   function ghostGone(g) {
     if (REDUCED) return;
     const x = view.offset + g.x, y = g.y, clear = g.st.result === 'clear', col = clear ? '#c8ffe8' : '#d6c8f5';
-    spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: P.R, grow: 26, ry: 1, lw: 2, a: 0.45, color: col });
+    spawn({ x, y, kind: 3, life: 6, max: 6, size: P.R, grow: 26, ry: 1, lw: 2, a: 0.45, color: col });
     spawn({ x, y, kind: 13, life: 0.5, max: 0.5, size: P.R, grow: 20, a: 0.16, color: clear ? RING_GLOW.cp : '214,200,245' });
     for (let i = 0; i < 6; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(25, 60); spawn({ x: x + Math.cos(a) * P.R * 0.6, y: y + Math.sin(a) * P.R * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rnd(0.5, 0.8), max: 0.8, size: rnd(1, 1.8), color: col, kind: 0, drag: 1.6 }); }
   }
