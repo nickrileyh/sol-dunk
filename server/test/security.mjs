@@ -62,9 +62,12 @@ function runConfig(env) {
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210', HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
-    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000', WITHDRAW_DAY_USER_LAMPORTS: '5000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // the daily limits are what bound a bot that plans each level (round 123), so mainnet warns when either is missing
+  check(loadConfig({ NETWORK: 'mainnet-beta' }).warnings.some((w) => /WITHDRAW_DAY_USER_LAMPORTS is not set/.test(w)), 'mainnet warns when one player\'s daily withdrawals have no limit');
+  check(!loadConfig({ NETWORK: 'mainnet-beta', WITHDRAW_DAY_USER_LAMPORTS: '5000000000' }).warnings.some((w) => /WITHDRAW_DAY_USER/.test(w)), 'and not once it is set');
   // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
   check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
   check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');

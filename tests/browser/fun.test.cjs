@@ -183,3 +183,20 @@ test('practice: "Retry, swish only" retries the level where a rim ends the try, 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 31: Stats shows practice's own records per difficulty, the rings in a run and the swish only best, once either is set
+test('stats: practice records show the most rings in a run and the swish only best', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5, pracBest: [15, 0], pracSw: [9, 4] });
+  try {
+    await page.evaluate(() => document.getElementById('tabProfile').click());
+    await page.waitForSelector('[data-page="stats"]', { timeout: 5000 });
+    await page.click('[data-page="stats"]');
+    await page.waitForSelector('.tiles', { timeout: 5000 });
+    const r = await page.evaluate(() => {
+      const h = [...document.querySelectorAll('.sec-h')].find((e) => e.textContent.trim() === 'Practice');
+      return h ? [...h.nextElementSibling.querySelectorAll('.rec-t')].map((t) => t.querySelector('b').textContent + ' ' + t.querySelector('span').textContent) : null;
+    });
+    assert.deepEqual(r, ['15 Easy, rings in a run', '– Hard, rings in a run', '9 Easy, swish only in a row', '4 Hard, swish only in a row']);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
