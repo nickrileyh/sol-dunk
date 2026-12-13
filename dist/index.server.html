@@ -9638,7 +9638,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (let j = Math.floor((left - shift - 240) / WISP_SP); j * WISP_SP + shift < left + width + 240; j++) {
       const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296; // fixed per wisp
       const x = j * WISP_SP + shift + h * 70, y = top - STANDS_H - 6 + (h2 - 0.5) * 20 + Math.sin(t * 0.3 + h * 6.28) * 3;
-      softGlow(c, x, y, 100 + h * 80, 9 + h2 * 7, '190,160,255', 0.24 * (0.5 + 0.5 * Math.sin(t * 0.45 + h2 * 6.28)), 0);
+      softGlow(c, x, y, 100 + h * 80, 9 + h2 * 7, '190,160,255', 0.06 * (0.5 + 0.5 * Math.sin(t * 0.45 + h2 * 6.28)), 0);
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
