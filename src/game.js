@@ -987,7 +987,8 @@
       for (let n = 0; ; n++) {
         let res = null, err = null;
         try { res = await go(); } catch (e) { err = e; }
-        const down = err ? err instanceof TypeError : res.status === 502 || res.status === 503 || res.status === 504;
+        // a pause (503, code paused) is an answer, not the server being down: say it at once rather than retry for 30 s
+        const down = err ? err instanceof TypeError : (res.status === 502 || res.status === 503 || res.status === 504) && (await res.clone().json().catch(() => ({}))).code !== 'paused';
         if (!down || Date.now() - t0 > 30000) { if (err) throw new Error('Couldn’t reach the server. Check your connection and try again.'); return res; }
         if (n === 0) toast(res && (await busy(res)) ? 'The server is busy. Trying again…' : 'Connection lost. Trying again…');
         await new Promise((r) => setTimeout(r, Math.min(4000, 500 * 2 ** n)));

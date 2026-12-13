@@ -550,6 +550,8 @@ export function mountAdmin(app, ctx) {
     const cur = await t.setting('pause', {}), b = req.body || {}, next = { ...cur };
     for (const k of ['play', 'deposits', 'withdrawals']) if (typeof b[k] === 'boolean') next[k] = b[k];
     await t.putSetting('pause', next);
+    // play back on: what the house lost before now has been looked at, so the loss breaker counts from here
+    if (cur.play && next.play === false) await t.putSetting('houseLossFrom', { at: Date.now(), by: actor(req) });
     await t.audit(actor(req), 'pause', null, next);
     t.afterCommit(() => { resetPauses(); log.alert('pause-' + JSON.stringify(next), `Pause switches set: ${JSON.stringify(next)}`, { everyMs: 0 }); });
     return { pause: next };

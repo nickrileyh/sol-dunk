@@ -382,10 +382,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     if (dbAnswer(req, res, e)) return;
     const status = e.status || 500;
-    if (status >= 500) log.error('request failed', { err: e, p: req.path });
-    if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'Server error' : e.message, ...(e.code && status < 500 ? { code: e.code } : {}) });
+    // a 503 the server meant (play or deposits paused) says so: the player is told why, and it isn't logged as a fault
+    const meant = status === 503 && e instanceof HttpError;
+    if (status >= 500 && !meant) log.error('request failed', { err: e, p: req.path });
+    if (!res.headersSent) res.status(status).json({ error: status >= 500 && !meant ? 'Server error' : e.message, ...(e.code && (status < 500 || meant) ? { code: e.code } : {}) });
   });
-  const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.'); };
+  const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.', 'paused'); };
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   metrics.mount(app, limit);
@@ -592,7 +594,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // ---------------------------------------------------------------- deposits
   // the server builds the transfer, the wallet signs and sends it, and the server credits it once it sees it on chain
   app.post('/api/deposit/prepare', geo, limit('money', 20, 60_000, who), wrap(async (req) => {
-    if (await isPaused('deposits')) throw new HttpError(503, 'Deposits are paused for maintenance. Try again soon.');
+    if (await isPaused('deposits')) throw new HttpError(503, 'Deposits are paused for maintenance. Try again soon.', 'paused');
     const lamports = Math.floor(Number((req.body || {}).lamports));
     if (!(lamports >= CFG.minDeposit)) throw bad(`Minimum deposit is ${solText(CFG.minDeposit)} SOL`);
     if (!Number.isSafeInteger(lamports)) throw bad('Invalid amount');
@@ -1936,6 +1938,37 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       log.alert('blocked-account-' + r.address, `An account on the blocked wallets list holds ${solText(Number(r.balance))} SOL${Number(r.out) ? ` with ${solText(Number(r.out))} SOL of withdrawals waiting` : ''} (${r.address}). It can't sign in and its withdrawals are held. Don't pay it out or send it back before taking legal advice.`, { level: 'error', everyMs: 24 * 60 * 60 * 1000 });
     }
   }
+  // the house losing fast in play pauses play by itself: an exploit or a payout bug would otherwise run until someone
+  // read an alert, and every SOL it paid would be owed. Runs, specials and rewards only (duels and the pot are players
+  // against each other, and a pot paid out at midnight would look like a loss of all of it).
+  const HOUSE_KINDS = ['bet', 'payout', 'special_entry', 'special_prize', 'mission', 'trophy', 'rakeback'];
+  async function watchHouseLoss(b) {
+    const reserves = Number(b.reserves.total);
+    if (!(reserves > 0) || (!CFG.houseLossHourShare && !CFG.houseLossDayShare)) return;
+    const from = Number((await tx((t) => t.setting('houseLossFrom', {}))).at) || 0;
+    const lost = async (ms) => {
+      const since = new Date(Math.max(Date.now() - ms, from));
+      return Number((await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at > $1 and kind = any($2::text[])`, [since, HOUSE_KINDS])).rows[0].s);
+    };
+    const hour = await lost(3_600_000), day = await lost(86_400_000);
+    const line = (share) => Math.max(CFG.houseLossMinLamports, Math.floor(share * reserves));
+    const over = [];
+    if (CFG.houseLossHourShare && hour >= line(CFG.houseLossHourShare)) over.push(`${solText(hour)} SOL in the last hour (the line is ${solText(line(CFG.houseLossHourShare))} SOL)`);
+    if (CFG.houseLossDayShare && day >= line(CFG.houseLossDayShare)) over.push(`${solText(day)} SOL in the last 24 hours (the line is ${solText(line(CFG.houseLossDayShare))} SOL)`);
+    if (!over.length) {
+      if (CFG.houseLossHourShare && hour >= line(CFG.houseLossHourShare) / 2) log.alert('house-loss-half', `The house is down ${solText(hour)} SOL in play in the last hour, half the line where play pauses itself (${solText(line(CFG.houseLossHourShare))} SOL). Look at the biggest wins (npm run admin -- report).`, { everyMs: 30 * 60 * 1000 });
+      return;
+    }
+    if (await isPaused('play')) return;
+    await tx(async (t) => {
+      const cur = await t.setting('pause', {});
+      if (cur.play) return;
+      await t.putSetting('pause', { ...cur, play: true });
+      await t.audit('server', 'pause.house-loss', null, { hour, day, reserves });
+    });
+    pauseCache.at = 0;
+    log.alert('house-loss', `Play paused itself: the house lost ${over.join(' and ')}, against ${solText(reserves)} SOL of reserves. Balances, deposits and withdrawals carry on. Look at the biggest wins and any account that is far ahead (npm run admin -- report, reviews), then turn play back on: npm run admin -- resume play`, { level: 'error', everyMs: 0 });
+  }
   async function watchBooks() {
     const b = await bankroll({ fresh: true });
     if (b.free < 0) {
@@ -1946,6 +1979,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     if (['balances', 'rakeback', 'missions', 'trophies'].some((k) => a[k] !== c[k])) {
       log.alert('owed-drift', `The running total of what's owed (${solText(a.balances)} SOL in balances) doesn't match a full count (${solText(c.balances)} SOL). Bets are sized from it: pause play and run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
     }
+    await watchHouseLoss(b);
   }
   // every balance against the sum of its ledger lines: a mismatch means a balance changed without a ledger line
   async function watchLedger() {

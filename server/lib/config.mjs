@@ -123,6 +123,12 @@ export function loadConfig(env = process.env) {
     easyMaxBet: num('EASY_MAX_BET_LAMPORTS', Math.round(E.DIFFS.find((d) => d.id === 'easy').betCap * LAMPORTS)), // Easy's own top bet: a skilled Easy player's slow edge stays small per account before the winner flag catches it
     maxPayout: num('MAX_PAYOUT_LAMPORTS', 50_000_000_000),
     riskFraction: num('RISK_FRACTION', 0.05),
+    // the house losing fast in play (a payout bug, an exploit, a ring of bots): past this share of the reserves lost in
+    // the last hour, or the day's share in the last 24 hours, play pauses itself with an alert (0: off). Runs, specials
+    // and rewards only: duels and the pot are players against each other and can't cost the house.
+    houseLossHourShare: num('HOUSE_LOSS_HOUR_SHARE', 0.2),
+    houseLossDayShare: num('HOUSE_LOSS_DAY_SHARE', 0.35),
+    houseLossMinLamports: num('HOUSE_LOSS_MIN_LAMPORTS', 1_000_000_000), // never for less than this (a small bankroll's ordinary swings)
     netCoverShare: num('NET_COVER_SHARE', 0.2),    // open runs and specials from one network may hold at most this share of the cover others leave free (0: off)        // one bet's biggest possible win may use at most this share of the free bankroll
     mockReserve: num('MOCK_RESERVE_LAMPORTS', 1_000_000 * LAMPORTS),
 
@@ -280,6 +286,8 @@ export function loadConfig(env = process.env) {
   if (!(Number.isInteger(CFG.depositScan.pages) && CFG.depositScan.pages >= 1)) errors.push('DEPOSIT_SCAN_PAGES must be a whole number of at least 1');
   if (!['confirmed', 'finalized'].includes(CFG.withdrawCommitment)) errors.push('WITHDRAW_COMMITMENT must be confirmed or finalized');
   if (!(CFG.riskFraction > 0 && CFG.riskFraction <= 1)) errors.push('RISK_FRACTION must be between 0 and 1');
+  for (const k of ['HOUSE_LOSS_HOUR_SHARE', 'HOUSE_LOSS_DAY_SHARE']) { const v = CFG[k === 'HOUSE_LOSS_HOUR_SHARE' ? 'houseLossHourShare' : 'houseLossDayShare']; if (!(v >= 0 && v <= 1)) errors.push(k + ' must be from 0 to 1 (0: off)'); }
+  if (!(Number.isSafeInteger(CFG.houseLossMinLamports) && CFG.houseLossMinLamports >= 0)) errors.push('HOUSE_LOSS_MIN_LAMPORTS must be a whole number');
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
