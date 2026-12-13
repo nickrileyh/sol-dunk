@@ -1,7 +1,9 @@
 // The winner flag: which accounts keep beating the house (skilled players and bots) and get limited.
 // Only play against the house counts: duels and pots are player against player (the house keeps a rake whoever wins),
 // so their stakes and wins are kept apart (sharpPvp) and a strong duelist or pot winner isn't flagged for it. Bots in
-// those games are caught by the tap and swish checks instead. Two tests, both from the account's own results:
+// those games meet the tap and swish checks instead, and a duel or pot flight that swishes at nearly every ring holds the
+// account (lib/botcheck.mjs, flightWhy). A planner that stays under that still wins against people: the withdrawal
+// reviews bound what it takes out (round 130). Two tests, both from the account's own results:
 //  - the line: what the house returned (runs, specials, rewards) over what was bet with the house is above cfg.sharpRtp.
 //    A regular run counts at most cfg.sharpRunCap x its bet here, so one lucky deep run (Easy pays up to 88x) can't
 //    flag an honest good player; at the old uncapped line about half the good players who play Easy to checkpoint 7
