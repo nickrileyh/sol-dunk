@@ -1350,6 +1350,11 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .form { margin-top: 10px; padding: 13px 16px 15px; border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); border-radius: 18px; background: var(--surface); }
 .form-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 13px; color: var(--label-2); }
 .form-h b { font-family: var(--font-round); font-weight: 700; color: var(--label); white-space: nowrap; }
+.wk-r { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 12px; padding: 7px 0; border-top: 1px solid var(--hair); font-size: 14px; color: var(--label); }
+.wk-r:first-of-type { border-top: 0; padding-top: 0; }
+.wk-r b { grid-row: span 2; align-self: center; font-family: var(--font-round); font-weight: 700; font-size: 20px; color: var(--label); }
+.wk-r .wk-d { font-size: 12px; color: var(--label-2); }
+.wk-r .wk-d.up { color: var(--green); }
 .form-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; height: 8px; }
 .form-seg i { border-radius: 1px; background: var(--track); }
 .form-seg i.loss { background: rgba(231, 226, 248, 0.3); }

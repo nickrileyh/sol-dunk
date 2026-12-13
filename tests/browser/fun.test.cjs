@@ -401,6 +401,26 @@ test('stats: a drill best that got far starts that drill from its furthest level
   } finally { await ctx.close(); }
 });
 
+// Round 42: Stats compares the last 7 days with the 7 before (runs, rings, swishes; display only)
+test('stats: the last 7 days against the 7 before, and a run adds to today', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE), day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const wk = { [day(0)]: [5, 40, 20], [day(1)]: [3, 30, 9], [day(9)]: [6, 50, 20], [day(20)]: [99, 99, 99] };
+  await ctx.addInitScript((w) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 14, wk: w })); } catch { /* storage off */ } }, wk);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.wk', { timeout: 5000 });
+    const rows = await page.$$eval('.wk-r', (rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+    assert.deepEqual(rows, ['Runs8up 2, was 6', 'Rings70up 20, was 50', 'Swishes29up 9, was 20'], 'the day 20 days back counts in neither week');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];

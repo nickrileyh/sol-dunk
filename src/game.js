@@ -2184,7 +2184,7 @@
     }).catch(netFail);
   }
   function recordPot(r) {
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.history.unshift({ t: Date.now(), kind: 'pot', theme: run.theme, di: 0, bet: run.bet, payout: 0, level: 1, mult: 0, result: r.improved ? 'best' : 'done', rings: r.you.rings, score: r.you.score, place: r.place, seedHash: '', serverSeed: run.serverSeed, clientSeed: '', nonce: 0 });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; the pot doesn't count toward missions or trophies (its entry counts as play)
@@ -4045,7 +4045,7 @@
   }
   function recordDuel(r) {
     stats.returned = round9(stats.returned + r.payout);
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.history.unshift({ t: Date.now(), kind: 'duel', di: 0, bet: run.bet, payout: r.payout, level: 1, mult: r.payout / run.bet, result: r.status, rings: r.you.rings, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; a duel doesn't count toward missions, trophies or the pot
@@ -4078,7 +4078,7 @@
   }
   function recordSpecial(payout, won) {
     stats.returned = round9(stats.returned + payout);
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.history.unshift({ t: Date.now(), kind: 'special', slot: run.slot, recipe: run.recipe, g: run.g, n: run.n, di: run.di, bet: run.bet, payout, level: 1, mult: won ? run.prize / run.bet : 0, result: won ? 'won' : 'lost', seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points; the special doesn't count toward missions, trophies or the pot
@@ -4091,7 +4091,7 @@
   function record(payout, result, missions) {
     const was = { streak: profile.tot.streak, mult: stats.best }; // the records this run may beat (Stats lists them)
     stats.returned = round9(stats.returned + payout);
-    stats.hoops += run.hoops; stats.swishes += run.swishes;
+    stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.deepest = Math.max(stats.deepest, run.level);
     if (payout > 0) stats.best = Math.max(stats.best, run.total);
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
@@ -6839,6 +6839,7 @@
     const rtp = stats.wagered > 0 ? (stats.returned / stats.wagered * 100).toFixed(1) + '%' : '–', net = stats.returned - stats.wagered;
     return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
       ${formHtml()}
+      ${lastWeekHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       ${endsHtml()}
@@ -6915,6 +6916,23 @@
     return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${swl}`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
+  // the last 14 days' play, a tally a UTC day (stats.wk[day] = [runs, rings, swishes]: every play Stats counts, not
+  // practice), for Stats' "Last 7 days" against the 7 days before. Display only
+  function noteWeek() {
+    const wk = stats.wk && typeof stats.wk === 'object' && !Array.isArray(stats.wk) ? stats.wk : (stats.wk = {}), d = ddDay(), cut = ddDay(Date.now() - 13 * 864e5);
+    for (const k of Object.keys(wk)) if (k < cut || !Array.isArray(wk[k])) delete wk[k];
+    const t = wk[d] || (wk[d] = [0, 0, 0]);
+    t[0] += 1; t[1] += run.hoops || 0; t[2] += run.swishes || 0;
+  }
+  // shown once both weeks have play: each count this week, and how it moved (green when up; down reads in grey)
+  function lastWeekHtml() {
+    const wk = stats.wk && typeof stats.wk === 'object' ? stats.wk : {}, now = Date.now();
+    const sum = (a, b) => { const s = [0, 0, 0]; for (let i = a; i < b; i++) { const t = wk[ddDay(now - i * 864e5)]; if (Array.isArray(t)) for (let j = 0; j < 3; j++) s[j] += +t[j] || 0; } return s; };
+    const a = sum(0, 7), b = sum(7, 14);
+    if (!a[0] || !b[0]) return '';
+    const row = (label, x, y) => `<div class="wk-r"><span>${label}</span><b class="num">${x}</b><span class="wk-d${x > y ? ' up' : ''}">${x > y ? 'up ' + (x - y) : x < y ? 'down ' + (y - x) : 'same'}, was ${y}</span></div>`;
+    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}</div>`;
+  }
   function formHtml() {
     const hs = stats.history;
     if (!hs.length) return '';
