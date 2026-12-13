@@ -1903,10 +1903,16 @@
 
   const SHARE_EM = { S: '🏀', F: '🔥', N: '💥', R: '⚪', X: '❌' };
   const shareBase = () => CFG.shareUrl || (/^https?:/.test(location.protocol) && !/claude|usercontent|localhost/.test(location.host) ? location.origin + location.pathname : 'https://nickrileyh.github.io/sol-dunk/');
+  // the career moments the result card leads with, said in the shared run too (one line, none in practice)
+  function shareMiles() {
+    if (practicing()) return [];
+    const f = (v) => v.toLocaleString('en-US'), xs = [run.mile && 'My ' + f(run.mile) + 'th ring', run.smile && 'My ' + f(run.smile) + 'th swish', run.bday && 'My best day yet: ' + ringsText(run.bday)].filter(Boolean);
+    return xs.length ? [xs.join(' · ')] : [];
+  }
   function shareText(head) {
     const em = SHARE_EM;
     const url = shareBase();
-    return [run.mode === 'pot' ? 'SOL DUNK · Daily pot: ' + (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : '') : run.mode === 'duel' ? 'SOL DUNK · Duel' : run.mode === 'special' ? `SOL DUNK · Special: ${SP.BY[run.recipe].name}` : `SOL DUNK · ${E.DIFFS[run.di].name}`, head, `Score ${run.score} · best streak ${run.best}`, ...(run.log || []).map((lv) => lv.map((o) => em[o]).join('')), url].join('\n');
+    return [run.mode === 'pot' ? 'SOL DUNK · Daily pot: ' + (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : '') : run.mode === 'duel' ? 'SOL DUNK · Duel' : run.mode === 'special' ? `SOL DUNK · Special: ${SP.BY[run.recipe].name}` : `SOL DUNK · ${E.DIFFS[run.di].name}`, head, ...shareMiles(), `Score ${run.score} · best streak ${run.best}`, ...(run.log || []).map((lv) => lv.map((o) => em[o]).join('')), url].join('\n');
   }
   async function copyText(t) {
     try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; } } catch (e) { /* fall back */ }

@@ -506,6 +506,9 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     const sws = await page.evaluate(() => __solDunk.run.swishes);
     const hl = await page.evaluate(() => [...document.querySelectorAll('#resHl span')].map((e) => e.textContent));
     assert.equal(hl.includes('Your 50th swish'), sws > 0);
+    // and the shared run says it
+    const sh = await page.evaluate(() => __solDunk.run.share);
+    assert.equal(sh.includes('My 100th ring'), rings > 0);
     await page.click('#lobbyBtn');
     await page.click('#tabbar [data-tab="profile"]');
     await page.click('.menu-list button:has-text("Stats")');
