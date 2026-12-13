@@ -7834,6 +7834,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
   // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
   const PRAC_MISS = {};
+  // Stuck on a practice level (its 3rd try in a row ended there this visit, see PRAC_MISS): the tip points to the
+  // retry that helps most, once per level a visit: slowed down to learn the timing, or, already slowed, the guide ball
+  // to see a way through. The buttons are on the card already; this says which one to try. Practice only.
+  const STUCK_TOLD = {};
+  function stuckTip(tip) {
+    if (!practicing() || run.watch || !tip) return tip;
+    const pk = run.di + ':' + run.level;
+    if ((PRAC_MISS[pk] || 0) < 3 || STUCK_TOLD[pk] === (run.slow ? 2 : 1)) return tip;
+    if (!run.slow && !STUCK_TOLD[pk]) { STUCK_TOLD[pk] = 1; return tip + ' Stuck here? Retry slowed down to learn its timing.'; }
+    if (run.slow && !run.showGuide && !guideOn()) { STUCK_TOLD[pk] = 2; return tip + ' Still stuck? Retry with a guide ball to see a way through.'; }
+    return tip;
+  }
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
@@ -7899,6 +7911,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
     const over = kind === 'over' && h && !h.v && run.st ? overBy(h, run.st) : null;
     run.tip = bustTip(kind, h, hair, over);
+    run.tip = stuckTip(run.tip);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
     if (hair || (over != null && over < OVER_CLOSE)) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
