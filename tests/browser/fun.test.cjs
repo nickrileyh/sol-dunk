@@ -416,7 +416,7 @@ test('practice: a ring drill flies only moving rings and keeps its own best, apa
     assert.match(a.prompt, /Moving rings drill, free\./);
     await fly(page, 'good');
     const r = await page.evaluate(() => ({ rings: __solDunk.run.hoops, drill: JSON.parse(localStorage.getItem('soldunk.prefs') || '{}').drill || {}, hl: document.getElementById('resHl').textContent, offer: document.getElementById('drillBtn').hidden, best: JSON.stringify(__solDunk.prefs.pracBest || null), reach: JSON.stringify(__solDunk.prefs.pracReach || null) }));
-    if (r.rings > 0) { assert.equal(r.drill.amp, r.rings, 'the drill keeps its own best'); assert.match(r.hl, /Moving rings drill: \d+ rings|New moving rings drill best/); }
+    if (r.rings > 0) { assert.equal(r.drill.amp, r.rings, 'the drill keeps its own best'); assert.match(r.hl, /Moving rings drill: \d+ rings?|New moving rings drill best/); }
     assert.equal(r.offer, true, 'no drill offered inside the same drill');
     assert.deepEqual({ best: r.best, reach: r.reach }, before, 'the practice record and reach are untouched');
     // each level of a drill is the same kind, a little harder, ending on the green ring
