@@ -280,8 +280,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .practice-at { margin-top: 0; padding-top: 2px; font-size: 13px; font-weight: 500; color: var(--label-2); }
 /* practice: the cards show a multiplier, not SOL */
 #checkpoint.practice .big .unit, #result.practice .big .unit { display: none; }
-#result.practice #shareBtn { display: none; }
-#result.practice .pair { grid-template-columns: minmax(0, 1fr); }
+#result.practice:not(.recshare) #shareBtn { display: none; }
+#result.practice:not(.recshare) .pair { grid-template-columns: minmax(0, 1fr); }
 #result.practice.retry .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #newBtn[hidden] { display: none; }
 #potCap.practice .unit { display: none; }
