@@ -423,6 +423,15 @@ export function loadConfig(env = process.env) {
     if (!CFG.withdrawDayTotal) errors.push('WITHDRAW_DAY_TOTAL_LAMPORTS is required on mainnet: everyone\'s automatic withdrawals per day, the circuit breaker (deploy/.env.example has 20 SOL)');
     if (CFG.withdrawDayUser && CFG.withdrawDayTotal && CFG.withdrawDayUser > CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_USER_LAMPORTS is above WITHDRAW_DAY_TOTAL_LAMPORTS: one player could use the whole day\'s limit');
     if (!CFG.winReview) warnings.push('WIN_REVIEW_LAMPORTS is 0: a player can take out any amount of winnings without a person looking, until the winner check limits them');
+    // the checks that hold a bot's winnings (security rounds 119 to 125) are on by default, so only a slip in the settings
+    // turns one off or sets it past where it was measured: say so before real SOL rides on it (launch prep round 62)
+    if (!CFG.newWinReview) warnings.push('NEW_WIN_REVIEW_LAMPORTS is 0: a new account can take its winnings out before the tap and winner checks can judge it (a bot that plans each level from its seed won 88x on Easy, security round 119)');
+    else if (!CFG.newWinResults) warnings.push('NEW_WIN_RESULTS is 0: the new-account review ends as soon as the tap check has its rings, before the winner check can judge the account (a bot that plans each level flies like a person)');
+    if (!CFG.youngProfit) warnings.push('YOUNG_PROFIT_LAMPORTS is 0: one skilled player with many fresh wallets takes the edge of each until the winner check catches it, with no shared budget for new accounts');
+    if (CFG.sharpRtp > 1.15) warnings.push(`SHARP_RTP is ${CFG.sharpRtp}: above 1.15 an Easy pro who cashes out at checkpoint 3 keeps about 112% and is never limited (1.08 was measured)`);
+    if (CFG.sharpZ > 6 || CFG.sharpZMinRuns > 300 || CFG.sharpMinRuns > 500) warnings.push(`The winner check is set looser than was measured (SHARP_Z ${CFG.sharpZ}, SHARP_Z_MIN_RUNS ${CFG.sharpZMinRuns}, SHARP_MIN_RUNS ${CFG.sharpMinRuns}; measured at 4.5, 75 and 150): a steady winner plays much longer before it is limited`);
+    if (CFG.botReview >= 1) warnings.push('BOT_SCORE_REVIEW is 1 or more: the tap-timing check never holds anyone (scores run from 0 to 1)');
+    if (CFG.bigWin > 5 * LAMPORTS) warnings.push(`BIG_WIN_LAMPORTS is ${CFG.bigWin / LAMPORTS} SOL: past 5 SOL a deep Easy pro takes about 67 SOL an account before a person looks (about 42 at the 3 SOL the owner chose)`);
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
   CFG.reservesFromCold = !CFG.reserveAddresses.length && !!CFG.coldAddress;

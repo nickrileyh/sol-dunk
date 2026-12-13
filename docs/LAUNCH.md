@@ -150,6 +150,12 @@ Before real money:
   `WIN_REVIEW_LAMPORTS`): it takes the same SOL out.
   Putting a hold or a limit on never waits.
 
+  The checks that hold a bot's winnings are on by default: the new-account review (`NEW_WIN_REVIEW_LAMPORTS`,
+  `NEW_WIN_RESULTS`), the new-account budget (`YOUNG_PROFIT_LAMPORTS`), the winner check (`SHARP_RTP`, `SHARP_Z` and
+  their run counts), the tap check (`BOT_SCORE_REVIEW`) and the big-win hold (`BIG_WIN_LAMPORTS`). A mainnet server
+  warns at start-up when one of them is set to 0 or looser than it was measured at, so a slip in the settings doesn't
+  quietly let winnings out.
+
   Small ones add up, so each admin's credits and approvals done alone are counted over 24 hours. Past 1 SOL of
   credits (`TWO_PERSON_DAY_LAMPORTS`) or 20 SOL of withdrawal approvals (`TWO_PERSON_WITHDRAW_DAY_LAMPORTS`) by one
   admin alone, every further one is a request too, however small, and the alert says how much that admin has done

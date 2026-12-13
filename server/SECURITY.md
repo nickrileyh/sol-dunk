@@ -118,6 +118,8 @@ requests for the same player run one after the other.
   runs and never limited; daily limits only spread it out. So any account's winnings taken out past
   `WIN_REVIEW_LAMPORTS` (10 SOL) beyond what it put in wait for a person, counted again from where it stood each time a
   person approves one of its withdrawals (security.mjs checks both).
+  Each of these checks is on by default; a mainnet server warns when one is set to 0 or looser than it was measured at
+  (launch prep round 62, security.mjs checks it).
 - **The same kind of bot wins duels.** Both players see the whole duel course when they start, and the rival also sees
   the mark's score, so a bot can try many human-like flights and send one that wins: offline it won 94% of duels against
   a mixed field (+69% of its stake per duel), against 79% for a pro-level flier, with taps that pass the tap check.

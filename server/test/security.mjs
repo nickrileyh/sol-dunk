@@ -76,6 +76,16 @@ function runConfig(env) {
   }
   check(!loadConfig({ NETWORK: 'devnet' }).errors.some((e) => /WITHDRAW_DAY/.test(e)), 'devnet starts without the daily withdrawal limits');
   check(loadConfig({ ...full.env0, WITHDRAW_DAY_USER_LAMPORTS: '30000000000' }).warnings.some((w) => /WITHDRAW_DAY_USER_LAMPORTS is above WITHDRAW_DAY_TOTAL_LAMPORTS/.test(w)), 'a per-player day limit above the total is warned about');
+  // launch prep round 62: a setting that turns off, or loosens past what was measured, a check that holds a bot's winnings
+  // is warned about on mainnet (all are on by default, so the complete configuration above has no warning)
+  for (const [env, re] of [[{ NEW_WIN_REVIEW_LAMPORTS: '0' }, /NEW_WIN_REVIEW_LAMPORTS is 0/], [{ NEW_WIN_RESULTS: '0' }, /NEW_WIN_RESULTS is 0/], [{ YOUNG_PROFIT_LAMPORTS: '0' }, /YOUNG_PROFIT_LAMPORTS is 0/],
+    [{ SHARP_RTP: '1.2' }, /SHARP_RTP is 1\.2/], [{ SHARP_Z: '9' }, /winner check is set looser/], [{ SHARP_Z_MIN_RUNS: '1000' }, /winner check is set looser/], [{ SHARP_MIN_RUNS: '2000' }, /winner check is set looser/],
+    [{ BOT_SCORE_REVIEW: '1' }, /BOT_SCORE_REVIEW is 1 or more/], [{ BIG_WIN_LAMPORTS: '10000000000' }, /BIG_WIN_LAMPORTS is 10 SOL/]]) {
+    const r = loadConfig({ ...full.env0, ...env });
+    check(r.errors.length === 0 && r.warnings.length === 1 && re.test(r.warnings[0]), `mainnet warns, once, about ${Object.entries(env)[0].join('=')}: ` + JSON.stringify(r.warnings).slice(0, 160));
+    check(!loadConfig({ NETWORK: 'devnet', ...env }).warnings.some((w) => re.test(w)), `devnet says nothing about ${Object.keys(env)[0]}`);
+  }
+  check(loadConfig({ ...full.env0, SHARP_RTP: '1.1', SHARP_Z: '5', BIG_WIN_LAMPORTS: '5000000000' }).warnings.length === 0, 'settings a little looser than the defaults, inside what was measured, start quietly');
   // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
   check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
   check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
