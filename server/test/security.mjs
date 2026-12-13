@@ -235,6 +235,47 @@ function runConfig(env) {
   check(l1.status === 'sent', 'a new account that is not ahead withdraws as usual: ' + l1.status);
   s6.kill();
 
+  // ---- a bot that plans each level from its seed (the best of many human-like flights) passes the tap check and clears
+  // nearly every level, so a new account's winnings wait for a person until the winner check has enough results too
+  {
+    const planned = (seed, L, salt) => {
+      const level = E.generateLevel(seed, 0, L); let best = null, bs = -1;
+      for (let j = 0; j < 60; j++) {
+        const st = E.createState(level), bot = B.createBot('good', E.makeRng(salt + ':' + j)), tp = [0]; let tap = true;
+        while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); }
+        const sw = st.outcomes.filter((o) => o === 'S').length / Math.max(1, st.outcomes.length);
+        const sc = (st.result === 'clear' ? 1000 : 0) + (sw <= 0.8 ? 500 : 0) + st.outcomes.length;
+        if (sc > bs) { bs = sc; best = tp; }
+      }
+      return best;
+    };
+    const planner = async (env) => {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, ...env });
+      const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      let runs = 0;
+      while (runs < 12 && (runs < 5 || (await c.api('/api/me')).balance < 1.2 * SOL)) { // five runs give the tap check its ~80 rings
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'planned' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'pl' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+        runs++;
+      }
+      const bal = (await c.api('/api/me')).balance;
+      const w = await c.api('/api/withdraw', { lamports: 1.1 * SOL }); // 0.6 SOL beyond the 0.5 it put in
+      const rv = (await adminClient(sv.url, ADMIN)('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w.id);
+      sv.kill();
+      return { runs, bal, status: w.status, reasons: rv && rv.details.reasons };
+    };
+    const early = await planner({});
+    check(early.bal >= 1.2 * SOL && early.runs < 12, 'a planning bot gets well ahead in a few runs: ' + JSON.stringify(early));
+    check(early.status === 'review' && JSON.stringify(early.reasons) === '["new account ahead"]', 'its winnings wait for review while it has few results, though its taps pass: ' + JSON.stringify(early));
+    const judged = await planner({ NEW_WIN_RESULTS: '1' });
+    check(judged.status === 'sent', 'once the winner check can judge an account (here after 1 result), the same withdrawal goes out: ' + JSON.stringify(judged));
+  }
+
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
   // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
   {

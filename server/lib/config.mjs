@@ -169,6 +169,9 @@ export function loadConfig(env = process.env) {
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
     newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
                                                                // this beyond what it put in waits for review (0 = off)
+    newWinResults: num('NEW_WIN_RESULTS', 75),                 // ... and until it has this many results against the house, for the winner check
+                                                               // (SHARP_Z_MIN_RUNS) to judge it: a bot that plans each level from its seed flies
+                                                               // like a person, so only its winning shows it (0 = rings only)
     youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // new accounts that withdrew in the last YOUNG_DAYS together may take out this much beyond what
     youngDays: num('YOUNG_DAYS', 7),                           // they put in; past it new winners wait for review (many fresh wallets each taking a
                                                                // skilled player's small edge before the winner flag). 0 = off
