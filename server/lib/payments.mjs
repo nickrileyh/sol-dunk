@@ -249,9 +249,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         // the daily deposit limit is checked when the page prepares a deposit; a transfer sent straight to the hot wallet
         // can't be refused on chain, so it is credited and the operator is told the player went past the limit
         if (CFG.depositDayLimit) {
-          const day = new Date(); day.setUTCHours(0, 0, 0, 0);
-          const today = Number(await t.depositedSince(from, day.getTime()));
-          if (today > CFG.depositDayLimit) t.afterCommit(() => log.alert('deposit-over-' + from + day.getTime(), `${from} deposited ${(today / 1e9).toFixed(4)} SOL today, past the daily deposit limit of ${(CFG.depositDayLimit / 1e9).toFixed(4)} SOL, by sending straight to the hot wallet (${signature}). Decide whether to send the excess back.`, { everyMs: 24 * 60 * 60 * 1000 }));
+          const today = Number(await t.depositedSince(from, Date.now() - 86_400_000));
+          if (today > CFG.depositDayLimit) t.afterCommit(() => log.alert('deposit-over-' + from, `${from} deposited ${(today / 1e9).toFixed(4)} SOL in the last 24 hours, past the daily deposit limit of ${(CFG.depositDayLimit / 1e9).toFixed(4)} SOL in any 24 hours, by sending straight to the hot wallet or with deposits prepared together (${signature}). Decide whether to send the excess back.`, { everyMs: 24 * 60 * 60 * 1000 }));
         }
         // if it was set aside before this wallet signed in, it's settled now
         const um = await t.q(`update unmatched_deposits set status = 'credited', note = 'credited once the wallet signed in' where signature = $1 and from_address = $2 and status = 'open'`, [signature, from]);

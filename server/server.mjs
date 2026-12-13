@@ -56,7 +56,6 @@ const sha256Hex = (s) => crypto.createHash('sha256').update(Buffer.from(s, 'utf8
 // identical to the client: HMAC-SHA256(serverSeed, clientSeed:nonce:level)
 const levelSeed = (run, L) => hmacHex(run.serverSeed, `${run.clientSeed}:${run.nonce}:${L}`);
 export const solText = (l) => String(+(l / LAMPORTS).toFixed(6));
-const utcDayStart = (ts = Date.now()) => { const d = new Date(ts); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
 const OVER = ['cashout', 'maxwin', 'final'];
 // The game's rules as this release has them: everything that decides how a flight is judged and what it pays (the
 // physics, the paytable, the specials', duels' and pot's courses). The page carries the id of the release that served
@@ -602,8 +601,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       const u = await auth(t, req, { lock: false });
       needTerms(u);
       if (CFG.depositDayLimit) {
-        const today = await t.depositedSince(u.address, utcDayStart());
-        if (today + lamports > CFG.depositDayLimit) throw bad(`Deposits are limited to ${solText(CFG.depositDayLimit)} SOL a day${today ? ` (${solText(today)} so far today)` : ''}`);
+        // the last 24 hours, not the UTC day: by the calendar a player could deposit the whole limit at 23:59 and all of it
+        // again at 00:00, twice the limit in two minutes
+        const today = await t.depositedSince(u.address, Date.now() - 86_400_000);
+        if (today + lamports > CFG.depositDayLimit) throw bad(`Deposits are limited to ${solText(CFG.depositDayLimit)} SOL in any 24 hours${today ? ` (${solText(today)} in the last 24 hours)` : ''}`);
       }
       // the launch ceilings: how much one balance, and all the players' money together, may grow by deposits while the
       // game is new. Winnings can still take a balance past BALANCE_MAX; only new SOL is turned away

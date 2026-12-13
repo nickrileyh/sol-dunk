@@ -135,7 +135,7 @@ export function loadConfig(env = process.env) {
     // deposits
     minDeposit: num('MIN_DEPOSIT_LAMPORTS', 10_000_000),
     depositCommitment: env.DEPOSIT_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'),
-    depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player per UTC day, 0 = none
+    depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player in any 24 hours, 0 = none
     balanceMax: num('BALANCE_MAX_LAMPORTS', 0),             // a deposit may take a player's balance up to this, 0 = no limit
     fundsMax: num('PLAYER_FUNDS_MAX_LAMPORTS', 0),          // deposits stop while everything owed to players is at this, 0 = no limit
     depositWaitMs: num('DEPOSIT_WAIT_MS', 45_000),

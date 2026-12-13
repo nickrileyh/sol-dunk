@@ -134,7 +134,7 @@ requests for the same player run one after the other.
   wallet) aren't credited automatically: they show up as unmatched for the operator, or not at all for inner
   transfers. The page only ever asks the wallet for a plain transfer.
 - **No identity checks built in**, and of the player-protection tools only an operator-set daily deposit limit
-  (`DEPOSIT_DAY_LIMIT_LAMPORTS`, checked when the page prepares a deposit; a transfer sent straight to the hot wallet can't be refused on chain, so it is credited and the operator is alerted that the player went past the limit): the owner had the player-set daily loss limit and the break reminder removed. The hooks are there (`kyc`
+  (`DEPOSIT_DAY_LIMIT_LAMPORTS`, counted over the last 24 hours, not the UTC day, and checked when the page prepares a deposit; a transfer sent straight to the hot wallet can't be refused on chain, so it is credited and the operator is alerted that the player went past the limit): the owner had the player-set daily loss limit and the break reminder removed. The hooks are there (`kyc`
   status, `KYC_WITHDRAW_LAMPORTS`, holds); a licence will say what else is needed (self-exclusion, age checks).
 - **Operator graphs** (`GET /metrics`) show the house's reserves, what it owes and how busy it is. They need their own
   `METRICS_TOKEN` (an operator token is refused there, and can't be used as it), are not found without one, are limited to
