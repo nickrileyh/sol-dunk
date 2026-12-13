@@ -115,3 +115,35 @@ test('fun: passing the practice record calls it out and leads the result card', 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// Round 25 (ideas): a practice record keeps its course, and the result card offers that course again with the record
+// flying beside as a ghost. Practice only: nothing is bet, and the wallet never moves.
+test('practice: the record keeps its course, and racing it flies the same rings beside "Your record"', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5 });
+  try {
+    const bal0 = await page.evaluate(() => __solDunk.bal());
+    await page.click('#practiceBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const seed = await page.evaluate(() => __solDunk.run.levelSeed);
+    await fly(page, 'casual');
+    const a = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, rec: (JSON.parse(localStorage.getItem('soldunk.prefs')).pracRec || [])[0] }));
+    const b = await page.evaluate(() => { const e = document.getElementById('recBtn'); return { hidden: e.hidden, text: e.textContent }; });
+    if (a.hoops < 1) return; // went out before the first ring: no record to keep
+    assert.equal(a.rec.rings, a.hoops, 'the record keeps its rings');
+    assert.ok(a.rec.lv.length >= 1 && a.rec.s && a.rec.c, 'and its course and taps');
+    assert.equal(b.hidden, false);
+    assert.equal(b.text, 'Fly this course again, your record beside you');
+    await page.click('#recBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const c = await page.evaluate(() => ({ seed: __solDunk.run.levelSeed, ghost: __solDunk.ghost(), prompt: document.getElementById('prompt').textContent }));
+    assert.equal(c.seed, seed, 'the same course');
+    assert.equal(c.ghost && c.ghost.label, 'Your record');
+    assert.match(c.prompt, new RegExp('Your record flies beside you: ' + a.hoops + ' rings'));
+    await fly(page, 'novice');
+    const d = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, rec: JSON.parse(localStorage.getItem('soldunk.prefs')).pracRec[0], text: document.getElementById('recBtn').textContent }));
+    assert.equal(d.rec.rings, Math.max(a.hoops, d.hoops), 'the record only goes up');
+    assert.equal(d.text, d.hoops > a.hoops ? 'Fly this course again, your record beside you' : 'Race your record course, ' + a.hoops + ' rings');
+    assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
