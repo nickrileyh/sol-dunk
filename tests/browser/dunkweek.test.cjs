@@ -39,13 +39,13 @@ async function countedTry(page, skill) {
 
 test('daily dunk "Fly it again": named by its weekday; a changed day on the button starts nothing', { skip, timeout: 240000 }, async () => {
   const y = dayAgo(1), d3 = dayAgo(3);
-  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 900, days: 2, top: 1, saved: '', hist: { [y]: 12, [d3]: 900 } }));
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 99999, days: 2, top: 1, saved: '', hist: { [y]: 12, [d3]: 99999 } }));
   try {
     const mine = await countedTry(page, 'casual');
-    assert.ok(mine.score < 900, 'today stays under the best day: ' + mine.score);
+    assert.ok(mine.score < 99999, 'today stays under the best day: ' + mine.score);
     await toChallenges(page);
     assert.equal(await page.getAttribute('#chDunkBestDay', 'data-day'), d3);
-    assert.match(await page.textContent('.dd-wbest'), new RegExp('Best this week: 900 points, ' + weekday(d3)));
+    assert.match(await page.textContent('.dd-wbest'), new RegExp('Best this week: 99999 points, ' + weekday(d3)));
     const rec0 = await record(page), m0 = await money(page);
 
     // the button's day changed in the page: none of these may start a flight (an empty day is no day at all: the
@@ -64,7 +64,7 @@ test('daily dunk "Fly it again": named by its weekday; a changed day on the butt
     await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
     const k = await page.evaluate(() => ({ day: __solDunk.run.dk.day, yday: __solDunk.run.dk.yday, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf, prompt: document.getElementById('prompt').textContent }));
     assert.deepEqual({ day: k.day, yday: k.yday, counted: k.counted, ghost: k.ghost }, { day: d3, yday: d3, counted: false, ghost: null });
-    assert.match(k.prompt, new RegExp('(^|fly)' + weekday(d3) + '’s course, free\\. Your try that day: 900 points\\.'));
+    assert.match(k.prompt, new RegExp('(^|fly)' + weekday(d3) + '’s course, free\\. Your try that day: 99999 points\\.'));
     // the same course as that day's: the seed is the day's own
     assert.equal(await page.evaluate((d) => JSON.stringify(__solDunk.run.st.hoops.map((h) => h.x)) === JSON.stringify(window.DunkDuel.generate('dailydunk|' + d).hoops.map((h) => h.x).slice(0, __solDunk.run.st.hoops.length)), d3), true, 'that day\'s course');
     await page.evaluate(() => __solDunk.tap());
