@@ -402,6 +402,11 @@ export function mountAdmin(app, ctx) {
   userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${String(u.flagged.reason).slice(0, 80)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
+    // marking an identity verified opens withdrawals past KYC_WITHDRAW_LAMPORTS, so on an account well ahead of what it
+    // put in it takes a second admin, like lifting a hold: one person (or one stolen token) can't wave a bot's winnings
+    // past the identity check (launch prep round 63). Any other status, or an account not ahead, needs nobody.
+    const pend = await liftCheck(t, u, req, 'user.kyc', b.status === 'verified' && u.kyc !== 'verified');
+    if (pend) return pend;
     if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);
     u.kyc = b.status;
   });

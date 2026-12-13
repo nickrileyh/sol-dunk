@@ -147,7 +147,8 @@ Before real money:
   `TWO_PERSON_LAMPORTS` or more is a request too: once lifted, its withdrawals under the review line go out by
   themselves, so a held win doesn't leave on one person's word. So is approving, however small, a withdrawal from
   such an account while it is held or limited, or that a winner review held (`NEW_WIN_REVIEW_LAMPORTS`,
-  `WIN_REVIEW_LAMPORTS`): it takes the same SOL out.
+  `WIN_REVIEW_LAMPORTS`): it takes the same SOL out. So is marking such an account's identity verified (`kyc`),
+  which opens its withdrawals past `KYC_WITHDRAW_LAMPORTS`; any other identity status needs nobody.
   Putting a hold or a limit on never waits.
 
   The checks that hold a bot's winnings are on by default: the new-account review (`NEW_WIN_REVIEW_LAMPORTS`,

@@ -3,7 +3,8 @@
 // then on the player's withdrawals under WITHDRAW_REVIEW_LAMPORTS went out by themselves, so one person (or one stolen
 // admin token) could let a held win leave with nobody else looking. Now, with two or more admins, lifting a hold or a
 // limit on an account ahead by TWO_PERSON_LAMPORTS or more is a request a different admin confirms, and so is approving
-// a withdrawal that a hold, a limit or the new-winner review sent to review (round 60: it took the same SOL out alone).
+// a withdrawal that a hold, a limit or the new-winner review sent to review (round 60: it took the same SOL out alone),
+// and marking such an account's identity verified, which opens withdrawals past KYC_WITHDRAW_LAMPORTS (round 63).
 import pg from 'pg';
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
@@ -94,6 +95,18 @@ try {
   check(mix.status === 400, 'a confirmation for one thing can\'t lift another: ' + JSON.stringify(mix).slice(0, 120));
   const none = await alice(`/users/${addr}/unflag`, {});
   check(none.ok && !none.pending, 'lifting a limit that isn\'t there needs nobody');
+
+  // ---- marking an identity verified opens withdrawals past KYC_WITHDRAW_LAMPORTS: on an account ahead, a second admin (round 63)
+  const k1 = await alice(`/users/${addr}/kyc`, { status: 'verified' });
+  check(k1.pending === true && k1.aheadLamports >= 0.3 * SOL && (await winner.api('/api/me')).kyc !== 'verified', 'marking the winner verified alone is only a request: ' + JSON.stringify(k1).slice(0, 200));
+  check((await alice(`/users/${addr}/kyc`, { status: 'verified', approval: k1.approval })).status === 403, 'she can\'t confirm it herself');
+  const k2 = await bob(`/users/${addr}/kyc`, { status: 'verified', approval: k1.approval });
+  check(k2.ok && !k2.pending && k2.kyc === 'verified', 'a second admin confirms it: ' + JSON.stringify(k2).slice(0, 160));
+  const k3 = await alice(`/users/${addr}/kyc`, { status: 'rejected' });
+  check(k3.ok && !k3.pending && k3.kyc === 'rejected', 'taking it back needs nobody');
+  const lAddr = (await loser.api('/api/me')).address;
+  const k4 = await alice(`/users/${lAddr}/kyc`, { status: 'verified' });
+  check(k4.ok && !k4.pending && k4.kyc === 'verified', 'an account behind what it put in is verified by one admin');
   await pool.end();
   s.kill();
 
