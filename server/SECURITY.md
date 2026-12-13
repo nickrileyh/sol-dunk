@@ -104,7 +104,9 @@ requests for the same player run one after the other.
   and it clears nearly every level: on a local server, best-of-200 "good" flights on Easy were up 26 SOL over 75 runs
   at 0.03 SOL (more than 12x what they bet), avoiding the swish flag, until the winner check limited the account at its
   75th result. So a new account's winnings past `NEW_WIN_REVIEW_LAMPORTS` wait for a person until it has
-  `NEW_WIN_RESULTS` (75) results as well as ~80 rings, and a limited account's withdrawals always do.
+  `NEW_WIN_RESULTS` (75) results as well as ~80 rings, and a limited account's withdrawals always do. Results count
+  by stake (`sharpResults`): 75 runs lost at the smallest bet first (0.075 SOL) used to lift that review, and the same
+  bot then took out 23.7 SOL in 24 runs at 0.3 SOL before the shared new-account budget stopped it.
 - **Elite players beat the regular tables deep into a run** (the design doc's payout section). The bet and payout
   caps bound the loss per run; the limits catch it over time.
 - **Sign-in tokens live in the page's memory** and last `TOKEN_DAYS` (7); `npm run admin -- revoke <address>` ends a
