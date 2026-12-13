@@ -4470,8 +4470,9 @@
       const nova = streak >= 5, hot = streak >= 3, pal = hot ? flameHex(nova) : null;
       for (let i = 0; i < 16; i++) { const a = rnd(0, Math.PI * 2), s = rnd(60, 230); spawn({ x: hx, y: hy + 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.55 - 30, life: 0.55, max: 0.55, size: rnd(1.4, 2.8), color: pal ? pal[i % 4] : '#ffffff', kind: 0, drag: 2.2 }); }
       // the ripples ring out in the ring's own light: pale violet, pale green off the checkpoint ring, the flame's
-      // colours on a streak; the wider second ripple is the deeper tone, so it reads as light, not a grey line
-      const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : h.cp ? '#c8ffe8' : '#ebe2ff';
+      // colours on a streak; the wider second ripple is the deeper tone, so it reads as light, not a grey line (the
+      // first is tinted enough to read as violet too: a near-white #ebe2ff looked like a thin grey line on the court)
+      const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : h.cp ? '#a6ffd6' : '#cdb0ff';
       const rc2 = hot ? rc : h.cp ? '#4cf0ae' : '#b28aff', lc = h.cp ? RING_GLOW.cp : nova ? heatRgb(1) : hot ? heatRgb(0) : '214,196,255';
       const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0; // an upright ring's ripple stands up with it
       spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: hw / 2 + P.RP, color: rc, rot });
@@ -4707,7 +4708,8 @@
         const o = st.outcomes[st.outcomes.length - 1];
         attract.streak = o === 'S' ? attract.streak + 1 : 0;
         const v = hoopVis(st.hoops[hi]); v.flash = 1;
-        if (o === 'S') spawn({ x: view.offset + st.hoops[hi].x, y: E.hoopY(st.hoops[hi], st.tick * DT), kind: 3, life: 0.5, max: 0.5, size: st.hoops[hi].w / 2 + P.RP, color: '#ffffff', rot: st.hoops[hi].v ? -Math.PI / 2 : 0 });
+        // the lobby's swishes ring out in the ring's pale violet too (pale green off the checkpoint ring), as in a run
+        if (o === 'S') spawn({ x: view.offset + st.hoops[hi].x, y: E.hoopY(st.hoops[hi], st.tick * DT), kind: 3, life: 0.5, max: 0.5, size: st.hoops[hi].w / 2 + P.RP, color: st.hoops[hi].cp ? '#a6ffd6' : '#cdb0ff', rot: st.hoops[hi].v ? -Math.PI / 2 : 0 });
       }
       if (st.done) {
         attract.st = null; attract.wait = 0.15;
@@ -6766,6 +6768,7 @@
       <div class="sec-h"><h3>Records</h3></div>
       ${recordsHtml()}
       ${pracRecordsHtml()}
+      ${drillsHtml()}
       ${dunkRecordsHtml()}
       <div class="sec-h"><h3>Recent runs</h3>${stats.history.length ? '<span>Newest first</span>' : ''}</div>
       ${runsHtml()}`;
@@ -6794,10 +6797,19 @@
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
   function pracRecordsHtml() {
-    const pb = prefs.pracBest || [], ps = prefs.pracSw || [], dr = Object.keys(DRILL).filter((k) => drillBest(k) > 0);
-    if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0) && !dr.length) return '';
+    const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
+    if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
-    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}${dr.map((k) => tile('practice', drillBest(k), DRILL[k].name + ' drill, rings')).join('')}</div>`; // a ring drill's best shows once it has one
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>`;
+  }
+  // the ring drills a tap away (startDrill): a row per kind with its best, shown once the player has met moving rings
+  // (prefs.met.mov) or flown a drill, so a drill isn't only offered after misses. Free practice: nothing rides on it
+  const DRILL_IC = () => ({ amp: TRO_ICON.moving, tilt: HOW_ICON.rim, v: HOW_ICON.next });
+  function drillsHtml() {
+    const ks = Object.keys(DRILL);
+    if (!((prefs.met && prefs.met.mov) || ks.some((k) => drillBest(k) > 0))) return '';
+    const row = (k) => { const b = drillBest(k); return `<button class="drill-r" data-k="${k}"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${DRILL_IC()[k]}</svg></span><span class="drill-t"><b>${DRILL[k].name}</b><span>${b ? 'Your best: ' + ringsText(b) : 'Not flown yet'}</span></span><span class="drill-go">Drill free</span></button>`; };
+    return `<div class="sec-h"><h3>Ring drills</h3></div><div class="drills">${ks.map(row).join('')}</div><p class="drills-l">Eight free levels of one kind of ring, gentle to hard. Nothing is bet or earned.</p>`;
   }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
@@ -6848,6 +6860,7 @@
       on('potClose', async () => { if (!bank.pot.closeNow) return; const last = potState && potState.last; potState = await bank.pot.closeNow(); setBalance(); renderPotRow(); refreshPot(); });
     }
     if (kind === 'trophies') document.querySelectorAll('#pgBody [data-claim]').forEach((b) => b.addEventListener('click', () => claimTrophy(b.dataset.claim, b)));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
     if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => showTour(0), 280); });
     if (kind === 'odds') document.querySelectorAll('#oddsSeg button').forEach((b) => b.addEventListener('click', () => { oddsTier = +b.dataset.t; Sound.click(); renderPage(true); }));

@@ -1359,6 +1359,16 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .ends-ax i { font-style: normal; font-size: 12px; text-align: center; color: var(--label-2); }
 .ends-l { margin: 10px 0 0; font-size: 13px; color: var(--label-2); text-wrap: balance; }
 .ends-go { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
+.drills { display: grid; gap: 10px; }
+.drills-l { margin: 10px 0 0; font-size: 13px; color: var(--label-2); text-wrap: balance; }
+.drill-r { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 11px; align-items: center; width: 100%; min-width: 0; padding: 12px; border-radius: 18px; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); }
+.drill-r .rl-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--surface-2); color: var(--label-2); }
+.drill-r .rl-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.drill-t { min-width: 0; }
+.drill-t b { display: block; font-size: 15px; font-weight: 650; color: var(--label); }
+.drill-t span { display: block; font-size: 13px; color: var(--label-2); }
+.drill-go { font-size: 13px; font-weight: 650; color: var(--accent-hi); white-space: nowrap; }
 .bests .deep { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; width: min(132px, 72%); height: 6px; margin: 9px auto 6px; }
 .bests .deep i { border-radius: 1px; background: var(--track); }
 .bests .deep i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.5); }

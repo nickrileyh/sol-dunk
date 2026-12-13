@@ -24,7 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
+import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
@@ -583,6 +583,7 @@ export async function createServer(CFG, log) {
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
         await botCheck(t, u, def, taps, run.id);
+        await flightCheck(t, u, f, POTS.RINGS, run.id);
         xpAdd(u, LV.specialXp(f.score, false));
       }
       const r = await potFinish(t, u, run, f, taps);
@@ -730,6 +731,11 @@ export async function createServer(CFG, log) {
     u.bot = addSignals(u.bot, levelSignals(def, taps));
     const b = botScore(u.bot);
     if (b.score != null && b.score >= CFG.botReview) await hold(t, u, 'tap precision', { ref, ...b });
+  }
+  // a duel or pot flight that swished at nearly every ring of its course (lib/botcheck.mjs, flightWhy): a planned flight
+  async function flightCheck(t, u, f, rings, ref) {
+    const w = flightWhy(f.outcomes, rings);
+    if (w) await hold(t, u, 'superhuman flight', { ref, ...w });
   }
 
   // Every open run holds its biggest possible win (a Hard bet: 1000x) of the house's cover until it ends. Without a
@@ -1140,6 +1146,7 @@ export async function createServer(CFG, log) {
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
+        await flightCheck(t, u, f, DU.RINGS, run.id);
         await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
       }
       await duelFinish(t, u, run, f, taps);
