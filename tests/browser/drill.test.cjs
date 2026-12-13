@@ -151,7 +151,7 @@ test('stats: the ring drills card shows only once moving rings are met or a dril
   for (const [p, want] of [
     [{ di: 0 }, null],
     [{ di: 0, met: { mov: 1 } }, { amp: 'Not flown yet', tilt: 'Not flown yet', v: 'Not flown yet' }],
-    [{ di: 0, drill: { tilt: 1, v: 12 } }, { amp: 'Not flown yet', tilt: 'Your best: 1 ring, to level 1', v: 'Your best: 12 rings, to level 3' }]
+    [{ di: 0, drill: { tilt: 1, v: 12 } }, { amp: 'Not flown yet', tilt: 'Your best: 1 ring, to level 1. 5 more reaches level 2', v: 'Your best: 12 rings, to level 3. 6 more reaches level 4' }]
   ]) {
     const { ctx, page, errors } = await open(PHONE, seedPrefs(p));
     try {
@@ -165,4 +165,72 @@ test('stats: the ring drills card shows only once moving rings are met or a dril
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
+});
+
+// Ideas round 39 (a7069e9): a drill best shares as a #rec= link. Its rings are counted again from the taps, so a link
+// can't claim more than it flies; one whose drill kind isn't a real drill (an object key like __proto__ included), or
+// whose difficulty or taps are malformed, opens nothing; and a sender's name can't put markup on the page.
+test('a drill link opens only as a real drill, with its rings counted from the taps, and a name that is only text', { skip, timeout: 240000 }, async () => {
+  let code;
+  {
+    const { ctx, page, errors } = await open(PHONE, seedPrefs({ di: 0, pracClears: 5, met: { mov: 1 } }));
+    try {
+      await page.click('#tabbar [data-tab="profile"]');
+      await page.click('.menu-list button:has-text("Stats")');
+      await page.waitForSelector('.drill-r', { timeout: 5000 });
+      await page.click('.drill-r[data-k="tilt"]');
+      await ready(page);
+      await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+      await page.waitForFunction(() => __solDunk.run.hoops >= 2 || __solDunk.phase() !== 'play', null, { timeout: 60000, polling: 50 });
+      await page.evaluate(() => __solDunk.autoplay(null));
+      await over(page);
+      const share = await page.evaluate(() => __solDunk.run.share);
+      code = (/#rec=([A-Za-z0-9_-]+)/.exec(share || '') || [])[1];
+      assert.ok(code, 'a new drill best shares a link: ' + share);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+  const dec = (c) => JSON.parse(Buffer.from(c.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+  const enc = (j) => Buffer.from(JSON.stringify(j), 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const j0 = dec(code);
+  assert.equal(j0.k, 'tilt');
+  const { ctx, page, errors } = await open(PHONE, seedPrefs({ di: 0, pracClears: 5 }));
+  try {
+    // open a link on this page: what the toast says and what the Play tab offers
+    const visit = async (c) => page.evaluate(async (h) => {
+      const t = document.getElementById('toast'); t.textContent = '';
+      location.hash = '#rec=' + h;
+      await new Promise((r) => setTimeout(r, 400));
+      const b = document.getElementById('friendRecBtn');
+      return { toast: t.textContent, btn: b.hidden ? null : b.textContent, imgs: document.querySelectorAll('img[src="x"], #pwned').length };
+    }, c);
+    const ok = await visit(code);
+    const m = /^Race (.+)’s tilted rims drill, (\d+) rings?$/.exec(ok.btn || '');
+    assert.ok(m, 'the real link offers the drill: ' + JSON.stringify(ok));
+    const rings = +m[2];
+    assert.ok(rings >= 2, 'at least the 2 rings it flew');
+    for (const [why, j] of [
+      ['an object key as the kind', Object.assign({}, j0, { k: '__proto__' })],
+      ['another object key', Object.assign({}, j0, { k: 'constructor' })],
+      ['plain rings, not a drill', Object.assign({}, j0, { k: 'still' })],
+      ['a difficulty that doesn\'t exist', Object.assign({}, j0, { d: 2 })],
+      ['taps that aren\'t numbers', Object.assign({}, j0, { t: j0.t + '.!!' })],
+      ['two taps on one tick', Object.assign({}, j0, { t: j0.t.split('~')[0] + '.0' })],
+      ['a short seed', Object.assign({}, j0, { s: j0.s.slice(2) })]
+    ]) {
+      const r = await visit(enc(j));
+      assert.equal(r.toast, 'That practice link didn’t work.', why + ': ' + JSON.stringify(r));
+    }
+    // a name with markup shows as plain text, cut to 16 characters
+    const named = await visit(enc(Object.assign({}, j0, { n: '<img src=x id=pwned>' })));
+    assert.equal(named.imgs, 0, 'no element made from the name');
+    assert.ok(named.btn && !/[<>]/.test(named.btn) && /’s tilted rims drill, /.test(named.btn), JSON.stringify(named));
+    // the rings come from the taps: the same taps sent as a doors drill are counted on the doors course instead
+    const doors = await visit(enc(Object.assign({}, j0, { k: 'v' })));
+    if (doors.toast !== 'That practice link didn’t work.') { // no ring passed on the doors course: nothing to race
+      assert.match(doors.toast, /’s doors drill is on Play: \d+ rings to beat, free\.$/);
+      assert.match(doors.btn, /’s doors drill, \d+ rings?$/);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
 });
