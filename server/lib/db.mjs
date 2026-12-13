@@ -482,6 +482,7 @@ export class Tx {
     return r.rows[0].s;
   }
   youngProfitLock() { return this.q(`select pg_advisory_xact_lock(7311064)`); }
+  withdrawDayLock() { return this.q(`select pg_advisory_xact_lock(7311065)`); }
   async recentWithdrawals(address, limit = 10) {
     const r = await this.q(`select id, lamports, status, signature, reason, created_at from withdrawals where address = $1 order by created_at desc limit $2`, [address, limit]);
     return r.rows;

@@ -150,8 +150,8 @@ export function loadConfig(env = process.env) {
     // withdrawals
     minWithdraw: num('MIN_WITHDRAW_LAMPORTS', 10_000_000),
     withdrawReview: num('WITHDRAW_REVIEW_LAMPORTS', 20_000_000_000), // one withdrawal this big waits for review
-    withdrawDayUser: num('WITHDRAW_DAY_USER_LAMPORTS', 0),     // a player's automatic withdrawals per UTC day; more waits for review (0 = none)
-    withdrawDayTotal: num('WITHDRAW_DAY_TOTAL_LAMPORTS', 0),   // everyone's automatic withdrawals per UTC day: a circuit breaker (0 = none)
+    withdrawDayUser: num('WITHDRAW_DAY_USER_LAMPORTS', 0),     // a player's automatic withdrawals in any 24 hours; more waits for review (0 = none)
+    withdrawDayTotal: num('WITHDRAW_DAY_TOTAL_LAMPORTS', 0),   // everyone's automatic withdrawals in any 24 hours: a circuit breaker (0 = none)
     withdrawWaitMs: num('WITHDRAW_WAIT_MS', 15_000),
     withdrawCommitment: env.WITHDRAW_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'), // when a withdrawal counts as sent
     resendGapMs: num('RESEND_GAP_MS', 8000),                   // two looks this far apart must both find an expired transfer gone before it is signed again

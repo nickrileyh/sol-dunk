@@ -765,11 +765,15 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
           }
         }
       }
-      const day = utcDayStart();
+      // the daily limits count the last 24 hours, not the UTC day: counted by the calendar, a bot took the whole day's
+      // limit at 23:59 and again at 00:00, twice the limit in two minutes. The lock makes withdrawals by different
+      // players at the same moment take turns, so they can't each see room under the total and all go out.
+      const day = Date.now() - 86_400_000;
+      if (CFG.withdrawDayTotal) await t.withdrawDayLock();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {
         reasons.push('daily circuit breaker');
-        t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached today's limit of ${solText(CFG.withdrawDayTotal)} SOL. New ones wait for review.`));
+        t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached their limit of ${solText(CFG.withdrawDayTotal)} SOL in 24 hours. New ones wait for review.`));
       }
       if (youngAlert) t.afterCommit(() => log.alert('young-profit', youngAlert));
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
