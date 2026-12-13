@@ -941,7 +941,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 
 /* ---------- pause ---------- */
 #pauseCard .pause-set { margin: 18px 0 14px; text-align: left; }
-#pauseCard .btn + .btn { margin-top: 4px; height: 46px; font-size: 15px; }
+#pauseCard .btn + .btn { margin-top: 10px; height: 46px; font-size: 15px; } /* clear of Resume's raised edge and its light, like every pair of keys */
 #pauseCard .under.muted { margin-top: 0; }
 #pauseCard .card-title { margin-bottom: 6px; }
 
@@ -1105,6 +1105,12 @@ body.desk.hud-lobby #toast { left: calc(50% + var(--side) / 2); }
 .hud-lobby #heatFrame, .hud-lobby #heatPulse { opacity: 0; }
 body:has(#result:not(.hide)) #heatFrame { opacity: 0; } /* on its own: a browser without :has() (iOS before 15.4) drops the whole rule it is in */
 body.res-up #heatFrame { opacity: 0; } /* the same without :has(): the game sets res-up, card-up, cp-up, pause-up and lobby-up only there */
+/* windows just a little wider than the play column (a phone browser with its address bar showing, about 0.51 to 0.55
+   wide for its height): the frame's brightest edge stood on the column's side as a hard line against the dark past it,
+   so it fades in over the column's outer tenth there instead */
+@media (min-aspect-ratio: 352/690) {
+  #heatFrame, #heatPulse { -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+}
 /* windows wider than the play column (tablets, desktops): the court fades out at the column's sides, so the frame does
    too, and only its top and bottom glow, instead of drawing a lit box round the column */
 @media (min-aspect-ratio: 11/20) {
@@ -7854,6 +7860,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // practice misses at each level since it was last cleared, this visit only (practice keeps no per-level record):
   // a level that ended 3 or more practice tries in a row is finally cleared, and that moment gets said. Display only.
   const PRAC_MISS = {};
+  // Stuck on a practice level (its 3rd try in a row ended there this visit, see PRAC_MISS): the tip points to the
+  // retry that helps most, once per level a visit: slowed down to learn the timing, or, already slowed, the guide ball
+  // to see a way through. The buttons are on the card already; this says which one to try. Practice only.
+  const STUCK_TOLD = {};
+  function stuckTip(tip) {
+    if (!practicing() || run.watch || !tip) return tip;
+    const pk = run.di + ':' + run.level;
+    if ((PRAC_MISS[pk] || 0) < 3 || STUCK_TOLD[pk] === (run.slow ? 2 : 1)) return tip;
+    if (!run.slow && !STUCK_TOLD[pk]) { STUCK_TOLD[pk] = 1; return tip + ' Stuck here? Retry slowed down to learn its timing.'; }
+    if (run.slow && !run.showGuide && !guideOn()) { STUCK_TOLD[pk] = 2; return tip + ' Still stuck? Retry with a guide ball to see a way through.'; }
+    return tip;
+  }
   const MISS_KIND = { last: [], told: {}, name: { amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' } };
   const MISS_HABIT = { long: 'went long', short: 'fell short', under: 'went under' };
   function bustTip(kind, h, hair, over) {
@@ -7919,6 +7937,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
     const over = kind === 'over' && h && !h.v && run.st ? overBy(h, run.st) : null;
     run.tip = bustTip(kind, h, hair, over);
+    run.tip = stuckTip(run.tip);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
     if (hair || (over != null && over < OVER_CLOSE)) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
