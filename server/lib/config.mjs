@@ -135,6 +135,9 @@ export function loadConfig(env = process.env) {
     // deposits
     minDeposit: num('MIN_DEPOSIT_LAMPORTS', 10_000_000),
     depositCommitment: env.DEPOSIT_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'),
+    // a deposit counts only once a second RPC provider describes it the same way (lib/chain.mjs readTransfers), when
+    // the hot wallet gains at least this much in it; 0 turns it off. Every deposit by default
+    depositCrossCheck: num('DEPOSIT_CROSSCHECK_LAMPORTS', 1),
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player in any 24 hours, 0 = none
     balanceMax: num('BALANCE_MAX_LAMPORTS', 0),             // a deposit may take a player's balance up to this, 0 = no limit
     fundsMax: num('PLAYER_FUNDS_MAX_LAMPORTS', 0),          // deposits stop while everything owed to players is at this, 0 = no limit
@@ -406,7 +409,9 @@ export function loadConfig(env = process.env) {
     if (!CFG.watchDeposits) warnings.push('WATCH_DEPOSITS=0: deposits a player\'s page never confirmed aren\'t credited, and a transaction someone else signs with the hot wallet key goes unnoticed');
     if (!CFG.pauseOnUnknownSend) warnings.push('PAUSE_ON_UNKNOWN_SEND=0: withdrawals keep going after the hot wallet signs a transaction the server didn\'t make');
     if (!CFG.evacuateOnUnknownSend) warnings.push('EVACUATE_ON_UNKNOWN_SEND=0: after the hot wallet signs a transaction the server didn\'t make, what\'s left in it stays there for whoever else holds the key until someone runs admin evacuate');
-    if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back (add a second provider)');
+    if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back, and every deposit is credited on that one provider\'s word, so a provider that is hacked or lies could make up deposits for the house to pay out (add a second provider, from another company)');
+    else if (!(CFG.depositCrossCheck > 0)) warnings.push('DEPOSIT_CROSSCHECK_LAMPORTS=0: deposits are credited on one RPC provider\'s word, so a provider that is hacked or lies could make up deposits for the house to pay out');
+    else if (CFG.rpcBackup.length < 2) warnings.push('One RPC_URL_BACKUP: every deposit is confirmed by a second provider, so while either provider is down deposits wait (they are credited once it is back). A second backup, from a third company, keeps them flowing');
     if (CFG.access === 'allowlist' && !CFG.fundsMax) warnings.push('A closed beta with no PLAYER_FUNDS_MAX_LAMPORTS: nothing caps how much of the players\' SOL the server holds while it is new (the launch guide suggests 100 SOL, with BALANCE_MAX_LAMPORTS at 5 SOL)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy && !CFG.ipHeader) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');

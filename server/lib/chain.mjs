@@ -152,8 +152,8 @@ export class RpcFailover {
     if (!out.includes(0)) out.push(0);
     return { out, retry };
   }
-  async call(name, args) {
-    if (this.conns.length === 1) { await this.checkNet(0); return this.conns[0][name](...args); }
+  async call(name, args, at = null) {
+    if (this.conns.length === 1) { await this.checkNet(0); if (at) at.i = 0; return this.conns[0][name](...args); }
     const { out, retry } = this.order();
     let last;
     for (const i of out) {
@@ -161,6 +161,7 @@ export class RpcFailover {
         await this.checkNet(i);
         const r = await this.conns[i][name](...args);
         this.use(i);
+        if (at) at.i = i;
         return r;
       } catch (e) {
         if (e.wrongNetwork) { last = e; continue; } // never used: try the next
@@ -172,6 +173,16 @@ export class RpcFailover {
     }
     this.log.alert('rpc-down', `No RPC provider is answering (${this.urls.map(rpcHost).join(', ')}). Deposits and withdrawals wait until one does.`, { level: 'error', everyMs: 15 * 60 * 1000 });
     throw last;
+  }
+  // the same call asked of every provider but `not`, in order, until one answers: a second, independent opinion.
+  // Returns { r, i } from the first that answers, or null when none of the others does (or there are none)
+  async ask(name, args, not) {
+    for (let i = 0; i < this.conns.length; i++) {
+      if (i === not) continue;
+      try { await this.checkNet(i); return { r: await this.conns[i][name](...args), i }; }
+      catch (e) { if (!e.wrongNetwork && !noAnswer(e)) throw e; this.log.warn('rpc: no answer to a second opinion', { provider: rpcHost(this.urls[i]), call: name, err: String(e && e.message || e).slice(0, 200) }); }
+    }
+    return null;
   }
   use(i) {
     if (i === this.cur) return;
@@ -190,6 +201,15 @@ export class RpcFailover {
   proxy() {
     return new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : (...args) => this.call(name, args)) });
   }
+}
+
+// what a deposit's crediting depends on, as one line two providers' answers can be compared by (a landed transaction's
+// slot is fixed, so it is compared too)
+export function txDigest(tr) {
+  if (!tr || !tr.found) return 'not found';
+  const t = (tr.transfers || []).map((x) => `${x.from}>${x.to}:${x.lamports}${x.seed ? 's' : ''}${x.inner ? 'i' : ''}`).sort().join(',');
+  const k = (tr.tokens || []).map((x) => `${x.account}/${x.mint}/${x.owner}:${x.delta}`).sort().join(',');
+  return `slot ${tr.slot}, ${tr.failed ? 'failed' : 'ok'}, paid by ${tr.payer}, transfers [${t}], tokens [${k}], hot wallet ${tr.houseDelta >= 0 ? '+' : ''}${tr.houseDelta}`;
 }
 
 export class RpcChain {
@@ -233,8 +253,40 @@ export class RpcChain {
   }
 
   // the plain system-program transfers in a transaction, decoded here rather than trusting a parsed view
+  //
+  // A deposit is credited on what the RPC provider says the chain holds, and the server can't check that alone: a
+  // provider that is hacked, or a man in the middle of a plain-http RPC_URL, could describe a transfer of any size that
+  // never happened, and the house would pay it out. So when the hot wallet gains DEPOSIT_CROSSCHECK_LAMPORTS or more
+  // (from anyone but itself) and there's another provider (RPC_URL_BACKUP), that provider is asked for the same
+  // transaction too, and it counts only when both describe it the same way. Until the other sees it, or when none of
+  // the others answers, it isn't found yet (read again later: the deposit watcher and the player's confirm both
+  // retry); when they disagree, the operator hears it at once and it is never credited on one provider's word
+  // (launch prep round 76).
   async readTransfers(signature, commitment) {
-    const tx = await this.conn.getTransaction(signature, { commitment, maxSupportedTransactionVersion: 0 });
+    const opts = { commitment, maxSupportedTransactionVersion: 0 }, at = {};
+    const out = this.decodeTx(await this.rpc.call('getTransaction', [signature, opts], at));
+    const min = this.CFG.depositCrossCheck;
+    if (!out.found || !(min > 0) || this.rpc.conns.length < 2 || !this.crossCheckWanted(out, min)) return out;
+    const other = await this.rpc.ask('getTransaction', [signature, opts], at.i);
+    if (!other) { this.log.warn('deposit: no other RPC provider answered to confirm it; read again later', { signature }); return { found: false, unconfirmed: true }; }
+    const two = this.decodeTx(other.r);
+    if (!two.found) return { found: false, unconfirmed: true }; // the other hasn't seen it yet (it lags, or it never happened)
+    const a = txDigest(out), b = txDigest(two);
+    if (a === b) return out;
+    const hosts = [rpcHost(this.rpc.urls[at.i]), rpcHost(this.rpc.urls[other.i])];
+    this.log.alert('rpc-disagree-' + signature, `Two RPC providers describe transaction ${signature} differently (${hosts[0]} and ${hosts[1]}): ${a} against ${b}. Nothing in it is credited until they agree. One of them is wrong, out of date or has been tampered with: look the transaction up in a block explorer, and if a provider lied, take it out of RPC_URL / RPC_URL_BACKUP and pause deposits (npm run admin -- pause deposits).`, { level: 'error', everyMs: 60 * 60_000 });
+    return { found: false, disagree: true };
+  }
+  // worth a second opinion: SOL into the hot wallet past the line, not from the hot wallet itself (its own sends are
+  // checked against its own records instead)
+  crossCheckWanted(tr, min) {
+    if (tr.failed) return false;
+    const h = this.address;
+    if (tr.signers && tr.signers.includes(h)) return false;
+    const inT = tr.transfers.filter((x) => x.to === h).reduce((s, x) => s + x.lamports, 0);
+    return inT >= min || tr.houseDelta >= min || (tr.tokens || []).some((x) => x.owner === h && BigInt(x.delta) > 0n);
+  }
+  decodeTx(tx) {
     if (!tx) return { found: false };
     const msg = tx.transaction.message;
     let keys = null;

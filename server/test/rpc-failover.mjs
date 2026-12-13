@@ -127,7 +127,7 @@ try {
   const house = Keypair.generate(), cold = Keypair.generate();
   const ADM = 'rpc-test-admin-' + 'k'.repeat(40);
   const srv = await bootServer({
-    MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: `http://127.0.0.1:${proxy.address().port}/?api-key=${SECRET}`, RPC_URL_BACKUP: rpc.url,
+    MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: `http://127.0.0.1:${proxy.address().port}/?api-key=${SECRET}`, RPC_URL_BACKUP: rpc.url + ',' + rpc.url.replace(/\/?$/, '/?second'), // two backups: with RPC_URL down the other two still confirm each deposit (round 76)
     RPC_TIMEOUT_MS: '1000', RPC_RETRY_PRIMARY_MS: '1500', ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/`,
     HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(), ADMIN_TOKEN: ADM,
     HOT_MIN_LAMPORTS: String(1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(4 * SOL),
