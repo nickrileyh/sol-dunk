@@ -1862,7 +1862,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   <div class="res-tip" id="resTip"></div>
   <button class="link res-prac" id="pracBtn" hidden>Practice this level free</button>
   <button class="link res-prac" id="recBtn" hidden>Race your record course</button>
-  <div class="res-pracs"><button class="link res-prac" id="watchBtn" hidden>Watch it again</button><button class="link res-prac" id="guideBtn" hidden>Retry with a guide ball</button><button class="link res-prac" id="slowBtn" hidden>Retry slowed down</button></div>
+  <div class="res-pracs"><button class="link res-prac" id="watchBtn" hidden>Watch it again</button><button class="link res-prac" id="guideBtn" hidden>Retry with a guide ball</button><button class="link res-prac" id="slowBtn" hidden>Retry slowed down</button><button class="link res-prac" id="swPracBtn" hidden>Retry, swish only</button></div>
   <div class="tiles" id="resStats"></div>
   <div class="res-hl" id="resHl"></div>
   <div class="xp" id="resXp">
@@ -5830,7 +5830,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -7456,7 +7456,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (run.busy || phase !== 'over' || !canRetry()) return;
     Sound.unlock();
     const s = run.lvlSnap, last = run.lastTry;
-    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null });
+    Object.assign(run, s, { lost: false, prog: null, tip: '', share: '', lastTry: null, retryOf: guide ? null : last, showGuide: !!guide, watch: null, swRun: 0, swFrom: null, newSwBest: false });
     PracticeBank.retry(run.level, run.total, run.streak);
     if (run.log && run.log.length) run.log.pop(); // the missed try's rings: the retry flies the level again
     enterRun(null);
@@ -7516,6 +7516,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     enterRun(null);
   }
   function setPracBest(n) { const b = (prefs.pracBest || [0, 0]).slice(); b[run.di] = n; prefs.pracBest = b; }
+  // Practice, swish only, keeps its own record per difficulty: the most swishes in a row in one swish-only go (from the
+  // retry that turned it on, through the levels it clears, to the rim that ends it). Display only.
+  const pracSwBest = () => ((prefs.pracSw || [])[run.di] || 0);
+  function setPracSw(n) { const b = (prefs.pracSw || [0, 0]).slice(); b[run.di] = n; prefs.pracSw = b; }
   const guideOn = () => practicing() && (prefs.pracClears || 0) < GUIDE_UNTIL && stats.runs < 5;
   function guideTaps(def) {
     let best = null;
@@ -7529,6 +7533,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return best.taps;
   }
   // the line under the prompt on a retry: how far the try before got
+  // the rings a practice try passed; in a swish-only retry the rim that ended it doesn't count
+  const tryRings = () => { const o = run.st ? run.st.outcomes : []; return run.swPrac && o.length && o[o.length - 1] !== 'S' ? o.length - 1 : o.length; };
   function lastTryLine(re, def) {
     const n = re.rings, of = def.hoops.length;
     return n <= 0 ? 'Your last try missed the first ring. The pale ball shows its path.' : 'Your last try passed ' + n + ' of ' + of + ' rings. Beat it.';
@@ -7575,7 +7581,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const rc = !wa && !re && practicing() && run.recOf && run.recOf.lv[run.level - 1] ? run.recOf.lv[run.level - 1] : null; // the record's own flight on its own course
     const gd = !wa && !re && !rc && (guideOn() || (practicing() && run.showGuide)); // a new player's first practice levels, or a retry that asked for it: a guide ball flies a good path alongside
     run.showGuide = false;
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try') : rc ? newGhost(def, rc, 'Your record') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try', re.sw) : rc ? newGhost(def, rc, 'Your record') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.retryOf = null;
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -7606,6 +7612,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : rc && run.level === 1 ? 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
+    if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + (run.swRun === 0 && pracSwBest() > 0 ? 'Your best: ' + pracSwBest() + ' in a row. ' : '') + ui.promptS.textContent;
     if (wa) { const w = dk && run.dk.watch, who = w && w.gold ? 'The gold pace, flown by the autopilot.' : w && w.side != null ? 'Today’s try, flown again beside the gold pace.' : 'Today’s try, flown again.'; showPrompt('Replay', w ? who + (w.rings >= run.st.hoops.length ? ' It slows down near the end.' : ' It slows down near ring ' + (w.rings + 1) + ', where it went out.') : 'Your last try, flown again. It slows down near the miss.'); }
     ui.prompt.classList.toggle('watch', !!wa); // a replay flies by itself: no tap hint
   }
@@ -7697,7 +7704,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const rattled = (h, st) => !!(run.touch && run.touch.h === h && !h.v && (Math.abs(run.touch.m) < RATTLE_EDGE || (st.tick - run.touch.tick) * DT > RATTLE_SECS));
 
   function onScore(o, h, st) {
-    if (o !== 'S' && run.mode === 'dunk' && run.dk && run.dk.sw) { onBust('rimhit', h); return true; } // Swish only: a rim ends it
+    if (o !== 'S' && ((run.mode === 'dunk' && run.dk && run.dk.sw) || (run.swPrac && practicing() && !run.watch))) { onBust('rimhit', h); return true; } // Swish only (and a swish-only practice retry): a rim ends it
     run.hoops++;
     const was = run.streak;
     run.streak = o === 'S' ? run.streak + 1 : 0;
@@ -7760,6 +7767,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (run.pracFrom > 0 && run.hoops > run.pracFrom && !run.newPracBest) {
         run.newPracBest = true;
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
+      }
+    }
+    // practice, swish only: its own record, the most swishes in a row in one go; passing it is called out once
+    if (run.swPrac && practicing() && !run.watch) {
+      if (run.swFrom == null) run.swFrom = pracSwBest();
+      run.swRun++;
+      if (run.swRun > pracSwBest()) setPracSw(run.swRun);
+      if (run.swFrom > 0 && run.swRun > run.swFrom && !run.newSwBest) {
+        run.newSwBest = true;
+        if (!calledBeat && !run.newPracBest) { callout('New swish only best', run.swRun + ' in a row, past your ' + run.swFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
     }
     firstGot(h);
@@ -7894,6 +7911,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     return hair || practicing() || stats.runs <= TIP_RUNS ? tip : '';
   }
   function missTip(kind, h, hair, over) {
+    if (kind === 'rimhit') return 'Swish only: that ring went in off the rim. Aim for the middle and keep the ball off the rim.';
     const up = h && h.v; // an upright ring is a gate: over and under are about height
     if (kind === 'rimout') {
       if (up) return 'It clipped the edge of the gate. Aim for the middle of it.';
@@ -7966,11 +7984,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
       if (practicing()) {
-        run.prog = null; run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
+        run.prog = null; run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
         setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
       }
       run.serverSeed = r.serverSeed || '';
-      run.lastTry = { taps, rings: run.st ? run.st.outcomes.length : 0, of: run.st ? run.st.hoops.length : 0 };
+      run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
       record(0, 'bust', r.missions);
       setTimeout(() => showResult(BUST_TITLES[kind] || 'Missed', '−' + fmtBet(run.bet), 'loss', run.total > 1 + 1e-9 ? `Your run was worth ${fmtAmt(lostPot)} SOL on level ${L}` : `You lost your ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); // before the pot grows it's only the bet
     }).catch(netFail);
@@ -8295,6 +8313,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const rec = prac && !run.watch ? pracRec(run.di) : null; // the practice record's course, to fly again beside the record
     $('recBtn').hidden = !rec; if (rec) $('recBtn').textContent = run.recSet ? 'Fly this course again, your record beside you' : 'Race your record course, ' + rec.rings + ' rings';
     $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
+    $('swPracBtn').hidden = !canRetry(); $('swPracBtn').textContent = run.swPrac ? 'Retry with rims allowed' : 'Retry, swish only';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
     $('newBtn').hidden = !(prac && canRetry()); ui.res.classList.toggle('retry', prac && canRetry()); // a practice miss: retry the level, or a new course
     showProgress(pr);
@@ -8307,6 +8326,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // remember. Counts only, from what the player was shown; the engine and the payouts never see them.
   function highlights() {
     const n = (k, one, many) => (k === 1 ? '1 ' + one : k + ' ' + many), out = [];
+    if (practicing() && run.newSwBest) out.push('New swish only best: ' + pracSwBest() + ' in a row');
+    else if (practicing() && run.swPrac && run.swRun > 0 && !run.watch) out.push('Swish only: ' + run.swRun + ' in a row' + (pracSwBest() > run.swRun ? ', your best is ' + pracSwBest() : ''));
     if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
     else if (practicing() && run.tiedPrac && !run.watch) out.push('Tied your practice best: ' + pracBest() + ' rings'); // a tie the next ring didn't beat
     else if (practicing() && sessionLine()) out.push(sessionLine());
@@ -9194,9 +9215,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     view.nextRing = st && phase !== 'over' && phase !== 'clearing' ? st.hoops[st.next] || null : null;
     view.ringStreak = phase === 'lobby' ? attract.streak : run.streak;
 
-    for (const o of vis) if (o.h.amp && o.h.st === 0) {
+    // a moving ring's track: a faint dotted line in the hall's violet light (about as bright as the white one it
+    // replaced, so the ring's travel is no easier or harder to read), which fades away once the ring is passed
+    for (const o of vis) if (o.h.amp) {
+      const v = hoopVis(o.h);
+      v.trk = o.h.st === 0 ? 1 : (v.trk || 0) * Math.exp(-dt * 7);
+      if (v.trk < 0.02) continue;
       const x = o.off + o.h.x;
-      c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
+      c.strokeStyle = 'rgba(185,140,255,' + (0.09 * v.trk).toFixed(3) + ')'; c.lineWidth = 1.5; c.setLineDash([1.5, 6]); c.lineCap = 'round';
       c.beginPath(); c.moveTo(x, o.h.y0 - o.h.amp); c.lineTo(x, o.h.y0 + o.h.amp); c.stroke(); c.setLineDash([]);
     }
     const tgt = st && !st.done ? st.hoops[st.next] : null;
@@ -10540,6 +10566,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   $('recBtn').addEventListener('click', () => { if (!armed(ui.res) || !pracRec(run.di)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startRecCourse(); });
   $('watchBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); watchAgain(); });
   $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
+  $('swPracBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.swPrac = !run.swPrac; retryPractice(false); });
   $('guideBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); retryPractice(true); });
   $('newBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); });
   $('lobbyBtn').addEventListener('click', () => { Sound.click(); const sp = course(); backToLobby(); if (sp) setTab('challenges'); });

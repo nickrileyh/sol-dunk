@@ -14,6 +14,7 @@ import http from 'node:http';
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
 const B = require('../../src/bot.cjs');
+const DU = require('../../src/duel.cjs');
 const SOL = 1e9;
 const ADMIN = 'security-test-admin-token-' + 'y'.repeat(32);
 
@@ -61,9 +62,12 @@ function runConfig(env) {
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210', HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
-    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000'
+    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000', WITHDRAW_DAY_USER_LAMPORTS: '5000000000'
   });
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // the daily limits are what bound a bot that plans each level (round 123), so mainnet warns when either is missing
+  check(loadConfig({ NETWORK: 'mainnet-beta' }).warnings.some((w) => /WITHDRAW_DAY_USER_LAMPORTS is not set/.test(w)), 'mainnet warns when one player\'s daily withdrawals have no limit');
+  check(!loadConfig({ NETWORK: 'mainnet-beta', WITHDRAW_DAY_USER_LAMPORTS: '5000000000' }).warnings.some((w) => /WITHDRAW_DAY_USER/.test(w)), 'and not once it is set');
   // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
   check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
   check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
@@ -258,6 +262,37 @@ function runConfig(env) {
     // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
     const padded = await planner({}, 75);
     check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));
+  }
+
+  // ---- duels: both players see the whole course at the start (and the rival sees the mark's score), so a bot can try
+  // many human-like flights and send one that wins (round 121: 94% of duels against a mixed field, against 79% for a
+  // pro-level flier, with taps that pass the tap check). Duel results aren't play against the house, so the winner
+  // check never judges them: winnings from duels alone wait for a person past NEW_WIN_REVIEW_LAMPORTS, even once the
+  // account is no longer new
+  {
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+    const A9 = adminClient(sv.url, ADMIN);
+    const fly = (def, skill, salt) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(salt)), tp = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); } return tp; };
+    const marks = apiClient(sv.url), bot = apiClient(sv.url);
+    await marks.signIn(); await bot.signIn();
+    await marks.api('/api/dev/faucet', { lamports: 5 * SOL }); await bot.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+    const stake = 0.1 * SOL; let won = 0, n = 0;
+    for (; n < 12; n++) {
+      const m = await marks.api('/api/duel/start', { clientSeed: 'fieldmark' + n, stakeLamports: stake });
+      await marks.api('/api/duel/finish', { runId: m.runId, taps: fly(DU.generate(m.seed), 'average', 'fm' + n) });
+      const d = await bot.api('/api/duel/start', { clientSeed: 'planduel' + n, stakeLamports: stake });
+      const def = DU.generate(d.seed); let best = null, bf = null;
+      for (let j = 0; j < 30; j++) { const t = fly(def, 'good', 'pd' + n + ':' + j), f = DU.fly(def, t); if (!bf || DU.compare(f, bf) > 0) { bf = f; best = t; } if (DU.compare(f, d.rival) > 0) break; }
+      const r = await bot.api('/api/duel/finish', { runId: d.runId, taps: best });
+      if (r.payoutLamports > stake) won++;
+    }
+    const me = await bot.api('/api/me');
+    check(won >= 10 && me.balance >= 1.2 * SOL && !me.flagged, 'a planning bot wins nearly every duel against an average field: ' + JSON.stringify({ won, of: n, balance: me.balance, flagged: me.flagged }));
+    await new Promise((r) => setTimeout(r, 1500)); // past YOUNG_DAYS: no longer a new account by age or by what it bet
+    const w = await bot.api('/api/withdraw', { lamports: 1.1 * SOL });
+    const rv = (await A9('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === w.id);
+    check(w.status === 'review' && rv && JSON.stringify(rv.details.reasons) === '["new account ahead"]', 'its duel winnings wait for a person, though it is no longer new: ' + JSON.stringify([w.status, rv && rv.details.reasons]));
+    sv.kill();
   }
 
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
