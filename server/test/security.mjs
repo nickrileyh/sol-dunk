@@ -675,6 +675,25 @@ function runConfig(env) {
     const f = await A.api('/api/pot/finish', { runId: a.runId, taps: [0, 40, 80] });
     check(f.status === 200 && f.improved === true, `a pot attempt past PLAYING_TIMEOUT_MS but still on time isn't swept away ${JSON.stringify({ status: f.status, error: f.error, improved: f.improved })}`);
   }
+  // ---- the daily circuit breaker counts players' own deposits going back out, so four wallets can trip it with their own
+  // money (round 127). It stays strict as the backstop for credits that shouldn't exist, but the review says how far
+  // ahead the player is and how much of the day's total was winnings, so the operator can tell at a glance
+  {
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(5 * SOL), WITHDRAW_DAY_TOTAL_LAMPORTS: String(20 * SOL) });
+    const A = adminClient(sv.url, ADMIN), out = [];
+    for (let i = 0; i < 4; i++) {
+      const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 5 * SOL });
+      out.push((await c.api('/api/withdraw', { lamports: 5 * SOL })).status);
+    }
+    const h = apiClient(sv.url); await h.signIn(); await h.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const w = await h.api('/api/withdraw', { lamports: 0.5 * SOL });
+    const rv = (await A('/reviews')).reviews.find((r) => r.ref === w.id);
+    sv.kill();
+    const d = rv && rv.details;
+    check(out.every((x) => x === 'sent') && w.status === 'review' && JSON.stringify(d.reasons) === '["daily circuit breaker"]', 'own money going back out trips the breaker for everyone: ' + JSON.stringify([out, w.status, d]));
+    check(d.aheadLamports === -0.5 * SOL && d.todayWinningsLamports === 0, 'the review shows the player is taking back their own money and none of the day\'s total was winnings: ' + JSON.stringify(d));
+  }
+
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
