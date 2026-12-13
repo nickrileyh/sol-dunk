@@ -763,6 +763,54 @@ function runConfig(env) {
     check(d.aheadLamports === -0.5 * SOL && d.todayWinningsLamports === 0, 'the review shows the player is taking back their own money and none of the day\'s total was winnings: ' + JSON.stringify(d));
   }
 
+  // ---- R130: the pot's course is the same all day and shown to everyone. A bot plans its flight ring by ring from
+  // human-like tries, keeping a try that swishes, and takes first place with one entry: about 200 where the best of
+  // 30 pro flights scores about 100. It passes the tap check, and pots are kept out of the winner check, so nothing
+  // looked at it. A flight that swishes at nearly every ring now holds the account for a person.
+  {
+    const POTS = require('../../src/pots.cjs');
+    const sv = await bootServer({ POT_THEME: 'storm', POT_ENTRY_LAMPORTS: String(0.05 * SOL), MIN_REALTIME: '0' });
+    const at = (def, taps, end) => { const st = E.createState(def); let i = 0; while (!st.done && st.tick < end) { const tap = i < taps.length && taps[i] === st.tick; if (tap) i++; E.step(st, tap); } return st; };
+    const tryOn = (def, taps, end, salt) => { // a human-like bot flies on from there to its next ring
+      const st = at(def, taps, end), n0 = st.outcomes.length, bot = B.createBot('good', E.makeRng(salt)), out = taps.slice();
+      let tap = B.decide(bot, st);
+      while (!st.done && st.outcomes.length === n0) { if (tap) out.push(st.tick); E.step(st, tap); tap = B.decide(bot, st); }
+      return { taps: out, end: st.tick, o: st.outcomes[n0] };
+    };
+    const planPot = (def, salt) => {
+      let taps = [0], end = 1;
+      for (let ring = 0; ring < POTS.RINGS; ring++) {
+        let pick = null;
+        for (let j = 0; j < 40 && !(pick && pick.o === 'S'); j++) { const e = tryOn(def, taps, end, salt + ':' + ring + ':' + j); if (e.o && (!pick || e.o === 'S')) pick = e; }
+        if (!pick) break;
+        ({ taps, end } = pick);
+      }
+      return taps;
+    };
+    const flyPro = (def, salt) => { const st = E.createState(def), bot = B.createBot('pro', E.makeRng(salt)), taps = []; let tap = true;
+      while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = B.decide(bot, st); } return taps; };
+    const H = apiClient(sv.url), P = apiClient(sv.url);
+    for (const c of [H, P]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL }); }
+    const p0 = await P.api('/api/pot'), def = POTS.course(p0.seed, p0.theme.id);
+    let honest = 0;
+    for (let k = 0; k < 6; k++) {
+      const s = await H.api('/api/pot/start', {});
+      const r = await H.api('/api/pot/finish', { runId: s.runId, taps: flyPro(def, 'pro' + k) });
+      honest = Math.max(honest, r.you.score);
+    }
+    const hm = await H.api('/api/me');
+    check(!hm.hold, 'R130: a pro player\'s pot flights hold nothing: ' + JSON.stringify([honest, hm.hold]));
+    // it plans offline as often as it likes and hands in the best plan (the course is the same all day)
+    let plan = null;
+    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || POTS.cmp(f, plan.f) < 0) plan = { taps, f }; }
+    const s = await P.api('/api/pot/start', {});
+    const r = await P.api('/api/pot/finish', { runId: s.runId, taps: plan.taps });
+    const pm = await P.api('/api/me'), again = await P.api('/api/pot/start', {});
+    sv.kill();
+    check(r.you.score > honest && r.place === 1, 'R130: the planned flight beats the pro player\'s best: ' + JSON.stringify([r.you, honest, r.place]));
+    check(pm.hold && again.status === 400, 'R130: a planned pot flight that swishes at nearly every ring holds the account for a person: ' + JSON.stringify([r.you, pm.hold, again.status]));
+  }
+
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;
