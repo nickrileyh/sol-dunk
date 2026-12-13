@@ -59,13 +59,23 @@ function runConfig(env) {
   const trusting = loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: 'true' });
   check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
   check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
-  const full = loadConfig({
+  const fullEnv0 = {
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
-    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
+    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_USER_LAMPORTS: '5000000000', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
     TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: '9f8e7d6c5b4a3210'.repeat(4)
-  });
+  };
+  const full = { ...loadConfig(fullEnv0), env0: fullEnv0 };
   check(full.errors.length === 0 && full.warnings.length === 0, 'a complete mainnet configuration passes: ' + JSON.stringify([full.errors, full.warnings]));
+  // security round 123: the daily withdrawal limits hold a bot past the new-account review to a few SOL a day, so mainnet needs both
+  for (const k of ['WITHDRAW_DAY_USER_LAMPORTS', 'WITHDRAW_DAY_TOTAL_LAMPORTS']) {
+    for (const v of [undefined, '0']) {
+      const env = { ...full.env0 }; if (v === undefined) delete env[k]; else env[k] = v;
+      check(loadConfig(env).errors.some((e) => new RegExp(k + ' is required on mainnet').test(e)), `mainnet refuses to start with ${k} ${v === undefined ? 'missing' : 'at 0'}`);
+    }
+  }
+  check(!loadConfig({ NETWORK: 'devnet' }).errors.some((e) => /WITHDRAW_DAY/.test(e)), 'devnet starts without the daily withdrawal limits');
+  check(loadConfig({ ...full.env0, WITHDRAW_DAY_USER_LAMPORTS: '30000000000' }).warnings.some((w) => /WITHDRAW_DAY_USER_LAMPORTS is above WITHDRAW_DAY_TOTAL_LAMPORTS/.test(w)), 'a per-player day limit above the total is warned about');
   // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
   check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
   check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
@@ -73,7 +83,7 @@ function runConfig(env) {
   const fullEnv = { ...Object.fromEntries(Object.entries({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
-    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
+    TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_USER_LAMPORTS: '5000000000', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
     TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: '9f8e7d6c5b4a3210'.repeat(4) })) };
   const link = (env) => { const r = loadConfig({ ...fullEnv, ...env }); return [r.errors.join(' | '), r.warnings.join(' | ')]; };
   check(link({ DATABASE_URL: 'postgres://soldunk:pw@db:5432/soldunk' }).join('') === '', 'the bundled database on the deployment\'s own network needs no encryption');

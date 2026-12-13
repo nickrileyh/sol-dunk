@@ -18,6 +18,7 @@ const MAINNET_OK = {
   PUBLIC_URL: 'https://soldunk.example',
   BLOCKED_COUNTRIES: 'none',
   RPC_URL: 'https://rpc.example',
+  WITHDRAW_DAY_USER_LAMPORTS: '5000000000', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
 };
 
 test('config: the devnet defaults start with no errors', async () => {
@@ -35,6 +36,7 @@ test('config: a complete mainnet setup starts, and every missing safety setting 
   const need = {
     DATABASE_URL: /DATABASE_URL/, TOKEN_SECRET: /TOKEN_SECRET/, ADMIN_TOKEN: /ADMIN_TOKEN/, HOUSE_KEY_FILE: /HOUSE_SECRET or HOUSE_KEY_FILE/,
     COLD_ADDRESS: /COLD_ADDRESS/, PUBLIC_URL: /PUBLIC_URL/, BLOCKED_COUNTRIES: /BLOCKED_COUNTRIES/, RPC_URL: /RPC_URL/,
+    WITHDRAW_DAY_USER_LAMPORTS: /WITHDRAW_DAY_USER_LAMPORTS is required/, WITHDRAW_DAY_TOTAL_LAMPORTS: /WITHDRAW_DAY_TOTAL_LAMPORTS is required/,
   };
   for (const [k, re] of Object.entries(need)) {
     const env = { ...MAINNET_OK }; delete env[k];

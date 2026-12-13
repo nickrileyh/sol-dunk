@@ -11,6 +11,7 @@ const MAINNET_OK = {
   NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://u:p@db.example/sol?sslmode=verify-full', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210',
   HOUSE_KEY_FILE: '/keys/house.json', COLD_ADDRESS: '11111111111111111111111111111111', PUBLIC_URL: 'https://soldunk.example',
   BLOCKED_COUNTRIES: 'none', RPC_URL: 'https://rpc.example',
+  WITHDRAW_DAY_USER_LAMPORTS: '5000000000', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
 };
 const SECURITY = ['claude/security-2026-12-11', 'server/lib/config.mjs'];
 

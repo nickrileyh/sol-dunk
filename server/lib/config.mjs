@@ -412,7 +412,12 @@ export function loadConfig(env = process.env) {
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
     if (!CFG.termsVersion) warnings.push('TERMS_VERSION is not set: players are never asked to confirm their age or accept the terms');
     else if (!/^https:\/\//.test(CFG.termsUrl)) warnings.push('TERMS_URL is not an https:// address: players can\'t read the terms they accept');
-    if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
+    // the daily withdrawal limits are what holds a bot that beats the new-account review to a few SOL a day (security
+    // round 123: 2.4 SOL out instead of 24.4 with deploy/.env.example's 5 SOL a player and 20 SOL in all), so a mainnet
+    // server doesn't start without both
+    if (!CFG.withdrawDayUser) errors.push('WITHDRAW_DAY_USER_LAMPORTS is required on mainnet: a player\'s automatic withdrawals per day, past which they wait for review (deploy/.env.example has 5 SOL)');
+    if (!CFG.withdrawDayTotal) errors.push('WITHDRAW_DAY_TOTAL_LAMPORTS is required on mainnet: everyone\'s automatic withdrawals per day, the circuit breaker (deploy/.env.example has 20 SOL)');
+    if (CFG.withdrawDayUser && CFG.withdrawDayTotal && CFG.withdrawDayUser > CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_USER_LAMPORTS is above WITHDRAW_DAY_TOTAL_LAMPORTS: one player could use the whole day\'s limit');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
   CFG.reservesFromCold = !CFG.reserveAddresses.length && !!CFG.coldAddress;

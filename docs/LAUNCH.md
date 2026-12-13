@@ -169,7 +169,8 @@ Set `NETWORK=mainnet-beta` and the closed-beta values from `.env.example`:
 | `MAX_PAYOUT_LAMPORTS` | 5 SOL | Hard's top win is 1000×, so its max bet is the payout cap ÷ 1000 = 0.005 SOL |
 | `RISK_FRACTION` | 0.05 | no bet's top win may exceed 5% of the free bankroll |
 | `WITHDRAW_REVIEW_LAMPORTS` | 2 SOL | you approve anything bigger |
-| `WITHDRAW_DAY_TOTAL_LAMPORTS` | 20 SOL | the circuit breaker: past it, withdrawals wait for you |
+| `WITHDRAW_DAY_USER_LAMPORTS` | 5 SOL | required on mainnet (the server won't start without it): one player's automatic withdrawals in a day, past which they wait for you. The security agent's bot got past the new-account review for free; this limit held it to 2.4 SOL out instead of 24.4 |
+| `WITHDRAW_DAY_TOTAL_LAMPORTS` | 20 SOL | required on mainnet too: the circuit breaker, past which everyone's withdrawals wait for you |
 | `BIG_WIN_LAMPORTS` | 2 SOL | a payout this big holds that player's withdrawals until you've looked |
 | `SPECIAL_DAY_TRIES` | 20 | limits how fast a strong newcomer can farm the special levels |
 | `SPECIAL_MAX_STAKE_LAMPORTS` | 200000000 (0.2 SOL) | the biggest stake a player can pick at the special levels (from 0.01 SOL; each also needs ten of it in regular-run bets). A strong player who hides their skill gets a head start at each stake, about 6.6 stakes' worth per prize per account (`node sim/stakes.cjs --net`), so raise it only once accounts are verified |
