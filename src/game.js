@@ -3318,8 +3318,8 @@
   // along the LED board and the crowd stirs, with a few phone flashes. Drawn only; none with reduced motion.
   function tipOff(x, y) {
     if (REDUCED) return;
-    spawn({ x, y, kind: 3, life: 6, max: 6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.42, color: '#d6c8f5' });
-    spawn({ x, y, kind: 13, life: 5, max: 5, size: RV, grow: 34, a: 0.2, color: '214,200,245' });
+    spawn({ vx: run.st.speed, x, y, kind: 3, life: 6, max: 6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.42, color: '#d6c8f5' });
+    spawn({ vx: run.st.speed, x, y, kind: 13, life: 5, max: 5, size: RV, grow: 34, a: 0.2, color: '214,200,245' });
     BSWEEP.t = 0; cheer(0.3, 4);
   }
 
