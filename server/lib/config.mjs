@@ -195,6 +195,9 @@ export function loadConfig(env = process.env) {
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
+    // a bot that plans each level wins steadily, and the winner check can't stop it before it is well ahead (security report, round 123): with no
+    // per-player daily limit it took 24 SOL out of one account before being limited, with 5 SOL a day 2.4 SOL
+    if (!CFG.withdrawDayUser) warnings.push('WITHDRAW_DAY_USER_LAMPORTS is not set: one player\'s automatic withdrawals have no daily limit (deploy/.env.example sets 5 SOL)');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
   if (!CFG.reserveAddresses.length && CFG.coldAddress) CFG.reserveAddresses = [CFG.coldAddress];
