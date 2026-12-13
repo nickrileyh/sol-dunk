@@ -6665,12 +6665,28 @@
       ${formHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
+      ${endsHtml()}
       <div class="sec-h"><h3>Records</h3></div>
       ${recordsHtml()}
       ${pracRecordsHtml()}
       ${dunkRecordsHtml()}
       <div class="sec-h"><h3>Recent runs</h3>${stats.history.length ? '<span>Newest first</span>' : ''}</div>
       ${runsHtml()}`;
+  }
+  // Where real runs end, per difficulty: each level's misses (tries begun that weren't cleared, from profile.lv; a
+  // cash-out is no miss), as a bar a level, with the level that ends the most of them lit and a free practice of it a
+  // tap away. Shown once a difficulty has 3 misses; practice only behind the key, so nothing at stake changes.
+  function endsHtml() {
+    const out = E.DIFFS.map((D, di) => {
+      const lv = (profile.lv && profile.lv[di]) || [], miss = Array.from({ length: NL }, (_, k) => (lv[k] ? Math.max(0, lv[k][0] - lv[k][1]) : 0));
+      const all = miss.reduce((a, b) => a + b, 0);
+      if (all < 3) return '';
+      let w = 0; for (let k = 1; k < NL; k++) if (miss[k] > miss[w]) w = k;
+      const top = miss[w], tries = lv[w][0];
+      const bars = miss.map((m, k) => `<i${k === w ? ' class="on"' : m ? ' class="has"' : ''} style="--h:${(m / top).toFixed(3)}"></i>`).join('');
+      return `<div class="form ends"><div class="form-h"><span>${D.name} · where runs end</span><b>Most at level ${w + 1}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${miss.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${top} of ${tries} ${tries === 1 ? 'try' : 'tries'} at level ${w + 1} ended there. <button class="link ends-go" data-di="${di}" data-l="${w + 1}">Practice level ${w + 1} free</button></p></div>`;
+    }).join('');
+    return out ? `<div class="sec-h"><h3>Where runs end</h3></div>${out}` : '';
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
   function recordsHtml() {
@@ -6735,6 +6751,7 @@
       on('potClose', async () => { if (!bank.pot.closeNow) return; const last = potState && potState.last; potState = await bank.pot.closeNow(); setBalance(); renderPotRow(); refreshPot(); });
     }
     if (kind === 'trophies') document.querySelectorAll('#pgBody [data-claim]').forEach((b) => b.addEventListener('click', () => claimTrophy(b.dataset.claim, b)));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
     if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => showTour(0), 280); });
     if (kind === 'odds') document.querySelectorAll('#oddsSeg button').forEach((b) => b.addEventListener('click', () => { oddsTier = +b.dataset.t; Sound.click(); renderPage(true); }));
     on('fairVerify', () => {
