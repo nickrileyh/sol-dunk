@@ -8711,7 +8711,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     Sound.rim(p); buzz(8);
   }
   function scoreFx(o, h, st, m, streak, pts) {
-    const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
+    const v = hoopVis(h), rat = o !== 'S';
     if (rat) run.rattles = (run.rattles || 0) + 1;
     // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
     if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
