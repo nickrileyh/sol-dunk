@@ -1351,6 +1351,14 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .form-seg i { border-radius: 1px; background: var(--track); }
 .form-seg i.loss { background: rgba(231, 226, 248, 0.3); }
 .form-seg i.on { background: var(--green); box-shadow: 0 0 7px rgba(20, 241, 149, 0.6); }
+.ends-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; align-items: end; height: 44px; }
+.ends-bars i { height: calc(4px + (100% - 4px) * var(--h)); border-radius: 3px 3px 1px 1px; background: var(--track); }
+.ends-bars i.has { background: rgba(231, 226, 248, 0.3); }
+.ends-bars i.on { background: var(--accent); box-shadow: 0 0 8px rgba(153, 69, 255, 0.55); }
+.ends-ax { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-top: 5px; }
+.ends-ax i { font-style: normal; font-size: 12px; text-align: center; color: var(--label-2); }
+.ends-l { margin: 10px 0 0; font-size: 13px; color: var(--label-2); text-wrap: balance; }
+.ends-go { padding: 0; font-size: 13px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 .bests .deep { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; width: min(132px, 72%); height: 6px; margin: 9px auto 6px; }
 .bests .deep i { border-radius: 1px; background: var(--track); }
 .bests .deep i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.5); }
