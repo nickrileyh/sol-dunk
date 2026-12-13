@@ -381,6 +381,25 @@ Rakeback, mission and trophy SOL waiting to be claimed stay with the old account
 hand if the player asks. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
 alert (from a stolen wallet it may be the thief's: take advice before crediting it to the player).
 
+## A player sent SOL from an exchange or another wallet
+
+The server credits SOL to the wallet that sent it. SOL a player withdraws from an exchange, or sends from a second
+wallet that never signed in, arrives from an address that isn't theirs, so it is set aside (`reviews` lists it) and
+nobody is credited. Sending it back usually loses it: an exchange's sending address isn't the player's account there.
+
+1. The player opens Wallet, taps "Sent SOL from an exchange?" and pastes the transaction id. That is a claim, not a
+   credit: anyone can read a transaction on chain, so several players may claim the same one. You get an alert, and
+   `reviews` shows who claimed it. A player has at most five open claims.
+2. Ask the player for proof: the exchange's withdrawal record showing this transaction id, the amount and time, in
+   their name (or, for their own second wallet, a signed message from it or that wallet signing in).
+3. `node scripts/admin.mjs unmatched <signature> <from> credit-to <player> "what proof you saw"`, and a second admin
+   confirms it (`confirm <id>`), whatever the amount. The player is credited a normal deposit line, and the set-aside
+   deposit is marked settled.
+
+Sending a claimed deposit back (`refunded`) or ignoring it needs a reason. A set-aside deposit that was settled any way
+(credited to a player, sent back, ignored after a manual credit) is never credited to its sender later, even if that
+wallet signs in, so don't fix one with `adjust` and leave it open: settle it with `ignore` and a note.
+
 ## Before opening to the public
 
 - An independent security review of `server/` (the money paths in `lib/payments.mjs` and the withdrawal and deposit

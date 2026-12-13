@@ -250,6 +250,18 @@ const MIGRATIONS = [
     updated_at timestamptz not null default now()
   );
   create unique index wallet_moves_one on wallet_moves(from_address) where status = 'waiting';
+  `,
+  // 11: a player's claim on SOL set aside under another sender (sent from an exchange or another of their wallets):
+  // anyone can see a transaction on chain, so a claim is only a lead for the operator, who checks it before crediting
+  `
+  create table deposit_claims (
+    signature text not null,
+    from_address text not null,
+    address text not null references users(address),
+    created_at timestamptz not null default now(),
+    primary key (signature, from_address, address)
+  );
+  create index deposit_claims_by_address on deposit_claims(address);
   `
 ];
 

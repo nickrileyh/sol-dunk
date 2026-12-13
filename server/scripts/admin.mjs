@@ -27,6 +27,7 @@
 //                                                        accept takes on a file that drops more than BLOCKED_WALLETS_MAX_DROP addresses
 //   node scripts/admin.mjs resolve-review <id> [note]
 //   node scripts/admin.mjs unmatched <signature> <from-address> credit|refunded|ignore [note]
+//   node scripts/admin.mjs unmatched <signature> <from-address> credit-to <player> <proof you saw>   sent for a player from an exchange (two admins)
 //   node scripts/admin.mjs ledger-check | sweep | reconcile | watch-deposits
 //   node scripts/admin.mjs evacuate [why]                 the hot wallet's key is out: move everything in it to COLD_ADDRESS now,
 //                                                        with the top fee, and pause withdrawals
@@ -127,7 +128,7 @@ const cmds = {
   async reviews() {
     const r = await call('/reviews');
     for (const w of r.withdrawals) console.log(`withdrawal ${w.id}  ${sol(w.lamports)}  ${w.address}  ${w.reason || ''}`);
-    for (const u of r.unmatched) console.log(`unmatched ${u.signature} from ${u.from_address}  ${sol(u.lamports)}`);
+    for (const u of r.unmatched) console.log(`unmatched ${u.signature} from ${u.from_address}  ${sol(u.lamports)}${u.claims && u.claims.length ? '  claimed by ' + u.claims.join(', ') : ''}${u.note ? '  (' + u.note + ')' : ''}`);
     for (const x of r.reviews) console.log(`review #${x.id} ${x.kind} ${x.address || ''} ${x.ref || ''} ${JSON.stringify(x.details)}`);
     if (!r.withdrawals.length && !r.unmatched.length && !r.reviews.length) console.log('nothing to review');
   },
@@ -167,7 +168,7 @@ const cmds = {
   allowlist: async () => show(await call('/allowlist')),
   'blocked-wallets': async () => show(a[0] === 'reload' || a[0] === 'accept' ? await call('/blocked-wallets/' + a[0], {}) : await call('/blocked-wallets')),
   'resolve-review': async () => show(await call(`/reviews/${a[0]}/resolve`, { note: a.slice(1).join(' ') || undefined })),
-  unmatched: async () => show(await call('/unmatched/resolve', { signature: a[0], from: a[1], action: a[2], note: a.slice(3).join(' ') || undefined })),
+  unmatched: async () => show(await call('/unmatched/resolve', a[2] === 'credit-to' ? { signature: a[0], from: a[1], action: a[2], to: a[3], note: a.slice(4).join(' ') || undefined } : { signature: a[0], from: a[1], action: a[2], note: a.slice(3).join(' ') || undefined })),
   'ledger-check': async () => show(await call('/ledger-check')),
   run: async () => { if (!a[0]) { console.error('run <run id>'); process.exit(2); } show(await call('/runs/' + encodeURIComponent(a[0]))); },
   report: async () => {

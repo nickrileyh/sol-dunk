@@ -137,6 +137,15 @@ async def main():
             if abs(me2['balance'] - (me['balance'] - 500_000_000)) > 0: fails.append('the withdrawal did not come off the balance')
             hist = await page.evaluate("(document.querySelector('.wl-hist') || {}).textContent || ''")
             if 'Withdrawal' not in hist or 'Sent' not in hist: fails.append('the Wallet page does not list the withdrawal: ' + hist[:120])
+            # SOL sent from an exchange: the claim box opens, refuses a bad id in place and sends a good-looking one to the server
+            await page.click('#wClaimOpen'); await page.wait_for_timeout(300)
+            if await page.evaluate("document.getElementById('wClaimBox').hidden"): fails.append('the exchange-deposit box did not open')
+            await page.fill('#wSig', 'not a transaction'); await page.click('#wClaim'); await page.wait_for_timeout(800)
+            if 'transaction id' not in await page.evaluate("document.getElementById('cErr').textContent"): fails.append('a bad transaction id was not refused in the box')
+            await page.fill('#wSig', b58(bytes(range(1, 65)))); await page.click('#wClaim'); await page.wait_for_timeout(1200)
+            tt = await page.evaluate("(document.querySelector('.toast') || document.getElementById('toast') || {}).textContent || ''")
+            if 'network' not in tt and 'isn' not in tt: fails.append('looking up an unknown transaction gave no answer: ' + tt[:100] + ' / ' + await page.evaluate("document.getElementById('cErr').textContent"))
+            await page.screenshot(path=OUT + 'claim.png')
             # a duel with nobody to race: the flight sets the mark and waits, its entry held
             await page.click('#pgBack'); await page.wait_for_timeout(400); await page.click('#tabChallenges'); await page.wait_for_timeout(900)
             d0 = await page.evaluate("__solDunk.duel()")

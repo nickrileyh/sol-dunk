@@ -225,7 +225,7 @@ export function mountAdmin(app, ctx) {
     return {
       reviews: await q(`select * from reviews where status = 'open' order by id limit 500`),
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
-      unmatched: await q(`select * from unmatched_deposits where status = 'open' order by created_at`),
+      unmatched: await q(`select d.*, (select coalesce(array_agg(c.address order by c.created_at), '{}') from deposit_claims c where c.signature = d.signature and c.from_address = d.from_address) as claims from unmatched_deposits d where d.status = 'open' order by d.created_at`),
       frozen: await q(`select * from unmatched_deposits where status = 'frozen' order by created_at`)
     };
   }));
@@ -489,10 +489,34 @@ export function mountAdmin(app, ctx) {
       if (pend) return { ok: true, ...pend };
       if (!(await t.insertDeposit({ signature: d.signature, address: u.address, lamports: d.lamports, slot: d.slot, source: 'admin' }))) throw bad('Already credited');
       await t.credit(u, d.lamports, 'deposit', d.signature);
-    } else if (action !== 'refunded' && action !== 'ignore') throw bad('action must be credit, refunded or ignore');
-    await t.q(`update unmatched_deposits set status = $3, note = $4 where signature = $1 and from_address = $2`, [d.signature, d.from_address, action === 'credit' ? 'credited' : action, note || null]);
+    } else if (action === 'credit-to') {
+      // sent for a player from somewhere else (an exchange, another of their wallets): credited to that player, never
+      // on one person's word, and only once the operator has seen proof (anyone can read the transaction on chain)
+      const to = addr(String((req.body || {}).to || ''));
+      if (!note || String(note).length < 10) throw bad('Give a note saying what proof you saw that it is this player’s (the exchange’s withdrawal record, say)');
+      if (d.from_address.startsWith('unexplained:') === false && to === d.from_address) throw bad('That is the sender: use credit');
+      if (screen && (screen.has(to) || (!d.from_address.startsWith('unexplained:') && screen.has(d.from_address)))) throw bad('One of these wallets is on the blocked wallets list. Take legal advice.');
+      const u = await t.user(to, { create: false });
+      if (!u) throw bad('That player hasn’t signed in: they sign in, then claim it from the Wallet page');
+      if (u.moved) throw bad(`That wallet’s balance was moved to ${u.moved.to}: credit that one`);
+      const pend = await second(t, req, { action: 'unmatched.credit-to', target: d.signature + ':' + d.from_address + '>' + to, lamports: Number(d.lamports), threshold: CFG.twoPersonLamports, always: true });
+      if (pend) return { ok: true, ...pend };
+      if (!(await t.insertDeposit({ signature: d.signature, address: u.address, lamports: d.lamports, slot: d.slot, source: 'claim' }))) throw bad('That player already has a deposit from this transaction');
+      await t.credit(u, d.lamports, 'deposit', d.signature);
+      const claimed = (await t.q(`select 1 from deposit_claims where signature = $1 and from_address = $2 and address = $3`, [d.signature, d.from_address, to])).rows.length > 0;
+      const by = actor(req);
+      t.afterCommit(() => log.alert('credit-to-' + d.signature, `${Number(d.lamports) / 1e9} SOL set aside in ${d.signature} (from ${d.from_address}) was credited to ${to}${claimed ? '' : ', who hadn’t claimed it from the Wallet page'}, by ${by}: ${String(note).slice(0, 200)}`, { everyMs: 0 }));
+    } else if (action !== 'refunded' && action !== 'ignore') throw bad('action must be credit, credit-to, refunded or ignore');
+    else {
+      // a player says it's theirs: sending it back to an exchange's wallet usually loses it, so say what was decided
+      const claims = (await t.q(`select address from deposit_claims where signature = $1 and from_address = $2`, [d.signature, d.from_address])).rows.map((r) => r.address);
+      if (claims.length && (!note || String(note).length < 10)) throw bad(`${claims.join(', ')} claimed this as theirs (sent from an exchange or another wallet). Sending it back to the sender, often an exchange, usually loses it: credit it to the player (credit-to) once you've seen proof, or give a note saying why not`);
+    }
+    const status = action === 'credit' ? 'credited' : action === 'credit-to' ? 'credited-to' : action;
+    const noteText = action === 'credit-to' ? 'to ' + String(req.body.to) + ': ' + String(note).slice(0, 200) : note || null;
+    await t.q(`update unmatched_deposits set status = $3, note = $4 where signature = $1 and from_address = $2`, [d.signature, d.from_address, status, noteText]);
     await resolveRefs(t, d.signature, actor(req), action);
-    await t.audit(actor(req), 'unmatched.' + action, d.signature, { from: d.from_address, lamports: d.lamports, note });
+    await t.audit(actor(req), 'unmatched.' + action, d.signature, { from: d.from_address, lamports: d.lamports, note, ...(action === 'credit-to' ? { to: req.body.to } : {}) });
     return { ok: true };
   })));
 

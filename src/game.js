@@ -1052,6 +1052,9 @@
       if (typeof onSignedOut === 'function') onSignedOut(why);
     },
     async refresh() { this.me = await this.api('/api/me'); return this.me; },
+    // SOL sent from an exchange or another wallet lands under that sender: the player names its transaction and the
+    // team checks it's theirs before crediting it (the server credits nothing on this alone)
+    async claim(signature) { return this.api('/api/deposit/claim', { signature: String(signature || '').trim() }); },
     balance() { return this.bal; },
     // the server builds the transfer; the wallet signs and sends it; the server credits it from the chain
     async deposit(sol) {
@@ -6551,6 +6554,12 @@
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button>${cl ? '' : `<button class="btn btn-green" id="wDeposit"${ask ? ' disabled' : ''}>Deposit</button>`}</div>
       <p class="err" id="wErr"></p>
       ${rows.length ? `<div class="sec-h"><h3>Recent</h3></div><ul class="list group wl-hist" id="wlHist">${rows.slice(0, 6).map((r) => r.html).join('')}</ul>` : ''}
+      <button class="btn btn-plain wl-out" id="wClaimOpen" aria-expanded="false" aria-controls="wClaimBox">Sent SOL from an exchange?</button>
+      <div class="wl-claim" id="wClaimBox" hidden>
+        <p class="vsub">SOL sent from an exchange or another wallet arrives under that wallet, not yours. Paste the transaction id from the exchange’s withdrawal details and the team will check it and credit it to you.</p>
+        <div class="group"><div class="row"><label class="k" for="wSig">Transaction id</label><input id="wSig" class="wl-sig" autocomplete="off" spellcheck="false" maxlength="100"></div></div>
+        <button class="btn btn-plain" id="wClaim">Find my deposit</button><p class="err" id="cErr"></p>
+      </div>
       <button class="btn btn-plain wl-out" id="wStatement">Download statement</button>
       <p class="vsub">Every change to your balance, with the date and what it was, as a spreadsheet file.</p>
       <button class="btn btn-plain wl-out" id="wSignOut">Sign out</button>
@@ -6809,6 +6818,18 @@
     // the whole balance, to the last lamport: below the usual minimum it's the one amount the server still sends
     on('wMax', () => { const a = $('wAmt'); if (a) { a.value = String(ServerBank.bal); a.focus(); } });
     on('wWithdraw', () => busy('wWithdraw', async () => { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); }));
+    on('wClaimOpen', () => { const b = $('wClaimBox'), k = $('wClaimOpen'); if (!b) return; b.hidden = !b.hidden; k.setAttribute('aria-expanded', String(!b.hidden)); if (!b.hidden && $('wSig')) $('wSig').focus(); });
+    on('wClaim', async () => {
+      const b = $('wClaim'); if (!b || b.disabled) return;
+      b.disabled = true; $('cErr').textContent = '';
+      try {
+        const j = await ServerBank.claim($('wSig').value);
+        if (j.status === 'credited') { setBalance(); renderPage(true); }
+        toast(j.message || 'Sent to the team');
+        if (j.status === 'claimed' && $('wSig')) $('wSig').value = '';
+      } catch (e) { if ($('cErr')) $('cErr').textContent = e.message; }
+      finally { if (b.isConnected) b.disabled = false; }
+    });
   }
 
   // ---------------------------------------------------------------- pages

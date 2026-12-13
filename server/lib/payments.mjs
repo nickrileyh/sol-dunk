@@ -232,6 +232,9 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         // and never credit one the operator has already sent back
         const set = (await t.q(`select status from unmatched_deposits where signature = $1 and from_address = $2 for update`, [signature, from])).rows[0];
         if (set && set.status === 'refunded') return { from, lamports, credited: false, refunded: true };
+        // settled another way (credited to the player it came for, handled by hand and marked ignore, frozen): never
+        // credited to the sender as well, which would pay it twice
+        if (set && set.status !== 'open' && set.status !== 'credited') return { from, lamports, credited: false, settled: set.status };
         if (!(await t.insertDeposit({ signature, address: from, lamports, slot, source }))) return { from, lamports, credited: false, duplicate: true };
         await t.credit(u, lamports, 'deposit', signature);
         // past a launch ceiling (sent straight from the wallet, or two deposits prepared at once): the SOL is the

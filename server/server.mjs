@@ -619,7 +619,52 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     // the deposit is credited by now: a busy database here mustn't answer "busy, nothing was changed". The answer then
     // leaves the balance out, and the page reads it again in a moment
     const me = await tx(async (t) => publicMe(await t.user(u.address, { lock: false }))).catch((e) => { if (!busyError(e) && !lostError(e)) throw e; log.warn('deposit: balance re-read busy; answered without it', { signature }); return {}; });
-    return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : r.refunded ? 'That deposit was sent back to your wallet, so it isn’t credited here' : 'That deposit is already credited', ...me };
+    return { status: 'credited', credited: r.credited ? r.lamports : 0, message: r.credited ? 'Deposit credited' : r.refunded ? 'That deposit was sent back to your wallet, so it isn’t credited here' : r.settled ? 'The team already settled that deposit, so it isn’t credited here. Contact support if it looks wrong.' : 'That deposit is already credited', ...me };
+  }));
+
+  // SOL a player sent from somewhere other than their signed-in wallet (an exchange, another of their wallets): it is
+  // set aside under the sender, so the player names its transaction here. Anyone can read a transaction on chain, so
+  // this credits nothing: it records the claim for the operator, who checks it (the exchange's withdrawal record) and
+  // credits the player with two admins (admin unmatched … credit-to). A transfer from the player's own wallet in it
+  // is credited as usual.
+  const CLAIMS_OPEN_MAX = 5;
+  app.post('/api/deposit/claim', limit('money', 10, 60_000, who), wrap(async (req, res) => {
+    const signature = String((req.body || {}).signature || '').trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(signature)) throw bad('That doesn’t look like a transaction id. Copy it from the exchange’s withdrawal details or a block explorer.');
+    const u = await tx((t) => auth(t, req, { lock: false }));
+    const tr = await depositLookup(signature, u.address);
+    if (!tr.found) { res.status(202); return { status: 'pending', message: 'That transaction isn’t on the network yet. Try again in a minute.' }; }
+    if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
+    // the watcher's own work, done now: the player's own transfer credited, other senders set aside
+    const done = await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client');
+    const own = done.find((x) => x.from === u.address);
+    if (own && own.credited) return { status: 'credited', credited: own.lamports, message: 'That came from your wallet, so it’s credited now', ...await tx(async (t) => publicMe(await t.user(u.address, { lock: false }))) };
+    return tx(async (t) => {
+      const rows = (await t.q(`select * from unmatched_deposits where signature = $1 for update`, [signature])).rows;
+      const open = rows.filter((d) => d.status === 'open');
+      if (!rows.length) throw bad(own ? 'That deposit is already credited to you' : 'Nothing in that transaction went to SOL DUNK’s wallet, or it was credited to the wallet that sent it');
+      if (!open.length) {
+        if (rows.some((d) => d.status === 'frozen')) throw bad('That deposit can’t be credited here. Contact support.');
+        throw bad('The team already settled that deposit. Contact support if it looks wrong.');
+      }
+      const mine = Number((await t.q(`select count(*)::int as n from deposit_claims c join unmatched_deposits d on d.signature = c.signature and d.from_address = c.from_address where c.address = $1 and d.status = 'open'`, [u.address])).rows[0].n);
+      const fresh = [];
+      for (const d of open) {
+        const had = (await t.q(`select 1 from deposit_claims where signature = $1 and from_address = $2 and address = $3`, [signature, d.from_address, u.address])).rows.length;
+        if (had) continue;
+        if (mine + fresh.length >= CLAIMS_OPEN_MAX) throw new HttpError(429, 'You have several deposits waiting for the team already. They’ll be in touch.');
+        await t.q(`insert into deposit_claims (signature, from_address, address) values ($1, $2, $3)`, [signature, d.from_address, u.address]);
+        await t.addReview('deposit_claim', u.address, signature, { from: d.from_address, lamports: Number(d.lamports) });
+        fresh.push(d);
+      }
+      if (fresh.length) {
+        const others = (await t.q(`select distinct address from deposit_claims where signature = $1 and address <> $2`, [signature, u.address])).rows.map((r) => r.address);
+        const sol = fresh.reduce((a, d) => a + Number(d.lamports), 0) / 1e9;
+        t.afterCommit(() => log.alert('deposit-claim-' + signature + u.address, `${u.address} says the ${sol} SOL set aside in ${signature} (from ${fresh.map((d) => d.from_address).join(', ')}) is theirs.${others.length ? ` ${others.length} other player(s) claimed it too: ${others.join(', ')}.` : ''} Anyone can see a transaction on chain: ask the player for proof (the exchange's withdrawal record with this transaction id, under their name) before crediting it: npm run admin -- unmatched ${signature} ${fresh[0].from_address} credit-to ${u.address} "what proof you saw"`, { everyMs: 0 }));
+      }
+      const sol = open.reduce((a, d) => a + Number(d.lamports), 0);
+      return { status: 'claimed', lamports: sol, message: `Found ${+(sol / 1e9).toFixed(6)} SOL from another wallet. The team will check it’s yours and credit it, usually within a day; they may ask for the exchange’s withdrawal record. Next time, deposit from this page.` };
+    });
   }));
 
   // ---------------------------------------------------------------- withdrawals

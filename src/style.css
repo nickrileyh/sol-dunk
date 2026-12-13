@@ -1225,6 +1225,11 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .wl-hist a:hover { color: var(--green); }
 .wl-terms .k a { color: var(--accent-hi); }
 .wl-out { margin-top: 16px; width: 100%; }
+.wl-claim { margin-top: 12px; }
+.wl-claim .group { margin: 10px 0; }
+.wl-sig { flex: 1; min-width: 0; height: 40px; margin-left: 12px; border: 0; padding: 0; background: transparent; color: var(--label); font: 14px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
+.wl-sig:focus { outline: none; }
+.wl-claim .btn { width: 100%; }
 #wStatement + .vsub { margin-top: 8px; }
 .wl-max { margin-left: 10px; }
 .wl-open .row { padding-top: 12px; padding-bottom: 12px; }
