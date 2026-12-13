@@ -143,6 +143,12 @@ Before real money:
   ```
   A request lasts a day. With one admin token the rule is off, and a mainnet server warns about it.
 
+  Small ones add up, so each admin's credits and approvals done alone are counted over 24 hours. Past 1 SOL of
+  credits (`TWO_PERSON_DAY_LAMPORTS`) or 20 SOL of withdrawal approvals (`TWO_PERSON_WITHDRAW_DAY_LAMPORTS`) by one
+  admin alone, every further one is a request too, however small, and the alert says how much that admin has done
+  alone. If you see that alert and nobody on the team expected it, treat that admin's token as stolen: take it out
+  and restart, then look at the audit log (`npm run admin -- audit --who <name>`) for what it did.
+
 Exit check: `docker compose ps` shows all three healthy, the page loads over HTTPS, `overview` shows the hot and cold
 balances, and the app's log has no `config:` warnings you haven't decided to accept.
 

@@ -80,9 +80,33 @@ export function mountAdmin(app, ctx) {
   const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
   const adminCount = keys.filter((k) => k.role === 'admin').length;
   const nameOf = (req) => (req.res && req.res.locals.who) || 'admin';
+  // One person's own small credits add up, though: one leaked admin token (or one person) could otherwise credit 0.49
+  // SOL a hundred times, to their own account, and withdraw it. So what each admin does alone is counted over the last
+  // 24 hours, per kind (credits by hand: adjustments and unmatched deposits; withdrawal approvals), and once it would
+  // pass TWO_PERSON_DAY_LAMPORTS (credits) or TWO_PERSON_WITHDRAW_DAY_LAMPORTS (approvals), the rest of the day's need
+  // a second admin too, small or not. Each one done alone is kept as an approvals row with status 'solo'.
+  const SOLO = { 'user.adjust': 'credit', 'unmatched.credit': 'credit', 'withdrawal.approve': 'approve' };
+  const soloDay = (kind) => kind === 'approve' ? CFG.twoPersonWithdrawDayLamports : CFG.twoPersonDayLamports;
   async function second(t, req, { action, target, lamports, threshold, always = false }) {
-    if (adminCount < 2 || (!always && (!(lamports >= threshold) || lamports <= 0))) return null; // one person may do it
+    if (adminCount < 2) return null; // one person may do it (the server warns at start that there is only one admin)
     const b = req.body || {};
+    let over = null;
+    if (b.approval == null && !always) {
+      if (!(lamports > 0)) return null; // taking SOL off an account isn't a way to take it out
+      if (lamports < threshold) {
+        const kind = SOLO[action];
+        if (!kind) return null;
+        const name = nameOf(req), acts = Object.keys(SOLO).filter((k) => SOLO[k] === kind);
+        await t.q(`select pg_advisory_xact_lock(hashtext($1))`, ['solo:' + name]); // two calls at once can't both slip under
+        const used = Number((await t.q(`select coalesce(sum(lamports), 0)::bigint as s from approvals where status = 'solo' and requested_by = $1 and action = any($2::text[]) and created_at > now() - interval '1 day'`, [name, acts])).rows[0].s);
+        if (used + lamports <= soloDay(kind)) {
+          await t.q(`insert into approvals (action, target, lamports, path, body, requested_by, status, decided_by, decided_at) values ($1, $2, $3, $4, '{}'::jsonb, $5, 'solo', $6, now())`,
+            [action, String(target), lamports, req.originalUrl.replace(/^.*\/api\/admin/, '').split('?')[0], name, actor(req)]);
+          return null;
+        }
+        over = { used, limit: soloDay(kind) };
+      }
+    }
     if (b.approval != null) {
       const a = (await t.q(`select * from approvals where id = $1 for update`, [Number(b.approval)])).rows[0];
       if (!a) throw new HttpError(404, 'No such request');
@@ -98,8 +122,9 @@ export function mountAdmin(app, ctx) {
     const id = (await t.q(`insert into approvals (action, target, lamports, path, body, requested_by) values ($1, $2, $3, $4, $5::jsonb, $6) returning id`,
       [action, String(target), lamports, req.originalUrl.replace(/^.*\/api\/admin/, '').split('?')[0], JSON.stringify(rest), nameOf(req)])).rows[0].id;
     await t.audit(actor(req), 'approval.request', String(id), { action, target, lamports });
-    t.afterCommit(() => log.alert('approval-' + id, `${nameOf(req)} asks to ${action.replace('.', ' ')} ${lamports ? lamports / 1e9 + ' SOL (' + target + ')' : target}. It waits for a second admin: npm run admin -- confirm ${id}`, { everyMs: 0 }));
-    return { pending: true, approval: Number(id), text: `This needs a second person: another admin confirms it with \`npm run admin -- confirm ${id}\` within a day.` };
+    const why = over ? ` ${nameOf(req)} has done ${over.used / 1e9} SOL of these alone in the last 24 hours, and ${over.limit / 1e9} SOL is the most one person may, so this one needs a second admin however small.` : '';
+    t.afterCommit(() => log.alert('approval-' + id, `${nameOf(req)} asks to ${action.replace('.', ' ')} ${lamports ? lamports / 1e9 + ' SOL (' + target + ')' : target}.${why} It waits for a second admin: npm run admin -- confirm ${id}`, { level: over ? 'error' : 'warn', everyMs: 0 }));
+    return { pending: true, approval: Number(id), ...(over ? { soloUsedLamports: over.used, soloLimitLamports: over.limit } : {}), text: `This needs a second person${over ? ` (you have done ${over.used / 1e9} SOL of these alone today, and ${over.limit / 1e9} SOL is the most one person may)` : ''}: another admin confirms it with \`npm run admin -- confirm ${id}\` within a day.` };
   }
   // the audit log, newest first: everything done through this API, by whom (name@address); ?who=alice for one person
   r.get('/audit', wrap(async (req) => {
