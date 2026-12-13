@@ -200,3 +200,39 @@ test('stats: practice records show the most rings in a run and the swish only be
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('practice: a record course shares as a #rec= link that a friend races beside the record, free', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 0, pracClears: 5 });
+  let link;
+  try {
+    await page.click('#practiceBtn');
+    await fly(page, 'good');
+    const a = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, share: __solDunk.run.share, cls: document.getElementById('result').classList.contains('recshare'), btn: document.getElementById('shareBtn').textContent.trim() }));
+    if (a.hoops < 1) return; // went out before the first ring: no record to share
+    assert.equal(a.cls, true); assert.equal(a.btn, 'Share course');
+    assert.match(a.share, new RegExp('Practice record: ' + a.hoops + ' rings on Easy\\. Race my course, free: '));
+    link = /https?:\/\/\S+#rec=[A-Za-z0-9_-]+/.exec(a.share)[0];
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+  // a friend opens it: the rings are counted again from the taps, and their flight flies beside as the ghost
+  const ctx2 = await browser.newContext(PHONE), page2 = await ctx2.newPage(), errors2 = [];
+  page2.on('pageerror', (e) => errors2.push('pageerror: ' + e.message));
+  try {
+    await page2.goto(PAGE + '#rec=' + link.split('#rec=')[1]);
+    await page2.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page2.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page2.waitForSelector('#friendRecBtn:not([hidden])', { timeout: 5000 });
+    assert.match(await page2.textContent('#friendRecBtn'), /^Race A friend’s practice course, \d+ rings$/);
+    const bal0 = await page2.evaluate(() => __solDunk.bal());
+    await page2.click('#friendRecBtn');
+    await page2.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const c = await page2.evaluate(() => ({ ghost: __solDunk.ghost() && __solDunk.ghost().label, prompt: document.getElementById('prompt').textContent, mode: __solDunk.mode() }));
+    assert.deepEqual({ ghost: c.ghost, mode: c.mode }, { ghost: 'A friend', mode: 'practice' });
+    assert.match(c.prompt, /A friend’s practice course, free\. Their record flies beside you: \d+ rings\. Beat it\./);
+    await fly(page2, 'novice');
+    assert.match(await page2.textContent('#resHl'), /A friend’s record: \d+ rings, you: \d+|Beat A friend’s \d+ rings/);
+    assert.equal(await page2.textContent('#recBtn'), 'Race A friend’s course again');
+    assert.equal(await page2.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors2, []);
+  } finally { await ctx2.close(); }
+});
