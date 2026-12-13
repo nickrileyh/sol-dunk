@@ -237,6 +237,49 @@ test('practice: a record course shares as a #rec= link that a friend races besid
   } finally { await ctx2.close(); }
 });
 
+// Round 39: a new drill best keeps its course (prefs.drillRec) and shares as a #rec= link; a friend who opens it races
+// that drill, its rings and kind replayed from the taps, with the sender's flight beside them as the ghost
+test('practice: a new drill best shares as a #rec= link that a friend races as that drill, free', OPTS, async () => {
+  const { ctx, page, errors } = await open({ di: 1, pracClears: 5, met: { mov: 1 } });
+  let link;
+  try {
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.drill-r', { timeout: 5000 });
+    await page.click('.drill-r[data-k="tilt"]');
+    await fly(page, 'good');
+    const a = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, share: __solDunk.run.share, cls: document.getElementById('result').classList.contains('recshare'), btn: document.getElementById('shareBtn').textContent.trim(), rec: JSON.stringify(__solDunk.prefs.pracRec || null) }));
+    if (a.hoops < 1) return; // went out before the first ring: no best to share
+    assert.equal(a.cls, true); assert.equal(a.btn, 'Share drill');
+    assert.match(a.share, new RegExp('Tilted rims drill: ' + a.hoops + ' rings\\. Race my drill, free: '));
+    assert.equal(a.rec, 'null', 'the practice record course is untouched');
+    link = /https?:\/\/\S+#rec=[A-Za-z0-9_-]+/.exec(a.share)[0];
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+  // a friend on Easy opens it: the drill's rings don't depend on the difficulty, so it's offered there too
+  const ctx2 = await browser.newContext(PHONE), page2 = await ctx2.newPage(), errors2 = [];
+  page2.on('pageerror', (e) => errors2.push('pageerror: ' + e.message));
+  try {
+    await page2.goto(PAGE + '#rec=' + link.split('#rec=')[1]);
+    await page2.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page2.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page2.waitForSelector('#friendRecBtn:not([hidden])', { timeout: 5000 });
+    assert.match(await page2.textContent('#friendRecBtn'), /^Race A friend’s tilted rims drill, \d+ rings$/);
+    const bal0 = await page2.evaluate(() => __solDunk.bal());
+    await page2.click('#friendRecBtn');
+    await page2.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const c = await page2.evaluate(() => ({ ghost: __solDunk.ghost() && __solDunk.ghost().label, drill: __solDunk.run.drill, tilted: __solDunk.run.st.hoops.every((h) => h.tilt !== 0), prompt: document.getElementById('prompt').textContent, mode: __solDunk.mode() }));
+    assert.deepEqual({ ghost: c.ghost, drill: c.drill, tilted: c.tilted, mode: c.mode }, { ghost: 'A friend', drill: 'tilt', tilted: true, mode: 'practice' });
+    assert.match(c.prompt, /A friend’s tilted rims drill, free\. Every rim is tilted\..* Their best flies beside you: \d+ rings\./);
+    await fly(page2, 'novice');
+    assert.match(await page2.textContent('#resHl'), /A friend’s drill best: \d+ rings, you: \d+|Beat A friend’s \d+ rings/);
+    assert.equal(await page2.textContent('#recBtn'), 'Race A friend’s drill again');
+    assert.equal(await page2.evaluate(() => JSON.stringify(__solDunk.prefs.pracBest || null)), 'null', 'a drill sets no practice record');
+    assert.equal(await page2.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors2, []);
+  } finally { await ctx2.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
