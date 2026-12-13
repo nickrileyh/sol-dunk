@@ -100,6 +100,38 @@ try {
     await R.api('/api/duel/finish', { runId: r.runId, taps: [0] });
     check(await bal(mAddr) - before === 2 * stake, 'and the closed account\'s balance stays as it was refunded');
   }
+  // the same for an account held for review (round 73): it can't start a duel itself, and a rival's stake must not
+  // go into it by racing a mark it left waiting; once released, its new marks are raced as usual
+  {
+    const stake = 200_000_000, bal = async (a) => Number((await op('/users/' + a)).user.balance);
+    const waiting = async (c) => ((await c.api('/api/duel')).stakes || []).find((x) => x.stakeLamports === stake).waiting;
+    const H = apiClient(s.url), hAddr = (await H.signIn()).address; await H.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const R = apiClient(s.url); await R.signIn(); await R.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const m1 = await H.api('/api/duel/start', { clientSeed: 'heldmark1', stakeLamports: stake });
+    await H.api('/api/duel/finish', { runId: m1.runId, taps: [0] });
+    check(await waiting(R) === 1, 'a mark waits for a rival');
+    const before = await bal(hAddr);
+    const hd = await op(`/users/${hAddr}/hold`, { reason: 'looks like a bot' });
+    check(hd.ok && hd.marksRefunded === 1 && hd.marksRefundedLamports === stake, 'holding it says its waiting mark goes back: ' + JSON.stringify([hd.marksRefunded, hd.marksRefundedLamports]));
+    let back = 0;
+    for (let i = 0; i < 30 && back < stake; i++) { back = await bal(hAddr) - before; if (back < stake) await new Promise((r) => setTimeout(r, 100)); }
+    check(back === stake, 'the entry is back in its (held) balance at once: ' + back / SOL);
+    check(await waiting(R) === 0, 'its mark is no longer offered');
+    const r = await R.api('/api/duel/start', { clientSeed: 'heldrival1', stakeLamports: stake });
+    check(r.runId && !r.rival, 'a rival is not matched with a held account\'s mark: ' + JSON.stringify([r.status, r.error, !!r.rival]));
+    await R.api('/api/duel/finish', { runId: r.runId, taps: [0] });
+    check((await H.api('/api/duel/start', { clientSeed: 'heldmark2', stakeLamports: stake })).error, 'and the held account can\'t start a duel');
+    await op(`/users/${hAddr}/release`, {});
+    await apiClient(s.url).api('/api/dev/duel/sweep', {});
+    const R2 = apiClient(s.url); await R2.signIn(); await R2.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const m2 = await H.api('/api/duel/start', { clientSeed: 'heldmark3', stakeLamports: stake });
+    check(!!m2.runId && !!m2.rival, 'once released it plays again, and races the mark left waiting meanwhile: ' + (m2.error || ''));
+    await H.api('/api/duel/finish', { runId: m2.runId, taps: [0] });
+    const m3 = await H.api('/api/duel/start', { clientSeed: 'heldmark4', stakeLamports: stake });
+    await H.api('/api/duel/finish', { runId: m3.runId, taps: [0] });
+    const r2 = await R2.api('/api/duel/start', { clientSeed: 'heldrival2', stakeLamports: stake });
+    check(!!r2.rival, 'and its new mark is raced as usual: ' + JSON.stringify([r2.status, r2.error]));
+  }
   check(fg.ok && fg.closed && fg.closed.until === null, 'no days closes it for good');
   const r2 = await forGood.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'closedseed3' });
   check(r2.code === 'closed' && /closed to play\. You can still withdraw/.test(r2.error), 'with no date in the words: ' + r2.error);

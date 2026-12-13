@@ -388,7 +388,14 @@ export function mountAdmin(app, ctx) {
     await t.audit(actor(req), 'user.' + name, u.address, req.body || {});
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
-  userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
+  // a hold also sends the account's duel marks still waiting for a rival back to it, and nobody is matched with them
+  // while it stands (launch prep round 73): a rival's stake would otherwise go into an account under review
+  const marksBack = async (t, u, why) => {
+    const m = await t.q(`select count(*)::int as n, coalesce(sum((doc->>'bet')::bigint), 0)::bigint as l from runs where address = $1 and kind = 'duel' and status = 'waiting'`, [u.address]);
+    if (m.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a ' + why + ' failed', { err: e, address: u.address })));
+    return { marksRefunded: m.rows[0].n, marksRefundedLamports: Number(m.rows[0].l) };
+  };
+  userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; return marksBack(t, u, 'hold'); });
   // lifting a hold or a limit is what lets a held win go out with no review (withdrawals under WITHDRAW_REVIEW_LAMPORTS
   // send by themselves), so on an account ahead by TWO_PERSON_LAMPORTS or more (taken out and still in it, past what it
   // put in) it takes a second admin, like a credit that size
@@ -421,9 +428,7 @@ export function mountAdmin(app, ctx) {
     // duel marks still waiting for a rival go back to the player once this commits, and from now on nobody is matched
     // with them (launch prep round 72): a rival taking one on after the closure would stake the player's SOL on a
     // result decided after they asked to stop. A duel already under way finishes, like a run already open.
-    const marks = await t.q(`select count(*)::int as n, coalesce(sum((doc->>'bet')::bigint), 0)::bigint as l from runs where address = $1 and kind = 'duel' and status = 'waiting'`, [u.address]);
-    if (marks.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a closure failed', { err: e, address: u.address })));
-    return { marksRefunded: marks.rows[0].n, marksRefundedLamports: Number(marks.rows[0].l) };
+    return marksBack(t, u, 'closure');
   });
   userAction('reopen', async (t, u, b) => {
     if (!u.closed) throw bad('This account isn’t closed');

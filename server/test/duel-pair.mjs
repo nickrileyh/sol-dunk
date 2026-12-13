@@ -56,10 +56,26 @@ try {
   let d = await duel(S, R, SOL, 'mark');
   check(d.status === 'won' && d.paid === 1.8 * SOL, 'the first dumped duel pays the partner: ' + JSON.stringify(d));
   check((await R.api('/api/me')).hold === false, 'one duel alone holds nothing');
+  // the partner ahead also leaves a mark of its own waiting at another stake (round 73: once it's held, the other side
+  // must not be able to feed it by racing that mark)
+  const half = SOL / 2, rm = await R.api('/api/duel/start', { clientSeed: 'pairmark', stakeLamports: half });
+  await R.api('/api/duel/finish', { runId: rm.runId, taps: fly(rm.seed, 'pro', 'pm') });
+  const rBal = async () => Number((await A('/users/' + rAddr)).user.balance);
   d = await duel(S, R, SOL, 'mark');
   check(d.status === 'won', 'the second dumped duel pays too: ' + JSON.stringify(d));
   check((await R.api('/api/me')).hold === true, 'two duels from one network with money moved: the account ahead is held');
   check((await S.api('/api/me')).hold === false, 'and the account behind is not');
+  {
+    const b0 = await rBal(); let back = 0;
+    // the hold sends its waiting mark back once it commits (the duel's own winnings were paid in the same step)
+    for (let i = 0; i < 30 && !(await S.api('/api/duel')).stakes.every((x) => x.stakeLamports !== half || x.waiting === 0); i++) await sleep(100);
+    back = await rBal() - b0;
+    const sm = await S.api('/api/duel/start', { clientSeed: 'pairfeed', stakeLamports: half });
+    check(sm.runId && !sm.rival, 'the account behind can\'t race the held account\'s waiting mark: ' + JSON.stringify([sm.status, sm.error, !!sm.rival]));
+    if (sm.runId) await S.api('/api/duel/finish', { runId: sm.runId, taps: [0] });
+    const st = (await A('/users/' + rAddr)).user;
+    check(back === half || (await A('/runs/' + rm.runId)).run.status === 'refunded', 'and the mark went back to the held account: ' + JSON.stringify([back / SOL, st.balance]));
+  }
   const rd = await R.api('/api/duel/start', { clientSeed: 'heldagain', stakeLamports: SOL });
   check(rd.status === 400, 'the held account can\'t duel on (or withdraw) until a person looks: ' + JSON.stringify([rd.status, rd.error]));
   const al = await waitFor(/have settled 2 duels against each other from the same network/);

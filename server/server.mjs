@@ -274,8 +274,15 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   const closedView = (u) => u.closed && (u.closed.until == null || u.closed.until > Date.now()) ? { until: u.closed.until == null ? null : u.closed.until } : null;
   // the same in SQL, for a runs row's player (launch prep round 72): a duel mark from an account closed to play is never
   // taken on and goes back to it. Racing it would stake the player's SOL on a result decided after they asked to stop,
-  // the way a betting exchange cancels an unmatched bet when its owner self-excludes. $N is now in milliseconds.
-  const closedSql = (n) => `exists (select 1 from users x where x.address = runs.address and jsonb_typeof(x.doc->'closed') = 'object' and (x.doc->'closed'->>'until' is null or (x.doc->'closed'->>'until')::bigint > $${n}))`;
+  // the way a betting exchange cancels an unmatched bet when its owner self-excludes. Nor one from an account held for
+  // review (round 73): the account can't start a duel itself, and a rival racing its mark (a bot under review, or the
+  // other side of a pair held for feeding it) would pay a stake into an account nobody has cleared. $N is now in ms.
+  const closedSql = (n) => `exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or (jsonb_typeof(x.doc->'closed') = 'object' and (x.doc->'closed'->>'until' is null or (x.doc->'closed'->>'until')::bigint > $${n}))))`;
+  // after a hold or a closure commits: the account's waiting marks go back to it now, not at the next sweep
+  const marksBack = async (t, u) => {
+    const r = await t.q(`select count(*)::int as n from runs where address = $1 and kind = 'duel' and status = 'waiting'`, [u.address]);
+    if (r.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a hold failed', { err: e, address: u.address })));
+  };
   const needTerms = (u) => {
     const c = closedView(u);
     if (c) throw Object.assign(new HttpError(403, c.until == null ? 'Your account is closed to play. You can still withdraw your balance.' : `Your account is closed to play until ${new Date(c.until).toISOString().slice(0, 10)}. You can still withdraw your balance.`), { code: 'closed' });
@@ -1249,6 +1256,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     if (u.hold) return;
     u.hold = { reason, at: Date.now() };
     await t.addReview('hold', u.address, details.ref || null, { reason, ...details });
+    await marksBack(t, u);
     t.afterCommit(() => log.alert('hold-' + u.address + reason, `Withdrawals by ${u.address} are held for review: ${reason} (${JSON.stringify(details)}).`));
   }
   async function bigWin(t, u, run, payout) {
@@ -1865,7 +1873,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   async function sweepDuels() {
     // and a mark from a wallet on the blocked wallets list straight away (nobody may take it on; its entry stays frozen in its account)
     // and a mark flown under other rules (an update changed the courses or the physics): nobody can race it fairly now
-    // and a mark from an account closed to play (self-exclusion): its entry goes back to it straight away
+    // and a mark from an account closed to play (self-exclusion) or held for review: its entry goes back to it straight away
     const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1 or address = any($2::text[]) or coalesce(doc->>'rules', $3) <> $3 or ${closedSql(4)}) limit 200`, [Date.now() - CFG.duelWaitMs, screen.list(), RULES, Date.now()]);
     for (const row of r.rows) {
       await tx(async (t) => {

@@ -152,6 +152,9 @@ Before real money:
   Putting a hold or a limit on never waits, and it stops withdrawals the account already asked for that haven't
   gone yet (queued while withdrawals were paused or the hot wallet was low): they go to `reviews` instead. So does
   starting a wallet move. A withdrawal you approved yourself still goes despite a hold.
+  A hold (yours, or one the server sets for a big win or a one-sided duel pair) also sends the account's duel marks
+  still waiting for a rival back to its balance, and nobody is matched with its marks until it's released, so no
+  rival's stake goes into an account under review. A duel already being flown finishes.
 
   The checks that hold a bot's winnings are on by default: the new-account review (`NEW_WIN_REVIEW_LAMPORTS`,
   `NEW_WIN_RESULTS`), the new-account budget (`YOUNG_PROFIT_LAMPORTS`), the winner check (`SHARP_RTP`, `SHARP_Z` and
