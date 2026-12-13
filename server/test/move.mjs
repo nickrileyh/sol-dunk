@@ -162,6 +162,40 @@ try {
   check(cr.status === 400 && /was moved to/.test(cr.error) && await bal(O) === 0, 'and it can\'t be credited back to the old account: ' + cr.error);
   await oc2.api('/api/deposit/confirm', { signature: sig });
   check(await bal(O) === 0, 'not from the page either');
+  // ---- round 69: SOL from the old wallet while its move is still waiting
+  const send = async (kp, lamports) => {
+    const k = Keypair.fromSecretKey(kp.secretKey);
+    await rpc.ctl({ airdrop: { address: k.publicKey.toBase58(), lamports: 1 * SOL } });
+    const bh = rpc.blockhash();
+    const x = new Transaction({ feePayer: k.publicKey, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight }).add(SystemProgram.transfer({ fromPubkey: k.publicKey, toPubkey: house.publicKey, lamports }));
+    x.sign(k);
+    const g = await rpc.sendRaw(x.serialize());
+    await A('/watch-deposits', {});
+    return g;
+  };
+  const moveRow = async (id) => (await p2.query(`select status, reason from wallet_moves where id = $1`, [id])).rows[0];
+  // stolen: set aside, and it doesn't go with the move (it may be the thief's, or the real owner's if the report was false)
+  const skp = nacl.sign.keyPair(), sc = apiClient(srv.url); const { address: S } = await sc.signIn(skp);
+  const { address: SN } = await apiClient(srv.url).signIn();
+  const sm = await A(`/users/${S}/move`, { to: SN, mode: 'stolen', note: 'passport and old deposits checked' });
+  const ssig = await send(skp, 0.3 * SOL);
+  await until(async () => (await p2.query(`select 1 from unmatched_deposits where signature = $1`, [ssig])).rows[0]);
+  const srow = (await p2.query(`select status, note from unmatched_deposits where signature = $1`, [ssig])).rows[0];
+  check(srow && srow.status === 'open' && /reported stolen/.test(srow.note) && await bal(S) === 0, 'SOL from a wallet reported stolen, while its move waits, is set aside: ' + JSON.stringify(srow) + ' ' + await bal(S));
+  check(await until(async () => got.some((g) => /reported stolen whose balance is waiting to be moved/.test(g) && /stolen report may be false/.test(g))), 'with an alert to check with the player before finishing');
+  await p2.query(`update wallet_moves set not_before = now() - interval '1 minute' where id = $1`, [sm.move.id]);
+  const sf = await A(`/moves/${sm.move.id}/finish`, {});
+  check(sf.ok && sf.lamports === 0 && await bal(SN) === 0, 'and it doesn\'t go to the new wallet with the move: ' + JSON.stringify(sf).slice(0, 120));
+  // lost: a wallet that sends SOL isn't lost, so the move is called off, like a sign-in, and the deposit is credited
+  const lkp = nacl.sign.keyPair(), lc = apiClient(srv.url); const { address: L } = await lc.signIn(lkp);
+  const { address: LN } = await apiClient(srv.url).signIn();
+  const lm = await A(`/users/${L}/move`, { to: LN, mode: 'lost', note: 'selfie with ID, old deposit amounts' });
+  const lsig = await send(lkp, 0.2 * SOL);
+  await until(async () => (await moveRow(lm.move.id)).status === 'cancelled');
+  const lr = await moveRow(lm.move.id);
+  check(lr.status === 'cancelled' && /sent a deposit/.test(lr.reason), 'a "lost" wallet that sends SOL cancels its move: ' + JSON.stringify(lr));
+  check(await until(async () => await bal(L) === 0.2 * SOL) && await bal(LN) === 0, 'and the deposit is credited to it as usual');
+  check(await until(async () => got.some((g) => /"lost" wallet sent a deposit/.test(g))), 'the operator is told: ' + lsig.slice(0, 8));
   await p2.end(); await pool.end();
   srv.kill();
 } finally {

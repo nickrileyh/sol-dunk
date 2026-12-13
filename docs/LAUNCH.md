@@ -413,7 +413,10 @@ mission and trophy lines on the old account) and moves with the balance as winni
 `adjust`, which counts as money the player put in. What can't be claimed yet (trophy SOL their bets don't cover yet,
 rakeback building toward the next level) stays on the closed account. The old account stays closed for good: the server
 refuses to reopen it or to credit it with `adjust` (a lost wallet may be someone else's now, and a closed account can
-still withdraw), so anything owed to the player goes to the new wallet. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
+still withdraw), so anything owed to the player goes to the new wallet. SOL the old wallet sends while the move is waiting
+is handled as soon as it lands: from a "lost" wallet it cancels the move (someone still holds that wallet, as if it
+had signed in) and is credited as usual; from a wallet reported stolen it is set aside, not credited and not moved,
+with an alert to check with the player another way before you finish the move. SOL that arrives later from a moved wallet isn't credited to anyone; it is set aside with an
 alert (from a stolen wallet it may be the thief's: take advice before crediting it to the player).
 
 ## A player sent SOL from an exchange or another wallet

@@ -242,6 +242,26 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
           }
           return { from, lamports, credited: false, unmatched: true };
         }
+        // a move of this wallet's balance is waiting (launch prep round 69). Credited, the SOL went along with the balance
+        // when the move finished. A "lost" wallet that sends SOL isn't lost: like a sign-in, it cancels the move, and the
+        // deposit is credited as usual. A wallet reported stolen is set aside, like one already moved: it may be the
+        // thief's, or the real owner's if the stolen report was false (who then can't sign in to cancel it), so a person
+        // decides before the move is finished.
+        if (u.moving && u.moving.mode === 'lost') {
+          const m = u.moving;
+          await t.q(`update wallet_moves set status = 'cancelled', reason = 'the old wallet sent a deposit', updated_at = now() where id = $1 and status = 'waiting'`, [m.id]);
+          await t.audit('chain', 'move.cancel', m.id, { from, to: m.to, reason: 'the old wallet sent a deposit', signature });
+          u.moving = null;
+          t.afterCommit(() => log.alert('move-cancel-' + m.id, `The move of ${from}'s balance to ${m.to} was cancelled: the "lost" wallet sent a deposit (${signature}), so someone still holds it. If the request didn't come from the player, someone tried to take this balance.`, { level: 'error', everyMs: 0 }));
+        } else if (u.moving) {
+          const m = u.moving;
+          if (await t.insertUnmatched({ signature, from, lamports, slot })) {
+            await t.q(`update unmatched_deposits set note = $3 where signature = $1 and from_address = $2`, [signature, from, `from a wallet reported stolen, whose balance is being moved to ${m.to}`]);
+            await t.addReview('moved_wallet_deposit', from, signature, { lamports, to: m.to, mode: m.mode, waiting: true });
+            t.afterCommit(() => log.alert('moving-deposit-' + signature, `${(lamports / 1e9).toFixed(4)} SOL arrived from ${from}, a wallet reported stolen whose balance is waiting to be moved to ${m.to} (${signature}). It isn't credited, and it doesn't go with the move. Someone holding that key is still using it: if the player says the deposit was theirs, the stolen report may be false, so check with them another way before finishing the move. Then credit it by hand or send it back: npm run admin -- unmatched ${signature} ${from} refunded|ignore "what you did".`, { level: 'error', everyMs: 0 }));
+          }
+          return { from, lamports, credited: false, unmatched: true };
+        }
         // set aside before this wallet signed in? Lock it, so the operator can't send it back while it is credited here,
         // and never credit one the operator has already sent back
         const set = (await t.q(`select status from unmatched_deposits where signature = $1 and from_address = $2 for update`, [signature, from])).rows[0];
