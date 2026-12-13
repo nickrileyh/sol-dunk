@@ -82,6 +82,12 @@ requests for the same player run one after the other.
   `NEW_WIN_RESULTS` (75) results as well as ~80 rings, and a limited account's withdrawals always do. Results count
   by stake (`sharpResults`): 75 runs lost at the smallest bet first (0.075 SOL) used to lift that review, and the same
   bot then took out 23.7 SOL in 24 runs at 0.3 SOL before the shared new-account budget stopped it.
+- **The same kind of bot wins duels.** Both players see the whole duel course when they start, and the rival also sees
+  the mark's score, so a bot can try many human-like flights and send one that wins: offline it won 94% of duels against
+  a mixed field (+69% of its stake per duel), against 79% for a pro-level flier, with taps that pass the tap check.
+  Win-rate limits can't tell it from a strong player without ~150 duels, and it can hold itself under any such line.
+  What bounds it: duel results never count toward `NEW_WIN_RESULTS`, so winnings from duels alone past
+  `NEW_WIN_REVIEW_LAMPORTS` always wait for a person, even once the account is no longer new (security.mjs checks it).
 - **Elite players beat the regular tables deep into a run** (the design doc's payout section). The bet and payout
   caps bound the loss per run; the limits catch it over time.
 - **Sign-in tokens live in the page's memory** and last `TOKEN_DAYS` (7); `npm run admin -- revoke <address>` ends a
