@@ -616,13 +616,14 @@ async function flySwish(page) {
   await page.waitForSelector('#chDunkSwish', { timeout: 8000 });
   await page.click('#chDunkSwish');
   await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
-  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf, prompt: document.getElementById('prompt').textContent }));
+  const k = await page.evaluate(() => ({ sw: __solDunk.run.dk.sw, from: __solDunk.run.dk.swFrom, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf ? { name: __solDunk.run.ghostOf.name } : null, prompt: document.getElementById('prompt').textContent }));
   await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
   await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
   await page.evaluate(() => __solDunk.autoplay(null));
   await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
   await page.waitForTimeout(300);
-  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, sw: __solDunk.dunk().store.sw }));
+  await page.waitForTimeout(400);
+  const out = await page.evaluate(() => ({ n: __solDunk.run.swishes, res: document.getElementById('result').textContent, tip: document.getElementById('resTip').textContent, sw: __solDunk.dunk().store.sw }));
   await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
   await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
   return { k, ...out };
@@ -640,7 +641,9 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
     const a = await flySwish(page);
     assert.equal(a.k.sw, true);
     assert.ok(!a.k.counted, 'never the counted try');
-    assert.equal(a.k.ghost, null, 'no ghost to follow');
+    // Round 26: the autopilot's best Swish only flies beside it, once the day's field is in
+    assert.ok(a.k.ghost === null || a.k.ghost.name === 'Autopilot', 'the only ghost is the autopilot\'s best');
+    if (a.k.ghost) { assert.match(a.k.prompt, /The autopilot’s best: \d+\. It flies beside you\./); assert.match(a.tip, /autopilot/); }
     assert.equal(a.k.from, 0, 'no swish best yet today');
     assert.match(a.res, /Swish only · free · /);
     // Round 24: the autopilot's best swish run today, named before and after
