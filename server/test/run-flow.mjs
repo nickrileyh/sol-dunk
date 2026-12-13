@@ -198,9 +198,9 @@ function playTaps(seed, di, L, skill, salt) {
   for (let i = 0; i < 8; i++) {
     const bet = 10_000_000, di = 0;
     const s = await M.api('/api/run/start', { difficulty: di, lamports: bet, clientSeed: 'mis' + i + 'x' });
-    mbal -= bet; mine = MS.play(mine, bet, Date.now(), NEED).s; addReady(s.missions); LV.add(rbS, 'run', bet);
+    mbal -= bet; addReady(s.missions);
     check(s.balance === mbal, `missions run ${i}: start balance ${s.balance} vs ${mbal}`);
-    check(s.rakeback.accLamports === Math.floor(rbS.acc) && s.rakeback.readyLamports === rbS.ready && s.rakeback.betLamports === rbS.w[0], `rakeback run ${i}: 0.05% of the bet is set aside, and the bet counts toward the level's losses ` + JSON.stringify([s.rakeback, rbS.acc, rbS.ready]));
+    check(s.rakeback.accLamports === Math.floor(rbS.acc) && s.rakeback.readyLamports === rbS.ready && s.rakeback.betLamports === rbS.w[0] && !(s.missions.ready || []).length, `rakeback run ${i}: the bet doesn't count as play until the run is over ` + JSON.stringify([s.rakeback, rbS.acc, rbS.ready]));
     let L = 1, seed = s.levelSeed, total = 1, streak = 0, levels = [], end = null;
     while (!end) {
       const def = E.generateLevel(seed, di, L), pl = playTaps(seed, di, L, i % 2 ? 'perfect' : 'good', 'm' + i + ':' + L);
@@ -214,6 +214,7 @@ function playTaps(seed, di, L, skill, salt) {
       if (r.status === 'checkpoint') { end = await M.api('/api/run/cashout', { runId: s.runId }); mbal += end.payoutLamports; }
       else { end = r; mbal += r.payoutLamports; }
     }
+    mine = MS.play(mine, bet, Date.now(), NEED).s; LV.add(rbS, 'run', bet); // the run is over: its bet counts as play now
     const local = MS.run(mine, levels, Date.now(), NEED); mine = local.s;
     LV.pay(rbS, 'run', end.payoutLamports); if (end.payoutLamports < bet) lossSeen++;
     addReady(end.missions);
@@ -244,6 +245,29 @@ function playTaps(seed, di, L, skill, salt) {
     check(t0.playedLamports === 8 * 10_000_000 && t0.open === 0 && t0.list.every((x) => !x.can) && first.moreLamports === first.rewardLamports / TR.RATE - t0.playedLamports, 'trophy SOL waits until the bets cover it: ' + JSON.stringify([first.id, first.moreLamports]));
     const early = await M.api('/api/trophies/claim', { id: first.id });
     check(early.status === 400 && /more to claim/.test(early.error || '') && (await M.api('/api/me')).balance === mbal, 'a claim before then is refused and pays nothing: ' + early.error);
+  }
+  // a run cashed out at checkpoint 1 doesn't count as play: level 1 pays at least 1x, so a player who never misses there
+  // would earn mission SOL, rakeback and trophy SOL at no risk. Its rings still count toward missions.
+  {
+    const bet = 10_000_000, di = 0, before = await M.api('/api/missions'), tb = (await M.api('/api/trophies')).trophies;
+    const s = await M.api('/api/run/start', { difficulty: di, lamports: bet, clientSeed: 'cp1only' });
+    mbal -= bet;
+    const def = E.generateLevel(s.levelSeed, di, 1), pl = playTaps(s.levelSeed, di, 1, 'perfect', 'cp1:1');
+    const a = E.applyLevel(PAY.PAYTABLE[di][0], pl.outcomes, 1, E.DIFFS[di].maxWin, 0);
+    const r = await M.api('/api/run/level', { runId: s.runId, level: 1, taps: pl.taps });
+    check(r.status === 'checkpoint', 'checkpoint 1 reached for the cash-out test: ' + r.status);
+    LV.rate(LV.rings(rbS, di, 1, pl.outcomes.length, false, bet), SP.regular(LV.recOf(rbS)).m);
+    const end = await M.api('/api/run/cashout', { runId: s.runId }); mbal += end.payoutLamports;
+    const levels = [{ outcomes: pl.outcomes.join(''), clear: true, mov: pl.outcomes.map((o, k) => (def.hoops[k].amp ? '1' : '0')).join(''), tilt: pl.outcomes.map((o, k) => (def.hoops[k].tilt ? '1' : '0')).join('') }];
+    const local = MS.run(mine, levels, Date.now(), NEED); mine = local.s; addReady(end.missions);
+    xpUp(LV.runXp(local.facts) + local.done.reduce((x, d) => x + d.xp, 0));
+    tro = TR.run(tro, levels, { paid: true, total: a.total, hard: false, nl: E.LEVELS }, 1).s;
+    const v = end.missions.view, ta = end.trophies;
+    check(end.payoutLamports >= bet && end.balance === mbal, 'a checkpoint 1 cash-out pays at least the bet: ' + end.payoutLamports);
+    check(v.playedLamports.day === before.playedLamports.day && v.playedLamports.week === before.playedLamports.week, 'a checkpoint 1 cash-out adds nothing to the missions\' play ' + JSON.stringify([v.playedLamports, before.playedLamports]));
+    check(v.all.day.every((d, k) => d.p === mine.d[k].p), 'its rings still count toward the missions');
+    check(end.rakeback.betLamports === rbS.w[0] && end.rakeback.accLamports === Math.floor(rbS.acc) && end.rakeback.readyLamports === rbS.ready, 'a checkpoint 1 cash-out adds nothing to rakeback ' + JSON.stringify([end.rakeback, rbS.w[0], rbS.acc]));
+    check(ta.playedLamports === tb.playedLamports, 'a checkpoint 1 cash-out adds nothing to what trophy SOL is measured against: ' + [ta.playedLamports, tb.playedLamports]);
   }
   check(sawLocked, 'a mission done before the need was played waited for it');
   check(sawRound, 'finishing a round of daily missions opened the next');
@@ -284,12 +308,13 @@ function playTaps(seed, di, L, skill, salt) {
   const spF = await fresh.api('/api/special');
   check(spF.specials.every((x) => { const c = SP.courseFor(SP.START, 'gauntlet', x.x); return x.course.grade === c.g && x.course.rings === c.n && x.course.level === SP.START; }), 'special: someone new gets the courses set for a new player ' + JSON.stringify(view(spF)));
   check(view(spF).join() !== view(sp0).join(), 'special: a player who has shown skill gets other courses than someone new');
-  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.08
+  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.09 (every
+  // regular bet counts toward this, a checkpoint 1 cash-out's too: it opens the specials, it pays nothing)
   const unlock = SP.UNLOCK * sfee;
-  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 8 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
+  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 9 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
   const lockedTry = await M.api('/api/special/start', { clientSeed: 'lock1', slot: 0 });
   check(lockedTry.status === 400 && /unlock/.test(lockedTry.error || ''), 'special: an entry before the unlock is refused: ' + lockedTry.error);
-  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 8 * 10_000_000, clientSeed: 'openrun' });
+  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 9 * 10_000_000, clientSeed: 'openrun' });
   check((await M.api('/api/special/start', { clientSeed: 'sp0x', slot: 0 })).status === 400, 'special refused while a run is open');
   const pl1 = playTaps(open1.levelSeed, 0, 1, 'novice', 'open1');
   const e1 = await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: pl1.taps });

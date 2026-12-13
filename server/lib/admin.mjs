@@ -70,6 +70,9 @@ export function mountAdmin(app, ctx) {
       if (!w) throw new HttpError(404, 'No such withdrawal');
       if (w.status !== 'review') throw bad('That withdrawal is ' + w.status + ', not waiting for review');
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
+      // a person has seen how far ahead this player is: the WIN_REVIEW_LAMPORTS review counts on from here (server.mjs)
+      const u = await t.user(w.address, { create: false });
+      if (u) u.winSeen = Math.max(u.winSeen || 0, Number(await t.withdrawnTotal(w.address)) - Number(await t.paidInTotal(w.address)));
       await resolveRefs(t, id, actor(req), 'approved');
       await t.audit(actor(req), 'withdrawal.approve', id, { lamports: w.lamports, address: w.address, note: (req.body || {}).note });
       // money leaves on this one call, past every automatic check that held it, so the owner hears about each one

@@ -37,7 +37,7 @@ function returns(di, skill, n) {
 
 // the design doc's "Return at checkpoint 1 / 2 / 3" table (engine v15 to v17), and the CLAUDE.md caps
 const DESIGN = {
-  easy: { average: [0.90, 0.79, 0.67], good: [0.98, 0.97, 0.97] },
+  easy: { average: [0.90, 0.76, 0.67], good: [0.98, 0.93, 0.97] }, // pros capped at checkpoint 2 on Easy since Dec 12 (owner's choice)
   hard: { average: [0.77, 0.50, 0.27], good: [0.92, 0.79, 0.63] } // pros capped at 99% on Hard since Dec 11 (owner's choice)
 };
 const CAP = { average: [0.90, null, null], good: [0.99, 0.97, 0.97] };
