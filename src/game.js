@@ -3839,7 +3839,7 @@
     const g = ghost, s = g.st, was = s.outcomes.length;
     g.px = s.ball.x; g.py = s.ball.y;
     const tap = g.ti < g.taps.length && g.taps[g.ti] === s.tick;
-    if (tap) g.ti++;
+    if (tap) { g.ti++; g.kick = 1; } // its wings beat on its own taps (drawGhost)
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
@@ -3872,6 +3872,15 @@
     c.save();
     // a faint violet halo, so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
     c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * 2.4, R * 2.4, '214,200,245', 0.1 * g.a, 0.25); c.globalCompositeOperation = 'source-over';
+    // its wings, as pale outlines of light like the ball: a beat on each of its own taps, on the same spring as yours,
+    // leaning with its climb and fall (drawn only; the ghost never touches anything)
+    if (g.kick) { g.fv = -20; g.kick = 0; }
+    g.fv = (g.fv || 0) + (-200 * (g.fl || 0) - 16 * g.fv) * dt; g.fl = (g.fl || 0) + g.fv * dt;
+    g.tl = (g.tl || 0) + (clamp(g.st.ball.vy / P.VMAX, -1, 1) * 0.2 - (g.tl || 0)) * (1 - Math.exp(-dt * 12));
+    const wa = clamp(g.fl, -0.95, 0.6) + clamp(g.st.ball.vy / 900, -0.4, 0.6) * 0.45;
+    c.save(); c.translate(x, y); c.rotate(g.tl);
+    ghostWing(c, R, wa, true, g.a);
+    c.restore();
     c.globalAlpha = 0.62 * g.a; c.fillStyle = 'rgba(214,200,245,0.2)'; c.strokeStyle = '#d6c8f5'; c.lineWidth = 2;
     c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2); c.fill(); c.stroke();
     // a ball's seams, faint: one across and a curve either side
@@ -3879,8 +3888,23 @@
     c.beginPath(); c.moveTo(x - R, y); c.lineTo(x + R, y);
     c.moveTo(x - R * 0.5, y - R * 0.86); c.quadraticCurveTo(x - R * 0.05, y, x - R * 0.5, y + R * 0.86);
     c.moveTo(x + R * 0.5, y - R * 0.86); c.quadraticCurveTo(x + R * 0.05, y, x + R * 0.5, y + R * 0.86); c.stroke();
+    c.save(); c.translate(x, y); c.rotate(g.tl);
+    ghostWing(c, R, wa, false, g.a);
+    c.restore();
     c.globalAlpha = 0.85 * g.a;
-    drawText(c, textSprite(g.label, 700, 11 * scale * dpr, FONT_DISPLAY, '#d6c8f5'), x, y - P.R - 12, scale * dpr);
+    drawText(c, textSprite(g.label, 700, 11 * scale * dpr, FONT_DISPLAY, '#d6c8f5'), x, y - P.R - 22, scale * dpr);
+    c.restore();
+  }
+  // a ghost's wing: the feathered wing's outline in the ghost's pale violet, faintly filled (the far one fainter, behind the ball)
+  function ghostWing(c, r, a, far, ga) {
+    const s = r * (far ? 1.1 : 1.22), ang = far ? a * 0.9 + 0.08 : a, fold = 1 - clamp(-ang, 0, 1) * 0.22;
+    c.save();
+    if (far) c.translate(r * 0.18, -r * 0.55); else c.translate(-r * 0.16, -r * 0.42);
+    c.rotate(ang); c.scale(1, fold);
+    wingPath(c, s, null);
+    c.globalAlpha = (ga === undefined ? c.globalAlpha : ga) * (far ? 0.3 : 0.55);
+    c.fillStyle = 'rgba(214,200,245,0.16)'; c.fill();
+    c.strokeStyle = '#d6c8f5'; c.lineWidth = 1.3; c.lineJoin = 'round'; c.stroke();
     c.restore();
   }
   // the duel is over (out, the course cleared, or past a rival who's out): the bank replays the flight and settles it
