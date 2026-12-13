@@ -932,7 +932,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 
 /* ---------- pause ---------- */
 #pauseCard .pause-set { margin: 18px 0 14px; text-align: left; }
-#pauseCard .btn + .btn { margin-top: 4px; height: 46px; font-size: 15px; }
+#pauseCard .btn + .btn { margin-top: 10px; height: 46px; font-size: 15px; } /* clear of Resume's raised edge and its light, like every pair of keys */
 #pauseCard .under.muted { margin-top: 0; }
 #pauseCard .card-title { margin-bottom: 6px; }
 
