@@ -8,6 +8,8 @@ import { botScore, swishReset, swishWhy } from './botcheck.mjs';
 import { sharpReset, sharpWhy } from './sharp.mjs';
 import { streamExport } from './export.mjs';
 import { confirmCold, confirmReserves } from './cold.mjs';
+import { createRequire } from 'node:module';
+const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
 
 export function mountAdmin(app, ctx) {
   const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups } = ctx;
@@ -435,7 +437,11 @@ export function mountAdmin(app, ctx) {
     // someone else; a stolen one is the thief's), and it can be taken out from a closed account: credit the new wallet
     // (launch prep round 67). Taking SOL back from it stays possible.
     if (u.moved && lamports > 0) throw bad(`This account’s balance was moved to ${u.moved.to}: credit that wallet instead`);
-    const pend = await second(t, req, { action: 'user.adjust', target: u.address, lamports, threshold: CFG.twoPersonLamports });
+    // taking SOL off a held, limited or well-ahead account alone would bring it under the line liftCheck uses, so one
+    // admin could then lift the hold or verify its identity alone and ask a second only for an innocent-looking credit
+    // back (security round 132): on such an account it takes a second admin too
+    const lowers = lamports < 0 && (!!u.hold || !!u.flagged || Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) >= CFG.twoPersonLamports);
+    const pend = await second(t, req, { action: 'user.adjust', target: u.address, lamports, threshold: CFG.twoPersonLamports, always: lowers });
     if (pend) return pend;
     await t.credit(u, lamports, 'adjust', String(b.note).slice(0, 200));
     // after the commit, so a refused or rolled-back change never reads as made
@@ -472,6 +478,10 @@ export function mountAdmin(app, ctx) {
     if (toSw || fromSw) to.swishBase = addObj(fromSw, toSw, ['hoops', 'swishes']);
     if (from.bot) to.bot = addObj(from.bot, to.bot, ['n', 's1', 's2', 'sw', 'rings']);
     to.winSeen = (to.winSeen || 0) + Math.max(0, (from.winSeen || 0) - takenOut);
+    // trophy SOL is paid out of a share of the bets (TR.RATE x bets, server.mjs trBets). The old account's bets now count
+    // on the new one too, so the share the old account already claimed is spent there: without this, the new wallet
+    // claimed trophy SOL a second time on the same bets (security round 134)
+    to.trOff = (Number(to.trOff) || 0) + (Number(from.trOff) || 0) + TR.claimed(from.tro) / TR.RATE;
   }
   const moveView = (m) => m && { id: m.id, from: m.from_address, to: m.to_address, mode: m.mode, status: m.status, note: m.note, requestedBy: m.requested_by, notBefore: new Date(m.not_before).getTime(), lamports: m.lamports == null ? null : Number(m.lamports), reason: m.reason, createdAt: new Date(m.created_at).getTime() };
   userAction('move', async (t, u, b, req) => {

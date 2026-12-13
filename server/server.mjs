@@ -1179,7 +1179,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // and special entries), so trophy SOL stays inside the house's edge and a fresh account can't farm the easy ones.
   const TR_UNIT = Math.round(TR.UNIT * 1e9); // lamports per XP of a trophy
   // trophy SOL earned and not yet claimed, in lamports: counted as owed (db owed()) as far as the player's bets cover it
-  const trBets = (u) => Math.max(0, (u.wagered || 0) - (u.cp1 || 0)); // what trophy SOL is measured against: checkpoint 1 cash-outs left out
+  const trBets = (u) => Math.max(0, (u.wagered || 0) - (u.cp1 || 0) - (u.trOff || 0)); // what trophy SOL is measured against: checkpoint 1 cash-outs left out, and bets a moved wallet's trophy SOL was already paid on (admin.mjs carryRecord)
   const trOpen = (u) => TR.view(u.tro, trBets(u), TR_UNIT).list.filter((x) => x.earned && !x.claimed).reduce((a, x) => a + x.reward, 0);
   function trophyView(u) {
     const v = TR.view(u.tro, trBets(u), TR_UNIT);
