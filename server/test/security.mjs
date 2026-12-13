@@ -424,6 +424,57 @@ function runConfig(env) {
     check(ok.status === 200, 'a limited account can still bet that much: ' + JSON.stringify([ok.status, ok.error]));
   }
 
+  // ---- money checks before a duel or pot entry: no stake beyond the balance, and no pot entry in its last minutes,
+  // when a flight might not land before the pot closes and pays out
+  {
+    const sB = await bootServer({});
+    const poor = apiClient(sB.url); await poor.signIn(); await poor.api('/api/dev/faucet', { lamports: 0.005 * SOL });
+    const pd = await poor.api('/api/duel/start', { clientSeed: 'poorduel1' });
+    check(pd.status === 400 && /Not enough balance for that stake/.test(pd.error || ''), 'a duel stake beyond the balance is refused: ' + JSON.stringify([pd.status, pd.error]));
+    const pot0 = await poor.api('/api/pot');
+    check(pot0.feeLamports > 0.005 * SOL, 'the pot entry costs more than the small balance: ' + pot0.feeLamports);
+    {
+      const pp = await poor.api('/api/pot/start', {});
+      check(pp.status === 400 && /Not enough balance for the entry/.test(pp.error || ''), 'a pot entry beyond the balance is refused: ' + JSON.stringify([pp.status, pp.error]));
+    }
+    check((await poor.api('/api/me')).balance === 0.005 * SOL, 'the refused duel and pot entry take nothing');
+    const rich = apiClient(sB.url); await rich.signIn(); await rich.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const left = (await rich.api('/api/pot')).closesAt - Date.now();
+    await rich.api('/api/dev/pot/advance', { ms: Math.max(1, left - 2 * 60000) }); // two minutes before the close
+    const bal = (await rich.api('/api/me')).balance;
+    const late = await rich.api('/api/pot/start', {});
+    check(late.status === 400 && /about to close/.test(late.error || ''), 'a pot entry in its last minutes is refused: ' + JSON.stringify([late.status, late.error, left]));
+    check((await rich.api('/api/me')).balance === bal, 'the refused late entry takes nothing');
+    sB.kill();
+  }
+
+  // ---- the same request sent many times at once pays once: one checkpoint cashed out, a trophy claimed, rakeback
+  // claimed, each by a burst of parallel requests (the player's row lock makes them take turns)
+  {
+    const sR = await bootServer({});
+    const c = apiClient(sR.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const bal = async () => (await c.api('/api/me')).balance;
+    const gains = [];
+    for (let k = 0; k < 3; k++) {
+      const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'racecash' + k });
+      const r = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
+      if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
+      const b0 = await bal();
+      const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
+      const ok = outs.filter((o) => !o.error);
+      gains.push([ok.length, (await bal()) - b0]);
+    }
+    check(gains.length === 3 && gains.every((g) => Array.isArray(g) && g[0] === 1 && g[1] > 0 && g[1] < 0.2 * SOL * 2), 'ten cash-outs of one checkpoint at once: only one goes through ' + JSON.stringify(gains));
+    const can = (await c.api('/api/trophies')).trophies.list.filter((x) => x.can);
+    const tb = await bal();
+    const touts = await Promise.all(can.flatMap((x) => Array.from({ length: 8 }, () => c.api('/api/trophies/claim', { id: x.id }))));
+    check(can.length > 0 && touts.filter((o) => !o.error).length === can.length && (await bal()) - tb === can.reduce((a, x) => a + x.rewardLamports, 0),
+      'claiming each trophy eight times at once pays each once: ' + JSON.stringify([can.length, touts.filter((o) => !o.error).length]));
+    const rb = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/rakeback/claim', {})));
+    check(rb.filter((x) => x.claimedLamports > 0).length <= 1, 'ten rakeback claims at once pay at most once: ' + rb.map((x) => x.claimedLamports));
+    sR.kill();
+  }
+
   // ---- one player can keep only a few duel marks waiting for a rival, so one wallet can't fill the board alone
   {
     const sM = await bootServer({});
