@@ -659,7 +659,9 @@ function playTaps(seed, di, L, skill, salt) {
     // Y races the oldest mark: the same course, the mark's taps for the ghost, and the duel settles at the finish
     const xb = await bal(X), b = await Y.api('/api/duel/start', { clientSeed: 'duelB1' });
     check(b.status === 200 && b.seed === a.seed && b.rival && b.rival.rings === fa.rings && b.rival.score === fa.score && JSON.stringify(b.rival.taps) === JSON.stringify(fa.taps) && b.balance === 1e9 - fee, 'duel: the next player gets the mark\'s course and its flight ' + JSON.stringify([b.status, b.error]));
-    const fb = flyBot(b.seed, fa.rings > 8 ? 'novice' : 'perfect', 'db');
+    // a good bot, not a perfect one: a perfect flight swishes nearly every ring about 3 times in 4, and that holds Y for a
+    // look (security round 130), which would refuse Y's duels in the stakes checks below
+    const fb = flyBot(b.seed, fa.rings > 8 ? 'novice' : 'good', 'db');
     const cmp = DU.compare(fb, fa), rb = await Y.api('/api/duel/finish', { runId: b.runId, taps: fb.taps });
     const exp = cmp > 0 ? 'won' : cmp < 0 ? 'lost' : 'draw', pay = DU.payouts(fee, cmp);
     check(rb.status === exp && rb.payoutLamports === pay.a && rb.you.rings === fb.rings && rb.rival.rings === fa.rings && rb.balance === 1e9 - fee + pay.a, `duel: settled from the two replays (${fb.rings} v ${fa.rings}: ${rb.status}, paid ${rb.payoutLamports})`);

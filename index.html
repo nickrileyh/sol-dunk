@@ -8632,7 +8632,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     run.tip = bustTip(kind, h, hair, over);
     run.tip = stuckTip(run.tip);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
-    if (hair || (over != null && over < OVER_CLOSE)) { floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19); crowdGroan(); }
+    const close = hair || (over != null && over < OVER_CLOSE);
+    if (close) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
+    if (close || (h && h.cp && kind !== 'wall')) crowdGroan(); // a near miss, or the green ring itself missed: the stands groan
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
     if (kind === 'rimout' && !REDUCED && h && !h.v && run.touch && run.touch.h === h) {
       const t = run.st.tick * DT, sd = run.touch.far ? 1 : -1, half = E.hoopW(h, t) / 2;
