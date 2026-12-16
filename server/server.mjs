@@ -490,6 +490,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     return null;
   };
   const SWEEP_MS = 15_000; // how often abandoned runs are swept
+  // sign-ins refused as signed for another site, in the last 10 minutes (counted for the operator alert)
+  const siwsSeen = [];
+  const siwsRefused = () => { const now = Date.now(); siwsSeen.push(now); while (siwsSeen.length && siwsSeen[0] < now - 600_000) siwsSeen.shift(); if (siwsSeen.length > 10_000) siwsSeen.splice(0, siwsSeen.length - 10_000); return siwsSeen.length; };
   const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
   app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address } = req.body || {};
@@ -525,7 +528,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
         if (ok) {
           const why = siwsMismatch(Buffer.from(bytes).toString('utf8'), address, n.message);
           if (why) {
-            log.alert('signin-mismatch-' + address, `A sign-in for ${address} was refused: the wallet signed a sign-in message, but ${why}. A look-alike site may be asking players to sign in.`, { level: 'warn', everyMs: 600_000 });
+            // one alert key for all wallets: anyone can make keypairs and hand in such sign-ins for free, so a key per
+            // wallet let an outsider send the operator's channel 15 alerts a minute from each network (security round 144)
+            const n = siwsRefused(), more = n > 1 ? ` (${n} such sign-ins refused in the last 10 minutes)` : '';
+            log.alert('signin-mismatch', `A sign-in for ${address} was refused: the wallet signed a sign-in message, but ${why}${more}. A look-alike site may be asking players to sign in.`, { level: 'warn', everyMs: 600_000 });
             throw new HttpError(401, 'This sign-in wasn’t for this site. Sign in again here.');
           }
         }

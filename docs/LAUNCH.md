@@ -486,5 +486,7 @@ After an upgrade to this version every player is signed out once: tokens from be
   are asked to sign in that way: the wallet writes the message itself and checks its domain against the page it is on,
   warning the player on a look-alike site, and the server takes only text that names your domain, the player's own
   wallet and this sign-in's one-time code (`test/siws.mjs`); one that names another site raises a `signin-mismatch`
-  alert, which means a look-alike site is asking your players to sign in. Wallets without it (and Ledgers, which sign
+  alert, which means a look-alike site is asking your players to sign in. It comes at most once every 10 minutes for
+  all wallets, with how many were refused (anyone can hand these in from fresh wallets for free, so one alert per wallet
+  could bury the rest; `test/signin-alerts.mjs`); every refusal is still in the log. Wallets without it (and Ledgers, which sign
   the never-sent transaction) still sign the plain message, so the warning to players above still matters.
