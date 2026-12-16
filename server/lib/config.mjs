@@ -138,6 +138,7 @@ export function loadConfig(env = process.env) {
     // a deposit counts only once a second RPC provider describes it the same way (lib/chain.mjs readTransfers), when
     // the hot wallet gains at least this much in it; 0 turns it off. Every deposit by default
     depositCrossCheck: num('DEPOSIT_CROSSCHECK_LAMPORTS', 1),
+    resendHeightSlack: num('RESEND_HEIGHT_SLACK', 30),              // blocks a second provider may be behind when it sets the floor on a send's last valid height
     reserveCrossCheck: num('RESERVE_CROSSCHECK', 1),               // 0: read the bankroll from one provider only (not on mainnet)
     reserveGapLamports: num('RESERVE_GAP_LAMPORTS', 1e9),           // two providers' balances further apart than this (and 5%) alert the operator
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player in any 24 hours, 0 = none

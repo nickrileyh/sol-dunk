@@ -58,6 +58,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       // nothing is signed until the start check has compared the database with the chain (startCheck, below)
       if (!checked.done) return null;
       const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
+      if (!bh) return null; // no second provider answered: it stays queued for the next pass
       const job = await db.tx(async (t) => {
         // one send decides at a time, and reads what's on its way out after the last one committed: otherwise parallel
         // sends each saw the same balance and signed more than the hot wallet holds, leaving the extra ones failed and stuck
@@ -696,6 +697,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         return { status: 202, ok: true, state: 'returning', signature: d.return_signature, message: 'The last return may still have landed: a second RPC provider hasn\'t confirmed it\'s gone yet, so it isn\'t sent again. Ask again in a minute' };
     }
     const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
+    if (!bh) return { status: 202, ok: true, state: d.return_signature ? 'returning' : 'open', message: 'No second RPC provider is answering to check the chain, so the return waits. Ask again in a minute' };
     const job = await db.tx(async (t) => {
       const cur = (await t.q(`select * from token_deposits where signature = $1 and account = $2 for update`, [d.signature, d.account])).rows[0];
       if (!cur || (cur.return_signature || null) !== (d.return_signature || null) || !['open', 'returning'].includes(cur.status)) return null;

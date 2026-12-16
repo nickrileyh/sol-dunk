@@ -421,7 +421,30 @@ export class RpcChain {
     return { signature: bs58.encode(tx.signature), raw: tx.serialize(), lastValid: lastValidBlockHeight };
   }
 
-  latestBlockhash() { return this.conn.getLatestBlockhash('confirmed'); }
+  // The blockhash a transfer from the hot wallet is signed with, and the last block height it can land at. That height
+  // is only the provider's word, and the server gives a send up and signs a new one once the chain is past it: a
+  // provider that is hacked or lies could give a real blockhash with a height far too low, take the transfer without
+  // passing it on, and once the server has given it up and paid again, send the first one too while its blockhash is
+  // really still good, so the player is paid twice (launch prep round 80). With RPC_URL_BACKUP set, a second provider's
+  // block height sets a floor: a blockhash is never good past that height plus 150 blocks (plus RESEND_HEIGHT_SLACK for a
+  // second provider a little behind), so the later of the two counts. null: no other provider answered, so nothing is
+  // signed until one does (a give-up needs one anyway).
+  async latestBlockhash() {
+    const bh = await this.conn.getLatestBlockhash('confirmed');
+    if (this.rpc.conns.length < 2) return bh;
+    const not = this.rpc.cur;
+    const got = await this.rpc.askWith((c) => c.getBlockHeight('confirmed'), not, 'second look at the block height');
+    if (!got) {
+      this.log.alert('rpc-second-look', `No second RPC provider answered for the chain's block height, so nothing is signed from the hot wallet until one does. Withdrawals wait meanwhile.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
+      return null;
+    }
+    const floor = got.r + 150 + (this.CFG.resendHeightSlack ?? 30);
+    if (bh.lastValidBlockHeight < floor - 150) {
+      const a = rpcHost(this.rpc.urls[not]), b = rpcHost(this.rpc.urls[got.i]);
+      this.log.alert('rpc-blockheight-low', `${a} gave a blockhash good until block ${bh.lastValidBlockHeight}, but ${b} is already at block ${got.r}. The server waits until block ${floor} before it treats a send as lost, so nothing is paid twice, but ${a} may be broken, far behind or lying: check it against a block explorer and take it out of RPC_URL / RPC_URL_BACKUP if it is wrong.`, { level: 'error', everyMs: 60 * 60_000 });
+    }
+    return { ...bh, lastValidBlockHeight: Math.max(bh.lastValidBlockHeight, floor) };
+  }
   // the unix time (s) the chain stamped on its latest confirmed block, to check the server's clock against
   async blockTime() { return this.conn.getBlockTime(await this.conn.getSlot('confirmed')); }
   // what recent blocks paid per compute unit to write the hot wallet (for feeFor), looked up at most every 10 s; on an

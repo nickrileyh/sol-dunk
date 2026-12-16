@@ -108,8 +108,10 @@ try {
   check((await g.wOf(w2.id)).status === 'sent', 'and settles as sent once it says so');
 
   // ---- the backup down while RPC_URL hides one: it waits, with an alert, rather than paying again
-  A.mode = 'hide'; B.mode = 'down';
+  // (signed while the backup answers: with it down nothing is signed at all, launch prep round 80, rpc-blockheight)
+  A.mode = 'hide';
   const w3 = await g.c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  B.mode = 'down';
   await g.settle();
   check(paidTo(g.me) === 0.4 * SOL && (await g.wOf(w3.id)).status === 'sending', 'with no second word it waits: ' + paidTo(g.me) / SOL + ' SOL');
   await sleep(300);
