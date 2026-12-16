@@ -1552,7 +1552,7 @@
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1903,10 +1903,16 @@
 
   const SHARE_EM = { S: '🏀', F: '🔥', N: '💥', R: '⚪', X: '❌' };
   const shareBase = () => CFG.shareUrl || (/^https?:/.test(location.protocol) && !/claude|usercontent|localhost/.test(location.host) ? location.origin + location.pathname : 'https://nickrileyh.github.io/sol-dunk/');
+  // the career moments the result card leads with, said in the shared run too (one line, none in practice)
+  function shareMiles() {
+    if (practicing()) return [];
+    const f = (v) => v.toLocaleString('en-US'), xs = [run.mile && 'My ' + f(run.mile) + 'th ring', run.smile && 'My ' + f(run.smile) + 'th swish', run.bday && 'My best day yet: ' + ringsText(run.bday)].filter(Boolean);
+    return xs.length ? [xs.join(' · ')] : [];
+  }
   function shareText(head) {
     const em = SHARE_EM;
     const url = shareBase();
-    return [run.mode === 'pot' ? 'SOL DUNK · Daily pot: ' + (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : '') : run.mode === 'duel' ? 'SOL DUNK · Duel' : run.mode === 'special' ? `SOL DUNK · Special: ${SP.BY[run.recipe].name}` : `SOL DUNK · ${E.DIFFS[run.di].name}`, head, `Score ${run.score} · best streak ${run.best}`, ...(run.log || []).map((lv) => lv.map((o) => em[o]).join('')), url].join('\n');
+    return [run.mode === 'pot' ? 'SOL DUNK · Daily pot: ' + (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : '') : run.mode === 'duel' ? 'SOL DUNK · Duel' : run.mode === 'special' ? `SOL DUNK · Special: ${SP.BY[run.recipe].name}` : `SOL DUNK · ${E.DIFFS[run.di].name}`, head, ...shareMiles(), `Score ${run.score} · best streak ${run.best}`, ...(run.log || []).map((lv) => lv.map((o) => em[o]).join('')), url].join('\n');
   }
   async function copyText(t) {
     try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; } } catch (e) { /* fall back */ }
@@ -4295,6 +4301,9 @@
     if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
     if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
     if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
+    if (run.bday && !practicing()) out.unshift('Best day yet: ' + ringsText(run.bday) + ' today');
+    if (run.smile && !practicing()) out.unshift('Your ' + run.smile.toLocaleString('en-US') + 'th swish');
+    if (run.mile && !practicing()) out.unshift('Your ' + run.mile.toLocaleString('en-US') + 'th ring');
     return out.slice(0, 4);
   }
   // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
@@ -6895,10 +6904,18 @@
     return out ? `<div class="sec-h"><h3>Where runs end</h3></div>${out}` : '';
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
+  // the next round number of career rings (RING_MILES; the result card names it when it's passed). Display only
+  function mileLine() {
+    const h = stats.hoops || 0, m = RING_MILES.find((x) => x > h), w = stats.swishes || 0, ms = SWISH_MILES.find((x) => x > w), f = (v) => v.toLocaleString('en-US');
+    const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
+    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
+    const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
+    return h > 0 && m ? `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
+  }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
-    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>`;
+    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>${mileLine()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
@@ -6953,7 +6970,22 @@
     const n = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; };
     const o = wk[d] || [], t = wk[d] = [n(o[0]), n(o[1]), n(o[2])];
     t[0] += 1; t[1] += run.hoops || 0; t[2] += run.swishes || 0;
+    // the most rings in one UTC day (kept apart from wk, which forgets after 14 days); seeded from wk the first time
+    const bd = Array.isArray(stats.bday) ? stats.bday : (stats.bday = Object.keys(wk).filter((k) => k !== d).reduce((b, k) => (wk[k][1] > b[1] ? [k, wk[k][1]] : b), ['', 0]));
+    run.bday = 0;
+    if (t[1] > bd[1]) {
+      // said once a day, the play that first passes an earlier day's best of 20 rings or more
+      if (bd[0] !== d && bd[1] >= 20 && t[1] - (run.hoops || 0) <= bd[1]) run.bday = t[1];
+      stats.bday = [d, t[1]];
+    }
+    // a round number of career rings passed on this play (stats.hoops: every play Stats counts, not practice)
+    const was = stats.hoops - (run.hoops || 0);
+    run.mile = RING_MILES.filter((m) => was < m && stats.hoops >= m).pop() || 0;
+    const sw = stats.swishes - (run.swishes || 0); // and of career swishes
+    run.smile = SWISH_MILES.filter((m) => sw < m && stats.swishes >= m).pop() || 0;
   }
+  const SWISH_MILES = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
+  const RING_MILES = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
   // shown once both weeks have play: each count this week, and how it moved (green when up; down reads in grey)
   function lastWeekHtml() {
     const wk = stats.wk && typeof stats.wk === 'object' ? stats.wk : {}, now = Date.now();
