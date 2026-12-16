@@ -138,6 +138,8 @@ export function loadConfig(env = process.env) {
     // a deposit counts only once a second RPC provider describes it the same way (lib/chain.mjs readTransfers), when
     // the hot wallet gains at least this much in it; 0 turns it off. Every deposit by default
     depositCrossCheck: num('DEPOSIT_CROSSCHECK_LAMPORTS', 1),
+    reserveCrossCheck: num('RESERVE_CROSSCHECK', 1),               // 0: read the bankroll from one provider only (not on mainnet)
+    reserveGapLamports: num('RESERVE_GAP_LAMPORTS', 1e9),           // two providers' balances further apart than this (and 5%) alert the operator
     depositDayLimit: num('DEPOSIT_DAY_LIMIT_LAMPORTS', 0),     // per player in any 24 hours, 0 = none
     balanceMax: num('BALANCE_MAX_LAMPORTS', 0),             // a deposit may take a player's balance up to this, 0 = no limit
     fundsMax: num('PLAYER_FUNDS_MAX_LAMPORTS', 0),          // deposits stop while everything owed to players is at this, 0 = no limit
@@ -317,7 +319,9 @@ export function loadConfig(env = process.env) {
   if (CFG.termsVersion && !/^[\w.-]{1,32}$/.test(CFG.termsVersion)) errors.push('TERMS_VERSION must be up to 32 letters, digits, dots, dashes or underscores');
   if (CFG.termsVersion && CFG.termsUrl && !/^https?:\/\//.test(CFG.termsUrl)) errors.push('TERMS_URL must be an http(s) address');
   for (const u of CFG.rpcBackup) if (!/^https?:\/\/[^\s]+$/.test(u)) errors.push('RPC_URL_BACKUP must be http(s) addresses, separated by commas');
-  if (CFG.rpcBackup.includes(CFG.rpc)) errors.push('RPC_URL_BACKUP must not repeat RPC_URL');
+  // the same address written another way (a trailing slash, capitals in the host) is still a repeat (security round 146)
+  const rpcSame = (u) => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/+$/, '') + x.search; } catch { return u; } };
+  if (CFG.rpcBackup.some((u) => rpcSame(u) === rpcSame(CFG.rpc))) errors.push('RPC_URL_BACKUP must not repeat RPC_URL');
   if (!(CFG.rpcTimeoutMs >= 1000) || !(CFG.rpcRetryPrimaryMs >= 1000)) errors.push('RPC_TIMEOUT_MS and RPC_RETRY_PRIMARY_MS must be at least 1000');
   if (!(CFG.booksCheckMs >= 1000) || !(CFG.ledgerCheckMs >= 1000)) errors.push('BOOKS_CHECK_MS and LEDGER_CHECK_MS must be at least 1000');
   for (const a of CFG.blockedWallets) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`BLOCKED_WALLETS: ${a.slice(0, 50)} is not a Solana address`);
@@ -410,9 +414,17 @@ export function loadConfig(env = process.env) {
     if (!CFG.watchDeposits) warnings.push('WATCH_DEPOSITS=0: deposits a player\'s page never confirmed aren\'t credited, and a transaction someone else signs with the hot wallet key goes unnoticed');
     if (!CFG.pauseOnUnknownSend) warnings.push('PAUSE_ON_UNKNOWN_SEND=0: withdrawals keep going after the hot wallet signs a transaction the server didn\'t make');
     if (!CFG.evacuateOnUnknownSend) warnings.push('EVACUATE_ON_UNKNOWN_SEND=0: after the hot wallet signs a transaction the server didn\'t make, what\'s left in it stays there for whoever else holds the key until someone runs admin evacuate');
-    if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back, and every deposit is credited on that one provider\'s word, so a provider that is hacked or lies could make up deposits for the house to pay out, or hide a withdrawal that landed so it is paid again (add a second provider, from another company)');
+    // providers are counted by host: two addresses on one host (another API key, another path) are the same company, so
+    // a deposit it made up would be "confirmed" by itself, and an outage takes both down (security round 146)
+    const rpcHostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return u; } };
+    const rpcHosts = [...new Set([CFG.rpc, ...CFG.rpcBackup].map(rpcHostOf))];
+    const rpcShared = [...new Set([CFG.rpc, ...CFG.rpcBackup].map(rpcHostOf).filter((h, i, a) => a.indexOf(h) !== i))];
+    if (CFG.rpcBackup.length && rpcHosts.length < 2) warnings.push(`RPC_URL and RPC_URL_BACKUP are all on ${rpcHosts[0]}: that is one provider, so a deposit it made up (hacked, or lying) would be confirmed by itself, and one outage stops them all. Put the backup with another company`);
+    else if (rpcShared.length) warnings.push(`More than one RPC address is on ${rpcShared.join(', ')}: they count as one provider (deposits are confirmed by the other company first, but an outage there takes them all down). Put each backup with a different company`);
+    if (!CFG.rpcBackup.length) warnings.push('RPC_URL_BACKUP is not set: if the one RPC provider goes down, deposits and withdrawals stop until it is back, and every deposit is credited on that one provider\'s word, so a provider that is hacked or lies could make up deposits for the house to pay out, or hide a withdrawal that landed so it is paid again, or raise the bankroll it reports so bets grow past what the house can pay (add a second provider, from another company)');
     else if (!(CFG.depositCrossCheck > 0)) warnings.push('DEPOSIT_CROSSCHECK_LAMPORTS=0: deposits are credited on one RPC provider\'s word, so a provider that is hacked or lies could make up deposits for the house to pay out');
-    else if (CFG.rpcBackup.length < 2) warnings.push('One RPC_URL_BACKUP: every deposit is confirmed by a second provider, so while either provider is down deposits wait (they are credited once it is back). A second backup, from a third company, keeps them flowing');
+    else if (rpcHosts.length === 2) warnings.push('One RPC_URL_BACKUP: every deposit is confirmed by a second provider, so while either provider is down deposits wait (they are credited once it is back). A second backup, from a third company, keeps them flowing');
+    if (CFG.rpcBackup.length && CFG.reserveCrossCheck === 0) warnings.push('RESERVE_CROSSCHECK=0: the bankroll is read from one RPC provider only, so a provider that is hacked or lies could raise the largest bet past what the house can pay');
     if (CFG.access === 'allowlist' && !CFG.fundsMax) warnings.push('A closed beta with no PLAYER_FUNDS_MAX_LAMPORTS: nothing caps how much of the players\' SOL the server holds while it is new (the launch guide suggests 100 SOL, with BALANCE_MAX_LAMPORTS at 5 SOL)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy && !CFG.ipHeader) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');

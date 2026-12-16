@@ -19,7 +19,7 @@ import { loadConfig } from '../lib/config.mjs';
 
 const SOL = 1e9, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const servers = [];
-const listen = (s) => new Promise((r) => { servers.push(s); s.listen(0, '127.0.0.1', r); });
+const listen = (s, host = '127.0.0.1') => new Promise((r) => { servers.push(s); s.listen(0, host, r); });
 try {
   // ---- settings
   const main = { NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example' };
@@ -86,8 +86,9 @@ try {
     for (const k of ['preTokenBalances', 'postTokenBalances']) for (const b of r.meta[k] || []) b.accountIndex = at.get(b.accountIndex);
   }
   const A = provider(), B = provider(), C = provider();
-  for (const p of [A, B, C]) await listen(p.server);
-  const url = (p) => `http://127.0.0.1:${p.server.address().port}/`;
+  for (const p of [A, B]) await listen(p.server);
+  await listen(C.server, '127.0.0.2'); // another host: another company
+  const url = (p) => `http://${p.server.address().address}:${p.server.address().port}/`;
   const got = [];
   const hook = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { got.push(JSON.parse(b).content); } catch { got.push(b); } res.end('ok'); }); });
   await listen(hook);
@@ -129,6 +130,23 @@ try {
   const d3b = await g.confirm(s3);
   check(d3b.status === 'credited' && d3b.credited === 0.01 * SOL, 'once both tell the truth, the real 0.01 SOL is credited: ' + JSON.stringify([d3b.status, d3b.credited]));
   g.srv.kill();
+
+  // ---- security round 146: a backup on the same host as RPC_URL (another API key with the same company) is no second
+  // opinion. RPC_URL and its same-host backup both lie (the company is hacked), a backup at another company doesn't:
+  // the other company is asked, so nothing is credited
+  check(/all on a\.example/.test(loadConfig({ NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example/?api-key=1', RPC_URL_BACKUP: 'https://A.example/?api-key=2' }).warnings.join(' ')), 'settings: a backup on RPC_URL\'s host is warned about as the same provider');
+  check(/must not repeat RPC_URL/.test(loadConfig({ NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example', RPC_URL_BACKUP: 'https://a.example/' }).errors.join(' ')), 'settings: RPC_URL repeated with a trailing slash is refused');
+  check(/count as one provider/.test(loadConfig({ NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example/k1', RPC_URL_BACKUP: 'https://a.example/k2,https://b.example' }).warnings.join(' ')), 'settings: two addresses on one host among three are warned about');
+  const A2 = provider(); await listen(A2.server);
+  A.mode = 'lie'; A.cosign = false; A2.mode = 'lie'; C.mode = 'up';
+  const g2 = await game({ RPC_URL: url(A), RPC_URL_BACKUP: url(A2) + ',' + url(C) });
+  const cHits = C.hits; got.length = 0;
+  const s4 = await g2.send(0.01 * SOL), d4 = await g2.confirm(s4);
+  check(d4.status !== 'credited' && await g2.balance() === 0, 'RPC_URL and its same-host backup both lie: the other company is asked and nothing is credited: ' + JSON.stringify([d4.status, d4.credited, await g2.balance() / SOL]));
+  check(C.hits > cHits, 'the backup at another host was the one asked: ' + (C.hits - cHits));
+  A.mode = A2.mode = 'up';
+  check((await g2.confirm(s4)).status === 'credited' && await g2.balance() === 0.01 * SOL, 'all honest: the real 0.01 SOL is credited');
+  g2.srv.kill();
   rpc.close();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 for (const s of servers) s.close();

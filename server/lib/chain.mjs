@@ -179,8 +179,14 @@ export class RpcFailover {
   async ask(name, args, not) { return this.askWith((c) => c[name](...args), not, name); }
   // the same with any reads of one provider (fn gets its connection), so they all come from the same node
   async askWith(fn, not, what = 'reads') {
-    for (let i = 0; i < this.conns.length; i++) {
-      if (i === not) continue;
+    // a second opinion from another company first: an address on the same host as the one that answered (another API
+    // key with the same provider) would only repeat what that provider said. Asked last, for a server set up with no
+    // other (the settings check warns about that) (security round 146)
+    const host = (i) => { try { return new URL(this.urls[i]).hostname.toLowerCase(); } catch { return String(i); } };
+    const order = [...this.conns.keys()].filter((i) => i !== not);
+    const own = not == null ? null : host(not);
+    order.sort((a, b) => (host(a) === own) - (host(b) === own));
+    for (const i of order) {
       try { await this.checkNet(i); return { r: await fn(this.conns[i]), i }; }
       catch (e) { if (!e.wrongNetwork && !noAnswer(e)) throw e; this.log.warn('rpc: no answer to a second opinion', { provider: rpcHost(this.urls[i]), call: what, err: String(e && e.message || e).slice(0, 200) }); }
     }
@@ -241,9 +247,38 @@ export class RpcChain {
     const addrs = (this.reserveList || this.CFG.reserveAddresses).filter((a) => a !== this.address);
     // slot: the lowest slot any of these balances was read at. A withdrawal that landed after it may not show in them,
     // so db owed(slot) still counts it.
-    const rs = await Promise.all([this.address, ...addrs].map((a) => this.conn.getBalanceAndContext(new PublicKey(a), 'confirmed')));
-    const hot = rs[0].value, cold = addrs.map((address, i) => ({ address, lamports: rs[i + 1].value }));
-    this.cache = { at: Date.now(), slot: Math.min(...rs.map((r) => r.context.slot)), hot, cold, total: hot + cold.reduce((a, c) => a + c.lamports, 0) };
+    const all = [this.address, ...addrs];
+    const not = this.rpc.cur;
+    const rs = await Promise.all(all.map((a) => this.conn.getBalanceAndContext(new PublicKey(a), 'confirmed')));
+    let vals = rs.map((r) => r.value), slot = Math.min(...rs.map((r) => r.context.slot));
+    // The bankroll sets the largest bet and the cover check, and one provider's word for it isn't enough: one that is
+    // hacked or lies could say the hot and cold wallets hold 500 times what they do, and the server would take bets the
+    // house can never pay (launch prep round 79). With RPC_URL_BACKUP set, every balance is read from a second
+    // provider too and the lower of the two counts: a deposit one of them hasn't seen yet only lowers the largest bet
+    // for a moment. When no other provider answers, a balance counts at most what both last agreed on, so a lie can't
+    // raise it while the backup is down.
+    if (this.rpc.conns.length > 1 && this.CFG.reserveCrossCheck !== 0) {
+      const got = await this.rpc.askWith((c) => Promise.all(all.map((a) => c.getBalanceAndContext(new PublicKey(a), 'confirmed'))), not, 'second look at the bankroll');
+      this.agreed = this.agreed || new Map();
+      if (got) {
+        const a = rpcHost(this.rpc.urls[not]), b = rpcHost(this.rpc.urls[got.i]);
+        const high = [];
+        vals = vals.map((v, i) => {
+          const w = got.r[i].value, low = Math.min(v, w);
+          // a provider a little behind differs by a deposit or two; one that lies is far out
+          if (v - w > Math.max(this.CFG.reserveGapLamports ?? 1e9, w * 0.05)) high.push(`${all[i]}: ${(v / 1e9).toFixed(3)} SOL from ${a}, ${(w / 1e9).toFixed(3)} from ${b}`);
+          this.agreed.set(all[i], low);
+          return low;
+        });
+        slot = Math.min(slot, ...got.r.map((r) => r.context.slot));
+        if (high.length) this.log.alert('rpc-reserves-disagree', `Two RPC providers give the house's balances very differently (${high.join('; ')}). The lower is counted, so bets stay within what the house really holds, but one of them is wrong, out of date or has been tampered with: check the balances on a block explorer, and take a provider that lies out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
+      } else {
+        vals = vals.map((v, i) => (this.agreed.has(all[i]) ? Math.min(v, this.agreed.get(all[i])) : v));
+        this.log.alert('rpc-second-look', `No second RPC provider answered for the house's balances, so they count at most what both last agreed on. Bets may be capped lower until one answers.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
+      }
+    }
+    const hot = vals[0], cold = addrs.map((address, i) => ({ address, lamports: vals[i + 1] }));
+    this.cache = { at: Date.now(), slot, hot, cold, total: hot + cold.reduce((a, c) => a + c.lamports, 0) };
     return this.cache;
   }
   invalidate() { this.cache = null; this.reading = null; }
