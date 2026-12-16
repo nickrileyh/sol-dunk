@@ -584,6 +584,11 @@ export function mountAdmin(app, ctx) {
       if (won > 0) await t.credit(to, won, 'move-win', m.id);
     }
     carryRecord(from, to, Math.max(0, -net));
+    // the lifetime withdrawals KYC_WITHDRAW_LAMPORTS counts come along, so a move doesn't start them again: counted per
+    // wallet, a player who had taken out all they could unverified had support move them and took the limit out again,
+    // after each move (security round 155). A verified identity comes along too: it's the same person
+    to.wdBefore = (Number(to.wdBefore) || 0) + (Number(from.wdBefore) || 0) + Number(await t.withdrawnTotal(m.from_address));
+    if (from.kyc === 'verified' && to.kyc !== 'verified') to.kyc = 'verified';
     await t.q(`update users set created_at = least(created_at, $2) where address = $1`, [to.address, new Date(from.createdAt)]);
     if (from.createdAt < to.createdAt) to.createdAt = from.createdAt;
     // a limit, a hold or a closure doesn't come off by changing wallets, and neither does the record the winner check

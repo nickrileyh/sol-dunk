@@ -413,8 +413,23 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     for (const x of fresh) omitTold.add(x.signature);
     if (omitTold.size > 10_000) omitTold.clear();
     if (fresh.length) log.alert('rpc-omitted', `${got.hosts[0]} left ${fresh.length} of the hot wallet's transactions off its list that ${got.hosts[1]} has had for over ${Math.round(wait / 60_000)} minute(s) (${fresh.slice(0, 5).map((x) => x.signature).join(', ')}${fresh.length > 5 ? ', …' : ''}). They are read anyway, and any deposit in them is credited once both providers describe it the same way. A provider that leaves transactions off is far behind or hiding deposits: look them up in a block explorer, and if ${got.hosts[0]} is wrong, take it out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
-    for (const x of missing.reverse()) await watchOne(x).catch((e) => log.warn('reading a transaction left off the list failed', { signature: x.signature, err: String(e && e.message || e).slice(0, 200) }));
+    // read them, but not all of them on every look: the second provider's list is its word alone, and one that lies could
+    // list made-up transactions, each asked about on every look (200 calls every 20 s), or answer slowly about them so one
+    // look ran 100 times RPC_TIMEOUT_MS (25 minutes at the default), with the deposit watcher stopped meanwhile (security
+    // round 153). Now one look reads at most OMIT_READS of them and stops after OMIT_BUDGET_MS, one RPC_URL found is read
+    // once, and one it says doesn't exist is asked about again after a wait that doubles each time, up to an hour
+    const now = Date.now(), t0 = now;
+    const due = missing.filter((x) => { const n = omitNext.get(x.signature); return !n || n.at <= now; }).reverse().slice(0, OMIT_READS);
+    for (const x of due) {
+      if (Date.now() - t0 > OMIT_BUDGET_MS) break;
+      const n = omitNext.get(x.signature);
+      const found = await watchOne(x).catch((e) => { log.warn('reading a transaction left off the list failed', { signature: x.signature, err: String(e && e.message || e).slice(0, 200) }); return false; });
+      const wait = found ? Infinity : Math.min(60 * 60_000, n ? n.wait * 2 : 20_000);
+      omitNext.delete(x.signature); omitNext.set(x.signature, { at: Date.now() + wait, wait });
+      while (omitNext.size > 10_000) omitNext.delete(omitNext.keys().next().value);
+    }
   }
+  const omitNext = new Map(), OMIT_READS = 10, OMIT_BUDGET_MS = 20_000;
   // read one look's worth of the oldest gap (newest part first); the gap closes once it has all been read
   async function watchGap() {
     const gaps = await db.tx((t) => t.setting('depositGaps', []));

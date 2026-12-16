@@ -101,6 +101,7 @@ export function loadConfig(env = process.env) {
     adminIps: list('ADMIN_IPS'),
     adminRefusedAlert: num('ADMIN_REFUSED_ALERT', 10),    // alert when the operator API refuses this many sign-ins in 10 minutes
     originSecret: env.ORIGIN_SECRET || '',
+    originPrivate: env.ORIGIN_PRIVATE === '1',                 // the server has no open ports (a Cloudflare Tunnel): only the CDN can reach it
     ipHeader: (env.IP_HEADER || '').trim().toLowerCase(),   // a CDN's header naming the visitor (cf-connecting-ip)
 
     // wallets: the hot wallet signs withdrawals; the cold (ideally multisig) address only ever receives sweeps
@@ -423,6 +424,13 @@ export function loadConfig(env = process.env) {
     if (!(CFG.restartGraceMs >= 0 && CFG.restartGraceMs <= 300_000)) errors.push('RESTART_GRACE_MS must be from 0 to 300000 on mainnet');
     if (!(CFG.clockDriftMaxS > 0 && CFG.clockDriftMaxS <= 3600)) errors.push('CLOCK_DRIFT_MAX_S must be between 1 and 3600 on mainnet');
     if (!(CFG.maxLateMs <= 30_000) || !(CFG.lateRatio <= 0.5)) errors.push('MAX_LATE_MS can\'t be above 30000, or LATE_RATIO above 0.5, on mainnet (they bound slow-motion play)');
+    // launch prep round 85: switches that turn a protection off for everyone, which nothing on mainnet refused
+    if (!CFG.rateLimit) errors.push('RATE_LIMIT=0 can\'t be used on mainnet: it lets anyone try sign-ins, claims, withdrawals and operator tokens as fast as they like');
+    if (CFG.csp === 'off') errors.push('CSP=off can\'t be used on mainnet: a script slipped into the page (an ad, a hacked CDN file) could ask the wallet to sign anything. Use report-only while you look into what it blocks');
+    else if (CFG.csp === 'report-only') warnings.push('CSP=report-only: the page\'s script rules are reported but not enforced. Turn it back on once the reports are clean');
+    if (!(CFG.resendGapMs >= 4000)) errors.push('RESEND_GAP_MS can\'t be below 4000 on mainnet: two looks this far apart must both miss an expired withdrawal before it is signed again, and a shorter gap lets one slow provider\'s miss pay it twice');
+    if (CFG.withdrawCommitment !== 'finalized') warnings.push('WITHDRAW_COMMITMENT=' + CFG.withdrawCommitment + ' counts a withdrawal as sent before it is final: one dropped on a fork is never paid and never sent again');
+    if (CFG.reserveGapLamports > 10e9) warnings.push(`RESERVE_GAP_LAMPORTS is ${CFG.reserveGapLamports}: two providers may give the house's balance ${(CFG.reserveGapLamports / 1e9).toFixed(0)} SOL apart before anyone is told (the default is 1 SOL)`);
     if (CFG.trustProxy === true) errors.push('TRUST_PROXY=true can\'t be used on mainnet: it believes any X-Forwarded-For a player sends, so the admin IP list and the rate limits can be faked. Set it to the number of proxies in front (1 for the bundled Caddy; with Cloudflare also set IP_HEADER=cf-connecting-ip)');
     if (env.BLOCKED_COUNTRIES === undefined) errors.push('Set BLOCKED_COUNTRIES on mainnet: the country codes to refuse (or "none" to block none, after legal advice)');
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
@@ -445,7 +453,11 @@ export function loadConfig(env = process.env) {
     if (CFG.access === 'allowlist' && !CFG.fundsMax) warnings.push('A closed beta with no PLAYER_FUNDS_MAX_LAMPORTS: nothing caps how much of the players\' SOL the server holds while it is new (the launch guide suggests 100 SOL, with BALANCE_MAX_LAMPORTS at 5 SOL)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy && !CFG.ipHeader) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
-    if (CFG.ipHeader && !CFG.originSecret) warnings.push('IP_HEADER is set without ORIGIN_SECRET: make sure only your CDN can reach the server (a tunnel), or players can fake their address');
+    // IP_HEADER believed from anyone who reaches the server is TRUST_PROXY=true's hole again: a made-up header passes
+    // ADMIN_IPS and dodges every rate limit, and the bundled docker-compose opens ports 80 and 443 even with a tunnel
+    // (security round 154). So on mainnet it needs ORIGIN_SECRET, or ORIGIN_PRIVATE=1 saying the ports are closed
+    if (CFG.ipHeader && !CFG.originSecret && !CFG.originPrivate) errors.push('IP_HEADER is set without ORIGIN_SECRET: anyone who reaches the server directly can send that header, pass ADMIN_IPS with a stolen operator token and dodge the rate limits. Set ORIGIN_SECRET (a Cloudflare Transform Rule adds x-origin-secret), or, with a Cloudflare Tunnel and ports 80 and 443 closed, ORIGIN_PRIVATE=1');
+    if (CFG.ipHeader && !CFG.originSecret && CFG.originPrivate) warnings.push('ORIGIN_PRIVATE=1: IP_HEADER is believed from anyone who reaches the server. The bundled docker-compose opens ports 80 and 443: remove them (the tunnel reaches Caddy inside), and check from outside that the server doesn\'t answer');
     if (CFG.trustProxy >= 2 && !CFG.ipHeader) warnings.push('TRUST_PROXY is 2 or more but IP_HEADER is not set: the bundled Caddy passes on only the address that reached it, so behind Cloudflare every player gets a Cloudflare address. Set IP_HEADER=cf-connecting-ip');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.backupStatusFile) warnings.push('BACKUP_STATUS_FILE is not set: nobody hears if the nightly backups stop or fail to copy off the server (the bundled setup uses /backups/status.json; a managed database with its own backups can leave it off)');

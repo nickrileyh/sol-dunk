@@ -88,7 +88,7 @@ function runConfig(env) {
   check(loadConfig({ ...full.env0, SHARP_RTP: '1.1', SHARP_Z: '5', BIG_WIN_LAMPORTS: '5000000000' }).warnings.length === 0, 'settings a little looser than the defaults, inside what was measured, start quietly');
   // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
   check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
-  check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
+  check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).errors.some((e) => /IP_HEADER is set without ORIGIN_SECRET/.test(e)), 'mainnet refuses IP_HEADER with no ORIGIN_SECRET (security round 154)');
   // the links the money rides on: a database or RPC across a network must be encrypted on mainnet
   const fullEnv = { ...Object.fromEntries(Object.entries({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',

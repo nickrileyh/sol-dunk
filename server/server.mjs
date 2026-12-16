@@ -797,7 +797,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
         throw bad(`Minimum withdrawal is ${solText(CFG.minWithdraw)} SOL${u.balance < CFG.minWithdraw && u.balance >= DUST_FLOOR ? `, or your whole balance (${solText(u.balance)} SOL)` : ''}`);
       }
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
-      if (CFG.kycWithdraw && u.kyc !== 'verified' && (await t.withdrawnTotal(u.address)) + lamports > CFG.kycWithdraw) {
+      if (CFG.kycWithdraw && u.kyc !== 'verified' && Number(await t.withdrawnTotal(u.address)) + (Number(u.wdBefore) || 0) + lamports > CFG.kycWithdraw) {
         throw new HttpError(403, `Withdrawing more than ${solText(CFG.kycWithdraw)} SOL in total needs a verified identity. Contact support to verify.`);
       }
       const reasons = [];
