@@ -1718,6 +1718,7 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
 #xpLvl { display: inline-block; transform-origin: left center; }
 /* a desktop's reading column has room for the four records in a row */
 body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+body.desk .recs.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* the smallest phones: the records drop their glyphs, so each label stays on one line */
 @media (max-width: 359px) {
   .rec { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
@@ -1728,6 +1729,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tro .tro-pm { display: flex; gap: 2px; margin: 0; }
 .tro-pm i { width: 10px; height: 5px; background: var(--track); }
 .tro-pm i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.35); }
+.mile-m { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 13px; color: var(--label-2); }
+.mile-m > span:first-child { flex: 1; min-width: 0; }
+.mile-m small { font-size: 12px; font-weight: 600; color: var(--label-2); white-space: nowrap; min-width: 84px; text-align: right; }
+.mile-m + .mile-l { margin-top: 10px; }
 .tro .tro-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; }
 /* the player card's last line: what the next level up unlocks */
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
@@ -4721,7 +4726,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // at boot, so a non-list there threw before the lobby drew, on every load after
   if (!Array.isArray(stats.history)) stats.history = [];
   stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
-  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest', 'ringRun']) if (!Number.isFinite(stats[k])) stats[k] = 0;
   if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
   if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
@@ -8860,10 +8865,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     saveAll(); setBalance();
   }
   function record(payout, result, missions) {
-    const was = { streak: profile.tot.streak, mult: stats.best }; // the records this run may beat (Stats lists them)
+    const was = { streak: profile.tot.streak, mult: stats.best, rings: stats.ringRun || 0 }; // the records this run may beat (Stats lists them)
     stats.returned = round9(stats.returned + payout);
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.deepest = Math.max(stats.deepest, run.level);
+    stats.ringRun = Math.max(was.rings, run.hoops || 0); // the most rings in one regular run
     if (payout > 0) stats.best = Math.max(stats.best, run.total);
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
@@ -8872,6 +8878,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const rec = [];
     if (was.streak > 0 && run.best > was.streak) rec.push(run.best + ' in a row');
     if (was.mult > 0 && payout > 0 && run.total > was.mult) rec.push(fmtMult(run.total) + ' cash-out');
+    if (was.rings > 0 && run.hoops > was.rings) rec.push(ringsText(run.hoops) + ' in a run');
     run.prog.records = rec.length === 1 ? ['New record · ' + rec[0].replace(' in a row', ' swishes in a row')] : rec.length ? ['New records · ' + rec.join(' · ')] : [];
     saveAll(); setBalance();
   }
@@ -11745,12 +11752,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
     const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
-    return h > 0 && m ? `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
+    // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
+    const meter = (v, list, noun) => {
+      const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
+      const pv = list.filter((x) => x <= v).pop() || 0, lit = Math.min(4, Math.floor(((v - pv) / (nx - pv)) * 5));
+      return `<div class="mile-m" role="img" aria-label="${f(v)} of ${f(nx)}, your ${f(nx)}th ${noun}"><span>${f(nx)}th ${noun}</span><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span><small class="num">${f(v)} / ${f(nx)}</small></div>`;
+    };
+    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
   }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
-    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>${mileLine()}`;
+    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level')}</div>${mileLine()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
@@ -11828,7 +11841,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const a = sum(0, 7), b = sum(7, 14);
     if (!a[0] || !b[0]) return '';
     const row = (label, x, y) => `<div class="wk-r"><span>${label}</span><b class="num">${x}</b><span class="wk-d${x > y ? ' up' : ''}">${x > y ? 'up ' + (x - y) : x < y ? 'down ' + (y - x) : 'same'}, was ${y}</span></div>`;
-    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}</div>`;
+    // swishes as a share of rings, once both weeks have 10 rings or more, moved in points
+    const rate = (x, y) => {
+      if (x[1] < 10 || y[1] < 10) return '';
+      const p = Math.round((x[2] / x[1]) * 100), q = Math.round((y[2] / y[1]) * 100), d = Math.abs(p - q);
+      return `<div class="wk-r"><span>Swish rate</span><b class="num">${p}%</b><span class="wk-d${p > q ? ' up' : ''}">${p === q ? 'same' : (p > q ? 'up ' : 'down ') + d + (d === 1 ? ' point' : ' points')}, was ${q}%</span></div>`;
+    };
+    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}${rate(a, b)}</div>`;
   }
   function formHtml() {
     const hs = stats.history;

@@ -416,7 +416,7 @@ test('stats: the last 7 days against the 7 before, and a run adds to today', OPT
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.wk', { timeout: 5000 });
     const rows = await page.$$eval('.wk-r', (rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
-    assert.deepEqual(rows, ['Runs8up 2, was 6', 'Rings70up 20, was 50', 'Swishes29up 9, was 20'], 'the day 20 days back counts in neither week');
+    assert.deepEqual(rows, ['Runs8up 2, was 6', 'Rings70up 20, was 50', 'Swishes29up 9, was 20', 'Swish rate41%up 1 point, was 40%'], 'the day 20 days back counts in neither week');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -515,6 +515,13 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     await page.waitForSelector('.recs', { timeout: 5000 });
     const h = 99 + rings, m = h < 100 ? 100 : 250;
     const w = 49 + sws, ms = [50, 100, 250, 500].find((x) => x > w);
+    // Round 45: a meter a milestone, rings then swishes
+    const mm = await page.$$eval('.mile-m', (es) => es.map((e) => e.querySelector('span').textContent));
+    assert.deepEqual(mm, [m + 'th ring', ms + 'th swish']);
+    // and the most rings in one run is a record of its own
+    const recs = await page.$$eval('.recs .rec', (es) => es.map((e) => e.textContent));
+    assert.equal(recs.length, 6);
+    assert.equal(recs[4], (rings > 0 ? String(rings) : '–') + 'Most rings in a run');
     assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : ''));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

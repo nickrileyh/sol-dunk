@@ -1709,6 +1709,7 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
 #xpLvl { display: inline-block; transform-origin: left center; }
 /* a desktop's reading column has room for the four records in a row */
 body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+body.desk .recs.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* the smallest phones: the records drop their glyphs, so each label stays on one line */
 @media (max-width: 359px) {
   .rec { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
@@ -1719,6 +1720,10 @@ body.desk .recs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tro .tro-pm { display: flex; gap: 2px; margin: 0; }
 .tro-pm i { width: 10px; height: 5px; background: var(--track); }
 .tro-pm i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.35); }
+.mile-m { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 13px; color: var(--label-2); }
+.mile-m > span:first-child { flex: 1; min-width: 0; }
+.mile-m small { font-size: 12px; font-weight: 600; color: var(--label-2); white-space: nowrap; min-width: 84px; text-align: right; }
+.mile-m + .mile-l { margin-top: 10px; }
 .tro .tro-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; }
 /* the player card's last line: what the next level up unlocks */
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
