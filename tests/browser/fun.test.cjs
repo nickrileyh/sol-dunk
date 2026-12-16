@@ -416,7 +416,7 @@ test('stats: the last 7 days against the 7 before, and a run adds to today', OPT
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.wk', { timeout: 5000 });
     const rows = await page.$$eval('.wk-r', (rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
-    assert.deepEqual(rows, ['Runs8up 2, was 6', 'Rings70up 20, was 50', 'Swishes29up 9, was 20'], 'the day 20 days back counts in neither week');
+    assert.deepEqual(rows, ['Runs8up 2, was 6', 'Rings70up 20, was 50', 'Swishes29up 9, was 20', 'Swish rate41%up 1 point, was 40%'], 'the day 20 days back counts in neither week');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -481,7 +481,7 @@ test('runs: passing your best day of rings leads to "Best day yet" on the result
 // Round 43: passing a round number of career rings (Stats' rings, not practice) leads the result card's highlights
 test('runs: passing the 100th career ring leads the result card\'s highlights', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
-  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 99, swishes: 49 })); } catch { /* storage off */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 99, swishes: 49, ringRun: 1 })); } catch { /* storage off */ } });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   try {
@@ -509,12 +509,21 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     // and the shared run says it
     const sh = await page.evaluate(() => __solDunk.run.share);
     assert.equal(sh.includes('My 100th ring'), rings > 0);
+    // Round 46: and a record the run set gets a line of its own (the save's best was 1 ring in a run)
+    assert.equal(sh.split('\n').includes('New record: ' + rings + ' rings in a run'), rings > 1);
     await page.click('#lobbyBtn');
     await page.click('#tabbar [data-tab="profile"]');
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.recs', { timeout: 5000 });
     const h = 99 + rings, m = h < 100 ? 100 : 250;
     const w = 49 + sws, ms = [50, 100, 250, 500].find((x) => x > w);
+    // Round 45: a meter a milestone, rings then swishes
+    const mm = await page.$$eval('.mile-m', (es) => es.map((e) => e.querySelector('span').textContent));
+    assert.deepEqual(mm, [m + 'th ring', ms + 'th swish']);
+    // and the most rings in one run is a record of its own
+    const recs = await page.$$eval('.recs .rec', (es) => es.map((e) => e.textContent));
+    assert.equal(recs.length, 6);
+    assert.equal(recs[4], (rings > 1 ? String(rings) + 'Most rings in a runSet today' : '1Most rings in a run'));
     assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : ''));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

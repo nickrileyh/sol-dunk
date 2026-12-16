@@ -91,7 +91,7 @@
   // at boot, so a non-list there threw before the lobby drew, on every load after
   if (!Array.isArray(stats.history)) stats.history = [];
   stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
-  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest', 'ringRun']) if (!Number.isFinite(stats[k])) stats[k] = 0;
   if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
   if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
@@ -1907,7 +1907,9 @@
   function shareMiles() {
     if (practicing()) return [];
     const f = (v) => v.toLocaleString('en-US'), xs = [run.mile && 'My ' + f(run.mile) + 'th ring', run.smile && 'My ' + f(run.smile) + 'th swish', run.bday && 'My best day yet: ' + ringsText(run.bday)].filter(Boolean);
-    return xs.length ? [xs.join(' · ')] : [];
+    // a record the run set rides on a line of its own ("New record: 24 rings in a run"); regular runs only
+    const rc = run.mode === 'run' && run.prog && Array.isArray(run.prog.records) && run.prog.records[0];
+    return [...(xs.length ? [xs.join(' · ')] : []), ...(rc ? [rc.replace(' · ', ': ')] : [])];
   }
   function shareText(head) {
     const em = SHARE_EM;
@@ -2205,7 +2207,7 @@
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; the pot doesn't count toward missions or trophies (its entry counts as play)
     const before = lvlOf(profile.xp), steps = LV.stepsOf(profile.xp), xp = LV.specialXp(run.score, false);
-    profile.tot.swish += run.swishes; profile.tot.streak = Math.max(profile.tot.streak, run.best); profile.xp += xp;
+    profile.tot.swish += run.swishes; bumpStreak(run.best); profile.xp += xp;
     if (LV.stepsOf(profile.xp) > steps) bank.rakeback.levelUp();
     run.prog = { xp, runXp: xp, before, after: lvlOf(profile.xp), newBest: false, prevBest: 0, achs: [], dailies: [], weeklies: [], careers: [], chapter: null, unlocks: grantUnlocks(), paid: [] };
     saveAll(); setBalance();
@@ -4075,7 +4077,7 @@
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; a duel doesn't count toward missions, trophies or the pot
     const before = lvlOf(profile.xp), steps = LV.stepsOf(profile.xp), xp = LV.specialXp(run.score, r.status === 'won');
-    profile.tot.swish += run.swishes; profile.tot.streak = Math.max(profile.tot.streak, run.best); profile.xp += xp;
+    profile.tot.swish += run.swishes; bumpStreak(run.best); profile.xp += xp;
     if (LV.stepsOf(profile.xp) > steps) bank.rakeback.levelUp();
     run.prog = { xp, runXp: xp, before, after: lvlOf(profile.xp), newBest: false, prevBest: 0, achs: [], dailies: [], weeklies: [], careers: [], chapter: null, unlocks: grantUnlocks(), paid: [] };
     saveAll(); setBalance();
@@ -4108,17 +4110,21 @@
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points; the special doesn't count toward missions, trophies or the pot
     const before = lvlOf(profile.xp), steps = LV.stepsOf(profile.xp), xp = LV.specialXp(run.score, won);
-    profile.tot.swish += run.swishes; profile.tot.streak = Math.max(profile.tot.streak, run.best); profile.xp += xp;
+    profile.tot.swish += run.swishes; bumpStreak(run.best); profile.xp += xp;
     if (LV.stepsOf(profile.xp) > steps) bank.rakeback.levelUp();
     run.prog = { xp, runXp: xp, before, after: lvlOf(profile.xp), newBest: false, prevBest: 0, achs: [], dailies: [], weeklies: [], careers: [], chapter: null, unlocks: grantUnlocks(), paid: [] };
     saveAll(); setBalance();
   }
+  // the day a record on Stats' Records card was last set (UTC, YYYY-MM-DD): s streak, m cash-out, r rings in a run, d deepest
+  function recDay(k) { const a = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : (stats.recAt = {}); a[k] = ddDay(Date.now()); }
+  function bumpStreak(b) { if (b > profile.tot.streak) { profile.tot.streak = b; recDay('s'); } }
   function record(payout, result, missions) {
-    const was = { streak: profile.tot.streak, mult: stats.best }; // the records this run may beat (Stats lists them)
+    const was = { streak: profile.tot.streak, mult: stats.best, rings: stats.ringRun || 0 }; // the records this run may beat (Stats lists them)
     stats.returned = round9(stats.returned + payout);
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
-    stats.deepest = Math.max(stats.deepest, run.level);
-    if (payout > 0) stats.best = Math.max(stats.best, run.total);
+    if (run.level > stats.deepest) { stats.deepest = run.level; recDay('d'); }
+    if ((run.hoops || 0) > was.rings) { stats.ringRun = run.hoops; recDay('r'); } else stats.ringRun = was.rings; // the most rings in one regular run
+    if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     run.prog = progress(payout, missions);
@@ -4126,6 +4132,7 @@
     const rec = [];
     if (was.streak > 0 && run.best > was.streak) rec.push(run.best + ' in a row');
     if (was.mult > 0 && payout > 0 && run.total > was.mult) rec.push(fmtMult(run.total) + ' cash-out');
+    if (was.rings > 0 && run.hoops > was.rings) rec.push(ringsText(run.hoops) + ' in a run');
     run.prog.records = rec.length === 1 ? ['New record · ' + rec[0].replace(' in a row', ' swishes in a row')] : rec.length ? ['New records · ' + rec.join(' · ')] : [];
     saveAll(); setBalance();
   }
@@ -4140,7 +4147,7 @@
     const prevBest = profile.best[di], newBest = run.score > prevBest;
     if (newBest) profile.best[di] = run.score;
     profile.deep[di] = Math.max(profile.deep[di], run.level);
-    profile.tot.swish += run.swishes; profile.tot.streak = Math.max(profile.tot.streak, run.best); profile.tot.rbest = Math.max(profile.tot.rbest, run.best); profile.tot.perfect += run.perfect;
+    profile.tot.swish += run.swishes; bumpStreak(run.best); profile.tot.rbest = Math.max(profile.tot.rbest, run.best); profile.tot.perfect += run.perfect;
     const runXp = LV.runXp(r);
     let xp = runXp;
     const achs = ACH.filter((a) => !profile.ach[a.id] && a.test(r));
@@ -6913,12 +6920,20 @@
     const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
     const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
-    return h > 0 && m ? `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
+    // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
+    const meter = (v, list, noun) => {
+      const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
+      const pv = list.filter((x) => x <= v).pop() || 0, lit = Math.min(4, Math.floor(((v - pv) / (nx - pv)) * 5));
+      return `<div class="mile-m" role="img" aria-label="${f(v)} of ${f(nx)}, your ${f(nx)}th ${noun}"><span>${f(nx)}th ${noun}</span><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span><small class="num">${f(v)} / ${f(nx)}</small></div>`;
+    };
+    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
   }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
-    const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
-    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>${mileLine()}`;
+    const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now());
+    const when = (k) => { const d = at[k]; if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today) return ''; return '<small class="rec-at">' + (d === today ? 'Set today' : 'Set ' + new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</small>'; };
+    const tile = (ic, v, label, k) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span>${v === '–' || !k ? '' : when(k)}</span></div>`;
+    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${mileLine()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
@@ -6996,7 +7011,13 @@
     const a = sum(0, 7), b = sum(7, 14);
     if (!a[0] || !b[0]) return '';
     const row = (label, x, y) => `<div class="wk-r"><span>${label}</span><b class="num">${x}</b><span class="wk-d${x > y ? ' up' : ''}">${x > y ? 'up ' + (x - y) : x < y ? 'down ' + (y - x) : 'same'}, was ${y}</span></div>`;
-    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}</div>`;
+    // swishes as a share of rings, once both weeks have 10 rings or more, moved in points
+    const rate = (x, y) => {
+      if (x[1] < 10 || y[1] < 10) return '';
+      const p = Math.round((x[2] / x[1]) * 100), q = Math.round((y[2] / y[1]) * 100), d = Math.abs(p - q);
+      return `<div class="wk-r"><span>Swish rate</span><b class="num">${p}%</b><span class="wk-d${p > q ? ' up' : ''}">${p === q ? 'same' : (p > q ? 'up ' : 'down ') + d + (d === 1 ? ' point' : ' points')}, was ${q}%</span></div>`;
+    };
+    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}${rate(a, b)}</div>`;
   }
   function formHtml() {
     const hs = stats.history;
