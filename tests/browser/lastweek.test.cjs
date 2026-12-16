@@ -31,7 +31,7 @@ test('last 7 days: down reads grey, same reads same, and the card waits for both
     try {
       const r = await statsRows(page);
       assert.deepEqual(r.rows, ['Runs3down 2, was 5', 'Rings15same, was 15', 'Swishes5down 4, was 9', 'Swish rate33%down 27 points, was 60%'], 'day 6 is this week and day 7 the week before');
-      assert.deepEqual(r.up, [false, false, false]);
+      assert.deepEqual(r.up, [false, false, false, false]);
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
