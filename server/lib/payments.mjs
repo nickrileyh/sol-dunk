@@ -630,6 +630,10 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   // the player's support request would find nothing on record. So every few minutes the server lists the hot wallet's
   // token accounts and reads each one's new transactions: each arrival is recorded (never credited), with a review and
   // an alert, until the operator sends it back to the token account it came from (returnToken) or marks it handled.
+  // tokens with real value: an arrival from anyone gets its own review and alert (it may be a player's, sent from an
+  // exchange). USDC and USDT on mainnet, and TOKEN_ALERT_MINTS
+  const VALUABLE_MINTS = new Set(['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+    ...(CFG.tokenAlertMints || [])]);
   async function recordTokens(signature, tr, programOf) {
     const out = [];
     for (const x of tr.tokens || []) {
@@ -644,8 +648,16 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict do nothing`,
           [signature, x.account, x.mint, program, x.delta, x.decimals, from, src ? src.account : null, tr.slot || null, frozen ? 'frozen' : 'open', frozen ? 'blocked wallet' : null]);
         if (!r.rowCount) return { account: x.account, duplicate: true };
-        await t.addReview(frozen ? 'blocked_wallet_token' : 'token_deposit', from || house, signature, { mint: x.mint, amount: x.delta, decimals: x.decimals });
         const amt = tokenText(x.delta, x.decimals);
+        // a token from a wallet that never signed in, and not one with real value: most are spam airdrops, and anyone can
+        // send one for a network fee, so each one's own review and alert let a stranger bury the real ones (security
+        // round 149). It's on record for support to find (admin tokens), and the operator hears of them together
+        if (!frozen && !VALUABLE_MINTS.has(x.mint) && !(from && await t.user(from, { create: false }))) {
+          const n = Number((await t.q(`select count(*)::int as n from token_deposits where status = 'open' and (from_address is null or from_address not in (select address from users))`)).rows[0].n);
+          t.afterCommit(() => log.alert('token-strangers', `${n} token arrival(s) from wallets that have never signed in are on record (latest: ${amt} of mint ${x.mint}, ${signature}). Most are spam airdrops and are safe to leave; a player who says they sent one can be found with \`npm run admin -- tokens\`. The game only takes SOL, so none is credited.`, { level: 'info', everyMs: 3_600_000 }));
+          return { account: x.account, mint: x.mint, amount: x.delta, from, stranger: true };
+        }
+        await t.addReview(frozen ? 'blocked_wallet_token' : 'token_deposit', from || house, signature, { mint: x.mint, amount: x.delta, decimals: x.decimals });
         t.afterCommit(() => log.alert('token-' + signature + '-' + x.account, `${amt} of a token (mint ${x.mint}) arrived at the hot wallet${from ? ' from ' + from : ''} (${signature}). The game only takes SOL, so it isn't credited. ${frozen ? 'The sender is on the blocked wallets list: don\'t send it back before taking legal advice.' : from ? `Send it back with \`npm run admin -- tokens return ${signature}\` once you've checked it's theirs.` : 'The sender couldn\'t be read from the transaction: look it up before doing anything with it.'}`, { level: frozen ? 'error' : 'warn', everyMs: 0 }));
         return { account: x.account, mint: x.mint, amount: x.delta, from, frozen };
       }));

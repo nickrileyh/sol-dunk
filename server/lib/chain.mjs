@@ -306,7 +306,11 @@ export class RpcChain {
     const opts = { commitment, maxSupportedTransactionVersion: 0 }, at = {};
     const out = this.decodeTx(await this.rpc.call('getTransaction', [signature, opts], at));
     const min = this.CFG.depositCrossCheck;
-    if (!out.found || !(min > 0) || this.rpc.conns.length < 2 || !this.crossCheckWanted(out, min)) return out;
+    if (!(min > 0) || this.rpc.conns.length < 2) return out;
+    // not found: read again later anyway, but a provider that hides a real deposit for good would leave the player's SOL
+    // uncredited with nobody told. When another provider has had it for a while, the operator hears (launch prep round 81)
+    if (!out.found) { await this.hiddenLook(signature, opts, at.i); return out; }
+    if (!this.crossCheckWanted(out, min)) return out;
     const other = await this.rpc.ask('getTransaction', [signature, opts], at.i);
     if (!other) { this.log.warn('deposit: no other RPC provider answered to confirm it; read again later', { signature }); return { found: false, unconfirmed: true }; }
     const two = this.decodeTx(other.r);
@@ -321,11 +325,29 @@ export class RpcChain {
   // are checked against its own records instead). Who signed doesn't decide it: the signer list comes from the same
   // provider, so one that lies could name the hot wallet as a co-signer of a made-up deposit and skip the check, and
   // the deposit was credited on its word alone (security round 145)
+  //
+  // A failed one too: a failed transaction moved nothing, so the deposit watcher reads it once and moves on, and the
+  // player's confirm is told nothing was sent. A provider that called a real deposit failed would have the player's SOL
+  // in the hot wallet, never credited and never looked at again, with nobody told. So "failed" needs a second
+  // provider's word too, like a deposit; when they disagree the operator hears it (launch prep round 81)
   crossCheckWanted(tr, min) {
-    if (tr.failed) return false;
+    if (tr.failed) return true;
     const h = this.address;
     const inT = tr.transfers.filter((x) => x.to === h && x.from !== h).reduce((s, x) => s + x.lamports, 0);
     return inT >= min || tr.houseDelta >= min || (tr.tokens || []).some((x) => x.owner === h && BigInt(x.delta) > 0n);
+  }
+  // a provider says it has never seen a transaction: ask another. One that has had it for HIDDEN_ALERT_MS (from its block
+  // time) means the first is far behind, or hiding it: nothing is credited on the other's word alone, but the operator
+  // hears which provider, and the deposit waits until both see it (or that provider is taken out)
+  async hiddenLook(signature, opts, skip) {
+    const wait = this.CFG.hiddenAlertMs ?? 120_000;
+    if (!(wait > 0)) return;
+    const other = await this.rpc.ask('getTransaction', [signature, opts], skip).catch(() => null);
+    if (!other || !other.r) return;
+    const t = other.r.blockTime;
+    if (t == null || Date.now() - t * 1000 < wait) return; // just landed: the first provider is likely a moment behind
+    const hosts = [rpcHost(this.rpc.urls[skip]), rpcHost(this.rpc.urls[other.i])];
+    this.log.alert('rpc-hidden-' + signature, `${hosts[0]} says it has never seen transaction ${signature}, but ${hosts[1]} has had it since ${new Date(t * 1000).toISOString()}. If it's a deposit, it isn't credited until both see it, so the player is waiting. One provider is far behind or hiding transactions: look it up in a block explorer, and if ${hosts[0]} is wrong, take it out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
   }
   decodeTx(tx) {
     if (!tx) return { found: false };

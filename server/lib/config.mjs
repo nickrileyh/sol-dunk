@@ -83,6 +83,7 @@ export function loadConfig(env = process.env) {
     port: num('PORT', 8787),
     network, mainnet, mock,
     rpc: env.RPC_URL || (network === 'localnet' ? 'http://127.0.0.1:8899' : `https://api.${network}.solana.com`),
+    tokenAlertMints: list('TOKEN_ALERT_MINTS'),            // token mints (besides USDC and USDT) whose every arrival gets its own review and alert, from anyone
     rpcBackup: list('RPC_URL_BACKUP'),                     // other providers to fall back on when RPC_URL stops answering
     rpcTimeoutMs: num('RPC_TIMEOUT_MS', 15_000),           // a call that takes longer counts as no answer
     rpcRetryPrimaryMs: num('RPC_RETRY_PRIMARY_MS', 60_000), // after falling back, try RPC_URL again this long after
@@ -138,6 +139,8 @@ export function loadConfig(env = process.env) {
     // a deposit counts only once a second RPC provider describes it the same way (lib/chain.mjs readTransfers), when
     // the hot wallet gains at least this much in it; 0 turns it off. Every deposit by default
     depositCrossCheck: num('DEPOSIT_CROSSCHECK_LAMPORTS', 1),
+    // a provider that says it has never seen a transaction another has had this long: the operator hears (round 81)
+    hiddenAlertMs: num('HIDDEN_ALERT_MS', 120_000),
     resendHeightSlack: num('RESEND_HEIGHT_SLACK', 30),              // blocks a second provider may be behind when it sets the floor on a send's last valid height
     reserveCrossCheck: num('RESERVE_CROSSCHECK', 1),               // 0: read the bankroll from one provider only (not on mainnet)
     reserveGapLamports: num('RESERVE_GAP_LAMPORTS', 1e9),           // two providers' balances further apart than this (and 5%) alert the operator

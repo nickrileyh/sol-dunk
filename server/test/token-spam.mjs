@@ -1,0 +1,112 @@
+// Security round 149: spam tokens. Anyone can send the hot wallet a token they made up, for a network fee apiece once
+// its token account exists, and scam-token airdrops to busy wallets are common. Each arrival used to cost the operator
+// an alert and a review, so a stranger could bury the real ones. Now a token from a wallet that never signed in is
+// recorded with no review, and the operator hears of them together (at most once an hour), unless it's a token with
+// real value (USDC, USDT) or from a blocked wallet. A player's own token is reported as before (tokens.mjs).
+// From tokens.mjs: Tokens sent to the hot wallet by mistake. The game only takes SOL, but a player can send USDC (or any token) to the
+// house's address from their wallet app: it lands in a token account the hot wallet owns, and the transfer doesn't
+// even name the hot wallet, so the deposit watcher never saw it and a support request found nothing on record. The
+// server now reads the hot wallet's token accounts: each arrival is recorded (never credited) with a review and an
+// alert, and the operator sends it back to the token account it came from (admin tokens return). The return is the
+// hot wallet signing, so it must never read as someone else holding the key. A blocked wallet's token is held.
+// On LiteSVM with the real SPL Token program, behind test/lib/svm-rpc.mjs.
+import http from 'node:http';
+import bs58 from 'bs58';
+import nacl from 'tweetnacl';
+import { Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+import { startSvmRpc } from './lib/svm-rpc.mjs';
+import { loadConfig } from '../lib/config.mjs';
+
+const SOL = 1e9, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(150); } return false; };
+const ADM = 'tokens-test-admin-' + 't'.repeat(40);
+const TOKEN = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const ATA = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+const servers = [];
+let rpc = null;
+try {
+  check(/TOKEN_SCAN_MS must be/.test(loadConfig({ TOKEN_SCAN_MS: '50' }).errors.join(' ')), 'a token scan every 50 ms is refused');
+  check(!loadConfig({ TOKEN_SCAN_MS: '0' }).errors.some((e) => /TOKEN_SCAN_MS/.test(e)), 'and 0 (off) is allowed');
+
+  const got = [];
+  const hook = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { got.push(JSON.parse(b).text); } catch { got.push(b); } res.end('ok'); }); });
+  servers.push(hook);
+  await new Promise((r) => hook.listen(0, '127.0.0.1', r));
+
+  rpc = await startSvmRpc();
+  const svm = rpc.svm;
+  const house = Keypair.generate(), H = house.publicKey.toBase58();
+  const bad = Keypair.generate(); // on the blocked wallets list
+  const env = {
+    MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), ADMIN_TOKEN: ADM,
+    HOT_MIN_LAMPORTS: String(1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(50 * SOL),
+    WITHDRAW_WAIT_MS: '1000', RESEND_GAP_MS: '300', TOKEN_SCAN_MS: '300', DEV_ENDPOINTS: '1', BLOCKED_WALLETS: bad.publicKey.toBase58(),
+    ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/`
+  };
+  await rpc.ctl({ airdrop: { address: H, lamports: 10 * SOL } });
+
+  // a token like USDC (6 decimals), a player's token account holding 1,000 of it, and the hot wallet's associated
+  // token account for it, as a wallet app makes when it sends a token to an address for the first time
+  const mint = Keypair.generate().publicKey;
+  const rent = (n) => BigInt(svm.minimumBalanceForRentExemption(BigInt(n)));
+  const mintData = Buffer.alloc(82); mintData.writeUInt32LE(0, 0); mintData.writeBigUInt64LE(10n ** 12n, 36); mintData[44] = 6; mintData[45] = 1;
+  svm.setAccount(mint, { lamports: Number(rent(82)), data: mintData, owner: TOKEN, executable: false });
+  const tokenAccount = (addr, owner, amount, m = mint) => {
+    const d = Buffer.alloc(165);
+    m.toBuffer().copy(d, 0); owner.toBuffer().copy(d, 32); d.writeBigUInt64LE(amount, 64); d[108] = 1; // initialized
+    svm.setAccount(addr, { lamports: Number(rent(165)), data: d, owner: TOKEN, executable: false });
+  };
+  const ataOf = (owner, m = mint) => PublicKey.findProgramAddressSync([owner.toBuffer(), TOKEN.toBuffer(), m.toBuffer()], ATA)[0];
+  const houseAta = ataOf(house.publicKey);
+  tokenAccount(houseAta, house.publicKey, 0n);
+  const amountOf = (addr) => Buffer.from(svm.getAccount(addr).data).readBigUInt64LE(64);
+  const sendToken = async (from, fromAcct, amount, m = mint, to = houseAta) => {
+    const data = Buffer.alloc(10); data[0] = 12; data.writeBigUInt64LE(amount, 1); data[9] = 6;
+    const { blockhash, lastValidBlockHeight } = rpc.blockhash();
+    const tx = new Transaction({ feePayer: from.publicKey, blockhash, lastValidBlockHeight }).add(new TransactionInstruction({ programId: TOKEN, data, keys: [
+      { pubkey: fromAcct, isSigner: false, isWritable: true }, { pubkey: m, isSigner: false, isWritable: false },
+      { pubkey: to, isSigner: false, isWritable: true }, { pubkey: from.publicKey, isSigner: true, isWritable: false }] }));
+    tx.sign(from);
+    return rpc.sendRaw(tx.serialize());
+  };
+
+  const srv = await bootServer(env);
+  const A = admin(srv.url, ADM);
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: srv.dbUrl }); pool.on('error', () => {});
+  const reviews = async () => Number((await pool.query(`select count(*)::int as n from reviews where kind = 'token_deposit'`)).rows[0].n);
+
+  // ---- a stranger (never signed in) sends 30 arrivals of a token it made up, one unit each
+  const spammer = Keypair.generate();
+  await rpc.ctl({ airdrop: { address: spammer.publicKey.toBase58(), lamports: 0.05 * SOL } });
+  const spamAta = ataOf(spammer.publicKey); tokenAccount(spamAta, spammer.publicKey, 1000_000000n);
+  const n0 = got.length, r0 = await reviews(), sigs = [];
+  for (let i = 0; i < 30; i++) { sigs.push(await sendToken(spammer, spamAta, 1n)); await sleep(20); }
+  check(await until(async () => (await A('/tokens')).tokens.filter((x) => sigs.includes(x.signature)).length === 30, 30000), 'every arrival is still on record (support can find one)');
+  await sleep(1500);
+  const al = got.slice(n0).filter((t) => /token/i.test(String(t)) && !/Operator token/.test(String(t))), rv = (await reviews()) - r0;
+  console.log('  stranger spam: alerts', al.length, 'reviews', rv, JSON.stringify(al.map((t) => String(t).slice(0, 90))));
+  check(al.length <= 1, '30 spam arrivals send the operator at most one alert: ' + al.length);
+  check(rv === 0, 'and add no review each: ' + rv);
+  check(al.length === 1 && /never signed in/.test(al[0]) && /npm run admin -- tokens/.test(al[0]), 'the one alert says they came from wallets that never signed in, and where to see them: ' + String(al[0]).slice(0, 220));
+
+  // ---- a stranger's USDC still gets a review and an alert of its own: it has real value, and may be a player's from
+  // an exchange
+  const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+  const md = Buffer.alloc(82); md.writeUInt32LE(0, 0); md.writeBigUInt64LE(10n ** 12n, 36); md[44] = 6; md[45] = 1;
+  svm.setAccount(USDC, { lamports: Number(rent(82)), data: md, owner: TOKEN, executable: false });
+  const hU = ataOf(house.publicKey, USDC), sU = ataOf(spammer.publicKey, USDC);
+  tokenAccount(hU, house.publicKey, 0n, USDC); tokenAccount(sU, spammer.publicKey, 100_000000n, USDC);
+  const n1 = got.length, r1 = await reviews();
+  const su = await sendToken(spammer, sU, 40_000000n, USDC, hU);
+  check(await until(async () => (await A('/tokens')).tokens.some((x) => x.signature === su), 30000), 'a stranger\'s USDC is found');
+  check(await until(() => got.slice(n1).some((t) => /40 of a token/.test(t) && t.includes(su)), 5000) && (await reviews()) - r1 === 1, 'and gets its own alert and review');
+  srv.kill();
+  await pool.end();
+} finally {
+  for (const s of servers) s.close();
+  if (rpc) await rpc.close();
+  await stopAll();
+}
+console.log(failed() ? `token spam: ${failed()} FAILED` : 'token spam: all checks passed');
+process.exit(failed() ? 1 : 0);
