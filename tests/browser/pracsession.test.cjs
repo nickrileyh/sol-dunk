@@ -2,7 +2,7 @@
 // level 1 says "Practice on Easy: N tries, best B rings, up from F on your first." once per new tries. What counts as a
 // try is a practice run from level 1 that ended in a miss: not a ring drill (its course is another kind of ring), not a
 // Watch it again replay, and not a try on the other difficulty, which keeps its own count. Leaving from a drill says
-// nothing, and the card's "This session" line shows on the third try once the visit has improved.
+// nothing, Back from a replay's card still does, and the card's "This session" line shows on the third try once the visit has improved.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { skip, PHONE, launch, close, open } = require('./lib.cjs');
@@ -55,7 +55,7 @@ test('practice visit summary: only tries from level 1 count, per difficulty, and
     assert.ok(got[1] > got[0] && got[1] > got[2] && got[1] < dr, 'tries of ' + got.join(', ') + ' (drill ' + dr + ')');
     // the third try didn't set a practice best, so the card says how the visit went
     assert.match(await page.textContent('#resHl'), new RegExp('This session: best ' + got[1] + ' rings, up from ' + got[0] + ' on your first try'));
-    // Watch it again replays the try: no fourth try
+    // Watch it again replays the try: no fourth try, and Back from the replay's card still sums up the visit
     if (await page.isVisible('#watchBtn')) {
       await page.click('#watchBtn');
       await page.waitForFunction(() => __solDunk.run.watch && __solDunk.phase() === 'play', null, { timeout: 10000 }).catch(() => {});
