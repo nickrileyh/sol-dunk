@@ -6910,7 +6910,13 @@
     const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
     const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
-    return h > 0 && m ? `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
+    // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
+    const meter = (v, list, noun) => {
+      const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
+      const pv = list.filter((x) => x <= v).pop() || 0, lit = Math.min(4, Math.floor(((v - pv) / (nx - pv)) * 5));
+      return `<div class="mile-m" role="img" aria-label="${f(v)} of ${f(nx)}, your ${f(nx)}th ${noun}"><span>${f(nx)}th ${noun}</span><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span><small class="num">${f(v)} / ${f(nx)}</small></div>`;
+    };
+    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
   }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
@@ -6993,7 +6999,13 @@
     const a = sum(0, 7), b = sum(7, 14);
     if (!a[0] || !b[0]) return '';
     const row = (label, x, y) => `<div class="wk-r"><span>${label}</span><b class="num">${x}</b><span class="wk-d${x > y ? ' up' : ''}">${x > y ? 'up ' + (x - y) : x < y ? 'down ' + (y - x) : 'same'}, was ${y}</span></div>`;
-    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}</div>`;
+    // swishes as a share of rings, once both weeks have 10 rings or more, moved in points
+    const rate = (x, y) => {
+      if (x[1] < 10 || y[1] < 10) return '';
+      const p = Math.round((x[2] / x[1]) * 100), q = Math.round((y[2] / y[1]) * 100), d = Math.abs(p - q);
+      return `<div class="wk-r"><span>Swish rate</span><b class="num">${p}%</b><span class="wk-d${p > q ? ' up' : ''}">${p === q ? 'same' : (p > q ? 'up ' : 'down ') + d + (d === 1 ? ' point' : ' points')}, was ${q}%</span></div>`;
+    };
+    return `<div class="form wk"><div class="form-h"><span>Last 7 days</span><b>against the 7 before</b></div>${row('Runs', a[0], b[0])}${row('Rings', a[1], b[1])}${row('Swishes', a[2], b[2])}${rate(a, b)}</div>`;
   }
   function formHtml() {
     const hs = stats.history;
