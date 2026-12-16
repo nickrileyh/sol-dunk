@@ -197,7 +197,8 @@ Set `NETWORK=mainnet-beta` and the closed-beta values from `.env.example`:
 | `POT_ENTRY_LAMPORTS` | 50000000 (0.05 SOL) | each attempt at the daily pot; all of it goes into the pot, and the house keeps 10% at the close |
 
 **How max bets follow the bankroll.** Free bankroll = hot + cold balances − everything owed (player balances, open
-runs at their biggest possible payout, open pots, unsent withdrawals). A mode's max bet is
+runs at their biggest possible payout, open pots, unsent withdrawals, unclaimed rewards, and SOL set aside for support
+until it is credited or sent back: `setAside` in `overview`). A mode's max bet is
 `min(MAX_BET, min(MAX_PAYOUT, RISK_FRACTION × free) ÷ the mode's top multiplier)`. Easy also stops at `EASY_MAX_BET_LAMPORTS` (0.5 SOL by default). With 100 SOL free and the values
 above: Easy (100× cap) takes 0.05 SOL, Hard (1000×) takes 0.005 SOL. The lobby shows the live limit, and it falls by
 itself if the bankroll does.

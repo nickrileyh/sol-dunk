@@ -465,6 +465,13 @@ export class Tx {
       select coalesce(sum(least(t.s, greatest(0, coalesce(o.o, 0) - coalesce(i.i, 0)))), 0)::bigint as s from today t left join outs o using (address) left join ins i using (address)`, [new Date(since)]);
     return r.rows[0].s;
   }
+  // SOL the player has out on runs still open (a run in play or at a checkpoint, a duel mark waiting for a rival): it
+  // comes back to the balance when the run is cashed out or the mark refunded, so it counts toward how far an account is
+  // ahead (security round 151: a held winner's stake on an open run hid it from the second-admin check)
+  async stakedTotal(address) {
+    const r = await this.q(`select coalesce(sum((doc->>'bet')::bigint), 0)::bigint as s from runs where address = $1 and status in ('playing', 'checkpoint', 'waiting')`, [address]);
+    return r.rows[0].s;
+  }
   async withdrawnTotal(address) {
     const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('review', 'queued', 'sending', 'sent')`, [address]);
     return r.rows[0].s;
@@ -531,13 +538,19 @@ export class Tx {
       (select coalesce(sum(exposure), 0) from runs where status in ('playing', 'checkpoint', 'waiting', 'matched'))::bigint as runs,
       (select coalesce(sum(coalesce((doc->>'carryIn')::bigint, 0) + coalesce((doc->>'paidIn')::bigint, 0)), 0) from pots where not settled)::bigint as pots,
       (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
-      (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $1::bigint)::bigint as "sentLately"
+      (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $1::bigint)::bigint as "sentLately",
+      (select coalesce(sum(lamports), 0) from unmatched_deposits where status in ('open', 'frozen') and coalesce(note, '') not like '%retired hot wallet%'
+        and (slot is null or $1::bigint is null or slot <= $1::bigint))::bigint as "setAside"
       from p`, [Number.isSafeInteger(slot) ? slot : null]);
     const o = r.rows[0];
     // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed; trophies:
     // trophy SOL earned and not yet claimed, as far as TR.RATE of the player's bets already covers it (trOpen, kept by
     // the server whenever trophies are earned or claimed)
-    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions + o.trophies + o.sentLately };
+    // setAside: SOL that reached the hot wallet and was set aside for a person to decide (a sender who never signed in,
+    // a blocked wallet, a moved or stolen wallet's sender, an unexplained transfer): it belongs to whoever sent it or is
+    // credited later, so it is no part of the bankroll until support settles it (launch prep round 83). SOL set aside at
+    // a retired hot wallet isn't in the reserves reading, so it isn't counted; nor is SOL that landed after the reading
+    return { ...o, total: o.balances + o.runs + o.pots + o.withdrawals + o.rakeback + o.missions + o.trophies + o.sentLately + o.setAside };
   }
   // the same players' part added up from every account: what the running total must equal (checked by ledger-check)
   async owedScan() {

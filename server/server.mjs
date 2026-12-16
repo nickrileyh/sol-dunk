@@ -179,7 +179,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     if (!fresh && limitCache.v && Date.now() - limitCache.at < 10_000) return limitCache.v;
     if (!fresh && bankrollReading) return bankrollReading;
     const p = (async () => {
-      const res = await chain.reserves(), owed = await tx((t) => t.owed(res.slot));
+      const res = await chain.reserves({ fresh }), owed = await tx((t) => t.owed(res.slot));
       const v = { reserves: res, owed, free: res.total - owed.total };
       limitCache = { at: Date.now(), v };
       return v;
@@ -420,8 +420,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     const o = b.owed, cold = (b.reserves.cold || []).reduce((a, x) => a + x.lamports, 0);
     return [
       ['soldunk_reserves_lamports', 'SOL the house holds, in lamports: the hot wallet, the cold wallets it watches, and both.', [[{ wallet: 'hot' }, b.reserves.hot], [{ wallet: 'cold' }, cold], [{ wallet: 'total' }, b.reserves.total]]],
-      ['soldunk_owed_lamports', 'What the house owes players, in lamports, by part (balances, open play, pots, withdrawals not yet landed, unclaimed rewards) and in all.',
-        [...['balances', 'runs', 'pots', 'withdrawals', 'rakeback', 'missions', 'trophies', 'sentLately'].map((k) => [{ part: k }, Number(o[k])]), [{ part: 'total' }, Number(o.total)]]],
+      ['soldunk_owed_lamports', 'What the house owes players, in lamports, by part (balances, open play, pots, withdrawals not yet landed, unclaimed rewards, SOL set aside for support) and in all.',
+        [...['balances', 'runs', 'pots', 'withdrawals', 'rakeback', 'missions', 'trophies', 'sentLately', 'setAside'].map((k) => [{ part: k }, Number(o[k])]), [{ part: 'total' }, Number(o.total)]]],
       ['soldunk_free_lamports', 'Reserves less what is owed: what bets are sized from. Below 0, the house can\'t cover its players.', [[{}, b.free]]],
       ['soldunk_cover_ratio', 'Reserves over what is owed (1.0 is exactly covered).', [[{}, Number(o.total) > 0 ? b.reserves.total / Number(o.total) : 0]]],
       ['soldunk_withdrawals', 'Withdrawals waiting, by status (review: for a person; queued and sending: on their way).', ['review', 'queued', 'sending'].map((k) => [{ status: k }, ws[k].n])],

@@ -277,7 +277,7 @@ export function mountAdmin(app, ctx) {
       // with the hold still on, must too, however small: one admin could otherwise pay it out alone under the line
       const u = await t.user(w.address, { create: false });
       const held = !!u && !!(u.hold || u.flagged || /new account|far ahead of deposits/.test(w.reason || ''));
-      const ahead = held ? Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
+      const ahead = held ? Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
       const guarded = held && ahead >= CFG.twoPersonLamports;
       pend = await second(t, req, { action: 'withdrawal.approve', target: id, lamports: Number(w.lamports), threshold: CFG.twoPersonWithdrawLamports, always: guarded });
       if (pend && guarded) pend = { ...pend, aheadLamports: ahead, text: `${w.address} is ${ahead / 1e9} SOL ahead of what it put in and was held (${String(w.reason || '').slice(0, 80)}). ` + pend.text };
@@ -401,7 +401,8 @@ export function mountAdmin(app, ctx) {
   // put in) it takes a second admin, like a credit that size
   const liftCheck = async (t, u, req, action, on) => {
     if (!on) return null;
-    const ahead = Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address));
+    // a stake out on an open run counts as the balance it will be again (security round 151)
+    const ahead = Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address));
     if (ahead < CFG.twoPersonLamports) return null;
     const pend = await second(t, req, { action, target: u.address, lamports: 0, always: true });
     return pend ? { ...pend, aheadLamports: ahead, text: `${u.address} is ${ahead / 1e9} SOL ahead of what it put in. ` + pend.text } : null;
@@ -451,7 +452,7 @@ export function mountAdmin(app, ctx) {
     // taking SOL off a held, limited or well-ahead account alone would bring it under the line liftCheck uses, so one
     // admin could then lift the hold or verify its identity alone and ask a second only for an innocent-looking credit
     // back (security round 132): on such an account it takes a second admin too
-    const lowers = lamports < 0 && (!!u.hold || !!u.flagged || Number(u.balance) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) >= CFG.twoPersonLamports);
+    const lowers = lamports < 0 && (!!u.hold || !!u.flagged || Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) >= CFG.twoPersonLamports);
     const pend = await second(t, req, { action: 'user.adjust', target: u.address, lamports, threshold: CFG.twoPersonLamports, always: lowers });
     if (pend) return pend;
     await t.credit(u, lamports, 'adjust', String(b.note).slice(0, 200));
