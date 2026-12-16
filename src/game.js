@@ -1961,9 +1961,9 @@
       const turn = !REDUCED && /^Level \d/.test(ui.level.textContent) && /^Level \d/.test(lv);
       ui.level.textContent = lv; HUD_DIRTY.on = true;
       if (turn) {
-        hudAnim(ui.level, 'turn', [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 3400, easing: EASE_OUT });
+        hudAnim(ui.level, 'turn', [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE_OUT });
         const k = ui.pips.children;
-        for (let i = 0; i < k.length; i++) hudAnim(k[i], 'pop', [{ opacity: 0, transform: 'scaleX(0.2)' }, { opacity: 1, transform: 'none' }], { duration: 2600, delay: 800 + i * 450, easing: EASE_OUT, fill: 'backwards' });
+        for (let i = 0; i < k.length; i++) hudAnim(k[i], 'pop', [{ opacity: 0, transform: 'scaleX(0.2)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 80 + i * 45, easing: EASE_OUT, fill: 'backwards' });
       }
     }
   }
