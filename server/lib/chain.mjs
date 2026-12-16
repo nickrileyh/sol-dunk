@@ -211,7 +211,10 @@ export function txDigest(tr) {
   if (!tr || !tr.found) return 'not found';
   const t = (tr.transfers || []).map((x) => `${x.from}>${x.to}:${x.lamports}${x.seed ? 's' : ''}${x.inner ? 'i' : ''}`).sort().join(',');
   const k = (tr.tokens || []).map((x) => `${x.account}/${x.mint}/${x.owner}:${x.delta}`).sort().join(',');
-  return `slot ${tr.slot}, ${tr.failed ? 'failed' : 'ok'}, paid by ${tr.payer}, transfers [${t}], tokens [${k}], hot wallet ${tr.houseDelta >= 0 ? '+' : ''}${tr.houseDelta}`;
+  // who signed is part of it: the hot wallet among the signers makes the server treat it as one of its own sends
+  // (security round 145)
+  const g = (tr.signers || []).length > 1 ? ` (signed by ${tr.signers.join(', ')})` : '';
+  return `slot ${tr.slot}, ${tr.failed ? 'failed' : 'ok'}, paid by ${tr.payer}${g}, transfers [${t}], tokens [${k}], hot wallet ${tr.houseDelta >= 0 ? '+' : ''}${tr.houseDelta}`;
 }
 
 export class RpcChain {
@@ -279,13 +282,14 @@ export class RpcChain {
     this.log.alert('rpc-disagree-' + signature, `Two RPC providers describe transaction ${signature} differently (${hosts[0]} and ${hosts[1]}): ${a} against ${b}. Nothing in it is credited until they agree. One of them is wrong, out of date or has been tampered with: look the transaction up in a block explorer, and if a provider lied, take it out of RPC_URL / RPC_URL_BACKUP and pause deposits (npm run admin -- pause deposits).`, { level: 'error', everyMs: 60 * 60_000 });
     return { found: false, disagree: true };
   }
-  // worth a second opinion: SOL into the hot wallet past the line, not from the hot wallet itself (its own sends are
-  // checked against its own records instead)
+  // worth a second opinion: SOL into the hot wallet past the line, from anyone but the hot wallet itself (its own sends
+  // are checked against its own records instead). Who signed doesn't decide it: the signer list comes from the same
+  // provider, so one that lies could name the hot wallet as a co-signer of a made-up deposit and skip the check, and
+  // the deposit was credited on its word alone (security round 145)
   crossCheckWanted(tr, min) {
     if (tr.failed) return false;
     const h = this.address;
-    if (tr.signers && tr.signers.includes(h)) return false;
-    const inT = tr.transfers.filter((x) => x.to === h).reduce((s, x) => s + x.lamports, 0);
+    const inT = tr.transfers.filter((x) => x.to === h && x.from !== h).reduce((s, x) => s + x.lamports, 0);
     return inT >= min || tr.houseDelta >= min || (tr.tokens || []).some((x) => x.owner === h && BigInt(x.delta) > 0n);
   }
   decodeTx(tx) {
