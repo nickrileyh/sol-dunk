@@ -571,6 +571,55 @@ test('stats: "Fly your best run again" flies the best run\'s own course, free, w
   } finally { await ctx.close(); }
 });
 
+// Round 48: a regular run that ties or comes within two rings of the most rings in a run says so on its result card
+test('result: a run a ring or two short of the rings record says how close it came', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => { const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip'); if (s) s.click(); });
+    await page.evaluate(() => { __solDunk.stats.ringRun = 7; __solDunk.profile.tot.streak = 99; });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForTimeout(3500);
+    const rings = await page.evaluate(() => __solDunk.run.hoops);
+    const hl = await page.evaluate(() => [...document.querySelectorAll('#resHl span')].map((e) => e.textContent));
+    const want = rings === 7 ? 'Tied your record: 7 rings in a run' : rings === 6 ? 'One ring short of your record, 7 rings in a run' : rings === 5 ? 'Two rings short of your record, 7 rings in a run' : null;
+    if (want) assert.ok(hl.includes(want), JSON.stringify(hl));
+    else assert.ok(!hl.some((t) => /short of your record|Tied your record/.test(t)), JSON.stringify(hl));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 48: the Records heading counts the dated records set in the last 7 days
+test('stats: the Records heading says how many records were set this week', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { const d = (ms) => new Date(Date.now() - ms).toISOString().slice(0, 10); localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 12, deepest: 3, best: 2, recAt: { r: d(0), d: d(3 * 864e5), m: d(9 * 864e5), s: 'bad' } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.rec-wk', { timeout: 5000 });
+    assert.equal(await page.textContent('.rec-wk'), '2 set this week');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
