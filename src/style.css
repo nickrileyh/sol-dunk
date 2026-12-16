@@ -1139,6 +1139,15 @@ body.hud-play.card-up #dim { opacity: 1; }
 #callout.nova .c1 { text-shadow: 0 0 28px rgba(var(--nova), 0.7), 0 2px 14px rgba(0, 0, 0, 0.5); }
 #callout.gold .c1, #callout.green .c1 { text-shadow: 0 0 28px rgba(20, 241, 149, 0.6), 0 2px 14px rgba(0, 0, 0, 0.5); }
 #banner .b1 { text-shadow: 0 0 30px rgba(153, 69, 255, 0.6), 0 1px 14px rgba(0, 0, 0, 0.5); }
+/* a new level's name stands on a bar of the rings' light that opens out from the middle as it comes in, like the bar
+   that runs along the LED board at the same moment (out of the flow, so the line under it doesn't move) */
+#banner .b1 { position: relative; }
+#banner .b1::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 112px; height: 2px; margin-left: -56px; border-radius: 1px;
+  background: linear-gradient(90deg, rgba(153, 69, 255, 0), rgba(190, 150, 255, 0.95) 50%, rgba(153, 69, 255, 0));
+  box-shadow: 0 0 10px rgba(153, 69, 255, 0.55); opacity: 0; transform: scaleX(0.15);
+  transition: opacity 0.3s, transform 0.7s cubic-bezier(.2, .9, .2, 1) 0.08s; }
+#banner.show .b1::after { opacity: 0.8; transform: none; }
+@media (prefers-reduced-motion: reduce) { #banner .b1::after { transition: opacity 0.3s; transform: none; } }
 
 /* cards over the court: lit from above, with the hall's purple round them; they spring in */
 .card { background: linear-gradient(180deg, #1e1833 0%, #141020 44%, #100c19 100%);
