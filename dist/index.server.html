@@ -6294,7 +6294,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -8439,6 +8439,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         run.newPracBest = true;
         if (!calledBeat) { callout('New practice best', run.hoops + ' rings, past your ' + run.pracFrom, 'gold'); Sound.best(); buzz([8, 30, 8]); }
       }
+    }
+    // a regular run chasing the most rings in a run (stats.ringRun, set only when the run ends): tying it is called
+    // out once, so the next ring is felt as the one that beats it, and passing it gets one notice. Records of 5 or more
+    if (run.mode === 'run') {
+      if (run.ringFrom == null) run.ringFrom = stats.ringRun || 0; // the record as this run began
+      if (run.ringFrom >= 5 && run.hoops === run.ringFrom && !run.told.rt && !st.done) { run.told.rt = 1; callout('Tied your record', run.hoops + ' rings in a run. The next one beats it', 'gold'); }
+      if (run.ringFrom >= 5 && run.hoops > run.ringFrom && !run.told.rb) { run.told.rb = 1; notice('n-pot', ICON.check, 'New record', 'Most rings in a run, past your ' + run.ringFrom, true); Sound.best(); buzz([8, 30, 8]); }
     }
     // a ring drill keeps its own best, the most rings in one drill run of that kind; passing it is called out once
     if (practicing() && run.drill && run.drillAt === 1 && !run.watch) {
@@ -11808,6 +11815,24 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     };
     return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
   }
+  // the records as text for a friend (Stats' Records card): only the ones set, then the game's address. Display only
+  function recShareText() {
+    const t = profile.tot, L = [];
+    if (t.streak) L.push('Longest streak: ' + t.streak + ' in a row');
+    if (stats.best) L.push('Best cash-out: ' + fmtMult(stats.best));
+    if (stats.ringRun) L.push('Most rings in a run: ' + stats.ringRun);
+    if (stats.deepest) L.push('Deepest level: ' + stats.deepest);
+    if (t.swish) L.push('Swishes in all: ' + t.swish.toLocaleString('en-US'));
+    return L.length ? ['SOL DUNK · My records', ...L, 'Beat them: ' + shareBase()].join('\n') : '';
+  }
+  async function shareRecords() {
+    const text = recShareText();
+    if (!text) return;
+    Sound.click();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your records. Paste them to a friend.' : 'Sharing isn’t available here.');
+  }
+  const recShareLink = () => (recShareText() ? '<p class="rec-sends"><button class="link rec-share">Share your records</button></p>' : '');
   const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run again, free (${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</button></p>` : ''; };
   // how many of the dated records (streak, cash-out, rings in a run, deepest level) were last set in the past 7 UTC
   // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
@@ -11821,7 +11846,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now());
     const when = (k) => { const d = at[k]; if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today || ddDay(Date.parse(d + 'T12:00:00Z') || 0) !== d) return ''; return '<small class="rec-at">' + (d === today ? 'Set today' : 'Set ' + new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</small>'; };
     const tile = (ic, v, label, k) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span>${v === '–' || !k ? '' : when(k)}</span></div>`;
-    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${bestRunLink()}${mileLine()}`;
+    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${bestRunLink()}${mileLine()}${recShareLink()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
@@ -11946,6 +11971,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (kind === 'trophies') document.querySelectorAll('#pgBody [data-claim]').forEach((b) => b.addEventListener('click', () => claimTrophy(b.dataset.claim, b)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-send').forEach((b) => b.addEventListener('click', () => sendKept(b.dataset.t, b.dataset.k)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
