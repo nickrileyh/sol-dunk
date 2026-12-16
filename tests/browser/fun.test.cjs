@@ -521,7 +521,7 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     // and the most rings in one run is a record of its own
     const recs = await page.$$eval('.recs .rec', (es) => es.map((e) => e.textContent));
     assert.equal(recs.length, 6);
-    assert.equal(recs[4], (rings > 0 ? String(rings) : '–') + 'Most rings in a run');
+    assert.equal(recs[4], (rings > 0 ? String(rings) + 'Most rings in a runSet today' : '–Most rings in a run'));
     assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : ''));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
