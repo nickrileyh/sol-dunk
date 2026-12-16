@@ -6931,7 +6931,7 @@
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now());
-    const when = (k) => { const d = at[k]; if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today) return ''; return '<small class="rec-at">' + (d === today ? 'Set today' : 'Set ' + new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</small>'; };
+    const when = (k) => { const d = at[k]; if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today || ddDay(Date.parse(d + 'T12:00:00Z') || 0) !== d) return ''; return '<small class="rec-at">' + (d === today ? 'Set today' : 'Set ' + new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</small>'; };
     const tile = (ic, v, label, k) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span>${v === '–' || !k ? '' : when(k)}</span></div>`;
     return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${mileLine()}`;
   }
