@@ -435,6 +435,28 @@ export class RpcChain {
     }
     return { contextSlot, value };
   }
+  // What a second provider says of sends the one in use says landed, before they are marked sent (launch prep round
+  // 78): a provider that is hacked or lies could say a withdrawal landed that it never passed on to the network, and
+  // the player would be told it was paid while the SOL stayed in the hot wallet, with nothing left to send it again.
+  // null: one provider only, nothing to ask. 'none': no other provider answered. Otherwise { st, a, b }: the other's
+  // statuses (as statuses()), and the two providers' hosts.
+  async secondStatuses(signatures) {
+    if (this.rpc.conns.length < 2) return null;
+    const not = this.rpc.cur;
+    const got = await this.rpc.askWith(async (c) => {
+      const out = [];
+      for (let i = 0; i < signatures.length; i += 200) {
+        const r = await c.getSignatureStatuses(signatures.slice(i, i + 200), { searchTransactionHistory: true });
+        for (const x of r.value) out.push(x ? { status: x.confirmationStatus, err: x.err, slot: x.slot } : null);
+      }
+      return out;
+    }, not, 'second look at landed sends');
+    if (!got) {
+      this.log.alert('rpc-second-look', `Sends from the hot wallet look landed, but no second RPC provider answered to confirm it, so they aren't marked sent yet. They are checked again on the next pass.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
+      return 'none';
+    }
+    return { st: got.r, a: rpcHost(this.rpc.urls[not]), b: rpcHost(this.rpc.urls[got.i]) };
+  }
   // Before a transfer the hot wallet signed is given up and signed again (a withdrawal, a sweep, a token sent back), a
   // second provider has to agree that the first can never pay. On one provider's word alone, a provider that is hacked
   // or lies could hide a withdrawal that landed ("nothing on chain, and its blockhash has expired"), or call it failed,

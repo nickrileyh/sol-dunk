@@ -148,6 +148,30 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     log.warn(`${table}: re-queued`, { id: r.id, signature: r.signature, why });
   });
 
+  // sends the provider says landed are marked sent once a second provider sees them landed too (chain.secondStatuses):
+  // one that sees it failed is reported at once; one that still hasn't seen it after UNSEEN_MS is reported too.
+  // Either way it stays 'sending', neither marked sent nor signed again, until the providers agree (with two, the
+  // server can't tell which is lying: the operator looks it up and takes the wrong one out)
+  const UNSEEN_MS = CFG.unseenMs || 120_000;
+  const unseen = new Map(); // signature -> when the other provider was first found not to have it
+  async function markLanded(table, list) {
+    const other = chain.secondStatuses ? await chain.secondStatuses(list.map((x) => x.r.signature)) : null;
+    if (other === 'none') return;
+    for (let i = 0; i < list.length; i++) {
+      const { r, s } = list[i];
+      if (other === null || landed(other.st[i])) { unseen.delete(r.signature); await markSent(table, r, s.slot); continue; }
+      const o = other.st[i], what = table === 'withdrawals' ? 'withdrawal' : 'transfer';
+      if (o && o.err) {
+        log.alert('rpc-disagree-' + r.signature, `Two RPC providers describe ${what} ${r.signature} from the hot wallet differently: ${other.a} says it landed, ${other.b} says it failed. It isn't marked sent until they agree. Look it up on a block explorer, take the provider that is wrong out of RPC_URL / RPC_URL_BACKUP and restart; if you can't tell, pause withdrawals (npm run admin -- pause withdrawals).`, { level: 'error', everyMs: 60 * 60 * 1000 });
+        continue;
+      }
+      if (o) continue; // there, not settled yet
+      const at = unseen.get(r.signature) || Date.now();
+      unseen.set(r.signature, at);
+      if (Date.now() - at >= UNSEEN_MS)
+        log.alert('rpc-disagree-' + r.signature, `${other.a} says ${what} ${r.signature} from the hot wallet landed, but ${other.b} still has no sign of it after ${Math.round(UNSEEN_MS / 60000)} minutes. It isn't marked sent, or sent again, until they agree. Look it up on a block explorer; if it isn't there, ${other.a} may be lying: take it out of RPC_URL / RPC_URL_BACKUP and restart, and the withdrawal goes out again once the providers left agree it's gone.`, { level: 'error', everyMs: 60 * 60 * 1000 });
+    }
+  }
   // a send is given up (and signed again) only once a second RPC provider agrees it can never pay (chain.secondLook)
   async function gone(r, failed) { return !chain.secondLook || (await chain.secondLook(r.signature, r.last_valid, failed)) === 'gone'; }
   // ---- settle 'sending' transfers from what the chain shows
@@ -157,9 +181,10 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       if (!rows.length) continue;
       const { contextSlot, value: st } = await chain.statusesAt(rows.map((r) => r.signature));
       let fin = null;
+      const done = [];
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i], s = st[i];
-        if (landed(s)) { misses.delete(r.signature); await markSent(table, r, s.slot); continue; }
+        if (landed(s)) { misses.delete(r.signature); done.push({ r, s }); continue; }
         if (s && s.err) { if (s.status === 'finalized' && await gone(r, true)) { misses.delete(r.signature); await requeue(table, r, 'Failed on chain: ' + JSON.stringify(s.err)); } continue; }
         if (s) { misses.delete(r.signature); continue; } // on chain, not settled yet: wait
         // Nothing on chain. Give it up only once it can never land: the finalized chain is past the blockhash's last
@@ -172,6 +197,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         m.n++; m.at = Date.now(); misses.set(r.signature, m);
         if (m.n >= 2 && await gone(r, false)) { misses.delete(r.signature); await requeue(table, r, 'Expired before it landed'); }
       }
+      if (done.length) await markLanded(table, done);
     }
   }
 
@@ -192,7 +218,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       const end = Date.now() + CFG.withdrawWaitMs;
       while (Date.now() < end) {
         const s = (await chain.statuses([sig]))[0];
-        if (landed(s)) { await markSent('withdrawals', { id, signature: sig }, s.slot); break; }
+        if (landed(s)) { await markLanded('withdrawals', [{ r: { id, signature: sig }, s }]); break; }
         await sleep(CFG.mock ? 0 : 1000);
       }
     }

@@ -158,6 +158,7 @@ export function loadConfig(env = process.env) {
     withdrawWaitMs: num('WITHDRAW_WAIT_MS', 15_000),
     withdrawCommitment: env.WITHDRAW_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'), // when a withdrawal counts as sent
     resendGapMs: num('RESEND_GAP_MS', 8000),                   // two looks this far apart must both find an expired transfer gone before it is signed again
+    unseenMs: num('SECOND_LOOK_UNSEEN_MS', 120_000),              // a send one RPC provider says landed and the other still hasn't seen this long after is reported
     kycWithdraw: num('KYC_WITHDRAW_LAMPORTS', 0),              // lifetime withdrawals above this need a verified identity (0 = off)
 
     // abuse

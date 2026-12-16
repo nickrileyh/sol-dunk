@@ -3,7 +3,9 @@
 // height, or shows it failed. That rests on what the RPC provider says: one that is hacked or lies could hide a
 // withdrawal that landed, and the server would pay the player again, every time it looked. With RPC_URL_BACKUP set,
 // a second provider has to agree first; when it sees the send landed the operator is told and nothing is signed again.
-// On LiteSVM, the real Solana runtime behind test/lib/svm-rpc.mjs, with switchable proxies standing in for providers.
+// The other way round too (round 78): a provider could say a withdrawal landed that it never passed on to the network,
+// and the player would be told they were paid while the SOL stayed put; a send is marked sent only once a second
+// provider sees it landed. On LiteSVM, the real Solana runtime behind test/lib/svm-rpc.mjs, with switchable proxies standing in for providers.
 import http from 'node:http';
 import bs58 from 'bs58';
 import nacl from 'tweetnacl';
@@ -16,8 +18,9 @@ const servers = [];
 const listen = (s) => new Promise((r) => { servers.push(s); s.listen(0, '127.0.0.1', r); });
 try {
   const rpc = await startSvmRpc(), target = new URL(rpc.url);
-  // a provider in front of the test node: 'up', 'down', 'hide' (has never seen any transaction) or 'fail' (every
-  // transaction it knows of failed, finalized)
+  // a provider in front of the test node: 'up', 'down', 'hide' (has never seen any transaction), 'fail' (every
+  // transaction it knows of failed, finalized) or 'fake' (takes a transaction without passing it on, and says every
+  // transaction landed)
   function provider() {
     const p = { mode: 'up', hits: 0 };
     p.server = http.createServer((req, res) => {
@@ -25,10 +28,19 @@ try {
         p.hits++;
         if (p.mode === 'down') { res.writeHead(503, { 'content-type': 'text/plain' }); return res.end('down'); }
         const body = Buffer.concat(b), q = JSON.parse(body.toString());
+        if (p.mode === 'fake' && q.method === 'sendTransaction') {
+          const raw = Buffer.from(q.params[0], (q.params[1] && q.params[1].encoding) === 'base58' ? undefined : 'base64');
+          const sig = bs58.encode(raw.subarray(1, 65));
+          res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: sig }));
+        }
         const up = http.request({ host: target.hostname, port: target.port, path: '/', method: 'POST', headers: { 'content-type': 'application/json' } }, (r) => {
           const out = []; r.on('data', (d) => out.push(d)); r.on('end', () => {
             let txt = Buffer.concat(out).toString();
-            if (!Array.isArray(q) && (p.mode === 'hide' || p.mode === 'fail') && (q.method === 'getSignatureStatuses' || q.method === 'getTransaction')) {
+            if (!Array.isArray(q) && p.mode === 'fake' && q.method === 'getSignatureStatuses') {
+              const j = JSON.parse(txt);
+              if (j.result) j.result.value = j.result.value.map((x) => x || { slot: j.result.context.slot, confirmations: null, err: null, confirmationStatus: 'finalized' });
+              txt = JSON.stringify(j);
+            } else if (!Array.isArray(q) && (p.mode === 'hide' || p.mode === 'fail') && (q.method === 'getSignatureStatuses' || q.method === 'getTransaction')) {
               const j = JSON.parse(txt);
               if (q.method === 'getTransaction') { if (p.mode === 'hide') j.result = null; }
               else if (j.result) j.result.value = j.result.value.map((s) => (p.mode === 'hide' || !s ? null : { ...s, err: { InstructionError: [0, { Custom: 1 }] }, confirmationStatus: 'finalized' }));
@@ -53,7 +65,7 @@ try {
   async function game(env) {
     const house = Keypair.generate(), ADM = 'send-x-admin-' + 'k'.repeat(40);
     const srv = await bootServer({ MOCK_CHAIN: '0', NETWORK: 'localnet', HOUSE_SECRET: bs58.encode(house.secretKey), ADMIN_TOKEN: ADM,
-      RPC_TIMEOUT_MS: '1000', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '800', RESEND_GAP_MS: '200', DEV_ENDPOINTS: '1',
+      RPC_TIMEOUT_MS: '1000', WATCH_DEPOSITS: '0', WITHDRAW_WAIT_MS: '800', RESEND_GAP_MS: '200', DEV_ENDPOINTS: '1', SECOND_LOOK_UNSEEN_MS: '1000',
       HOT_MIN_LAMPORTS: String(1 * SOL), HOT_TARGET_LAMPORTS: String(2 * SOL), HOT_MAX_LAMPORTS: String(40 * SOL),
       ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/hook`, ...env });
     await rpc.ctl({ airdrop: { address: house.publicKey.toBase58(), lamports: 3 * SOL } });
@@ -113,6 +125,34 @@ try {
   let x4 = await g.wOf(w4.id);
   for (let i = 0; i < 20 && x4.status !== 'sent'; i++) { await g.Ad('/reconcile', {}); await sleep(200); x4 = await g.wOf(w4.id); }
   check(x4.status === 'sent' && x4.signature !== w4.signature && paidTo(g.me) === 0.5 * SOL, 'a really lost send is signed again and paid once: ' + JSON.stringify([x4.status, paidTo(g.me) / SOL]));
+
+  // ---- RPC_URL swallows a withdrawal and says it landed: not marked sent, and the operator hears it
+  A.mode = 'fake';
+  const w6 = await g.c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  for (let i = 0; i < 8; i++) { await g.Ad('/reconcile', {}); await sleep(250); }
+  const x6 = await g.wOf(w6.id);
+  check(paidTo(g.me) === 0.5 * SOL && x6.status === 'sending', 'a withdrawal RPC_URL never passed on isn’t shown as paid: ' + JSON.stringify([x6.status, w6.status, paidTo(g.me) / SOL]));
+  check(w6.status !== 'sent', 'not even in the answer to the request: ' + w6.status);
+  await sleep(300);
+  const al6 = got.find((t) => (t || '').includes(w6.signature) && /still has no sign of it/.test(t));
+  check(!!al6, 'the operator hears one provider says it landed and the other can’t see it: ' + String(al6).slice(0, 140));
+  // once RPC_URL stops lying (or is taken out), both find it gone: it goes out again, paid once
+  A.mode = 'up';
+  await g.settle();
+  let x6b = await g.wOf(w6.id);
+  for (let i = 0; i < 20 && x6b.status !== 'sent'; i++) { await g.Ad('/reconcile', {}); await sleep(200); x6b = await g.wOf(w6.id); }
+  check(x6b.status === 'sent' && x6b.signature !== w6.signature && paidTo(g.me) === 0.6 * SOL, 'then it is sent again and paid once: ' + JSON.stringify([x6b.status, paidTo(g.me) / SOL]));
+
+  // ---- RPC_URL says one landed, the backup says it failed: not marked sent
+  B.mode = 'fail';
+  const w7 = await g.c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  for (let i = 0; i < 6; i++) { await g.Ad('/reconcile', {}); await sleep(250); }
+  check((await g.wOf(w7.id)).status === 'sending', 'the backup says it failed: not marked sent');
+  await sleep(300);
+  check(got.some((t) => (t || '').includes(w7.signature) && /says it failed/.test(t)), 'and the operator hears it');
+  B.mode = 'up';
+  await g.Ad('/reconcile', {});
+  check((await g.wOf(w7.id)).status === 'sent' && paidTo(g.me) === 0.7 * SOL, 'both agree: sent, paid once');
   g.srv.kill();
 
   // ---- one provider only: its word is all there is, and a lying one makes the server pay again (why mainnet warns)
@@ -121,6 +161,10 @@ try {
   const w5 = await g2.c.api('/api/withdraw', { lamports: 0.1 * SOL });
   await g2.settle(); await g2.settle();
   check(paidTo(g2.me) > 0.1 * SOL, 'with one provider that hides a landed send, it is paid again (what a backup prevents): ' + paidTo(g2.me) / SOL + ' SOL');
+  A.mode = 'fake';
+  const w8 = await g2.c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  await g2.Ad('/reconcile', {});
+  check((await g2.wOf(w8.id)).status === 'sent', 'and with one provider, one that swallows a withdrawal gets it marked sent unpaid (what a backup prevents)');
   A.mode = 'up';
   g2.srv.kill();
   rpc.close();
