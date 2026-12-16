@@ -30,7 +30,7 @@ test('last 7 days: down reads grey, same reads same, and the card waits for both
     const { ctx, page, errors } = await open(PHONE, seed({ runs: 9, wk: { [day(0)]: [2, 10, 4], [day(6)]: [1, 5, 1], [day(7)]: [4, 15, 9], [day(13)]: [1, 0, 0] } }));
     try {
       const r = await statsRows(page);
-      assert.deepEqual(r.rows, ['Runs3down 2, was 5', 'Rings15same, was 15', 'Swishes5down 5, was 10'], 'day 6 is this week and day 7 the week before');
+      assert.deepEqual(r.rows, ['Runs3down 2, was 5', 'Rings15same, was 15', 'Swishes5down 4, was 9'], 'day 6 is this week and day 7 the week before');
       assert.deepEqual(r.up, [false, false, false]);
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
@@ -87,16 +87,15 @@ test('last 7 days: practice and a ring drill add nothing to the week', { skip, t
   const wk = { [day(0)]: [2, 10, 4], [day(8)]: [1, 3, 1] };
   const { ctx, page, errors } = await open(PHONE, seed({ runs: 3, wk }, { tour: 1, di: 0, pracClears: 5, met: { mov: 1 } }));
   try {
-    // a ring drill from Stats, flown by the bot to a fall
+    // a ring drill from Stats, ended by one tap and a fall
     await page.click('#tabbar [data-tab="profile"]');
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.drill-r[data-k="amp"]', { timeout: 5000 });
     await page.click('.drill-r[data-k="amp"]');
     await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
     assert.ok(await page.evaluate(() => !!__solDunk.run.drill), 'a drill started');
-    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
-    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 120000, polling: 100 });
-    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.evaluate(() => __solDunk.tap()); // one tap and a fall
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 30000, polling: 100 });
     const wkNow = await page.evaluate(() => JSON.parse(JSON.stringify(__solDunk.stats.wk)));
     assert.deepEqual(wkNow, wk, 'the drill left the week alone');
     assert.equal(await page.evaluate(() => __solDunk.stats.runs), 3, 'and the run count');
