@@ -41,13 +41,14 @@ try {
     post[at(vault)] -= 700_000_000; post[at(house.publicKey)] += 700_000_000; post[0] -= 5000;
     const meta = { err: null, fee: 5000, preBalances: pre, postBalances: post, preTokenBalances: [], postTokenBalances: [], loadedAddresses: { writable: [], readonly: [] },
       innerInstructions: [{ index: 0, instructions: [{ programIdIndex: at(SystemProgram.programId), accounts: [at(vault), at(house.publicKey)], data: bs58.encode(t), stackHeight: 2 }] }] };
-    const stub = { conn: { getTransaction: async () => ({ slot: 7, blockTime: 1, transaction: { message: msg }, meta }) }, house };
+    const stubFor = (got) => ({ house, decodeTx: RpcChain.prototype.decodeTx, CFG: { depositCrossCheck: 0 }, rpc: { conns: [0], call: async () => got } });
+    const stub = stubFor({ slot: 7, blockTime: 1, transaction: { message: msg }, meta });
     const tr = await RpcChain.prototype.readTransfers.call(stub, 'x');
     check(tr.transfers.length === 1 && tr.transfers[0].from === vault.toBase58() && tr.transfers[0].to === house.publicKey.toBase58() && tr.transfers[0].lamports === 700_000_000 && tr.transfers[0].inner,
       'a transfer made inside another program is read, from the account it left: ' + JSON.stringify(tr.transfers));
     check(tr.houseDelta === 700_000_000, 'the hot wallet\'s balance change is read too: ' + tr.houseDelta);
     check(tr.signers.length === 1 && tr.signers[0] === signer.publicKey.toBase58(), 'and who signed');
-    const noInner = await RpcChain.prototype.readTransfers.call({ ...stub, conn: { getTransaction: async () => ({ slot: 7, transaction: { message: msg }, meta: { ...meta, innerInstructions: [] } }) } }, 'x');
+    const noInner = await RpcChain.prototype.readTransfers.call(stubFor({ slot: 7, transaction: { message: msg }, meta: { ...meta, innerInstructions: [] } }), 'x');
     check(noInner.transfers.length === 0 && noInner.houseDelta === 700_000_000, 'with no inner transfer listed, the balance change still shows SOL arrived');
   }
 
