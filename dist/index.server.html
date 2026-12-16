@@ -8256,7 +8256,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     run.tip = bustTip(kind, h, hair, over);
     run.tip = stuckTip(run.tip);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
-    if (hair || (over != null && over < OVER_CLOSE)) floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19);
+    if (hair || (over != null && over < OVER_CLOSE)) { floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19); crowdGroan(); }
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
     if (kind === 'rimout' && !REDUCED && h && !h.v && run.touch && run.touch.h === h) {
       const t = run.st.tick * DT, sd = run.touch.far ? 1 : -1, half = E.hoopW(h, t) / 2;
@@ -9759,7 +9759,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
   // crowd cheers. Reduced motion keeps a few of them lit and still.
@@ -9783,6 +9783,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // a stadium wave across the stands for the big moments (the first supernova of a run, every fifth swish from ten in a
   // row, a perfect level): one at a time, and none with reduced motion
   function crowdWave() { if (!REDUCED && CROWD.wv < 0) CROWD.wv = 0; }
+  // a groan: after a "So close" miss the stands half rise together, a column at a time, and sink back slowly, with no
+  // flashes and no brighter hall (it isn't a cheer). None with reduced motion
+  function crowdGroan() { if (!REDUCED) CROWD.gr = 0; }
+  function groanLift(j) {
+    const t = CROWD.gr - mixHash(j + 977) * 0.22; // each column a moment apart, so it ripples through the crowd
+    if (t <= 0) return 0;
+    return 5.5 * Math.min(1, t / 0.22) * (t < 0.5 ? 1 : Math.max(0, 1 - (t - 0.5) / (GROAN_T - 0.72)) ** 2);
+  }
   function cheer(a, flashes) {
     if (REDUCED || !(a > 0)) return;
     CROWD.e = Math.min(1, Math.max(CROWD.e, a));
@@ -9881,6 +9889,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
+    if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
     CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
     WISP.t += dt;
@@ -9947,7 +9956,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    if (e > 0.01 || CROWD.wv >= 0) {
+    if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0) {
       // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
       // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time
       const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
@@ -9955,6 +9964,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         const ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
         let l = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
         if (wv >= 0) { const d = (j * CHEER_COL + shift + CHEER_COL / 2 - wx) / 40; l += 12 * Math.exp(-d * d); }
+        if (CROWD.gr >= 0) l += groanLift(j);
         return l;
       };
       // each column is drawn in COL_SLICES strips, its stretch easing toward its neighbours' at its edges: one hard
