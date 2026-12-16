@@ -6336,7 +6336,17 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (cl.contains('now') !== now) cl.toggle('now', now);
     }
     const lv = run.mode === 'dunk' ? 'Daily Dunk #' + run.dk.n : run.mode === 'pot' ? (POTS.THEME_BY[run.theme] ? POTS.THEME_BY[run.theme].name : 'Daily pot') : run.mode === 'duel' ? (ghost ? 'You – Rival' : 'Duel') : run.mode === 'special' ? SP.BY[run.recipe].name : 'Level ' + run.level;
-    if (ui.level.textContent !== lv) { ui.level.textContent = lv; HUD_DIRTY.on = true; }
+    if (ui.level.textContent !== lv) {
+      // a new level of the same run: its name rises in and its empty segments come back in from the left, so the HUD
+      // turns over with the level rather than just switching (none on a run's first level or with reduced motion)
+      const turn = !REDUCED && /^Level \d/.test(ui.level.textContent) && /^Level \d/.test(lv);
+      ui.level.textContent = lv; HUD_DIRTY.on = true;
+      if (turn) {
+        hudAnim(ui.level, 'turn', [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE_OUT });
+        const k = ui.pips.children;
+        for (let i = 0; i < k.length; i++) hudAnim(k[i], 'pop', [{ opacity: 0, transform: 'scaleX(0.2)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 80 + i * 45, easing: EASE_OUT, fill: 'backwards' });
+      }
+    }
   }
   // a perfect level: a wave of light runs across the level's ring segments, left to right, each lifting and
   // brightening in turn (none with reduced motion)
