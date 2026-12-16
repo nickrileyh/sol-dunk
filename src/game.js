@@ -3879,7 +3879,7 @@
     const hair = kind === 'rimout' && run.touch && run.touch.h === h && !h.v && Math.abs(run.touch.m) < HAIR_EDGE;
     const over = kind === 'over' && h && !h.v && run.st ? overBy(h, run.st) : null;
     run.tip = bustTip(kind, h, hair, over);
-    run.tip = stuckTip(run.tip); crowdGroan();
+    run.tip = stuckTip(run.tip);
     ball.fall = deathCam(kind) || { vx: run.st.ball.vx * 0.6, vy: Math.min(run.st.ball.vy, 200), hover: false, t: 0 };
     if (hair || (over != null && over < OVER_CLOSE)) { floatText(view.offset + h.x - 10, E.hoopY(h, run.st.tick * DT) - 70, 'So close', null, '#ffffff', 19); crowdGroan(); }
     // a rim-out marks the end of the rim the ball came down on, so the eye goes to what decided it
@@ -5384,7 +5384,7 @@
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 4.6; // a column of the stands that jumps together, in world units
+  const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
   // crowd cheers. Reduced motion keeps a few of them lit and still.
