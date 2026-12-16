@@ -620,6 +620,36 @@ test('stats: the Records heading says how many records were set this week', OPTS
   } finally { await ctx.close(); }
 });
 
+// Round 49: a regular run calls out tying its rings record, then gives one notice on passing it
+test('run: tying the most rings in a run is called out, and passing it gets a notice', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.evaluate(() => {
+      __solDunk.stats.ringRun = 5; __solDunk.profile.tot.streak = 99; window.__seen = new Set();
+      new MutationObserver((ms) => { for (const m of ms) for (const n of [m.target, ...m.addedNodes]) { if (n.parentElement && n.parentElement.closest('script')) continue; const t = n.textContent || ''; if (t.includes('The next one beats it')) __seen.add('tie'); if (t.includes('Most rings in a run, past your 5')) __seen.add('beat'); } }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    const rings = await page.evaluate(() => __solDunk.run.hoops), seen = await page.evaluate(() => [...__seen].sort());
+    assert.deepEqual(seen, rings >= 6 ? ['beat', 'tie'] : rings === 5 ? ['tie'] : [], 'rings ' + rings);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
