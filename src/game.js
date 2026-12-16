@@ -91,7 +91,7 @@
   // at boot, so a non-list there threw before the lobby drew, on every load after
   if (!Array.isArray(stats.history)) stats.history = [];
   stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
-  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest', 'ringRun']) if (!Number.isFinite(stats[k])) stats[k] = 0;
   if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
   if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
@@ -4112,10 +4112,11 @@
     saveAll(); setBalance();
   }
   function record(payout, result, missions) {
-    const was = { streak: profile.tot.streak, mult: stats.best }; // the records this run may beat (Stats lists them)
+    const was = { streak: profile.tot.streak, mult: stats.best, rings: stats.ringRun || 0 }; // the records this run may beat (Stats lists them)
     stats.returned = round9(stats.returned + payout);
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     stats.deepest = Math.max(stats.deepest, run.level);
+    stats.ringRun = Math.max(was.rings, run.hoops || 0); // the most rings in one regular run
     if (payout > 0) stats.best = Math.max(stats.best, run.total);
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
@@ -4124,6 +4125,7 @@
     const rec = [];
     if (was.streak > 0 && run.best > was.streak) rec.push(run.best + ' in a row');
     if (was.mult > 0 && payout > 0 && run.total > was.mult) rec.push(fmtMult(run.total) + ' cash-out');
+    if (was.rings > 0 && run.hoops > was.rings) rec.push(ringsText(run.hoops) + ' in a run');
     run.prog.records = rec.length === 1 ? ['New record · ' + rec[0].replace(' in a row', ' swishes in a row')] : rec.length ? ['New records · ' + rec.join(' · ')] : [];
     saveAll(); setBalance();
   }
@@ -6921,7 +6923,7 @@
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span></span></div>`;
-    return `<div class="recs">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}</div>${mileLine()}`;
+    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level')}</div>${mileLine()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
