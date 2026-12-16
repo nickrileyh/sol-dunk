@@ -749,13 +749,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
         if (had) continue;
         if (mine + fresh.length >= CLAIMS_OPEN_MAX) throw new HttpError(429, 'You have several deposits waiting for the team already. They’ll be in touch.');
         await t.q(`insert into deposit_claims (signature, from_address, address) values ($1, $2, $3)`, [signature, d.from_address, u.address]);
-        await t.addReview('deposit_claim', u.address, signature, { from: d.from_address, lamports: Number(d.lamports) });
+        // one open review per set-aside deposit, however many claim it: anyone can read the chain and make wallets for
+        // free, so a review (and an alert) per claim let strangers bury the real player's claim (security round 148).
+        // The review is settled by the deposit's id, and the operator's list names every claimant. Alerts: the first
+        // claim, and the first that finds another claimant, each at most once in 10 minutes per deposit
+        const open1 = (await t.q(`select 1 from reviews where kind = 'deposit_claim' and ref = $1 and status = 'open' and details->>'from' = $2 limit 1`, [signature, d.from_address])).rows.length;
+        if (!open1) await t.addReview('deposit_claim', u.address, signature, { from: d.from_address, lamports: Number(d.lamports) });
         fresh.push(d);
       }
       if (fresh.length) {
         const others = (await t.q(`select distinct address from deposit_claims where signature = $1 and address <> $2`, [signature, u.address])).rows.map((r) => r.address);
         const sol = fresh.reduce((a, d) => a + Number(d.lamports), 0) / 1e9;
-        t.afterCommit(() => log.alert('deposit-claim-' + signature + u.address, `${u.address} says the ${sol} SOL set aside in ${signature} (from ${fresh.map((d) => d.from_address).join(', ')}) is theirs.${others.length ? ` ${others.length} other player(s) claimed it too: ${others.join(', ')}.` : ''} Anyone can see a transaction on chain: ask the player for proof (the exchange's withdrawal record with this transaction id, under their name) before crediting it: npm run admin -- unmatched ${signature} ${fresh[0].from_address} credit-to ${u.address} "what proof you saw"`, { everyMs: 0 }));
+        t.afterCommit(() => log.alert('deposit-claim-' + (others.length ? 'disputed-' : '') + signature, `${u.address} says the ${sol} SOL set aside in ${signature} (from ${fresh.map((d) => d.from_address).join(', ')}) is theirs.${others.length ? ` ${others.length} other player(s) claimed it too: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more (npm run admin -- unmatched lists them all)` : ''}.` : ''} Anyone can see a transaction on chain: ask the player for proof (the exchange's withdrawal record with this transaction id, under their name) before crediting it: npm run admin -- unmatched ${signature} ${fresh[0].from_address} credit-to ${u.address} "what proof you saw"`, { everyMs: 600_000 }));
       }
       const sol = open.reduce((a, d) => a + Number(d.lamports), 0);
       return { status: 'claimed', lamports: sol, message: `Found ${+(sol / 1e9).toFixed(6)} SOL from another wallet. The team will check it’s yours and credit it, usually within a day; they may ask for the exchange’s withdrawal record. Next time, deposit from this page.` };
