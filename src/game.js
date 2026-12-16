@@ -1907,7 +1907,9 @@
   function shareMiles() {
     if (practicing()) return [];
     const f = (v) => v.toLocaleString('en-US'), xs = [run.mile && 'My ' + f(run.mile) + 'th ring', run.smile && 'My ' + f(run.smile) + 'th swish', run.bday && 'My best day yet: ' + ringsText(run.bday)].filter(Boolean);
-    return xs.length ? [xs.join(' · ')] : [];
+    // a record the run set rides on a line of its own ("New record: 24 rings in a run"); regular runs only
+    const rc = run.mode === 'run' && run.prog && Array.isArray(run.prog.records) && run.prog.records[0];
+    return [...(xs.length ? [xs.join(' · ')] : []), ...(rc ? [rc.replace(' · ', ': ')] : [])];
   }
   function shareText(head) {
     const em = SHARE_EM;
