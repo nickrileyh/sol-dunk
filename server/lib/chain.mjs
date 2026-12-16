@@ -346,8 +346,32 @@ export class RpcChain {
     if (!other || !other.r) return;
     const t = other.r.blockTime;
     if (t == null || Date.now() - t * 1000 < wait) return; // just landed: the first provider is likely a moment behind
+    // only a transaction that names the hot wallet can be a deposit. Anyone signed in can send any transaction id to
+    // the confirm, and a provider that keeps a shorter history than another has none of the old ones: each was an alert
+    // of its own saying that provider was hiding transactions, so a player could flood the operator with alerts naming an
+    // honest provider and bury a real hidden deposit (security round 152). Those make no alert now. Of the rest, the
+    // first HIDDEN_ALERTS_EACH in an hour from one provider alert one by one; past that, one alert an hour counts them
+    if (!this.namesHouse(other.r)) return;
     const hosts = [rpcHost(this.rpc.urls[skip]), rpcHost(this.rpc.urls[other.i])];
-    this.log.alert('rpc-hidden-' + signature, `${hosts[0]} says it has never seen transaction ${signature}, but ${hosts[1]} has had it since ${new Date(t * 1000).toISOString()}. If it's a deposit, it isn't credited until both see it, so the player is waiting. One provider is far behind or hiding transactions: look it up in a block explorer, and if ${hosts[0]} is wrong, take it out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
+    const now = Date.now(), all = this.hiddenSeen || (this.hiddenSeen = new Map());
+    let w = all.get(hosts[0]);
+    if (!w || now - w.from > 60 * 60_000) { w = { from: now, sigs: new Set() }; all.set(hosts[0], w); }
+    const fresh = !w.sigs.has(signature);
+    if (fresh && w.sigs.size < 5000) w.sigs.add(signature);
+    const what = `If it's a deposit, it isn't credited until both see it, so the player is waiting. One provider is far behind or hiding transactions: look it up in a block explorer, and if ${hosts[0]} is wrong, take it out of RPC_URL / RPC_URL_BACKUP.`;
+    if (w.sigs.size <= 3 && w.sigs.has(signature)) {
+      this.log.alert('rpc-hidden-' + signature, `${hosts[0]} says it has never seen transaction ${signature}, but ${hosts[1]} has had it since ${new Date(t * 1000).toISOString()}. ${what}`, { level: 'error', everyMs: 60 * 60_000 });
+    } else if (fresh) {
+      this.log.alert('rpc-hidden-many-' + hosts[0], `${hosts[0]} says it has never seen ${w.sigs.size} of the hot wallet's transactions in the last hour that ${hosts[1]} has (latest ${signature}, since ${new Date(t * 1000).toISOString()}). ${what}`, { level: 'error', everyMs: 60 * 60_000 });
+    }
+  }
+  // the hot wallet is among the transaction's accounts (lookup tables included)
+  namesHouse(tx) {
+    try {
+      const keys = tx.transaction.message.getAccountKeys({ accountKeysFromLookups: tx.meta ? tx.meta.loadedAddresses : undefined });
+      for (let i = 0; i < keys.length; i++) { const k = keys.get(i); if (k && k.toBase58() === this.address) return true; }
+    } catch { return true; } // can't tell: say so rather than miss a real one
+    return false;
   }
   decodeTx(tx) {
     if (!tx) return { found: false };

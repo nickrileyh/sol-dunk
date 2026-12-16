@@ -310,6 +310,17 @@ export function loadConfig(env = process.env) {
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
+  // settings that pay or charge players: a slip below 0 turns a reward into a charge, or a stake into a payment (launch prep round 84)
+  if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
+  if (!(Number.isSafeInteger(CFG.specialEntry) && CFG.specialEntry > 0)) errors.push('SPECIAL_ENTRY_LAMPORTS must be a whole number above 0');
+  if (!(CFG.specialUnlock >= 0)) errors.push('SPECIAL_UNLOCK_LAMPORTS can\'t be below 0');
+  // the winner check: a value no one measured that turns it off (or limits everyone) without a word (launch prep round 84)
+  if (!(CFG.sharpRtp > 1)) errors.push(`SHARP_RTP must be above 1 (it is ${CFG.sharpRtp}: at 1 or below every account that is ahead at all is limited; 1.08 was measured)`);
+  if (!(CFG.sharpRunCap >= 1)) errors.push(`SHARP_RUN_CAP must be at least 1 (it is ${CFG.sharpRunCap}: below 1 a regular run's winnings stop counting toward SHARP_RTP, so the line never limits anyone who wins on regular runs; 2 was measured)`);
+  if (!(CFG.sharpZ > 0)) errors.push('SHARP_Z must be above 0 (at 0 or below every account that is ahead at all is limited; 4.5 was measured)');
+  if (!(Number.isInteger(CFG.sharpMinRuns) && CFG.sharpMinRuns >= 1) || !(Number.isInteger(CFG.sharpZMinRuns) && CFG.sharpZMinRuns >= 1)) errors.push('SHARP_MIN_RUNS and SHARP_Z_MIN_RUNS must be whole numbers of at least 1');
+  if (!(CFG.tokenDays > 0)) errors.push('TOKEN_DAYS must be above 0');
+  if (!(CFG.checkpointTimeoutMs >= 10_000)) errors.push('CHECKPOINT_TIMEOUT_MS must be at least 10000 (below that a run is cashed out before the player can choose)');
   if (CFG.youngProfit && !(CFG.youngDays > 0)) errors.push('YOUNG_DAYS must be above 0 while YOUNG_PROFIT_LAMPORTS is set');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   for (const a of CFG.retiredHouse) if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) errors.push(`RETIRED_HOUSE_ADDRESSES: ${a.slice(0, 48)} is not a Solana address`);
@@ -459,6 +470,12 @@ export function loadConfig(env = process.env) {
     if (CFG.sharpRtp > 1.15) warnings.push(`SHARP_RTP is ${CFG.sharpRtp}: above 1.15 an Easy pro who cashes out at checkpoint 3 keeps about 112% and is never limited (1.08 was measured)`);
     if (CFG.sharpZ > 6 || CFG.sharpZMinRuns > 300 || CFG.sharpMinRuns > 500) warnings.push(`The winner check is set looser than was measured (SHARP_Z ${CFG.sharpZ}, SHARP_Z_MIN_RUNS ${CFG.sharpZMinRuns}, SHARP_MIN_RUNS ${CFG.sharpMinRuns}; measured at 4.5, 75 and 150): a steady winner plays much longer before it is limited`);
     if (CFG.botReview >= 1) warnings.push('BOT_SCORE_REVIEW is 1 or more: the tap-timing check never holds anyone (scores run from 0 to 1)');
+    // how long a run may sit unplayed or at a checkpoint, and a sign-in last: the defaults were set by security rounds
+    // 135 to 142, and a slip back up reopens what they closed (launch prep round 84)
+    if (CFG.playingTimeoutMs > 120_000) warnings.push(`PLAYING_TIMEOUT_MS is ${CFG.playingTimeoutMs}: a level left unplayed holds the house's cover for its whole bet that long, so a flood of tiny bets from new wallets can stop everyone else's play for less (security round 142 measured about 2.7 SOL an hour per 100 SOL of cover at 60000, the default)`);
+    if (CFG.checkpointTimeoutMs > 60 * 60_000) warnings.push(`CHECKPOINT_TIMEOUT_MS is ${CFG.checkpointTimeoutMs}: a run left at a checkpoint holds cover for its cash-out that long (the default is 600000, 10 minutes)`);
+    if (CFG.tokenDays > 30) warnings.push(`TOKEN_DAYS is ${CFG.tokenDays}: a stolen sign-in keeps working that many days unless the player signs out (the default is 7)`);
+    if (CFG.specialUnlock < Math.round(SP.UNLOCK * CFG.specialEntry)) warnings.push(`SPECIAL_UNLOCK_LAMPORTS is below ${Math.round(SP.UNLOCK * CFG.specialEntry)}: a strong player reaches the specials before their regular runs have raised where their levels start, so their first attempts there pay them more than about 90%`);
     if (CFG.bigWin > 5 * LAMPORTS) warnings.push(`BIG_WIN_LAMPORTS is ${CFG.bigWin / LAMPORTS} SOL: past 5 SOL a deep Easy pro takes about 67 SOL an account before a person looks (about 42 at the 3 SOL the owner chose)`);
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
