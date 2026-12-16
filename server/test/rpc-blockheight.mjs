@@ -21,8 +21,9 @@ try {
   check(loadConfig({}).CFG.resendHeightSlack === 30, 'a second provider may be 30 blocks behind by default');
 
   const rpc = await startSvmRpc(), target = new URL(rpc.url);
-  // a provider in front of the test node: 'up', 'down' or 'short' (every blockhash it gives is said to be good only
-  // until block 1, long past)
+  // a provider in front of the test node: 'up', 'down', 'short' (every blockhash it gives is said to be good 170 blocks
+  // less than it really is: soon past, but close enough to the other provider's height that both could be right),
+  // 'past' (said to be good only until block 1, long past) or 'tall' (it says the chain is a million blocks further on)
   function provider() {
     const p = { mode: 'up', hits: 0 };
     p.server = http.createServer((req, res) => {
@@ -33,9 +34,12 @@ try {
         const up = http.request({ host: target.hostname, port: target.port, path: '/', method: 'POST', headers: { 'content-type': 'application/json' } }, (r) => {
           const out = []; r.on('data', (d) => out.push(d)); r.on('end', () => {
             let txt = Buffer.concat(out).toString();
-            if (!Array.isArray(q) && p.mode === 'short' && q.method === 'getLatestBlockhash') {
+            if (!Array.isArray(q) && p.mode === 'tall' && q.method === 'getBlockHeight') {
+              const j = JSON.parse(txt); if (typeof j.result === 'number') j.result += 1_000_000; txt = JSON.stringify(j);
+            }
+            if (!Array.isArray(q) && (p.mode === 'short' || p.mode === 'past') && q.method === 'getLatestBlockhash') {
               const j = JSON.parse(txt);
-              if (j.result && j.result.value) j.result.value.lastValidBlockHeight = 1;
+              if (j.result && j.result.value) j.result.value.lastValidBlockHeight = p.mode === 'past' ? 1 : j.result.value.lastValidBlockHeight - 170;
               txt = JSON.stringify(j);
             }
             res.writeHead(r.statusCode, { 'content-type': 'application/json' }); res.end(txt);
@@ -70,7 +74,7 @@ try {
   const wOf = async (id) => (await c.api('/api/me')).withdrawals.find((x) => x.id === id) || {};
   const paid = () => rpc.balance(me) - 1 * SOL;
 
-  // ---- RPC_URL says the blockhash is long expired, and the transfer is held back (lands only later)
+  // ---- RPC_URL says the blockhash runs out 170 blocks early, and the transfer is held back (lands only later)
   A.mode = 'short';
   await rpc.ctl({ hold: 1 });
   const w1 = await c.api('/api/withdraw', { lamports: 0.1 * SOL });
@@ -87,8 +91,40 @@ try {
   for (let i = 0; i < 20 && x.status !== 'sent'; i++) { await Ad('/reconcile', {}); await sleep(250); x = await wOf(w1.id); }
   check(paid() === 0.1 * SOL, 'the player is paid once: ' + paid() / SOL + ' SOL');
   check(x.status === 'sent' && x.signature === w1.signature, 'the first transfer settles as sent: ' + JSON.stringify([x.status, x.signature === w1.signature]));
+
+  // ---- further on (the chain a thousand blocks on), the same height from RPC_URL is far below the backup's: the two
+  // can't both be right, and a height far too low looks just like a backup saying the chain is far further on, so
+  // nothing is signed until they agree (security round 150), and the operator hears it naming both
+  await rpc.ctl({ advance: 1000 });
+  A.mode = 'past'; got.length = 0;
+  const w4 = await c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  for (let i = 0; i < 6; i++) { await Ad('/reconcile', {}); await sleep(250); }
+  const x4 = await wOf(w4.id);
+  check(!w4.error && x4.status === 'queued' && !x4.signature, 'nothing is signed while RPC_URL\'s height is far below the backup\'s: ' + JSON.stringify([w4.error, x4.status, !!x4.signature]));
   await sleep(300);
-  check(got.some((t) => /gave a blockhash good until block 1,/.test(t || '')), 'the operator hears RPC_URL gave a height far too low');
+  check(got.some((t) => /gave a blockhash good until block 1 /.test(t || '') && /no telling which/.test(t || '') && t.includes(new URL(url(A)).host) && t.includes(new URL(url(B)).host)), 'the operator hears the two providers are far apart, naming both');
+  A.mode = 'up';
+  let v = await wOf(w4.id);
+  for (let i = 0; i < 40 && v.status !== 'sent'; i++) { await Ad('/reconcile', {}); await sleep(250); v = await wOf(w4.id); }
+  check(v.status === 'sent' && paid() === 0.2 * SOL, 'once they agree, it is sent and paid once: ' + JSON.stringify([v.status, paid() / SOL]));
+
+  // ---- the backup says the chain is a million blocks further on, and the network loses the first transfer. Before
+  // security round 150 the send was signed good until that height and stored so, so it could never be given up, even
+  // once the backup stopped lying (the withdrawal stuck unpaid for good), and the alert told the operator to take out
+  // the honest RPC_URL. Now nothing is signed while they are far apart; once they agree it goes out and is paid once
+  B.mode = 'tall'; got.length = 0;
+  await rpc.ctl({ drop: 1 });
+  const w3 = await c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  for (let i = 0; i < 6; i++) { await Ad('/reconcile', {}); await sleep(250); }
+  const x3 = await wOf(w3.id);
+  check(!w3.error && x3.status === 'queued' && !x3.signature, 'with the backup far ahead, nothing is signed: ' + JSON.stringify([w3.error, x3.status, !!x3.signature]));
+  await sleep(300);
+  check(!got.some((t) => /may be broken, far behind or lying: check it against/.test(t || '')), 'no alert singles out the honest RPC_URL (the one above, naming both, still holds for the hour)');
+  B.mode = 'up';
+  let z = await wOf(w3.id);
+  for (let i = 0; i < 80 && z.status !== 'sent'; i++) { await Ad('/reconcile', {}); await sleep(250); z = await wOf(w3.id); }
+  check(z.status === 'sent' && paid() === 0.3 * SOL, 'the backup honest again: the lost transfer is sent again and paid once: ' + JSON.stringify([z.status, paid() / SOL]));
+
 
   // ---- the backup down: nothing is signed (a give-up couldn't be checked either); it goes once it is back
   B.mode = 'down'; got.length = 0;
@@ -101,7 +137,7 @@ try {
   B.mode = 'up';
   let y = await wOf(w2.id);
   for (let i = 0; i < 40 && y.status !== 'sent'; i++) { await Ad('/reconcile', {}); await sleep(250); y = await wOf(w2.id); }
-  check(y.status === 'sent' && paid() === 0.2 * SOL, 'both back: sent and paid once: ' + JSON.stringify([y.status, paid() / SOL]));
+  check(y.status === 'sent' && paid() === 0.4 * SOL, 'both back: sent and paid once: ' + JSON.stringify([y.status, paid() / SOL]));
 } catch (e) {
   console.error(e);
   check(false, 'test crashed: ' + (e && e.message));

@@ -391,6 +391,29 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       await db.tx((t) => t.putSetting('depositCursor', s.signature));
     }
     await watchGap();
+    await watchOmitted();
+  }
+  // a second provider's list of the hot wallet's newest transactions against the one in use: one listed by the other
+  // for HIDDEN_ALERT_MS, inside the window the first listed, but missing from the first's list was left off it (a
+  // provider far behind, or one hiding deposits). The operator hears which, and it is read anyway: credited when both
+  // describe it the same way, as every deposit is (launch prep round 82)
+  const omitTold = new Set();
+  async function watchOmitted() {
+    const limit = CFG.omitScan, wait = CFG.hiddenAlertMs;
+    if (!(limit > 0) || !(wait > 0)) return;
+    const got = await chain.listedByTwo(limit).catch((e) => { log.warn('second look at the hot wallet\'s transactions failed', { err: String(e && e.message || e).slice(0, 200) }); return null; });
+    if (!got) return;
+    const mine = new Set(got.one.map((x) => x.signature));
+    // a full page from the first reaches back only so far: older than that isn't missing, just past its page. A short
+    // one (an empty one too) is its whole history
+    const oldest = got.one.length >= limit ? Math.min(...got.one.map((x) => x.slot)) : 0;
+    const missing = got.two.filter((x) => !mine.has(x.signature) && x.slot >= oldest && x.blockTime != null && Date.now() - x.blockTime * 1000 >= wait);
+    if (!missing.length) return;
+    const fresh = missing.filter((x) => !omitTold.has(x.signature));
+    for (const x of fresh) omitTold.add(x.signature);
+    if (omitTold.size > 10_000) omitTold.clear();
+    if (fresh.length) log.alert('rpc-omitted', `${got.hosts[0]} left ${fresh.length} of the hot wallet's transactions off its list that ${got.hosts[1]} has had for over ${Math.round(wait / 60_000)} minute(s) (${fresh.slice(0, 5).map((x) => x.signature).join(', ')}${fresh.length > 5 ? ', …' : ''}). They are read anyway, and any deposit in them is credited once both providers describe it the same way. A provider that leaves transactions off is far behind or hiding deposits: look them up in a block explorer, and if ${got.hosts[0]} is wrong, take it out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
+    for (const x of missing.reverse()) await watchOne(x).catch((e) => log.warn('reading a transaction left off the list failed', { signature: x.signature, err: String(e && e.message || e).slice(0, 200) }));
   }
   // read one look's worth of the oldest gap (newest part first); the gap closes once it has all been read
   async function watchGap() {

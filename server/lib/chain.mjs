@@ -449,8 +449,8 @@ export class RpcChain {
   // passing it on, and once the server has given it up and paid again, send the first one too while its blockhash is
   // really still good, so the player is paid twice (launch prep round 80). With RPC_URL_BACKUP set, a second provider's
   // block height sets a floor: a blockhash is never good past that height plus 150 blocks (plus RESEND_HEIGHT_SLACK for a
-  // second provider a little behind), so the later of the two counts. null: no other provider answered, so nothing is
-  // signed until one does (a give-up needs one anyway).
+  // second provider a little behind), so the later of the two counts. null: no other provider answered, or the two are
+  // too far apart to both be right (below), so nothing is signed until that changes (a give-up needs one anyway).
   async latestBlockhash() {
     const bh = await this.conn.getLatestBlockhash('confirmed');
     if (this.rpc.conns.length < 2) return bh;
@@ -460,10 +460,17 @@ export class RpcChain {
       this.log.alert('rpc-second-look', `No second RPC provider answered for the chain's block height, so nothing is signed from the hot wallet until one does. Withdrawals wait meanwhile.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
       return null;
     }
-    const floor = got.r + 150 + (this.CFG.resendHeightSlack ?? 30);
-    if (bh.lastValidBlockHeight < floor - 150) {
+    const slack = this.CFG.resendHeightSlack ?? 30, floor = got.r + 150 + slack;
+    // the blockhash's height says where its provider thinks the chain is (it plus 150 blocks). Two providers that far
+    // apart can't both be right, and there's no telling which is: one giving a height far too low (so a send is given up
+    // while it can still land) looks just like the other saying the chain is far further on, and the higher height is
+    // stored with the send, so a send signed on it could never be given up, even once the liar is taken out (security
+    // round 150: a lying backup left a lost withdrawal stuck unpaid for good, and the alert named the honest provider).
+    // So nothing is signed while they are that far apart, and the operator hears it naming both.
+    if (Math.abs(got.r - (bh.lastValidBlockHeight - 150)) > 150 + slack) {
       const a = rpcHost(this.rpc.urls[not]), b = rpcHost(this.rpc.urls[got.i]);
-      this.log.alert('rpc-blockheight-low', `${a} gave a blockhash good until block ${bh.lastValidBlockHeight}, but ${b} is already at block ${got.r}. The server waits until block ${floor} before it treats a send as lost, so nothing is paid twice, but ${a} may be broken, far behind or lying: check it against a block explorer and take it out of RPC_URL / RPC_URL_BACKUP if it is wrong.`, { level: 'error', everyMs: 60 * 60_000 });
+      this.log.alert('rpc-blockheight-apart', `Two RPC providers disagree about the chain by far more than a provider can lag: ${a} gave a blockhash good until block ${bh.lastValidBlockHeight} (so it puts the chain near block ${bh.lastValidBlockHeight - 150}), and ${b} says the chain is at block ${got.r}. One of them is broken, far behind or lying, and there's no telling which, so nothing is signed from the hot wallet until they agree: withdrawals wait meanwhile. Check both against a block explorer and take the wrong one out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
+      return null;
     }
     return { ...bh, lastValidBlockHeight: Math.max(bh.lastValidBlockHeight, floor) };
   }
@@ -590,6 +597,18 @@ export class RpcChain {
     }
     return { sigs: all.reverse(), complete };
   }
+  // the hot wallet's newest transactions as the provider in use lists them, and as another lists them. The deposit watcher
+  // only reads what one provider lists, so one that is hacked or lies could leave a real deposit off the list and it was
+  // never read: the player's SOL sat uncredited unless their own page confirmed it (launch prep round 82). null: no
+  // other provider, or none answered
+  async listedByTwo(limit) {
+    if (this.rpc.conns.length < 2) return null;
+    const at = {}, who = this.house.publicKey;
+    const one = await this.rpc.call('getSignaturesForAddress', [who, { limit }, 'confirmed'], at);
+    const two = await this.rpc.askWith((c) => c.getSignaturesForAddress(who, { limit }, 'confirmed'), at.i, 'second look at the hot wallet\'s transactions');
+    if (!two) return null;
+    return { one, two: two.r, hosts: [rpcHost(this.rpc.urls[at.i]), rpcHost(this.rpc.urls[two.i])] };
+  }
   async health() {
     await Promise.race([this.conn.getBlockHeight('confirmed'), new Promise((_, rej) => setTimeout(() => rej(new Error('rpc timeout')), 3000))]);
     return true;
@@ -634,6 +653,7 @@ export class MockChain {
   async finalizedInfo() { return { slot: 0, height: 0 }; }
   async blockHeight() { return 0; }
   async signaturesSince() { return { sigs: [], complete: true }; }
+  async listedByTwo() { return null; }
   async tokenAccounts() { return []; }
   async health() { return true; }
 }

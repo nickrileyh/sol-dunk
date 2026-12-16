@@ -141,6 +141,7 @@ export function loadConfig(env = process.env) {
     depositCrossCheck: num('DEPOSIT_CROSSCHECK_LAMPORTS', 1),
     // a provider that says it has never seen a transaction another has had this long: the operator hears (round 81)
     hiddenAlertMs: num('HIDDEN_ALERT_MS', 120_000),
+    omitScan: num('OMIT_SCAN', 100),                              // how many of the hot wallet's newest transactions a second provider lists each look, to catch one left off the first's list (0: off)
     resendHeightSlack: num('RESEND_HEIGHT_SLACK', 30),              // blocks a second provider may be behind when it sets the floor on a send's last valid height
     reserveCrossCheck: num('RESERVE_CROSSCHECK', 1),               // 0: read the bankroll from one provider only (not on mainnet)
     reserveGapLamports: num('RESERVE_GAP_LAMPORTS', 1e9),           // two providers' balances further apart than this (and 5%) alert the operator
@@ -342,6 +343,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.heartbeatMs >= 1000)) errors.push('HEARTBEAT_MS must be at least 1000');
   if (!(Number.isInteger(CFG.tokenScanMs) && (CFG.tokenScanMs === 0 || CFG.tokenScanMs >= 200))) errors.push('TOKEN_SCAN_MS must be 0 (off) or at least 200');
   if (!(Number.isInteger(CFG.behindScan) && CFG.behindScan >= 1 && CFG.behindScan <= 1000)) errors.push('BEHIND_SCAN must be a whole number from 1 to 1000');
+  if (!(Number.isInteger(CFG.omitScan) && CFG.omitScan >= 0 && CFG.omitScan <= 1000)) errors.push('OMIT_SCAN must be a whole number from 0 to 1000');
   if (!(CFG.alertRetryMs >= 0 && CFG.alertRetryMs <= 600_000)) errors.push('ALERT_RETRY_MS must be from 0 to 600000');
   if (!(Number.isInteger(CFG.alertFailHold) && CFG.alertFailHold >= 1)) errors.push('ALERT_FAIL_HOLD must be a whole number, at least 1');
   if (CFG.alertWebhook && !/^https?:\/\/[^\s]+$/.test(CFG.alertWebhook)) errors.push('ALERT_WEBHOOK_URL must be an http(s) address (alerts would go nowhere)');
