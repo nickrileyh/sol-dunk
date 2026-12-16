@@ -6931,7 +6931,7 @@
       <div class="sec-h"><h3>Best scores</h3></div>
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       ${endsHtml()}
-      <div class="sec-h"><h3>Records</h3></div>
+      <div class="sec-h"><h3>Records</h3>${recWeekHtml()}</div>
       ${recordsHtml()}
       ${pracRecordsHtml()}
       ${drillsHtml()}
@@ -6970,6 +6970,13 @@
     return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
   }
   const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run again, free (${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</button></p>` : ''; };
+  // how many of the dated records (streak, cash-out, rings in a run, deepest level) were last set in the past 7 UTC
+  // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
+  function recWeekHtml() {
+    const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now()), from = ddDay(Date.now() - 6 * 864e5);
+    const k = ['s', 'm', 'r', 'd'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today).length;
+    return k ? `<span class="rec-wk">${k} set this week</span>` : '';
+  }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now());
