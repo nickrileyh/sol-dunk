@@ -148,6 +148,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     log.warn(`${table}: re-queued`, { id: r.id, signature: r.signature, why });
   });
 
+  // a send is given up (and signed again) only once a second RPC provider agrees it can never pay (chain.secondLook)
+  async function gone(r, failed) { return !chain.secondLook || (await chain.secondLook(r.signature, r.last_valid, failed)) === 'gone'; }
   // ---- settle 'sending' transfers from what the chain shows
   async function reconcile() {
     for (const table of TABLES) {
@@ -158,7 +160,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i], s = st[i];
         if (landed(s)) { misses.delete(r.signature); await markSent(table, r, s.slot); continue; }
-        if (s && s.err) { if (s.status === 'finalized') { misses.delete(r.signature); await requeue(table, r, 'Failed on chain: ' + JSON.stringify(s.err)); } continue; }
+        if (s && s.err) { if (s.status === 'finalized' && await gone(r, true)) { misses.delete(r.signature); await requeue(table, r, 'Failed on chain: ' + JSON.stringify(s.err)); } continue; }
         if (s) { misses.delete(r.signature); continue; } // on chain, not settled yet: wait
         // Nothing on chain. Give it up only once it can never land: the finalized chain is past the blockhash's last
         // valid height, the node that answered had itself processed past that slot, and two looks agree.
@@ -168,7 +170,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         const m = misses.get(r.signature) || { n: 0, at: 0 };
         if (Date.now() - m.at < CFG.resendGapMs) continue;
         m.n++; m.at = Date.now(); misses.set(r.signature, m);
-        if (m.n >= 2) { misses.delete(r.signature); await requeue(table, r, 'Expired before it landed'); }
+        if (m.n >= 2 && await gone(r, false)) { misses.delete(r.signature); await requeue(table, r, 'Expired before it landed'); }
       }
     }
   }
@@ -664,6 +666,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         const fin = await chain.finalizedInfo();
         if (!(fin.height > Number(d.return_last_valid))) return { status: 202, ok: true, state: 'returning', signature: d.return_signature, message: 'The return is on its way; ask again in a minute' };
       }
+      if (chain.secondLook && (await chain.secondLook(d.return_signature, d.return_last_valid, !!st)) !== 'gone')
+        return { status: 202, ok: true, state: 'returning', signature: d.return_signature, message: 'The last return may still have landed: a second RPC provider hasn\'t confirmed it\'s gone yet, so it isn\'t sent again. Ask again in a minute' };
     }
     const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
     const job = await db.tx(async (t) => {

@@ -176,11 +176,13 @@ export class RpcFailover {
   }
   // the same call asked of every provider but `not`, in order, until one answers: a second, independent opinion.
   // Returns { r, i } from the first that answers, or null when none of the others does (or there are none)
-  async ask(name, args, not) {
+  async ask(name, args, not) { return this.askWith((c) => c[name](...args), not, name); }
+  // the same with any reads of one provider (fn gets its connection), so they all come from the same node
+  async askWith(fn, not, what = 'reads') {
     for (let i = 0; i < this.conns.length; i++) {
       if (i === not) continue;
-      try { await this.checkNet(i); return { r: await this.conns[i][name](...args), i }; }
-      catch (e) { if (!e.wrongNetwork && !noAnswer(e)) throw e; this.log.warn('rpc: no answer to a second opinion', { provider: rpcHost(this.urls[i]), call: name, err: String(e && e.message || e).slice(0, 200) }); }
+      try { await this.checkNet(i); return { r: await fn(this.conns[i]), i }; }
+      catch (e) { if (!e.wrongNetwork && !noAnswer(e)) throw e; this.log.warn('rpc: no answer to a second opinion', { provider: rpcHost(this.urls[i]), call: what, err: String(e && e.message || e).slice(0, 200) }); }
     }
     return null;
   }
@@ -432,6 +434,36 @@ export class RpcChain {
       for (const s of r.value) value.push(s ? { status: s.confirmationStatus, err: s.err, slot: s.slot } : null);
     }
     return { contextSlot, value };
+  }
+  // Before a transfer the hot wallet signed is given up and signed again (a withdrawal, a sweep, a token sent back), a
+  // second provider has to agree that the first can never pay. On one provider's word alone, a provider that is hacked
+  // or lies could hide a withdrawal that landed ("nothing on chain, and its blockhash has expired"), or call it failed,
+  // and the server would pay the player again, as often as it liked (launch prep round 77). failed: the first provider
+  // said it failed on chain (finalized); otherwise it said there's nothing on chain past lastValid.
+  // 'gone': safe to sign again (one provider only: nothing more to ask). 'wait': look again later (the other hasn't
+  // caught up, or none of the others answered). 'disagree': the other sees it differently; the operator is told and it
+  // stays as it is until they look.
+  async secondLook(signature, lastValid, failed = false) {
+    if (this.rpc.conns.length < 2) return 'gone';
+    const not = this.rpc.cur;
+    const got = await this.rpc.askWith(async (c) => {
+      const st = await c.getSignatureStatuses([signature], { searchTransactionHistory: true });
+      const e = await c.getEpochInfo('finalized');
+      return { s: st.value[0] || null, ctx: st.context.slot, slot: e.absoluteSlot, height: e.blockHeight };
+    }, not, 'second look at a send');
+    if (!got) {
+      this.log.alert('rpc-second-look', `A transfer the hot wallet sent looks lost (${signature}), but no second RPC provider answered to confirm it, so it isn't signed again yet. It is checked again on the next pass.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
+      return 'wait';
+    }
+    const { s, ctx, slot, height } = got.r;
+    const a = rpcHost(this.rpc.urls[not]), b = rpcHost(this.rpc.urls[got.i]);
+    if (s && !s.err) {
+      this.log.alert('rpc-disagree-' + signature, `Two RPC providers describe transfer ${signature} from the hot wallet differently: ${a} says it ${failed ? 'failed' : 'never landed'}, ${b} says it landed. It is not signed again, so nothing is paid twice. Look it up on a block explorer, take the provider that is wrong out of RPC_URL / RPC_URL_BACKUP and restart; if you can't tell, pause withdrawals (npm run admin -- pause withdrawals).`, { level: 'error', everyMs: 60 * 60 * 1000 });
+      return 'disagree';
+    }
+    if (failed) return s && s.err && s.confirmationStatus === 'finalized' ? 'gone' : 'wait';
+    if (s) return s.err && s.confirmationStatus === 'finalized' ? 'gone' : 'wait'; // failed there: it never paid
+    return lastValid != null && height > Number(lastValid) + 20 && ctx >= slot ? 'gone' : 'wait';
   }
   // the finalized chain's tip: its slot and block height, from one answer
   async finalizedInfo() { const e = await this.conn.getEpochInfo('finalized'); return { slot: e.absoluteSlot, height: e.blockHeight }; }
