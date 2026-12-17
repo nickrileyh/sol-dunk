@@ -132,6 +132,32 @@
     delete p.eq.flame; delete p.eq.rim; delete p.eq.court;
     p.card = Object.assign({ name: '', emblem: 'ball', color: 0, title: 'rookie' }, p.card || {});
     p.mNew = p.mNew | 0; // missions finished since the Missions tab was last opened
+    // an edited save's missions and rakeback records: every amount and count read back as a real number of 0 or more,
+    // and every mission as an object, or the Missions and Profile tabs show NaN and a mission that isn't an object
+    // stops the game from starting (the rules files keep their own checks for the server)
+    const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+    if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
+      const m = p.ms;
+      m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
+      if (typeof m.wdd !== 'string') m.wdd = '';
+      for (const k of ['d', 'w']) if (Array.isArray(m[k])) m[k] = m[k].map((x) => {
+        const o = x && typeof x === 'object' ? x : {}, c = { p: num(o.p), done: !!o.done, paid: !!o.paid };
+        if (o.c === false) c.c = false; else if (o.c != null) c.c = true; // no c: released before claims existed (counts as claimed)
+        if (o.r != null || (c.paid && c.c === false)) c.r = num(o.r); // a released reward always has its amount
+        return c;
+      });
+    } else delete p.ms;
+    if (p.rb && typeof p.rb === 'object' && !Array.isArray(p.rb)) {
+      const r = p.rb;
+      for (const k of ['acc', 'ready', 'paid', 'v']) if (k in r) r[k] = num(r[k]);
+      if (Array.isArray(r.w)) r.w = r.w.map(num);
+      if (!(Number.isFinite(r.k) && r.k >= 0)) delete r.k;
+      if (r.rec && typeof r.rec === 'object' && r.rec.r && typeof r.rec.r === 'object' && !Array.isArray(r.rec.r)) {
+        const out = {};
+        for (const key in r.rec.r) { const v = r.rec.r[key]; if (Array.isArray(v) && v.length === 2) out[key] = [num(v[0]), num(v[1])]; }
+        r.rec = { r: out, n: num(r.rec.n), nb: num(r.rec.nb) };
+      } else delete r.rec;
+    } else delete p.rb;
     return p;
   }
   const profile = fixProfile(Object.assign({ xp: 0 }, store.get('profile', {})));
