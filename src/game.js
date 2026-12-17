@@ -4242,7 +4242,7 @@
   }
 
   function showCheckpoint() {
-    phase = 'checkpoint'; setTimeout(() => sweep(3), 600);
+    phase = 'checkpoint';
     const L = run.level, pot = run.bet * run.total, pr = practicing();
     ui.cp.classList.toggle('practice', pr);
     $('cpKicker').textContent = (pr ? 'Practice · checkpoint ' : 'Checkpoint ') + L + ' of ' + (NL - 1);
