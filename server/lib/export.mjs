@@ -38,10 +38,15 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
   const q = async (sql, args = [a]) => (await db.pool.query(sql, args)).rows;
   res.status(200).type('application/json').set('content-disposition', `attachment; filename="sol-dunk-${a.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.json"`);
   // a reader that goes away stops the export (its file is cut short, without "complete")
+  // a reader that takes nothing for EXPORT_STALL_MS is taken to be gone, and the file is cut off: one that never read
+  // held this export open for good, and with it every restart, which waited on it and then gave up (security round 176)
+  res.locals.export = true;
   const out = (s) => new Promise((ok, no) => {
     if (res.destroyed || res.writableEnded) return no(new Error('export reader went away'));
     if (res.write(s)) return ok();
-    const done = () => { res.off('drain', done); res.off('close', done); res.destroyed ? no(new Error('export reader went away')) : ok(); };
+    if (res.locals.restarting) { res.destroy(); return no(new Error('export reader went away')); } // the server is restarting: no waiting on a reader now
+    const stall = setTimeout(() => res.destroy(), CFG.exportStallMs || 30_000);
+    const done = () => { clearTimeout(stall); res.off('drain', done); res.off('close', done); res.destroyed ? no(new Error('export reader went away')) : ok(); };
     res.on('drain', done); res.on('close', done);
   });
   const field = (k, v, first = false) => out((first ? '' : ',\n') + JSON.stringify(k) + ': ' + JSON.stringify(v));

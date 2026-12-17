@@ -338,6 +338,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // round they're on. Without it the server sat out its whole 10 s grace on the proxy's idle connections and was then
   // killed with whatever it was doing (a withdrawal being sent, a pot being settled) cut off mid-way.
   const live = new Set(), dr = { on: false, done: null };
+  const BODY_GRACE_MS = 1000;
   const RESTART_TEXT = 'The server is restarting. Nothing was changed; try again in a moment.';
   app.use((req, res, next) => {
     if (dr.on) {
@@ -354,7 +355,20 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     dr.on = true;
     jobs.stop(); clock.stop(); payments.stop();
     for (const res of live) if (!res.headersSent) res.set('connection', 'close');
+    // a data export stuck on a reader that isn't taking it can't finish before the restart: cut it off now (or as soon as
+    // it has to wait on its reader), so the restart isn't cut short by it (security round 176; that file has no "complete")
+    for (const res of live) if (res.locals && res.locals.export) { res.locals.restarting = true; if (res.writableNeedDrain) res.destroy(); }
+    // a request still waiting for its body after a short grace never reached its handler, so nothing was changed: close
+    // it, or anyone could send headers and half a body and make every restart wait it out and end "cut short" (launch
+    // prep round 94; a body that does arrive within the grace is answered as usual)
+    const bodyless = setTimeout(() => {
+      for (const res of live) if (res.req && !res.req.complete && !res.headersSent) {
+        log.warn('restart: request still waiting for its body closed', { path: res.req.path, ms: BODY_GRACE_MS });
+        res.req.socket.destroy();
+      }
+    }, Math.min(BODY_GRACE_MS, Math.max(0, ms - 500))).unref();
     if (live.size) await new Promise((r) => { dr.done = r; setTimeout(r, ms).unref(); });
+    clearTimeout(bodyless);
     return live.size;
   }
   app.use(originGuard(CFG));
@@ -2258,10 +2272,22 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // only log lines at the start, and the start's lines scroll away: nobody had to see them before real SOL moved.
     // Now every start with warnings says so on the alert channel, each one listed, and the overview keeps them
     // (launch prep round 91). On mainnet it's an error, so it isn't filtered out with the info lines.
-    if (configWarnings.length && !looping) {
-      const n = configWarnings.length;
+    // While it loops, a warning the last starts already posted stays off the channel, but one they didn't is still said:
+    // three deploys in ten minutes count as a loop, so a setting changed on the third (a protection turned off) went
+    // unsaid (security round 180). The warnings last posted are kept in the database to tell which are new.
+    tx(async (t) => {
+      const was = await t.setting('warnedConfig', []);
+      const fresh = looping ? configWarnings.filter((w) => !(Array.isArray(was) && was.includes(w))) : configWarnings;
+      await t.putSetting('warnedConfig', configWarnings.slice(0, 100));
+      return fresh;
+    }).catch((e) => { log.error('config warnings record failed', { err: e }); return configWarnings; })
+      .then((fresh) => postConfigWarnings(fresh, looping));
+  }
+  function postConfigWarnings(list, looping) {
+    if (list.length) {
+      const configWarnings = list, n = list.length;
       // in parts, so no part passes what a Discord webhook takes (ALERT_MAX)
-      const head = (i, of) => `The server started with ${n} setting${n === 1 ? '' : 's'} to look at before real SOL moves${of > 1 ? ` (part ${i} of ${of})` : ''}; the admin overview lists them too (configWarnings): `;
+      const head = (i, of) => `The server started with ${n}${looping ? ' new' : ''} setting${n === 1 ? '' : 's'} to look at before real SOL moves${of > 1 ? ` (part ${i} of ${of})` : ''}; the admin overview lists them too (configWarnings): `;
       alertParts(head, configWarnings.map((w, i) => `${i + 1}. ${w}`)).forEach((t, i) => log.alert(`config-warnings-${i + 1}`, t, { level: CFG.mainnet ? 'error' : 'warn', everyMs: 0 }));
     }
   }

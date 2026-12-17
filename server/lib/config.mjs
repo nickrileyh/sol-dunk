@@ -256,6 +256,7 @@ export function loadConfig(env = process.env) {
     twoPersonWithdrawDayLamports: num('TWO_PERSON_WITHDRAW_DAY_LAMPORTS', 20_000_000_000),
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
+    exportStallMs: num('EXPORT_STALL_MS', 30_000),          // a data export whose reader takes nothing for this long is cut off
     shutdownWaitMs: num('SHUTDOWN_WAIT_MS', 10_000),         // on a restart, how long requests and background jobs already running get to finish
     newAccountsHourAlert: num('NEW_ACCOUNTS_HOUR_ALERT', 300), // alert when this many new accounts sign in for the first time in an hour (0: never)
     newAccountsDayAlert: num('NEW_ACCOUNTS_DAY_ALERT', 2000), // alert when this many accounts were made in the last 24 hours, counted in the database (0: never)
@@ -388,6 +389,7 @@ export function loadConfig(env = process.env) {
   else if (mainnet && CFG.moveWaitHours < 24) errors.push('MOVE_WAIT_HOURS must be at least 24 on mainnet: a wallet move is how someone posing as a player would take their balance, and the wait is the owner\'s chance to stop it');
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
   if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
+  if (!(CFG.exportStallMs >= 1000 && CFG.exportStallMs <= 600_000)) errors.push('EXPORT_STALL_MS must be from 1000 to 600000');
   if (!(CFG.shutdownWaitMs >= 1000 && CFG.shutdownWaitMs <= 60_000)) errors.push('SHUTDOWN_WAIT_MS must be from 1000 to 60000');
   if (!(Number.isInteger(CFG.newAccountsHourAlert) && CFG.newAccountsHourAlert >= 0)) errors.push('NEW_ACCOUNTS_HOUR_ALERT must be a whole number: how many first sign-ins in an hour raise an alert (0 for never)');
   if (!(Number.isInteger(CFG.newAccountsDayAlert) && CFG.newAccountsDayAlert >= 0)) errors.push('NEW_ACCOUNTS_DAY_ALERT must be a whole number: how many accounts made in 24 hours raise an alert (0 for never)');

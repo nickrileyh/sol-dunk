@@ -62,6 +62,21 @@ try {
   check(await until(() => said(LOOP) === 2), 'the alert comes again when the count doubles, not at every start: ' + said(LOOP));
   check(posted.map((j) => (j.content || '').match(LOOP)).filter(Boolean).map((x) => x[1]).join(',') === '3,6', 'at 3 and 6');
 
+  // a warning the earlier starts didn't post is still said inside a loop (security round 180): three deploys in ten
+  // minutes count as one, and a setting changed on the third (here the daily new-account line set under the hourly one)
+  // went unsaid
+  posted.length = 0;
+  const calm = { ...env, NEW_ACCOUNTS_DAY_ALERT: '1000' };
+  const F = await bootServer(calm); await until(() => said(/Server started/) === 1); F.kill();
+  const G = await bootServer(calm, { dbUrl: F.dbUrl, dataDir: F.dataDir }); await until(() => said(/Server started/) === 2); G.kill();
+  check(said(/setting to look at/) === 0, '(two calm deploys post no config warning)');
+  const H = await bootServer(env, { dbUrl: F.dbUrl, dataDir: F.dataDir });
+  check(await until(() => said(LOOP) === 1), 'the third deploy counts as a loop');
+  check(await until(() => said(/started with 1 new setting to look at.*NEW_ACCOUNTS_DAY_ALERT is not above/) === 1), 'and the warning it raised for the first time is still said: ' + JSON.stringify(posted.map((j) => (j.content || '').slice(0, 90))));
+  H.kill();
+  const I = await bootServer(env, { dbUrl: F.dbUrl, dataDir: F.dataDir }); await sleep(1500); I.kill();
+  check(said(/setting to look at/) === 1, 'the next start in the loop doesn\'t say it again');
+
   // with ALERT_ON_START off the loop is still said
   posted.length = 0;
   const off = { ADMIN_TOKEN: ADM, ALERT_WEBHOOK_URL: url, ALERT_ON_START: '0' };
