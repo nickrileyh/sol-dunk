@@ -472,7 +472,8 @@ test('runs: passing your best day of rings leads to "Best day yet" on the result
     await page.click('#tabbar [data-tab="profile"]');
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.recs', { timeout: 5000 });
-    const line = await page.textContent('.mile-l');
+    const full = await page.textContent('.mile-l'), today = ' Today: 1 run, the best with ' + rings + (rings === 1 ? ' ring.' : ' rings.'), line = full.slice(0, full.length - today.length);
+    assert.ok(full.endsWith(today), full); // Round 78: today's runs end the line
     assert.ok(line.endsWith(t > 21 ? 'Your best day was today, with ' + t + ' rings.' : ', with 21 rings.'), line);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
@@ -524,7 +525,7 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     const recs = await page.$$eval('.recs .rec', (es) => es.map((e) => e.textContent));
     assert.equal(recs.length, 6);
     assert.equal(recs[4], (rings > 1 ? String(rings) + 'Most rings in a runSet today' : '1Most rings in a run'));
-    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : ''));
+    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : '') + ' Today: 1 run, the best with ' + rings + (rings === 1 ? ' ring.' : ' rings.'));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -666,6 +667,61 @@ test('stats: "Share your records" sends the records as text', OPTS, async () => 
     const lines = (await page.evaluate(() => window.__shared)).split('\n');
     assert.deepEqual(lines.slice(0, 6), ['SOL DUNK · My records', 'Longest streak: 9 in a row', 'Best cash-out: 2.50×', 'Most rings in a run: 12', 'Deepest level: 3', 'Swishes in all: 1,234']);
     assert.ok(lines[6].startsWith('Beat them: http'), lines[6]);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 76: where the phone takes files, "Share your records" sends a picture of them with the text
+test('stats: "Share your records" sends a picture of the records where the phone takes files', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 12, deepest: 3, best: 2.5 })); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 9, swish: 1234 } })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'canShare', { value: (o) => !!(o && o.files), configurable: true }); Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o; }, configurable: true }); });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForTimeout(1800);
+    await page.click('.rec-share');
+    await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
+    const p = await page.evaluate(async () => {
+      const o = window.__shared, f = o.files && o.files[0]; if (!f) return { text: o.text };
+      const b = await createImageBitmap(f), c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const x = c.getContext('2d'); x.drawImage(b, 0, 0); const d = x.getImageData(110, 230, 1, 1).data;
+      return { text: o.text, name: f.name, w: b.width, h: b.height, px: [d[0], d[1], d[2]] };
+    });
+    assert.ok(p.text.startsWith('SOL DUNK · My records'), p.text);
+    assert.equal(p.name, 'sol-dunk-records.png'); assert.equal(p.w, 1200); assert.equal(p.h, 630);
+    assert.ok(p.px[2] > p.px[1], 'a tile is a faint purple panel ' + p.px);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 77: a regular run that beats today's best run (after two runs today) says so among its highlights
+test('result: a run that beats today\'s best run says so', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { const day = new Date().toISOString().slice(0, 10); localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 100, ringRun: 50, dayRun: [day, 3, 2] })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    const r = await page.evaluate(() => ({ hl: [...document.querySelectorAll('#resHl > *')].map((e) => e.textContent), rings: __solDunk.run.hoops, day: __solDunk.stats.dayRun }));
+    assert.ok(r.rings >= 5, 'the run passed rings ' + r.rings);
+    assert.equal(r.hl[0], 'Best of today’s 3 runs: ' + r.rings + ' rings, up from 3');
+    assert.deepEqual(r.day.slice(1), [r.rings, 3]);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -1175,6 +1231,38 @@ test('share: a regular run shares a picture of its rings, a row of dots a level'
     assert.equal(p.name, 'sol-dunk-run.png'); assert.equal(p.w, 1200); assert.equal(p.h, 630);
     if (p.first === 'R') assert.ok(p.px[2] > 200 && p.px[1] < 120, 'a rim is a purple dot ' + p.px);
     else if (p.first !== 'X') assert.ok(p.px[1] > 200 && p.px[0] < 80, 'a swish is a green dot ' + p.px);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('share: a level flown perfect says so after its dots on the run picture', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    for (let i = 0; i < 1600; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(600); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => __solDunk.run.pic, null, { timeout: 15000 });
+    const p = await page.evaluate(async () => {
+      const f = __solDunk.run.pic, b = await createImageBitmap(f), c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const x = c.getContext('2d'); x.drawImage(b, 0, 0);
+      const log = __solDunk.run.log, gap = Math.min(44, (630 - 40 - 262) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
+      const rows = log.map((lv, i) => {
+        const perf = lv.length === 6 && lv.every((o) => o === 'S' || o === 'F' || o === 'N'), y = Math.round(262 + gap * i + gap / 2), x0 = Math.round(70 + 56 + 6 * r * 3.2 + r * 1.4);
+        const d = x.getImageData(x0, y - Math.round(r), Math.round(r * 9), Math.round(r * 2)).data;
+        let green = 0; for (let k = 0; k < d.length; k += 4) if (d[k + 1] > 180 && d[k] < 90) green++;
+        return { perf, green };
+      });
+      return rows;
+    });
+    assert.ok(p.length >= 1);
+    for (const r of p) { if (r.perf) assert.ok(r.green > 10, 'a perfect level is labelled ' + JSON.stringify(p)); else assert.equal(r.green, 0, 'only a perfect level is labelled ' + JSON.stringify(p)); }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
