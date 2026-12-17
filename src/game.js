@@ -4118,7 +4118,7 @@
       if (practicing()) { run.prog = null; showResult('Practice: cashed out', fmtMult(run.total), 'even', run.drill ? `${DRILL[run.drill].name} drill: ended after level ${run.level}. Nothing was bet.` : `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`); return; }
       record(r.payout, 'cashout', r.missions);
       const profit = r.payout - run.bet; // cashing out at 1.00× gives the bet back: no green +0
-      if (profit < 0.00005) showResult('Cashed out', '0', 'even', `Your bet back · ${fmtMult(run.total)} after level ${run.level}`);
+      if (profit < 0.00005) showResult('Cashed out', fmtAmt(r.payout), 'even', `Your bet back · ${fmtMult(run.total)} after level ${run.level}`); // the bet itself, not a bare 0: Easy's first two levels pay 1x, so this card is common
       else showResult('Cashed out', '+' + fmtSol(profit), 'win', `${fmtAmt(r.payout)} SOL · ${fmtMult(run.total)} after level ${run.level}`, profit);
     } catch (e) { run.busy = false; netFail(e); }
   }
