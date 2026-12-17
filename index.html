@@ -4472,7 +4472,13 @@ keep(on) { store.set('run', on === false ? null : this.cur); },
 recover() {
 const c = store.get('run', null);
 store.set('run', null);
-if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
+if (!c || typeof c !== 'object' || !Array.isArray(c.levels)) return null;
+const okDi = Number.isInteger(c.di) && c.di >= 0 && c.di < E.DIFFS.length, okL = Number.isInteger(c.level) && c.level >= 1 && c.level <= NL;
+if (!(typeof c.bet === 'number' && Number.isFinite(c.bet) && c.bet >= CFG.minBet && c.bet <= (okDi ? demoCap(c.di) : CFG.maxBet) + 1e-9)) return null;
+if (!(okDi && okL && typeof c.total === 'number' && Number.isFinite(c.total) && c.total >= 0 && c.total <= E.DIFFS[c.di].maxWin + 1e-9)) Object.assign(c, { di: okDi ? c.di : 0, level: okL ? c.level : 1, total: 0, at: 'fly' });
+for (const k of ['serverSeed', 'clientSeed']) if (typeof c[k] !== 'string') c[k] = '';
+if (!Number.isFinite(c.nonce)) c.nonce = 0;
+c.levels = c.levels.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
 this.cur = c;
 const cp = c.at === 'cp';
 DemoMissions.view(); this._over(cp, cp);
