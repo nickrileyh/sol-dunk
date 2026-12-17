@@ -767,8 +767,11 @@
   const DemoSpecial = {
     cur: null, fee: SP.ENTRY,
     tally() {
-      const day = SP.dayKey(Date.now()), t = store.get('special', null);
-      return t && t.day === day && Array.isArray(t.tries) ? t : { day, tries: [0, 0, 0], wins: [0, 0, 0] };
+      // each count read back as a whole number of 0 or more: an edited save with a missing, word or endless count
+      // would otherwise hide today's special levels or show them as cleared without end
+      const day = SP.dayKey(Date.now()), t = store.get('special', null), cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; };
+      const three = (a) => [0, 1, 2].map((i) => cnt(Array.isArray(a) ? a[i] : 0));
+      return t && t.day === day ? { day, tries: three(t.tries), wins: three(t.wins) } : { day, tries: [0, 0, 0], wins: [0, 0, 0] };
     },
     // the stakes on offer (the owner asked to pick how much to play with): each opens at SP.unlockFor of regular runs,
     // and each keeps its own level at each prize
@@ -831,9 +834,10 @@
   const DemoDuel = {
     cur: null,
     tally() {
-      const day = SP.dayKey(Date.now()), t = store.get('duel', null) || {};
+      const day = SP.dayKey(Date.now()), t0 = store.get('duel', null), t = t0 && typeof t0 === 'object' && !Array.isArray(t0) ? t0 : {};
       if (t.day !== day) { t.day = day; t.w = 0; t.l = 0; t.d = 0; }
-      if (typeof t.lv !== 'number') t.lv = 1.2;
+      for (const k of ['w', 'l', 'd']) { const x = +t[k]; t[k] = Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; } // an edited save's counts
+      if (typeof t.lv !== 'number' || !Number.isFinite(t.lv)) t.lv = 1.2;
       if (t.last && !(t.last.you && typeof t.last.you === 'object')) t.last = null; // a damaged last duel: the Duel page reads its rings
       return t;
     },
@@ -3907,7 +3911,8 @@
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); // says it's points: a rings record ("New record", "past your 11") can come up seconds before Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
+      // says it's points: a rings record ("New record", "past your 11") can come up seconds before
+      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
@@ -7456,7 +7461,7 @@
     const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
     if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
-    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>${sendLinks(E.DIFFS.map((D, i) => [i, D]).filter(([i]) => pracRec(i)).map(([i, D]) => ['prac', i, 'Send your ' + D.name + ' record course']))}`;
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs pr">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>${sendLinks(E.DIFFS.map((D, i) => [i, D]).filter(([i]) => pracRec(i)).map(([i, D]) => ['prac', i, 'Send your ' + D.name + ' record course']))}`;
   }
   // a kept course (a practice record's or a drill best's) can be sent from Stats any time, not only on the card that set it
   const sendLinks = (xs) => (xs.length ? `<p class="rec-sends">${xs.map(([t, k, label]) => `<button class="link rec-send" data-t="${t}" data-k="${k}">${label}</button>`).join('')}</p>` : '');
