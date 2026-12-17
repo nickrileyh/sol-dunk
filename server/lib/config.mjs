@@ -139,6 +139,7 @@ export function loadConfig(env = process.env) {
 
     // monitoring
     alertWebhook: env.ALERT_WEBHOOK_URL || '',
+    alertWindowMs: num('ALERT_WINDOW_MS', 10 * 60 * 1000),
     sentryDsn: env.SENTRY_DSN || '',
     logLevel: env.LOG_LEVEL || 'info',
 

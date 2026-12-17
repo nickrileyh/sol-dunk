@@ -9,6 +9,7 @@ import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, 
 import { loadConfig } from '../lib/config.mjs';
 import { FLIGHT } from '../lib/botcheck.mjs';
 import { publicIp, tooDeep } from '../lib/http.mjs';
+import { createLog } from '../lib/log.mjs';
 import { checkNetwork, GENESIS, loadHouseKey } from '../lib/chain.mjs';
 import { Keypair } from '@solana/web3.js';
 import fs from 'node:fs';
@@ -559,6 +560,27 @@ function runConfig(env) {
     for (const u of ['http://localhost.example.com', 'http://127.0.0.1.example.com', 'http://127.0.0.1@play.example.com', 'ftp://play.example.com', 'play.example.com']) {
       const r = run(u);
       check(r.status === 2 && /must be https/.test(r.stderr), 'the admin tool refuses ' + u + ': ' + r.status);
+    }
+    // round 235: alerts players can cause (35 wallets, one planned pot flight each, 35 hold alerts) used to go one by one;
+    // at a Discord webhook's 30 a minute the owner's alert that an admin released a hold was refused and nobody knew.
+    // Now player alerts go 10 per window and then as one count, and the owner's alerts are retried when refused
+    {
+      const got = []; let refusedOnce = false;
+      const hook = http.createServer((q, s) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => {
+        const t = JSON.parse(b).text, first = /released for/.test(t) && !refusedOnce;
+        if (first) refusedOnce = true;
+        got.push({ t, ok: !first });
+        s.writeHead(first ? 429 : 204, { 'content-type': 'application/json' }); s.end(first ? '{"retry_after":0.3}' : '');
+      }); });
+      await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+      const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertWindowMs: 1500 });
+      for (let i = 0; i < 35; i++) L.alert('hold-W' + i + 'superhuman flight', 'Withdrawals by W' + i + ' are held for review: superhuman flight');
+      L.alert('admin-1', 'Hold (superhuman flight) released for W0 by admin@203.0.113.9', { everyMs: 0 });
+      await new Promise((r) => setTimeout(r, 2500));
+      hook.close();
+      const holds = got.filter((g) => /are held/.test(g.t)).length, rel = got.filter((g) => /released for/.test(g.t));
+      check(rel.length >= 2 && rel[rel.length - 1].ok, 'the owner\'s alert of an admin release lands after the webhook refused it once: ' + JSON.stringify(rel.map((g) => g.ok)));
+      check(holds === 10 && got.some((g) => /^SOL DUNK \(devnet\): 25 more holds/.test(g.t)), '35 player-caused holds send 10 alerts and one count of the other 25: ' + holds + ' sent, ' + JSON.stringify(got.filter((g) => /more holds/.test(g.t)).map((g) => g.t.slice(0, 40))));
     }
     // round 234: a redirect from ADMIN_URL used to be followed: fetch dropped the token on a move to another host but
     // sent ORIGIN_SECRET there, and a 307 sent the action again. Now the tool stops at the redirect
