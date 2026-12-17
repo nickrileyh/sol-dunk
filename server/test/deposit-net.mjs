@@ -1,0 +1,46 @@
+// Security round 183: deposit confirmations ask the Solana node about a signature. Each wallet is limited, but wallets
+// are free, so one network with many wallets sending made-up signatures spent the house's RPC quota (60 new wallets on
+// one address: 2,412 lookups in 2 minutes, more with every wallet added), the quota real deposits and withdrawals need.
+// Now one network gets DEPOSIT_NET_LOOKUPS lookups a minute; past that the answer is the usual "seen, it'll be credited"
+// with no lookup, and another network's real deposit is still looked up and credited at once.
+import bs58 from 'bs58';
+import nacl from 'tweetnacl';
+import { Keypair, Message, Transaction, Connection } from '@solana/web3.js';
+import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { startSvmRpc } from './lib/svm-rpc.mjs';
+const SOL = 1e9;
+try {
+  const rpc = await startSvmRpc(), conn = new Connection(rpc.url, 'confirmed');
+  const house = Keypair.generate(), cold = Keypair.generate();
+  const srv = await bootServer({
+    MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: rpc.url, HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(),
+    ADMIN_TOKEN: 'deposit-net-admin-' + 'x'.repeat(32), DEPOSIT_COMMITMENT: 'finalized', DEPOSIT_WAIT_MS: '1000', WATCH_DEPOSITS: '0',
+    IP_HEADER: 'cf-connecting-ip', DEPOSIT_NET_LOOKUPS: '10'
+  });
+  await rpc.ctl({ airdrop: { address: house.publicKey.toBase58(), lamports: 3 * SOL } });
+  const bad = { 'cf-connecting-ip': '198.51.100.7' }, good = { 'cf-connecting-ip': '203.0.113.5' };
+  const ws = [];
+  for (let i = 0; i < 12; i++) { const c = apiClient(srv.url); await c.signIn(); ws.push(c); }
+  const n0 = rpc.calls.getTransaction || 0;
+  const rs = await Promise.all(ws.map(async (c) => {
+    const out = [];
+    for (let k = 0; k < 5; k++) out.push(await c.api('/api/deposit/confirm', { signature: bs58.encode(nacl.randomBytes(64)) }, bad));
+    return out;
+  }));
+  const n = (rpc.calls.getTransaction || 0) - n0, all = rs.flat();
+  check(all.every((r) => r.status === 'pending'), '60 made-up confirmations from 12 wallets on one network are each told it will be credited: ' + JSON.stringify([...new Set(all.map((r) => r.status))]));
+  check(n <= 30, `and the Solana node is asked about at most that network's budget, not every one: ${n} lookups (60 or more before)`);
+  // a real deposit from another network is looked up and credited at once
+  const kp = nacl.sign.keyPair(), wallet = Keypair.fromSecretKey(kp.secretKey), p = apiClient(srv.url);
+  await rpc.ctl({ airdrop: { address: wallet.publicKey.toBase58(), lamports: 2 * SOL } });
+  await p.signIn(kp);
+  const prep = await p.api('/api/deposit/prepare', { lamports: 0.5 * SOL }, good);
+  const tx = Transaction.populate(Message.from(bs58.decode(prep.message))); tx.sign(wallet);
+  const signature = await conn.sendRawTransaction(tx.serialize());
+  let cd;
+  for (let k = 0; k < 10; k++) { cd = await p.api('/api/deposit/confirm', { signature }, good); if (cd.status === 'credited') break; await new Promise((r) => setTimeout(r, 500)); }
+  check(cd.status === 'credited' && cd.credited === 0.5 * SOL, 'a real deposit from another network is credited at once: ' + JSON.stringify([cd.status, cd.error, cd.credited]));
+} catch (e) { check(false, 'threw: ' + (e.stack || e)); }
+await stopAll();
+console.log(failed() ? 'deposit lookups per network: FAILED' : 'deposit lookups per network: all checks passed');
+process.exit(failed() ? 1 : 0);

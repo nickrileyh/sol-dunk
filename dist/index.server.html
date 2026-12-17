@@ -10039,7 +10039,7 @@ const h = stats.hoops || 0, m = RING_MILES.find((x) => x > h), w = stats.swishes
 const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
 const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
 const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
-const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) ? stats.dayRun : null;
+const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) && Number.isFinite(+stats.dayRun[2]) ? stats.dayRun : null;
 const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}.` : '';
 const meter = (v, list, noun) => {
 const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
