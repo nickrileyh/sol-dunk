@@ -136,6 +136,14 @@
     // and every mission as an object, or the Missions and Profile tabs show NaN and a mission that isn't an object
     // stops the game from starting (the rules files keep their own checks for the server)
     const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+    // the same for the player card's name, the lifetime totals and the trophy SOL claimed: an edited save showed
+    // [object Object] or ∞ on Profile, Stats and Trophies
+    if (typeof p.card.name !== 'string') p.card.name = '';
+    for (const k of ['swish', 'perfect', 'streak', 'rbest']) if (p.tot[k] != null) p.tot[k] = Math.floor(num(p.tot[k]));
+    if (p.troc && typeof p.troc === 'object' && !Array.isArray(p.troc)) for (const k in p.troc) {
+      const v = p.troc[k]; // a trophy marked claimed stays claimed, at its own reward when the amount can't be read
+      p.troc[k] = num(v) || (v && Object.prototype.hasOwnProperty.call(TR.BY, k) ? TR.reward(TR.BY[k], TR.UNIT) : 0);
+    }
     if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
       const m = p.ms;
       m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
@@ -160,6 +168,21 @@
     } else delete p.rb;
     return p;
   }
+  // an edited save's play preferences: each read back in the shape the game uses, or left out for the game's own
+  // default (a word or number where a list or record belongs crashed practice and the first-ring callouts, and a word
+  // for the bet showed NaN in the lobby and blocked play)
+  (function fixPrefs(p) {
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x), pos = (x) => typeof x === 'number' && Number.isFinite(x) && x > 0;
+    if (!(Number.isInteger(p.di) && p.di >= 0 && p.di < E.DIFFS.length)) p.di = 0;
+    if (!pos(p.bet)) p.bet = 0.1;
+    const perTier = (k, ok) => { if (p[k] == null) return; if (!Array.isArray(p[k])) { delete p[k]; return; } const a = p[k]; p[k] = E.DIFFS.map((_, i) => ok(a[i])); };
+    perTier('pracReach', (x) => (Number.isInteger(x) && x >= 1 ? Math.min(x, NL) : 1));
+    perTier('pracBest', (x) => (pos(x) ? x : 0));
+    perTier('pracSw', (x) => (pos(x) ? Math.floor(x) : 0));
+    perTier('pracRec', (x) => (isObj(x) ? x : null));
+    for (const k of ['got', 'met', 'drill', 'drillRec']) if (p[k] != null && !isObj(p[k])) delete p[k];
+    if (p.pracClears != null && !pos(p.pracClears)) p.pracClears = 0;
+  })(prefs);
   const profile = fixProfile(Object.assign({ xp: 0 }, store.get('profile', {})));
   if (!prefs.met) { // a player who has already flown levels with moving or tilted rings (in a run or in practice) needs no first-meeting line (see NEW_KINDS)
     const tried = (di, L) => !!(profile.lv[di] && profile.lv[di][L - 1] && profile.lv[di][L - 1][0] > 0);
@@ -1585,8 +1608,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, vsUsual: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, vsUsual: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, vsUsual: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -1970,7 +1993,7 @@
   async function shareRun() {
     if (!run.share || !armed(ui.res)) return;
     Sound.click();
-    if (navigator.share && run.mode === 'dunk' && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
+    if (navigator.share && (run.mode === 'dunk' || run.mode === 'run') && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
       try { await navigator.share({ text: run.share, files: [run.pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
     if (navigator.share) { try { await navigator.share({ text: run.share }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
@@ -2781,6 +2804,31 @@
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
+  // a regular run's share picture: its headline and score over its rings, a row of dots a level (green a swish, purple
+  // a rim, a hollow grey ring the miss), like the share text's emoji rows. Drawn once the card has settled; display only
+  function runPicture(head) {
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif', log = run.log.slice(0, NL);
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const L = 70, R = W - 70;
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F; c.fillText(E.DIFFS[run.di].name, L, 92);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92); c.textAlign = 'left';
+    let hs = 64; c.font = '700 ' + hs + 'px ' + F; while (hs > 34 && c.measureText(head).width > R - L) { hs -= 4; c.font = '700 ' + hs + 'px ' + F; }
+    c.fillStyle = '#ffffff'; c.fillText(head, L, 172);
+    c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 30px ' + F; c.fillText(`Score ${run.score} · best streak ${run.best}`, L, 222);
+    const top = 262, gap = Math.min(44, (H - 40 - top) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
+    log.forEach((lv, i) => {
+      const y = top + gap * i + gap / 2;
+      c.fillStyle = 'rgba(231,226,248,0.45)'; c.font = '600 ' + Math.round(r * 1.6) + 'px ' + F; c.textBaseline = 'middle'; c.fillText(String(i + 1), L, y);
+      lv.forEach((o, k) => {
+        const x = L + 56 + k * (r * 3.2) + r;
+        c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
+        if (o === 'X') { c.strokeStyle = 'rgba(231,226,248,0.45)'; c.lineWidth = 3; c.stroke(); } else { c.fillStyle = o === 'R' ? '#9945ff' : '#14f195'; c.fill(); }
+      });
+    });
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'sol-dunk-run.png', { type: 'image/png' }) : null), 'image/png'));
+  }
   function dunkPicture() {
     const k = run.dk, def = DU.generate(run.levelSeed), st = E.createState(def), taps = run.taps, pts = [];
     let ti = 0;
@@ -3427,6 +3475,7 @@
     enterRun(null);
   }
   let recHardOffer = null; // the record course's hardest level, offered on the result card
+  let perfOffer = 0; // the lowest level this run reached that's never been flown perfect (Stats' Perfect levels)
   // a ring drill's best keeps its course the same way (prefs.drillRec, per kind), so it can be sent as a link
   const drillRec = (k) => { const r = (prefs.drillRec || {})[k]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
   function keepDrillRec() {
@@ -3574,7 +3623,7 @@
     const gdSay = gd && !(run.told && run.told.guide); // its line is said on the first level it flies, not again on every level after
     if (gdSay && run.told) run.told.guide = 1;
     run.showGuide = false;
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, re.name || 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.raced = re || null; run.retryOf = null; // the try it raced stays for the result card's strip
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -3717,6 +3766,7 @@
     // past the third fire (or second nova) of a run the callout steps aside: the ring's label names it instead, and the
     // flash, cheer and buzz still play, so a good player's run isn't a stream of the same popup
     run.quietCall = o === 'S' && ((run.streak === 3 && run.fires > 3) || (run.streak === 5 && run.novas > 2));
+    run.ends = o !== 'S' && was >= 5 ? was : 0; // a nova streak this rim puts out: scoreFx can fold it into "Saved by the rim"
     scoreFx(o, h, st, m, run.streak, pts);
     view.pulse = 1;
     setPot(true); setPips(st); setHeat(run.streak); bumpScore(o === 'S' && run.streak >= 3);
@@ -3743,7 +3793,8 @@
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
       // flame reads and the next fire has a target (regular runs and practice; display only)
       // twice a run at most: by the third a player knows how it works, and the hiss and the HUD still mark it
-      if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
+      if (run.endFold) run.endFold = 0; // already said on the green ring's "Saved by the rim"
+      else if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
     }
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
@@ -3867,10 +3918,15 @@
       if ((run.mode === 'run' || practicing()) && !run.watch && !run.drill) {
         const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv.slice(0, E.DIFFS.length) : [], b = 1 << (run.level - 1);
         while (pl.length < E.DIFFS.length) pl.push(0);
-        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
+        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); if (run.mode === 'run') { const lr = profile.lv[run.di] && profile.lv[run.di][run.level - 1]; run.perfTry = lr ? lr[0] | 0 : 0; } notePerfNew(run.di, run.level, run.mode === 'run' ? run.perfTry : 0); saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
+        keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
-      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
+      // the Perfect level trophy earned on this very level rides on the callout, as a streak's trophy does on its own:
+      // "Perfect level" as a callout and again as a trophy notice a moment later read as the game saying it twice
+      const ptro = run.mode === 'run' && run.told && !profile.ach.perfect && !run.told.perfect;
+      if (ptro) run.told.perfect = 1;
+      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
       addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();
@@ -4402,12 +4458,14 @@
     ringStrip();
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
-    run.share = prac ? '' : dk && run.dk.sw ? dunkSwShareText(+amount) : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    const head = pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level;
+    run.share = prac ? '' : dk && run.dk.sw ? dunkSwShareText(+amount) : dk ? dunkShareText(+amount) : shareText(head);
     const nosh = !!(dk && (run.dk.warm || run.dk.from || run.dk.watch || run.dk.yday || (run.dk.sw && !(+amount > 0)))); // Swish only shares its count as text, once it has one // a warm-up, or a try that started part way: nothing to challenge anyone with
     ui.res.classList.toggle('noshare', nosh); if (nosh) run.share = '';
     // the share picture replays the whole flight and draws a 1200x630 image (70 to 90 ms): build it once the card has
     // settled and its buttons are live (armCard below), not in the middle of the card's fade-in, where it showed as a hitch
     run.pic = null; clearTimeout(run.picT);
+    if (run.mode === 'run' && run.share && !run.watch && Array.isArray(run.log) && run.log.length) { const want = run.log; run.picT = setTimeout(() => { const go = () => { if (run.log !== want || run.mode !== 'run' || run.pic) return; Promise.resolve().then(() => runPicture(head)).then((f) => { if (run.log === want && run.mode === 'run') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     if (dk && run.share && !run.dk.sw) { const want = run.taps; run.picT = setTimeout(() => { const go = () => { if (run.taps !== want || run.mode !== 'dunk' || run.pic) return; Promise.resolve().then(dunkPicture).then((f) => { if (run.taps === want && run.mode === 'dunk') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
@@ -4434,6 +4492,14 @@
     const fRec = prac && !run.watch && run.recOf && run.recOf.friend && friendRec ? friendRec : null;
     $('recBtn').hidden = !rec && !fRec; if (fRec) $('recBtn').textContent = 'Race ' + fRec.name + '’s ' + (fRec.rec.k ? 'drill' : 'course') + ' again'; else if (rec) $('recBtn').textContent = run.recSet ? 'Fly this course again, your record beside you' : 'Race your record course, ' + rec.rings + ' rings';
     const dko = drillOffer(); $('drillBtn').hidden = !dko; if (dko) { $('drillBtn').dataset.k = dko; $('drillBtn').textContent = 'Practice ' + DRILL[dko].short + ' only, free'; } // the kind of ring that keeps ending runs (drillOffer)
+    // a regular run with nothing else to practise offers the lowest level it reached that's never been flown perfect,
+    // once one level on this difficulty has been (level 1 aside: practice starts there anyway). Display only
+    perfOffer = 0;
+    if (run.mode === 'run' && $('pracBtn').hidden && !dko && Array.isArray(prefs.perfLv)) {
+      const m = Math.floor(+prefs.perfLv[run.di] || 0) & ((1 << NL) - 1);
+      let L = 0; if (m) for (let k = 1; k <= run.level; k++) if (!(m & (1 << (k - 1)))) { L = k; break; }
+      if (L >= 2) { perfOffer = L; $('pracBtn').hidden = false; $('pracBtn').textContent = 'Practice level ' + L + ' free, not yet flown perfect'; }
+    }
     $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
     $('swPracBtn').hidden = !canRetry(); $('swPracBtn').textContent = run.swPrac ? 'Retry with rims allowed' : 'Retry, swish only';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
@@ -4460,7 +4526,7 @@
     else if (practicing() && run.tiedPrac && !run.watch) out.push('Tied your practice best: ' + pracBest() + ' rings'); // a tie the next ring didn't beat
     else if (practicing() && sessionLine()) out.push(sessionLine());
     if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
-    if (run.perfect && Array.isArray(run.newPerf) && run.newPerf.length && !run.watch) out.push('First time perfect on level' + (run.newPerf.length > 1 ? 's ' + run.newPerf.slice(0, -1).join(', ') + ' and ' + run.newPerf[run.newPerf.length - 1] : ' ' + run.newPerf[0]));
+    if (run.perfect && Array.isArray(run.newPerf) && run.newPerf.length && !run.watch) out.push('First time perfect on level' + (run.newPerf.length > 1 ? 's ' + run.newPerf.slice(0, -1).join(', ') + ' and ' + run.newPerf[run.newPerf.length - 1] : ' ' + run.newPerf[0] + (run.mode === 'run' && run.perfTry >= 3 ? ', on try ' + run.perfTry + ' there' : '')));
     if (run.vsUsual && !practicing()) out.push(run.vsUsual);
     if (practicing() && run.plt && !run.watch) { const c = pracVsRuns(); if (c) out.push(c); }
     if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
@@ -4762,7 +4828,13 @@
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
     // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
-    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
+    // when that rattle also puts out a nova streak (5+), the one callout says both: a sad "9-swish streak, a rim ends it"
+    // and a glad "Saved by the rim" a moment apart for the same ring read as the game changing its mind
+    if (rat && h.cp && (run.mode === 'run' || practicing())) {
+      const ends = run.ends && (run.endSaid || 0) < 2;
+      if (ends) { run.endSaid = (run.endSaid || 0) + 1; run.endFold = 1; }
+      callout('Saved by the rim', ends ? 'The green ring rattled in · it ends your ' + run.ends + '-swish streak' : 'The green ring rattled in');
+    }
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
@@ -6832,7 +6904,7 @@
   const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
     if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, run.dk.from ? (run.dk.from.hard ? 'hard' : run.dk.from.gap ? 'gap' : true) : false, run.dk.pace, run.dk.sw, run.dk.watch ? (run.dk.watch.gold ? 'gold' : true) : false, run.dk.yday); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.drill) startDrill(run.drill, run.drillAt); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
-  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else if (recHardOffer) practiceRecLevel(recHardOffer.L); else practiceLost(); });
+  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else if (recHardOffer) practiceRecLevel(recHardOffer.L); else if (perfOffer) { prefs.di = run.di; startPracticeAt(perfOffer); } else practiceLost(); });
   $('recBtn').addEventListener('click', () => { const fr = run.recOf && run.recOf.friend && friendRec ? friendRec : null; if (!armed(ui.res) || (!fr && !pracRec(run.di))) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startRecCourse(fr); });
   $('watchBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); watchAgain(); });
   $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
@@ -7191,15 +7263,56 @@
   // the levels ever flown perfect on each difficulty (prefs.perfLv, a bit a level): a segment a level, lit green once
   // flown perfect, and the lowest level not yet perfect a free practice away. Shown once one is collected. Display only
   function perfLvHtml() {
-    const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [];
+    const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [], flys = [];
     const out = E.DIFFS.map((D, di) => {
       const v = +pl[di], m = Number.isFinite(v) && v > 0 ? Math.floor(v) & ((1 << NL) - 1) : 0; if (!m) return '';
       const got = Array.from({ length: NL }, (_, k) => !!(m & (1 << k))), c = got.filter(Boolean).length, next = got.indexOf(false) + 1;
       const segs = got.map((g, k) => `<i${g ? ' class="on"' : ''} title="Level ${k + 1}"></i>`).join('');
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
-      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
+      let fl = 0; for (let k = NL; k >= 1; k--) if (got[k - 1] && perfFlight(di, k)) { fl = k; break; } // the hardest level with a kept perfect flight
+      if (fl) flys.push([di, fl, D.name]);
+      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p>${perfNewLine(di) ? `<p class="ends-l perf-new">${perfNewLine(di)}</p>` : ''}</div>`;
     }).join('');
-    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends"><button class="link perf-share">Share your perfect levels</button></p>` : '';
+    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends">${flys.map(([di, L, nm]) => `<button class="link perf-fly" data-di="${di}" data-l="${L}">Fly level ${L}${flys.length > 1 ? ' on ' + nm : ''} beside your perfect flight</button>`).join('')}<button class="link perf-share">Share your perfect levels</button></p>` : '';
+  }
+  // the newest level flown perfect for the first time, per difficulty: its level, UTC day and, in a regular run, the
+  // try it came on there (profile.lv's tries begun). Stats' Perfect levels card names it. Display only
+  function notePerfNew(di, L, t) {
+    const a = Array.isArray(prefs.perfNew) ? prefs.perfNew.slice(0, E.DIFFS.length) : [];
+    while (a.length < E.DIFFS.length) a.push(null);
+    a[di] = { l: L, d: ddDay(Date.now()), t: t | 0 }; prefs.perfNew = a;
+  }
+  function perfNewLine(di) {
+    const x = Array.isArray(prefs.perfNew) ? prefs.perfNew[di] : null, today = ddDay(Date.now());
+    if (!x || typeof x !== 'object' || !Number.isInteger(x.l) || x.l < 1 || x.l > NL || typeof x.d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x.d) || x.d > today || ddDay(Date.parse(x.d + 'T12:00:00Z') || 0) !== x.d) return '';
+    const day = x.d === today ? 'today' : new Date(x.d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return `Newest: level ${x.l}, flown perfect ${day}${Number.isInteger(x.t) && x.t >= 2 && x.t < 1e6 ? ', on try ' + x.t + ' there' : ''}.`;
+  }
+  // a level's perfect flight, kept on the device to fly beside in free practice: its course (the level's seed: a
+  // regular run's is spent once the run ends, a practice seed is the device's own) and its taps, with the engine
+  // VERSION so an older course isn't offered. The first perfect flight of each level is kept. Display only
+  function perfFlights() { const f = prefs.perfFly; return f && typeof f === 'object' && f.v === E.VERSION && Array.isArray(f.f) ? f : null; }
+  function perfFlight(di, L) {
+    const f = perfFlights(), x = f && f.f[di] && typeof f.f[di] === 'object' ? f.f[di][L] : null;
+    return x && typeof x.s === 'string' && /^[0-9a-f]{64}$/.test(x.s) && Array.isArray(x.t) && x.t.length && x.t.length <= 2000 && x.t.every((n) => Number.isInteger(n) && n >= 0) ? x : null;
+  }
+  function keepPerfFlight(di, L, seed, taps) {
+    if (typeof seed !== 'string' || !/^[0-9a-f]{64}$/.test(seed) || !Array.isArray(taps) || !taps.length || perfFlight(di, L)) return;
+    const f = perfFlights() || { v: E.VERSION, f: [] };
+    while (f.f.length < E.DIFFS.length) f.f.push({});
+    if (!f.f[di] || typeof f.f[di] !== 'object' || Array.isArray(f.f[di])) f.f[di] = {};
+    f.f[di][L] = { s: seed, t: taps.slice() }; prefs.perfFly = f; saveAll();
+  }
+  // free practice of level L on the course of its kept perfect flight, with that flight beside you as a ghost
+  function startPerfFly(di, L) {
+    const f = perfFlight(di, L);
+    if (!f || run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    Sound.unlock();
+    const r = PracticeBank.startAt(di, L, f.s);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: { taps: f.t.slice(), rings: NH, of: NH, sw: false, name: 'Your perfect flight' }, pracAt: L });
+    run.log = []; run.told = {}; run.share = '';
+    $('lobbyErr').textContent = '';
+    enterRun(null);
   }
   // the perfect levels as text for a friend: a row of squares a difficulty (🟩 flown perfect, ⬛ not yet), then the
   // game's address. Only difficulties with one collected. Display only
@@ -7424,6 +7537,7 @@
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
     if (kind === 'stats') document.querySelectorAll('#pgBody .perf-share').forEach((b) => b.addEventListener('click', sharePerf));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .perf-fly').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; closePage(true); setTab('play', true); refreshLobby(); startPerfFly(+b.dataset.di, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-watch').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(true); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-end').forEach((b) => b.addEventListener('click', () => { const r = runBest(), L = bestEnd(r); if (!L || run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(false, L); }));
