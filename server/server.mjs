@@ -9,6 +9,7 @@
 // Every setting is in deploy/.env.example; the launch steps are in docs/LAUNCH.md and the threat model in
 // server/SECURITY.md. Storage is Postgres (lib/db.mjs), money on chain is lib/payments.mjs, the operator API is
 // lib/admin.mjs.
+import http from 'node:http';
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,7 +27,7 @@ import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, bodyDepth } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -198,6 +199,7 @@ export async function createServer(CFG, log) {
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
   app.use(express.json({ limit: '64kb' }));
+  app.use(bodyDepth());
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
@@ -1390,7 +1392,11 @@ if (isMain) {
   await log.initSentry();
   const s = await createServer(CFG, log);
   s.startBackground();
-  const srv = s.app.listen(CFG.port, () => {
+  // slow senders: headers must arrive within half the request time and the whole request within REQUEST_TIMEOUT_MS,
+  // checked every few seconds (Node checks every 30 s by default, which would let a drip last 30 s past the limit)
+  const tm = CFG.requestTimeoutMs;
+  const srv = http.createServer({ requestTimeout: tm, headersTimeout: Math.min(60_000, Math.ceil(tm / 2)), connectionsCheckingInterval: Math.max(500, Math.min(5_000, Math.ceil(tm / 4))) }, s.app);
+  srv.listen(CFG.port, () => {
     log.info(`SOL DUNK server on :${CFG.port}`, { network: CFG.mock ? 'mock' : CFG.network, rpc: CFG.mock ? null : new URL(CFG.rpc).host, house: s.chain.address, cold: CFG.coldAddress || null, access: CFG.access });
   });
   let closing = false;

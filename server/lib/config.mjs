@@ -59,6 +59,9 @@ export function loadConfig(env = process.env) {
     // wallets: the hot wallet signs withdrawals; the cold (ideally multisig) address only ever receives sweeps
     houseSecret: env.HOUSE_SECRET || '',
     houseKeyFile: env.HOUSE_KEY_FILE || '',
+    // how long a request may take to arrive in full (Node's default is 5 minutes): every body here is under 64 KB, so a
+    // sender dripping one byte at a time to hold the connection open is dropped after this (security round 230)
+    requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 30_000),
     coldAddress: env.COLD_ADDRESS || '',
     reserveAddresses: list('RESERVE_ADDRESSES'),   // other house addresses counted in the bankroll (defaults to the cold one)
     hotMin: num('HOT_MIN_LAMPORTS', sol(2)),         // alert below this
