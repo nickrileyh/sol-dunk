@@ -27,7 +27,7 @@ import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, bodyDepth } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -199,6 +199,7 @@ export async function createServer(CFG, log) {
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
   app.use(express.json({ limit: '64kb' }));
+  app.use(bodyDepth());
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
