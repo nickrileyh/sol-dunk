@@ -3,8 +3,8 @@
 //   SERVER_URL=/ NETWORK=devnet node build.cjs -> dist/index.server.html, served by server/server.mjs
 //   SOL_ICON=path/to/sol.svg node build.cjs   -> also show that icon next to SOL amounts
 // The pages players load (the root index.html that GitHub Pages serves, and dist/index.server.html) are built without
-// code comments, which are about a sixth of what a phone downloads; dist/index.html, the claude.ai demo, keeps them,
-// so tools/split_build.py can still turn it back into src/. Only comments go: slimJs() keeps every other character,
+// code comments or indentation, which are about a quarter of what a phone downloads; dist/index.html, the claude.ai demo, keeps them,
+// so tools/split_build.py can still turn it back into src/. Only comments and indentation go: slimJs() keeps every other character,
 // and its output parses to exactly the same program (checked with a full JS parser on src/ and older versions).
 const fs = require('fs');
 const path = require('path');
@@ -37,7 +37,7 @@ function slimJs(src) {
       const body = src.slice(i, j + 2); i = j + 2;
       const after = src.slice(i).match(/^[ \t]*(\n|$)/);
       if (alone && after) { i += after[0].length - (after[1] ? 1 : 0); dropLine(); }
-      else emit(body.includes('\n') ? '\n' : ' ');
+      else if (body.includes('\n')) { cur = cur.replace(/[ \t]+$/, ''); emit('\n'); } else emit(' ');
       continue;
     }
     if (c === '\'' || c === '"') {
@@ -80,6 +80,8 @@ function slimJs(src) {
       let j = i; while (j < n && /[\w.]/.test(src[j])) j++;
       emit(src.slice(i, j)); i = j; last = 'num'; continue;
     }
+    if (c === ' ' || c === '\t') { if (cur !== '') emit(c); i++; continue; }   // indentation goes too
+    if (c === '\n') { cur = cur.replace(/[ \t]+$/, ''); emit(c); i++; continue; }
     if (/\s/.test(c)) { emit(c); i++; continue; }
     if (stack.length) { if (c === '{') stack[stack.length - 1]++; else if (c === '}') stack[stack.length - 1]--; }
     emit(c); i++; last = 'punc:' + c;
@@ -88,7 +90,7 @@ function slimJs(src) {
 }
 // CSS: drop /* comments */ outside strings (a CSS comment is no token at all, so nothing takes its place).
 const slimCss = (css) => css.replace(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\/\*[\s\S]*?\*\//g, (m, str) => str || '')
-  .replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n');
+  .replace(/^[ \t]+|[ \t]+$/gm, '').replace(/\n{2,}/g, '\n');
 // The page's markup: drop <!-- comments --> and the blank lines they leave.
 const slimHtml = (h) => h.replace(/[ \t]*<!--[\s\S]*?-->[ \t]*\n?/g, '');
 module.exports = { slimJs, slimCss, slimHtml };

@@ -1,4 +1,4 @@
-// The pages players load are built without comments (build.cjs: slimJs, slimCss, slimHtml). Stripping must never
+// The pages players load are built without comments or indentation (build.cjs: slimJs, slimCss, slimHtml). Stripping must never
 // touch anything else: a "//" inside a string, a template or a regex is code, and a block comment with a line break
 // in it can end a statement (return /*\n*/ 1 returns undefined). Each case runs with and without comments and must
 // give the same answer, and the built page's scripts must still parse (tests/unit/syntax.test.cjs).
@@ -21,13 +21,15 @@ const cases = [
   'if (true) /x\\/\\//.test("x//") ? 1 : 2; typeof /a/',
   'var s = "a"\n// a line on its own\n+ "b"; s',
   'var n = 1\n/* block\n   on its own lines */\n+ 2; n',
-  'var k = typeof /x/; var v = void /y/; [k, v]'
+  'var k = typeof /x/; var v = void /y/; [k, v]',
+  '    var t = `a\n    b ${\n      1 }\n  c`;   \n    t   // indentation inside a template is text, outside it goes'
 ];
 
 test('slimJs keeps every program the same', () => {
   for (const c of cases) {
     const lean = slimJs(c);
     assert.ok(!/\/\*\s*(gone|after|same line)/.test(lean), 'comment left in: ' + lean);
+    assert.ok(!/^[ \t]+var|[ \t]+$/m.test(lean.replace(/`[^`]*`/g, '``')), 'indentation left in: ' + lean);
     assert.equal(JSON.stringify(vm.runInNewContext(lean)), JSON.stringify(vm.runInNewContext(c)), c);
   }
 });
@@ -35,6 +37,7 @@ test('slimJs keeps every program the same', () => {
 test('slimCss drops comments but keeps strings and urls', () => {
   const css = '/* top */\n.a { content: "/* kept */"; } /* tail */\n.b{background:url("data:x;base64,ab/cd+==")}\n';
   assert.equal(slimCss(css), '\n.a { content: "/* kept */"; }\n.b{background:url("data:x;base64,ab/cd+==")}\n');
+  assert.equal(slimCss('@media (x) {\n  .a { b: c; }\n}\n'), '@media (x) {\n.a { b: c; }\n}\n');
 });
 
 test('slimHtml drops markup comments', () => {
