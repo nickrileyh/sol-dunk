@@ -1,0 +1,77 @@
+// Bug 35 (08cd77f): a run cut off by a reload is settled at the next boot from its save. A damaged save must never set
+// the balance to Infinity or NaN, pay a made-up amount or crash: a bet that can't be read settles nothing; a mode,
+// multiplier or level that can't be read settles as a level left mid-flight (lost); a sound save waiting at a
+// checkpoint is still cashed out for the player. Demo only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { skip, PHONE, launch, close, open } = require('./lib.cjs');
+
+test.before(launch);
+test.after(close);
+
+// raw JSON on purpose: 1e999 reads back as Infinity
+const seed = (run) => `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.balance', '10'); localStorage.setItem('soldunk.run', ${JSON.stringify(run)});`;
+async function boot(run) {
+  const { ctx, page, errors } = await open(PHONE, seed(run));
+  await page.waitForTimeout(900); // the toast comes 400 ms after boot
+  const r = await page.evaluate(() => {
+    const s = __solDunk.stats, h = s.history[0] || null;
+    return {
+      bal: __solDunk.bal(), left: localStorage.getItem('soldunk.run'), toast: document.getElementById('toast').textContent,
+      h: h && { payout: h.payout, result: h.result, level: h.level, mult: h.mult, nonce: h.nonce },
+      bad: /Infinity|NaN/.test(JSON.stringify({ r: s.returned, b: s.best, d: s.deepest, h: s.history })) || !Number.isFinite(s.returned),
+    };
+  });
+  return { ctx, page, errors, r };
+}
+
+test('a damaged unfinished-run save settles nothing it can\'t read and never pays a made-up amount', { skip, timeout: 180000 }, async () => {
+  const lost = (r, lv, why) => {
+    assert.equal(r.bal, 10, 'nothing paid (' + why + ') ' + JSON.stringify(r));
+    assert.deepEqual({ payout: r.h && r.h.payout, result: r.h && r.h.result }, { payout: 0, result: 'bust' }, 'settled as lost (' + why + ')');
+    assert.equal(r.h.level, lv, 'on the level it can read (' + why + ')');
+    assert.match(r.toast, new RegExp('Your last run ended when the page closed, on level ' + lv), why);
+  };
+  const nothing = (r, why) => {
+    assert.equal(r.bal, 10, 'balance untouched (' + why + ') ' + JSON.stringify(r));
+    assert.equal(r.h, null, 'nothing settled (' + why + ')');
+    assert.doesNotMatch(r.toast, /Your last run/, why);
+  };
+  const cases = [
+    // a bet that can't be read, or over Easy's limit: nothing to settle
+    ['{"bet":1e999,"di":0,"level":2,"total":5,"at":"cp","levels":[]}', nothing, 'an endless bet'],
+    ['{"bet":-1,"di":0,"level":2,"total":5,"at":"cp","levels":[]}', nothing, 'a negative bet'],
+    ['{"bet":"0.1","di":0,"level":2,"total":5,"at":"cp","levels":[]}', nothing, 'a bet in text'],
+    ['{"bet":1e6,"di":0,"level":2,"total":5,"at":"cp","levels":[]}', nothing, 'a bet past the mode\'s limit'],
+    ['{"bet":0.1,"di":0,"level":2,"total":5,"at":"cp","levels":"x"}', nothing, 'levels that are not a list'],
+    ['5', nothing, 'a save that is a number'],
+    // a mode, multiplier or level that can't be read: lost
+    ['{"bet":0.1,"di":0,"level":2,"total":1e999,"at":"cp","levels":[]}', (r, w) => lost(r, 2, w), 'an endless multiplier'],
+    ['{"bet":0.1,"di":0,"level":2,"total":-3,"at":"cp","levels":[]}', (r, w) => lost(r, 2, w), 'a negative multiplier'],
+    ['{"bet":0.1,"di":0,"level":2,"total":1e9,"at":"cp","levels":[]}', (r, w) => lost(r, 2, w), 'a multiplier past the mode\'s best win'],
+    ['{"bet":0.1,"di":9,"level":2,"total":2,"at":"cp","levels":[]}', (r, w) => lost(r, 2, w), 'a mode that doesn\'t exist'],
+    ['{"bet":0.1,"di":0,"level":99,"total":2,"at":"cp","levels":[]}', (r, w) => lost(r, 1, w), 'a level past the last'],
+    ['{"bet":0.1,"di":0,"level":2.5,"total":2,"at":"cp","levels":[]}', (r, w) => lost(r, 1, w), 'a level that isn\'t whole'],
+  ];
+  for (const [run, check, why] of cases) {
+    const { ctx, errors, r } = await boot(run);
+    try {
+      assert.equal(r.left, 'null', 'the save is cleared (' + why + ')');
+      assert.equal(r.bad, false, 'no NaN or Infinity in Stats (' + why + ') ' + JSON.stringify(r));
+      check(r, why);
+      assert.deepEqual(errors, [], why);
+    } finally { await ctx.close(); }
+  }
+});
+
+test('a sound save waiting at a checkpoint is cashed out for the player, damaged seeds and counter aside', { skip, timeout: 60000 }, async () => {
+  const { ctx, errors, r } = await boot('{"bet":0.1,"di":0,"level":2,"total":1.5,"at":"cp","levels":[null,[1],5,{"a":1}],"serverSeed":5,"clientSeed":null,"nonce":1e999}');
+  try {
+    assert.equal(r.bad, false, JSON.stringify(r));
+    assert.ok(Math.abs(r.bal - 10.15) < 1e-9, 'paid 0.1 x 1.5 ' + JSON.stringify(r));
+    assert.deepEqual(r.h, { payout: 0.15, result: 'cashout', level: 2, mult: 1.5, nonce: 0 });
+    assert.match(r.toast, /^Your last run was cashed out for you: 0\.15 SOL at 1\.5/);
+    assert.equal(r.left, 'null');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

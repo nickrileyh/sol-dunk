@@ -1,0 +1,60 @@
+// Security round 220: anyone can ask for any wallet's sign-in message, and once the stored one had less than 90 s left
+// a stranger's ask replaced it. A stranger who asks for a wallet's message as it crosses that line (the message shows
+// its own expiry) made the owner's sign-in fail whenever the owner took longer to sign than the time left over 90 s.
+// A message handed out now stays good until its own expiry, even after a newer one replaces it.
+import nacl from 'tweetnacl'; import bs58 from 'bs58'; import pg from 'pg';
+import { bootServer, stopAll, check, failed } from './lib/harness.mjs';
+try {
+  const srv = await bootServer({});
+  const post = async (p, b) => { const r = await fetch(srv.url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+  const db = new pg.Client({ connectionString: srv.dbUrl }); await db.connect();
+  const sign = (kp, m) => bs58.encode(nacl.sign.detached(new TextEncoder().encode(m), kp.secretKey));
+  let lost = 0, ok = 0;
+  for (let i = 0; i < 5; i++) {
+    const kp = nacl.sign.keyPair(), address = bs58.encode(kp.publicKey);
+    const m0 = (await post('/api/auth/nonce', { address })).message;          // stands for a message asked for earlier
+    await db.query('update nonces set exp = $2 where address = $1', [address, Date.now() + 92_000]); // ...now 92 s from its end
+    const mine = (await post('/api/auth/nonce', { address })).message;        // the owner's wallet gets it (more than 90 s left)
+    check(mine === m0, 'the owner is handed the message still standing');
+    await new Promise((r) => setTimeout(r, 2500));                            // the owner reads the wallet's prompt
+    const theirs = (await post('/api/auth/nonce', { address })).message;      // a stranger asks as it crosses 90 s
+    const r = await post('/api/auth/verify', { address, signature: sign(kp, mine) });
+    if (r.token) ok++; else lost++;
+    if (i === 0) console.log('stranger got a new message:', theirs !== mine, '| owner verify:', r.status, r.error || 'token');
+  }
+  check(lost === 0, `the owner's signed message still signs in after a stranger asks for a new one (${ok} signed in, ${lost} refused)`);
+  // the replaced message is still one use only, and a sign-in with either message clears both
+  const kp = nacl.sign.keyPair(), address = bs58.encode(kp.publicKey);
+  const a = (await post('/api/auth/nonce', { address })).message;
+  await db.query('update nonces set exp = $2 where address = $1', [address, Date.now() + 80_000]);
+  const b = (await post('/api/auth/nonce', { address })).message;
+  check(a !== b, 'a message with under 90 s left is replaced');
+  const r1 = await post('/api/auth/verify', { address, signature: sign(kp, a) });
+  const r2 = await post('/api/auth/verify', { address, signature: sign(kp, a) });
+  const r3 = await post('/api/auth/verify', { address, signature: sign(kp, b) });
+  check(!!r1.token && !r2.token && !r3.token, 'the older message signs in once, and then neither works again: ' + JSON.stringify([r1.status, r2.status, r3.status]));
+  const kq = nacl.sign.keyPair(), aq = bs58.encode(kq.publicKey);
+  const qa = (await post('/api/auth/nonce', { address: aq })).message;
+  await db.query('update nonces set exp = $2 where address = $1', [aq, Date.now() + 80_000]);
+  const qb = (await post('/api/auth/nonce', { address: aq })).message;
+  const s1 = await post('/api/auth/verify', { address: aq, signature: sign(kq, qb) });
+  const s2 = await post('/api/auth/verify', { address: aq, signature: sign(kq, qa) });
+  check(!!s1.token && !s2.token, 'the newer message signs in, and the older one is cleared with it: ' + JSON.stringify([s1.status, s2.status]));
+  // an older message past its own expiry doesn't come back
+  const c = nacl.sign.keyPair(), ca = bs58.encode(c.publicKey);
+  const m1 = (await post('/api/auth/nonce', { address: ca })).message;
+  await db.query('update nonces set exp = $2 where address = $1', [ca, Date.now() + 60_000]);
+  await post('/api/auth/nonce', { address: ca });
+  await db.query(`update nonces set exp = $2 where address = '~' || $1`, [ca, Date.now() - 1000]);
+  const r4 = await post('/api/auth/verify', { address: ca, signature: sign(c, m1) });
+  check(!r4.token, 'an older message past its own expiry is refused: ' + JSON.stringify([r4.status, r4.error]));
+  // someone else's signature over either message signs nobody in, and the messages stay for the owner
+  const x = nacl.sign.keyPair(), xa = bs58.encode(x.publicKey);
+  const xm = (await post('/api/auth/nonce', { address: xa })).message;
+  const bad1 = await post('/api/auth/verify', { address: xa, signature: sign(nacl.sign.keyPair(), xm) });
+  const good = await post('/api/auth/verify', { address: xa, signature: sign(x, xm) });
+  check(!bad1.token && bad1.status === 401 && !!good.token, 'a stranger\'s signature is refused and the owner still signs in: ' + JSON.stringify([bad1.status, good.status]));
+  await db.end();
+} finally { stopAll(); }
+if (failed()) { console.log(`nonce swap: ${failed()} check(s) failed`); process.exit(1); }
+console.log('nonce swap: ok');
