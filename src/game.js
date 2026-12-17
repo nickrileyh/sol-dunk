@@ -3792,7 +3792,7 @@
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best', 'Beat your best of ' + b, 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
+      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); // says it's points: a rings record ("New record", "past your 11") can come up seconds before Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
