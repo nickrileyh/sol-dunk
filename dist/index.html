@@ -866,7 +866,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .tro .ti svg { width: 21px; height: 21px; }
 .tro.got .ti { background: var(--green); color: var(--green-ink); }
 .tro b { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.2; color: var(--label); }
-.tro span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; color: var(--label-3); }
+.tro span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; color: var(--label-3); text-wrap: balance; } /* "Swish 3 in a row" breaks as "Swish 3 / in a row", never leaving "row" alone */
 .tro:not(.got) b { color: var(--label-2); }
 .vscroll .list { border-radius: 18px; background: var(--surface); }
 .menu-list { border-radius: 18px; background: var(--surface); overflow: hidden; }
@@ -978,6 +978,8 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
   .tbl { padding: 2px 8px; }
   .tbl table { font-size: 13px; }
   .tbl th { white-space: normal; vertical-align: bottom; line-height: 1.25; } /* a two-line "5+ streak" keeps the other labels on its last line */
+  .tbl td, .tbl th { padding-left: 3px; padding-right: 3px; }
+  .tbl td.tot { padding-left: 9px; letter-spacing: -0.02em; } /* Hard's "1.004 1.01–1.02×" read as one figure at 320 */
 }
 @media (max-width: 359px) { /* small phones: a shorter title line, and the balance without its Demo tag */
   .ltitle, .vtitle, #lobby .ltitle { font-size: 23px; padding-right: 112px; }
