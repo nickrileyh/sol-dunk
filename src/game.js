@@ -3437,7 +3437,10 @@
   // kept (prefs.pracRec, per difficulty), so the result card can offer the same course again with the record flying
   // beside as a ghost ("Your record"). Practice only: the seeds are the device's own, nothing is at stake, and a course
   // from another engine version isn't offered (its rings would differ).
-  const pracRec = (di) => { const r = (prefs.pracRec || [])[di]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
+  // a kept course read back from the device's save: seeds, a flight per level (taps as numbers) and a ring count, or it isn't offered
+  const okRec = (r) => !!r && r.v === E.VERSION && typeof r.s === 'string' && !!r.s && typeof r.c === 'string' && Number.isInteger(r.rings) && r.rings >= 0
+    && Array.isArray(r.lv) && r.lv.length <= NL && r.lv.every((t) => Array.isArray(t) && t.every((x) => typeof x === 'number' && Number.isFinite(x)));
+  const pracRec = (di) => { const r = (prefs.pracRec || [])[di]; return okRec(r) ? r : null; };
   function keepPracRec() {
     const c = PracticeBank.cur, old = pracRec(run.di);
     if (!practicing() || run.pracAt !== 1 || run.watch || !c || c.fixed || !c.taps || run.hoops < 1 || run.hoops < pracBest() || (old && run.hoops <= old.rings)) return false;
@@ -3477,7 +3480,7 @@
   let recHardOffer = null; // the record course's hardest level, offered on the result card
   let perfOffer = 0; // the lowest level this run reached that's never been flown perfect (Stats' Perfect levels)
   // a ring drill's best keeps its course the same way (prefs.drillRec, per kind), so it can be sent as a link
-  const drillRec = (k) => { const r = (prefs.drillRec || {})[k]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
+  const drillRec = (k) => { const r = Object.prototype.hasOwnProperty.call(prefs.drillRec || {}, k) ? prefs.drillRec[k] : null; return okRec(r) ? r : null; };
   function keepDrillRec() {
     const c = PracticeBank.cur;
     if (!practicing() || !run.drill || run.drillAt > 1 || !(run.hoops > (run.drillFrom || 0)) || run.watch || !c || !c.drill || !c.taps) return false;
