@@ -95,7 +95,7 @@ test('the tables were calibrated in edge mode with the caps CLAUDE.md gives', ()
   assert.equal(M.capPro, 0.99, 'pros lose on every Hard level, so rewards on top leave them behind');
   assert.equal(M.cap1Pro, 0.99);
   assert.deepEqual(M.capProTiers, ['hard'], 'pros are capped on Hard at every level, so Easy keeps its top prize');
-  assert.deepEqual(M.capProAt, [{ tier: 'easy', L: 2 }], 'on Easy, pros are capped at checkpoint 2 only (owner, Dec 12)');
+  assert.deepEqual(M.capProAt, [{ tier: 'easy', L: 2, cap: 0.98 }], 'on Easy, pros are capped at checkpoint 2 only (owner, Dec 12), at 98% so rewards (about 1%) leave them behind (Dec 13)');
 });
 
 test("the calibration's average player: at most 90% back at checkpoint 1, and at least 10% lost on every later level", () => {
