@@ -33,8 +33,16 @@ async function call(path, body) {
   const res = await fetch(base + '/api/admin' + path, {
     method: body ? 'POST' : 'GET',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) },
-    body: body ? JSON.stringify(body) : undefined
+    body: body ? JSON.stringify(body) : undefined,
+    // never follow a redirect: fetch drops the admin token on a move to another host but still sends ORIGIN_SECRET
+    // there, and a 307 sends the action again (security round 234). The real server never redirects /api/admin
+    redirect: 'manual'
   });
+  if (res.status >= 300 && res.status < 400) {
+    let to = ''; try { to = new URL(res.headers.get('location') || '', base).origin; } catch { /* no usable address */ }
+    console.error(`${res.status}: the server at ADMIN_URL tried to send this request on${to ? ' to ' + to : ''}. Nothing was sent there: check ADMIN_URL is the server's own address`);
+    process.exit(1);
+  }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) { console.error(res.status, j.error || j); process.exit(1); }
   return j;
