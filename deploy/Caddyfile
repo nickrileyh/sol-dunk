@@ -6,6 +6,7 @@
 # open ports, or add a Cloudflare Transform Rule that sets the request header x-origin-secret to ORIGIN_SECRET: the
 # app then refuses anything that didn't come through Cloudflare, so nobody can fake the country header.
 {$DOMAIN} {
+	# gzips the API's answers; the app sends the page itself already brotli-packed (smaller), and Caddy leaves that alone
 	encode gzip
 	reverse_proxy app:8787
 }
