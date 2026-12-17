@@ -986,6 +986,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
   .tbl td.tot { padding-left: 9px; letter-spacing: -0.02em; } /* Hard's "1.004 1.01–1.02×" read as one figure at 320 */
 }
 @media (max-width: 359px) { /* small phones: a shorter title line, and the balance without its Demo tag */
+  .tiles b { font-size: 19px; } /* "−0.1025" fits its third of the row at 320 with room to spare */
   .cc-h { gap: 8px; padding: 8px 12px 8px 14px; } /* "Today’s specials" and its "New in 15h 11m" share one line at 320 */
   .cc-h .cc-k { white-space: nowrap; }
   .cc-h .cc-t { font-size: 12px; }
@@ -11607,7 +11608,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (!CFG.serverUrl) {
       const net = stats.returned - stats.wagered, flat = Math.abs(net) < 0.00005;
       return `<div class="sp-prize wl-bal"><span class="k">Demo balance</span><div class="big"><span class="num">${fmtBal(wallet.balance)}</span><span class="unit">SOL</span></div></div>
-        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
+        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
         ${rulesHtml([
           ['practice', 'You’re playing with demo SOL. Nothing won or lost here is real.'],
           ['next', 'Real SOL play runs through the SOL DUNK server, with Phantom or Solflare.'],
@@ -11682,7 +11683,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
 
   function statsHtml() {
     const rtp = stats.wagered > 0 ? (stats.returned / stats.wagered * 100).toFixed(1) + '%' : '–', net = stats.returned - stats.wagered;
-    return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
+    return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
       ${formHtml()}
       ${lastWeekHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
