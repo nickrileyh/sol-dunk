@@ -32,7 +32,7 @@ try {
   const build = (extra) => execFileSync(process.execPath, ['build.cjs'], { cwd: tmp, env: { ...env, ...extra }, stdio: 'ignore' });
   build({});                     // same two builds as npm run build
   build({ SERVER_URL: '/' });
-  for (const [made, kept] of [['dist/index.html', 'dist/index.html'], ['dist/index.server.html', 'dist/index.server.html'], ['dist/index.html', 'index.html']]) {
+  for (const [made, kept] of [['dist/index.html', 'dist/index.html'], ['dist/index.server.html', 'dist/index.server.html'], ['index.html', 'index.html']]) {
     const want = fs.readFileSync(path.join(tmp, made), 'utf8');
     const have = fs.existsSync(path.join(ROOT, kept)) ? read(kept) : null;
     if (have === want) ok(kept + ' is the build of src/');

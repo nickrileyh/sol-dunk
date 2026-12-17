@@ -13,7 +13,7 @@ The playable demo is a claude.ai artifact, slug `fb718710-5b6b-4ad8-bf8e-4d9cee1
 The game lives in four places, and they should always hold the same build:
 
 1. `src/` on `main`, the source of truth.
-2. `dist/index.html`, `dist/index.server.html` and the root `index.html`. `npm run build` writes all three. GitHub Pages serves the root `index.html` at https://nickrileyh.github.io/sol-dunk/ and updates a minute or two after each push.
+2. `dist/index.html`, `dist/index.server.html` and the root `index.html`. `npm run build` writes all three. GitHub Pages serves the root `index.html` at https://nickrileyh.github.io/sol-dunk/ and updates a minute or two after each push. The two pages players load (the root `index.html` and `dist/index.server.html`) are built without code comments or indentation (about 26% less to download, which counts because main changes many times a day and a returning player downloads the page again after each change); `dist/index.html`, the demo, keeps them so `tools/split_build.py` can turn it back into `src/`. Only comments and indentation go, and `tests/unit/slim.test.cjs` checks the stripping; the browser tests run on the root `index.html`.
 3. The claude.ai demo artifact, published from `dist/index.html`.
 4. The "Live version" line in the claude.ai project doc `claude/sol-dunk-design.md`, which gives the artifact version and the repo commit it was built from.
 

@@ -154,6 +154,21 @@ const MIGRATIONS = [
     add column tr_open numeric generated always as (coalesce((doc->>'trOpen')::numeric, 0)) stored,
     add column tr_base numeric generated always as (coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'cp1')::numeric, 0)) stored,
     add column tr_paid numeric generated always as (coalesce((doc->>'trophyPaid')::numeric, 0)) stored;
+  `,
+  // what each player paid in (deposits, faucet, operator credits) without reading their bets and wins: the withdrawal
+  // checks add this up, and a heavy player's ledger is nearly all bets (speed round 48)
+  `
+  create index ledger_paid_in on ledger(address) include (delta, kind) where kind in ('deposit', 'faucet', 'adjust');
+  `,
+  // whether a pot entry has a best flight, so the open pot's entrant count reads no flights (speed round 49)
+  `
+  alter table pot_entries add column has_best boolean generated always as (jsonb_typeof(doc->'best') = 'object') stored;
+  create index pot_entries_best on pot_entries(day) where has_best;
+  `,
+  // marks waiting for a rival, by stake: the duel page counts them and a new entry finds the oldest at its stake from the
+  // bet column instead of each mark's saved flight (speed round 50)
+  `
+  create index runs_duel_stakes on runs(bet, created_at) where kind = 'duel' and status = 'waiting';
   `
 ];
 
@@ -273,6 +288,11 @@ export class Tx {
     const r = await this.q(`select address, doc from pot_entries where day = $1`, [day]);
     return r.rows.map((x) => ({ address: x.address, ...x.doc }));
   }
+  // how many have a best flight in a day's pot (the standings' length)
+  async potEntrants(day) {
+    const r = await this.q(`select count(*)::int as n from pot_entries where day = $1 and has_best`, [day]);
+    return r.rows[0].n;
+  }
   async potCounts(day) {
     const r = await this.q(`select count(*)::int as n, count(*) filter (where (doc->>'done')::boolean)::int as done from pot_entries where day = $1`, [day]);
     return { entrants: r.rows[0].n, completed: r.rows[0].done };
@@ -357,10 +377,12 @@ export class Tx {
   // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes, and runs cashed out at checkpoint 1, left
   // out), so a wallet that stops before the winner flag and waits out the days still counts.
   async youngProfitTaken(since, wagered, except) {
+    // what was paid in is read only for the accounts that pass the other tests, from ledger_paid_in (speed round 48:
+    // grouping the whole ledger took about 0.3 s at 2 million lines, under the lock every new account's withdrawal waits on)
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
-      left join (select address, ${PAID_IN} as s from ledger where kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
+      left join lateral (select ${PAID_IN} as s from ledger where address = u.address and kind in ('deposit', 'faucet', 'adjust')) p on true
       where w.last >= $1 and u.address <> $3
         and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) - coalesce((u.doc->>'cp1')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;
