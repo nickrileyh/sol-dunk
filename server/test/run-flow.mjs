@@ -274,6 +274,34 @@ function playTaps(seed, di, L, skill, salt) {
     check(end.rakeback.betLamports === rbS.w[0] && end.rakeback.accLamports === Math.floor(rbS.acc) && end.rakeback.readyLamports === rbS.ready, 'a checkpoint 1 cash-out adds nothing to rakeback ' + JSON.stringify([end.rakeback, rbS.w[0], rbS.acc]));
     check(ta.playedLamports === tb.playedLamports, 'a checkpoint 1 cash-out adds nothing to what trophy SOL is measured against: ' + [ta.playedLamports, tb.playedLamports]);
   }
+  // the same for any cash-out that pays back no more than the bet: Easy's levels 1 and 2 pay 1x a hoop, so a player who
+  // never misses cashes out at checkpoint 2 with the bet back exactly and would earn the rewards at no risk (round 26)
+  {
+    const bet = 10_000_000, di = 0, before = await M.api('/api/missions'), tb = (await M.api('/api/trophies')).trophies;
+    const s = await M.api('/api/run/start', { difficulty: di, lamports: bet, clientSeed: 'cp2even' });
+    mbal -= bet;
+    const levels = [];
+    let seed = s.levelSeed, total = 1, streak = 0;
+    for (let L = 1; L <= 2; L++) {
+      const def = E.generateLevel(seed, di, L), pl = playTaps(seed, di, L, 'perfect', 'cp2:' + L);
+      const a = E.applyLevel(PAY.PAYTABLE[di][L - 1], pl.outcomes, total, E.DIFFS[di].maxWin, streak); total = a.total; streak = a.streak;
+      const r = await M.api('/api/run/level', { runId: s.runId, level: L, taps: pl.taps });
+      check(r.status === 'checkpoint', 'checkpoint ' + L + ' reached for the even cash-out test: ' + r.status);
+      LV.rate(LV.rings(rbS, di, L, pl.outcomes.length, false, bet), SP.regular(LV.recOf(rbS)).m);
+      levels.push({ outcomes: pl.outcomes.join(''), clear: true, mov: pl.outcomes.map((o, k) => (def.hoops[k].amp ? '1' : '0')).join(''), tilt: pl.outcomes.map((o, k) => (def.hoops[k].tilt ? '1' : '0')).join('') });
+      if (L < 2) seed = (await M.api('/api/run/continue', { runId: s.runId })).levelSeed;
+    }
+    const end = await M.api('/api/run/cashout', { runId: s.runId }); mbal += end.payoutLamports;
+    const local = MS.run(mine, levels, Date.now(), NEED); mine = local.s; addReady(end.missions);
+    xpUp(LV.runXp(local.facts) + local.done.reduce((x, d) => x + d.xp, 0));
+    tro = TR.run(tro, levels, { paid: true, total, hard: false, nl: E.LEVELS }, 1).s;
+    const v = end.missions.view, ta = end.trophies;
+    check(end.payoutLamports === bet && end.balance === mbal, 'an Easy checkpoint 2 cash-out with no misses pays the bet back exactly: ' + end.payoutLamports);
+    check(v.playedLamports.day === before.playedLamports.day && v.playedLamports.week === before.playedLamports.week, 'a cash-out that pays back only the bet adds nothing to the missions\' play ' + JSON.stringify([v.playedLamports, before.playedLamports]));
+    check(v.all.day.every((d, k) => d.p === mine.d[k].p), 'its rings still count toward the missions');
+    check(end.rakeback.betLamports === rbS.w[0] && end.rakeback.accLamports === Math.floor(rbS.acc) && end.rakeback.readyLamports === rbS.ready, 'a cash-out that pays back only the bet adds nothing to rakeback ' + JSON.stringify([end.rakeback, rbS.w[0], rbS.acc]));
+    check(ta.playedLamports === tb.playedLamports, 'a cash-out that pays back only the bet adds nothing to what trophy SOL is measured against: ' + [ta.playedLamports, tb.playedLamports]);
+  }
   check(sawLocked, 'a mission done before the need was played waited for it');
   check(sawRound, 'finishing a round of daily missions opened the next');
   check(readyTotal > 0, 'mission rewards were released: ' + readyTotal);
@@ -313,13 +341,13 @@ function playTaps(seed, di, L, skill, salt) {
   const spF = await fresh.api('/api/special');
   check(spF.specials.every((x) => { const c = SP.courseFor(SP.START, 'gauntlet', x.x); return x.course.grade === c.g && x.course.rings === c.n && x.course.level === SP.START; }), 'special: someone new gets the courses set for a new player ' + JSON.stringify(view(spF)));
   check(view(spF).join() !== view(sp0).join(), 'special: a player who has shown skill gets other courses than someone new');
-  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.09 (every
-  // regular bet counts toward this, a checkpoint 1 cash-out's too: it opens the specials, it pays nothing)
+  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.1 (every
+  // regular bet counts toward this, a cash-out that pays back only the bet too: it opens the specials, it pays nothing)
   const unlock = SP.UNLOCK * sfee;
-  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 9 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
+  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 10 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
   const lockedTry = await M.api('/api/special/start', { clientSeed: 'lock1', slot: 0 });
   check(lockedTry.status === 400 && /unlock/.test(lockedTry.error || ''), 'special: an entry before the unlock is refused: ' + lockedTry.error);
-  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 9 * 10_000_000, clientSeed: 'openrun' });
+  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 10 * 10_000_000, clientSeed: 'openrun' });
   check((await M.api('/api/special/start', { clientSeed: 'sp0x', slot: 0 })).status === 400, 'special refused while a run is open');
   const pl1 = playTaps(open1.levelSeed, 0, 1, 'novice', 'open1');
   const e1 = await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: pl1.taps });

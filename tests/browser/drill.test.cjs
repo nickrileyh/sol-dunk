@@ -234,3 +234,35 @@ test('a drill link opens only as a real drill, with its rings counted from the t
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// A drill's course (one kind of ring) is never a real run's, so its card and checkpoint say nothing was bet rather than
+// what a bet "would have" paid (71d3fce). Plain practice keeps its "a real run would have" line.
+test('a drill says nothing was bet: out, at a checkpoint, and cashed out; plain practice still says what a bet would have done', { skip, timeout: 240000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE, seedPrefs({ di: 0, pracClears: 5, pracBest: [999, 999], pracReach: [3, 2] }));
+  try {
+    await quickMiss(page);
+    assert.match(await page.textContent('#resSub'), /^A real run would have lost its [\d.]+ SOL bet on level 1$/, 'plain practice');
+    // a moving rings drill, out on level 1
+    await page.evaluate(() => { const b = document.getElementById('drillBtn'); b.dataset.k = 'amp'; b.click(); });
+    await ready(page);
+    await page.evaluate(() => __solDunk.tap());
+    await over(page);
+    assert.equal(await page.textContent('#resSub'), 'Moving rings drill: out on level 1. Nothing was bet.');
+    // again, through level 1: the checkpoint says it's a drill and that nothing is bet, and cashing out says so too
+    await page.click('#againBtn');
+    await ready(page);
+    assert.equal(await page.evaluate(() => __solDunk.run.drill), 'amp', 'a retry stays the drill');
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'checkpoint' || __solDunk.phase() === 'over', null, { timeout: 90000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    if (await page.evaluate(() => __solDunk.phase()) === 'checkpoint') {
+      const cp = await page.evaluate(() => ({ k: document.getElementById('cpKicker').textContent, m: document.getElementById('cpMult').textContent }));
+      assert.deepEqual(cp, { k: 'Drill · checkpoint 1 of 7', m: 'Moving rings drill: nothing is bet' });
+      await page.click('#cashBtn');
+      await over(page);
+      assert.equal(await page.textContent('#resSub'), 'Moving rings drill: ended after level 1. Nothing was bet.');
+    }
+    assert.doesNotMatch(await page.textContent('#result'), /would have|would be/, 'no bet a drill never had');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

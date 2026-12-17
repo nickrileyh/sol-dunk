@@ -82,3 +82,22 @@ test('player card: best streak and most rings show only real counts, and an edit
   assert.deepEqual(await card({ ringRun: 4 }, { streak: 1 }), { best: 'Most rings 4', injected: 0 });
   assert.deepEqual(await card({ ringRun: 0 }, { streak: 2 }), { best: 'Best streak 2', injected: 0 });
 });
+
+// Stats' milestones line names the best day (stats.bday). A damaged save's day is left out rather than shown as
+// "Invalid Date" or as another day (0170390); a real one is named.
+test('stats: a damaged best-day date is left out, a real one is named', { skip, timeout: 90000 }, async () => {
+  const line = async (bday) => {
+    const { ctx, page, errors } = await open(PHONE, seed({ runs: 9, hoops: 140, swishes: 40, bday }));
+    try {
+      await page.click('#tabbar [data-tab="profile"]');
+      await page.click('.menu-list button:has-text("Stats")');
+      await page.waitForSelector('.mile-l', { timeout: 5000 });
+      const r = await page.evaluate(() => { const t = document.getElementById('pgBody').innerText, m = /Your best day was [^.]*\./.exec(t); return { day: m ? m[0] : null, invalid: /Invalid Date/.test(t), injected: document.querySelectorAll('#pwned').length }; });
+      assert.deepEqual(errors, []);
+      return r;
+    } finally { await ctx.close(); }
+  };
+  for (const d of ['2026-13-45', '2026-02-30', '<img src=x id=pwned>', 20261215, null]) assert.deepEqual(await line([d, 30]), { day: null, invalid: false, injected: 0 }, String(d));
+  const d = day(2), dn = new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  assert.deepEqual(await line([d, 30]), { day: 'Your best day was ' + dn + ', with 30 rings.', invalid: false, injected: 0 });
+});

@@ -36,7 +36,7 @@ test('perfect play on Easy reaches checkpoint 2 and cashing out pays bet x total
   const { seen, run } = await playRun(page, 0, 'perfect', 2);
   const after = await bal(page);
   assert.deepEqual(seen, [1, 2], 'stopped at checkpoints 1 and 2');
-  assert.ok(run.total > 1, 'level 2 pays more than 1x: ' + run.total);
+  assert.ok(run.total >= 1, 'two cleared levels pay at least the bet back: ' + run.total); // Easy levels 1 and 2 pay 1x a hoop since the 98% checkpoint 2 cap (payouts round 25)
   assert.ok(Math.abs(after - (before - run.bet + run.bet * run.total)) < 1e-6, `balance ${before} -> ${after}, bet ${run.bet} x ${run.total}`);
   assert.deepEqual(errors, []);
   await ctx.close();

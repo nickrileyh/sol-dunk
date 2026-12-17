@@ -37,7 +37,7 @@ function returns(di, skill, n) {
 
 // the design doc's "Return at checkpoint 1 / 2 / 3" table (engine v15 to v17), and the CLAUDE.md caps
 const DESIGN = {
-  easy: { average: [0.90, 0.76, 0.67], good: [0.98, 0.93, 0.97] }, // pros capped at checkpoint 2 on Easy since Dec 12 (owner's choice)
+  easy: { average: [0.90, 0.76, 0.67], good: [0.98, 0.92, 0.97] }, // pros capped at checkpoint 2 on Easy since Dec 12 (owner's choice), at 98% since Dec 13
   hard: { average: [0.77, 0.50, 0.27], good: [0.92, 0.79, 0.63] } // pros capped at 99% on Hard since Dec 11 (owner's choice)
 };
 const CAP = { average: [0.90, null, null], good: [0.99, 0.97, 0.97] };
@@ -81,9 +81,18 @@ test('the duel course ends everyone: bots pass about as many rings as the design
   assert.ok(got.perfect.all >= 0.75, `perfect play flies all of it ${(got.perfect.all * 100).toFixed(0)}%`);
 });
 
-test(`house edge, hard, pro player: behind at checkpoints 1-3 (${N} runs)`, () => {
-  const di = E.DIFFS.findIndex((d) => d.id === 'hard');
-  const r = returns(di, 'pro', N);
-  console.log(`  hard pro: ${r.map((x) => (x.m * 100).toFixed(1) + '%').join(' / ')}  (calibrated 99 / 97 / 96%; uncapped it was 108 / 125 / 161%)`);
-  r.forEach((x, k) => assert.ok(x.m <= 1.0 + 3 * x.se, `checkpoint ${k + 1}: ${(x.m * 100).toFixed(1)}% is over the 99% the pro cap allows`));
+// where pros are capped (Hard at every checkpoint, Easy at checkpoint 2), a pro who cashes out there must stay behind
+// with every reward at its most on top (a checkpoint 1 cash-out earns no rewards, so it only has to stay under 100%) (security round 143: at 99% on Easy checkpoint 2 a pro got about 100.8%);
+// Easy pros past checkpoint 2 beat the house by design and the winner flag handles them
+const PRO_CAPPED = { hard: [2, 3], easy: [2] };
+const N_PRO = 5 * N; // pros sit about 1% from the line, so they need tighter numbers (3000 runs put Hard checkpoint 3 two points high)
+for (const mode of Object.keys(PRO_CAPPED)) test(`house edge, ${mode}, pro player: behind at checkpoint${PRO_CAPPED[mode].length > 1 ? 's' : ''} ${PRO_CAPPED[mode].join(', ')} with every reward at its most (${N_PRO} runs)`, () => {
+  const di = E.DIFFS.findIndex((d) => d.id === mode);
+  const r = returns(di, 'pro', N_PRO);
+  console.log(`  ${mode} pro: ${r.map((x) => (x.m * 100).toFixed(1) + '%').join(' / ')}  (calibrated ${mode === 'hard' ? '99 / 97 / 96' : '100 / 98 / 113'}%; uncapped Hard was 108 / 125 / 161%)`);
+  if (mode === 'hard') assert.ok(r[0].m <= 1 + 3 * r[0].se, `checkpoint 1: ${(r[0].m * 100).toFixed(1)}% is over the 99% the pro cap allows`);
+  for (const L of PRO_CAPPED[mode]) {
+    const x = r[L - 1];
+    assert.ok(x.m + 3 * x.se + REWARDS < 1, `checkpoint ${L}: ${(x.m * 100).toFixed(1)}% plus ${(REWARDS * 100).toFixed(2)}% of rewards puts a pro ahead`);
+  }
 });
