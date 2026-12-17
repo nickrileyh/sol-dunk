@@ -1104,7 +1104,7 @@ test('result: a run swishing well above your usual rate says so', OPTS, async ()
 // Round 64: Stats' swish rate by level in regular runs, with the hardest level's free practice a tap away
 test('stats: perfect levels, a segment a level, and the next one\'s practice', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
-  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'] })); } catch { /* storage off */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'] })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   try {
@@ -1118,6 +1118,11 @@ test('stats: perfect levels, a segment a level, and the next one\'s practice', O
     assert.equal(k.head, 'Easy3 of 8');
     assert.deepEqual(k.on, ['on', 'on', '', 'on', '', '', '', '']);
     assert.equal(k.line, 'Level 3 hasn’t been flown perfect yet. Practice level 3 free');
+    await page.click('.perf-share');
+    await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
+    const sh = (await page.evaluate(() => window.__shared)).split('\n');
+    assert.deepEqual(sh.slice(0, 2), ['SOL DUNK · My perfect levels', 'Easy 3/8 🟩🟩⬛🟩⬛⬛⬛⬛']);
+    assert.match(sh[2], /^Swish every ring of a level: http/);
     await page.click('.perf-lv .ends-go');
     await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
     assert.equal(await page.evaluate(() => __solDunk.run.level), 3);

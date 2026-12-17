@@ -93,7 +93,7 @@
   // at boot, so a non-list there threw before the lobby drew, on every load after
   if (!Array.isArray(stats.history)) stats.history = [];
   stats.history = stats.history.filter((h) => h && typeof h === 'object' && Number.isInteger(h.di) && ['bet', 'payout', 'mult'].every((k) => Number.isFinite(h[k]))); // the Runs list reads these
-  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest', 'ringRun']) if (!Number.isFinite(stats[k])) stats[k] = 0;
+  for (const k of ['runs', 'wagered', 'returned', 'best', 'hoops', 'swishes', 'deepest', 'ringRun', 'perfRun']) if (!Number.isFinite(stats[k])) stats[k] = 0;
   if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
   if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
@@ -4219,12 +4219,13 @@
   function recDay(k) { const a = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : (stats.recAt = {}); a[k] = ddDay(Date.now()); }
   function bumpStreak(b) { if (b > profile.tot.streak) { profile.tot.streak = b; recDay('s'); } }
   function record(payout, result, missions) {
-    const was = { streak: profile.tot.streak, mult: stats.best, rings: stats.ringRun || 0 }; // the records this run may beat (Stats lists them)
+    const was = { streak: profile.tot.streak, mult: stats.best, rings: stats.ringRun || 0, perf: stats.perfRun || 0 }; // the records this run may beat (Stats lists them)
     stats.returned = round9(stats.returned + payout);
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     if (run.level > stats.deepest) { stats.deepest = run.level; recDay('d'); }
     if ((run.hoops || 0) > was.rings) { stats.ringRun = run.hoops; recDay('r'); keepRunBest(); } else stats.ringRun = was.rings; // the most rings in one regular run
     if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
+    if ((run.perfect || 0) > was.perf) { stats.perfRun = run.perfect; recDay('p'); } // the most perfect levels in one regular run
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     run.prog = progress(payout, missions);
@@ -4233,6 +4234,7 @@
     if (was.streak > 0 && run.best > was.streak) rec.push(run.best + ' in a row');
     if (was.mult > 0 && payout > 0 && run.total > was.mult) rec.push(fmtMult(run.total) + ' cash-out');
     if (was.rings > 0 && run.hoops > was.rings) rec.push(ringsText(run.hoops) + ' in a run');
+    if (was.perf > 0 && run.perfect > was.perf) rec.push(run.perfect + ' perfect levels in a run');
     run.near = nearRecord(was, payout);
     run.prog.records = rec.length === 1 ? ['New record · ' + rec[0].replace(' in a row', ' swishes in a row')] : rec.length ? ['New records · ' + rec.join(' · ')] : [];
     saveAll(); setBalance();
@@ -4457,7 +4459,7 @@
     const all = Array.isArray(stats.lvsw) && Array.isArray(stats.lvsw[run.di]) ? stats.lvsw[run.di] : [], pc = (p) => Math.round(p * 100);
     let best = null;
     for (const L of Object.keys(run.plt || {})) {
-      const q = run.plt[L], a = Array.isArray(all[L - 1]) ? all[L - 1] : [], n = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(n, Math.max(0, Math.floor(+a[1] || 0)));
+      const q = run.plt[L], a = Array.isArray(all[L - 1]) ? all[L - 1] : [], cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, n = cnt(a[0]), sw = Math.min(n, cnt(a[1]));
       if (q[0] < 5 || n < 10 || pc(q[1] / q[0]) - pc(sw / n) < 10) continue;
       if (!best || q[0] > best.q[0]) best = { L, q, r: pc(sw / n) };
     }
@@ -7166,7 +7168,21 @@
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
       return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
     }).join('');
-    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}` : '';
+    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends"><button class="link perf-share">Share your perfect levels</button></p>` : '';
+  }
+  // the perfect levels as text for a friend: a row of squares a difficulty (🟩 flown perfect, ⬛ not yet), then the
+  // game's address. Only difficulties with one collected. Display only
+  function perfLvText() {
+    const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [];
+    const L = E.DIFFS.map((D, di) => { const m = Math.floor(+pl[di] || 0) & ((1 << NL) - 1); if (!m) return ''; let c = 0; const sq = Array.from({ length: NL }, (_, k) => (m & (1 << k) ? (c++, '🟩') : '⬛')).join(''); return D.name + ' ' + c + '/' + NL + ' ' + sq; }).filter(Boolean);
+    return L.length ? ['SOL DUNK · My perfect levels', ...L, 'Swish every ring of a level: ' + shareBase()].join('\n') : '';
+  }
+  async function sharePerf() {
+    const text = perfLvText();
+    if (!text) return;
+    Sound.click();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your perfect levels. Paste them to a friend.' : 'Sharing isn’t available here.');
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
   // the next round number of career rings (RING_MILES; the result card names it when it's passed). Display only
@@ -7190,6 +7206,7 @@
     if (t.streak) L.push('Longest streak: ' + t.streak + ' in a row');
     if (stats.best) L.push('Best cash-out: ' + fmtMult(stats.best));
     if (stats.ringRun) L.push('Most rings in a run: ' + stats.ringRun);
+    if (stats.perfRun) L.push('Most perfect levels in a run: ' + stats.perfRun);
     if (stats.deepest) L.push('Deepest level: ' + stats.deepest);
     if (t.swish) L.push('Swishes in all: ' + t.swish.toLocaleString('en-US'));
     const rb = runBest(), o = rb && Array.isArray(rb.o) && rb.o.length <= NL && rb.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l)) ? rb.o : null;
@@ -7218,15 +7235,17 @@
   function recWeekHtml() {
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now()), from = ddDay(Date.now() - 6 * 864e5);
     // a day that doesn't exist (Dec 32) can sort inside the week; its tile shows no date, so it isn't counted either
-    const k = ['s', 'm', 'r', 'd'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today && ddDay(Date.parse(at[x] + 'T12:00:00Z') || 0) === at[x]).length;
+    const k = ['s', 'm', 'r', 'd', 'p'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today && ddDay(Date.parse(at[x] + 'T12:00:00Z') || 0) === at[x]).length;
     return k ? `<span class="rec-wk">${k} set this week</span>` : '';
   }
   function recordsHtml() {
     const t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now());
     const when = (k) => { const d = at[k]; if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today || ddDay(Date.parse(d + 'T12:00:00Z') || 0) !== d) return ''; return '<small class="rec-at">' + (d === today ? 'Set today' : 'Set ' + new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</small>'; };
-    const tile = (ic, v, label, k) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span>${v === '–' || !k ? '' : when(k)}</span></div>`;
-    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${bestRunStrip()}${bestRunLink()}${mileLine()}${recShareLink()}`;
+    // the perfect levels tile's date line names the most in one run as well ("3 in one run, set today")
+    const perfAt = () => { const d = when('p'), r = stats.perfRun || 0; if (!r) return ''; return '<small class="rec-at">' + r + ' in one run' + (d ? ', s' + d.replace(/<[^>]+>/g, '').slice(1) : '') + '</small>'; };
+    const tile = (ic, v, label, k) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span>${v === '–' || !k ? '' : k === 'p' ? perfAt() : when(k)}</span></div>`;
+    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels', 'p')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${bestRunStrip()}${bestRunLink()}${mileLine()}${recShareLink()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
@@ -7373,6 +7392,7 @@
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .perf-share').forEach((b) => b.addEventListener('click', sharePerf));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-watch').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(true); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-end').forEach((b) => b.addEventListener('click', () => { const r = runBest(), L = bestEnd(r); if (!L || run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(false, L); }));
