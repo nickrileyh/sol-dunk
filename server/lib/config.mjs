@@ -324,7 +324,9 @@ export function loadConfig(env = process.env) {
   if (!(CFG.specialUnlock >= 0)) errors.push('SPECIAL_UNLOCK_LAMPORTS can\'t be below 0');
   // the winner check: a value no one measured that turns it off (or limits everyone) without a word (launch prep round 84)
   if (!(CFG.sharpRtp > 1)) errors.push(`SHARP_RTP must be above 1 (it is ${CFG.sharpRtp}: at 1 or below every account that is ahead at all is limited; 1.08 was measured)`);
-  if (!(CFG.sharpRunCap >= 1)) errors.push(`SHARP_RUN_CAP must be at least 1 (it is ${CFG.sharpRunCap}: below 1 a regular run's winnings stop counting toward SHARP_RTP, so the line never limits anyone who wins on regular runs; 2 was measured)`);
+  // at or below SHARP_RTP (not only below 1) no regular run can push an account over the line: each counts at most the
+  // cap x its bet (security round 161: a cap of 1 never limited an account paid back 120% on regular runs)
+  if (!(CFG.sharpRunCap >= 1) || !(CFG.sharpRunCap > CFG.sharpRtp)) errors.push(`SHARP_RUN_CAP must be at least 1 and above SHARP_RTP (it is ${CFG.sharpRunCap}: a regular run counts at most this x its bet toward the line, so at or below SHARP_RTP regular runs can never cross it; 2 was measured)`);
   if (!(CFG.sharpZ > 0)) errors.push('SHARP_Z must be above 0 (at 0 or below every account that is ahead at all is limited; 4.5 was measured)');
   if (!(Number.isInteger(CFG.sharpMinRuns) && CFG.sharpMinRuns >= 1) || !(Number.isInteger(CFG.sharpZMinRuns) && CFG.sharpZMinRuns >= 1)) errors.push('SHARP_MIN_RUNS and SHARP_Z_MIN_RUNS must be whole numbers of at least 1');
   if (!(CFG.tokenDays > 0)) errors.push('TOKEN_DAYS must be above 0');
