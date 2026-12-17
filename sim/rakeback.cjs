@@ -134,8 +134,9 @@ function account(key, way, rng) {
     oldBack += w.bet * 0.002;
     const r = run(k, w.di, w.cashAt, rng), paid = w.bet * r.m;
     pays += paid;
-    // a run counts as play when it's over, and not if it was cashed out at checkpoint 1 (--cp1-counts: as before)
-    const counts = CP1 || !(w.cashAt === 1 && r.m > 0);
+    // a run counts as play when it's over, and not if it was cashed out at checkpoint 1 or for no more than its bet
+    // (--cp1-counts: as before)
+    const counts = CP1 || !(r.m > 0 && (w.cashAt === 1 || r.m <= 1));
     if (counts) { counted += w.bet; LV.add(rb, 'run', w.bet); LV.pay(rb, 'run', paid); }
     for (const l of r.levels) LV.rings(rb, w.di, l.L, l.passes, l.missed, FLAT ? 1 : w.bet);
     st.busts = r.m === 0 ? st.busts + 1 : 0;
