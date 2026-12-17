@@ -50,7 +50,9 @@ for (const ends of ['cash', 'miss']) {
         await page.waitForTimeout(250);
       }
       await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 30000 });
-      const end = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, level: __solDunk.run.level, lost: !!__solDunk.run.lost, hl: document.getElementById('resHl').textContent }));
+      const end = await page.evaluate(() => ({ hoops: __solDunk.run.hoops, level: __solDunk.run.level, lost: !!__solDunk.run.lost, hl: document.getElementById('resHl').textContent, title: document.getElementById('resTitle').textContent, sub: document.getElementById('resSub').textContent }));
+      assert.equal(end.title, 'Your best run, flown again', 'named as the best run, not a practice result (ideas round 51)');
+      assert.equal(end.sub, rb.rings + ' rings on Easy, level 2, exactly as it flew');
       assert.deepEqual({ hoops: end.hoops, level: end.level, lost: end.lost }, { hoops: rb.rings, level: 2, lost: ends === 'miss' }, JSON.stringify(end));
       assert.ok(!/Your best run:|Past your best run/.test(end.hl), 'a watch isn\'t raced against itself: ' + end.hl);
       assert.equal(await page.evaluate(keep), before, 'watching sets no practice best, reach, guide count, stat or XP');
