@@ -1541,6 +1541,7 @@ body.desk #heatFrame, body.desk #heatPulse { width: min(100%, var(--runw, var(--
    Small things all over (the owner asked to polish up every aspect of the app). */
 /* text: no stranded last words in short paragraphs; the game's purple for selections and the caret */
 .vsub, .prose, .how p, .sp-cap, .tour-tx, .rk-t small { text-wrap: pretty; }
+.nw { white-space: nowrap; } /* an amount and its unit on one line in running text (nwSol in game.js) */
 .vtitle, .card-title, .sec-h h3 { text-wrap: balance; }
 ::selection { background: rgba(153, 69, 255, 0.45); color: #fff; }
 input { caret-color: var(--accent-hi); }
