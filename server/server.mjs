@@ -622,7 +622,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     for (const [n, c] of firsts.net) if (c > most) { most = c; top = n; }
     log.alert('new-accounts', `${again ? 'Still rising: ' : ''}${firsts.at.length} wallets signed in for the first time in the last hour (the alert is set at ${max}${again ? ', and this is twice the count of the last alert' : ''}). ${most} of them came from one network (${top}). A farm of accounts may be starting, or someone is filling the database; if it keeps up, limit sign-ins from that network at the proxy or CDN, or close sign-ups for a while (ACCESS=allowlist).`, { level: 'warn', everyMs: 0 });
   };
-  app.post('/api/auth/verify', limit('auth', 30, 60_000), wrap(async (req) => {
+  // Counted by address and the wallet it's for, apart from asking for messages (launch prep round 102): in one count, a
+  // stranger on a carrier's or café's address handing in junk signatures left nobody there able to sign in. Each hand-in
+  // needs a message, and asking for those stays counted by address, so this adds no sign-ins an address can make.
+  app.post('/api/auth/verify', limit('signin', 30, 60_000, (req) => netKey(req.ip) + '|' + String((req.body || {}).address || '').slice(0, 64)), wrap(async (req) => {
     const { address, signature, signedTx, signedMessage } = req.body || {};
     if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000) ||
       (signedMessage != null && (typeof signedMessage !== 'string' || signedMessage.length > 2000 || typeof signature !== 'string'))) throw bad('Invalid sign-in');
