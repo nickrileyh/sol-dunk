@@ -193,6 +193,10 @@ export function loadConfig(env = process.env) {
   if (CFG.youngProfit && !(CFG.youngDays > 0)) errors.push('YOUNG_DAYS must be above 0 while YOUNG_PROFIT_LAMPORTS is set');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
   if (CFG.minWithdraw < 1_000_000) errors.push('MIN_WITHDRAW_LAMPORTS must be at least 0.001 SOL (a smaller transfer to an empty wallet fails rent checks)');
+  // a user name and password in RPC_URL never work (fetch refuses such an address) and the refusal printed the whole
+  // address, password included, in the logs (security round 227). Neither message here repeats the address
+  { let u = null; try { u = new URL(CFG.rpc); } catch { errors.push('RPC_URL is not a valid web address'); }
+    if (u && (u.username || u.password)) errors.push('RPC_URL can\'t carry a user name or password: put the provider\'s key in its path or query, as the provider shows it'); }
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (mainnet) {
