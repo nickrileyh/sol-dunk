@@ -807,3 +807,25 @@ test('practice: a ring drill flies only moving rings and keeps its own best, apa
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 52: Stats draws the best regular run ring by ring, a row of dots a level
+test('stats: the best run shows ring by ring, a row a level', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 0, s: 'a'.repeat(64), c: 'b'.repeat(16), n: 0, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSRSFN', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 8 })); } catch { /* storage off */ } }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.best-strip', { timeout: 5000 });
+    assert.equal(await page.getAttribute('.best-strip', 'aria-label'), 'Your best run, ring by ring: 6 swishes and 2 rims');
+    assert.equal(await page.locator('.best-strip div').count(), 2);
+    assert.equal(await page.locator('.best-strip i').count(), 9);
+    assert.equal(await page.locator('.best-strip i.x').count(), 1);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
