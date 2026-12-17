@@ -796,7 +796,7 @@ test('stats: "Where runs end" bars each level\'s misses and practises the worst 
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.ends', { timeout: 5000 });
     assert.equal(await page.locator('.ends').count(), 1, 'Hard has too few misses to show');
-    assert.match(await page.textContent('.ends .form-h'), /Easy · where runs end\s*Most at level 3/);
+    assert.match(await page.textContent('.ends .form-h'), /Easy\s*Most at level 3/);
     assert.match(await page.textContent('.ends-l'), /5 of 7 tries at level 3 ended there\./);
     const bal0 = await page.evaluate(() => __solDunk.bal());
     await page.click('.ends-go');
@@ -1355,7 +1355,7 @@ test('stats: swish rate by level, and the hardest level\'s practice', OPTS, asyn
     await page.waitForSelector('.lvsw', { timeout: 5000 });
     const k = await page.evaluate(() => ({ n: document.querySelectorAll('.lvsw').length, head: document.querySelector('.lvsw .form-h').textContent, on: [...document.querySelectorAll('.lvsw .ends-bars i')].map((i) => i.className), line: document.querySelector('.lvsw .ends-l').textContent }));
     assert.equal(k.n, 1, 'Hard has too few rings to show');
-    assert.equal(k.head, 'Easy · swish rate by levelBest: level 2, 80%');
+    assert.equal(k.head, 'EasyBest: level 2, 80%');
     assert.deepEqual(k.on, ['has', 'has', 'on', '', '', '', '', ''], 'level 4 (6 rings) and a broken tally are left out');
     assert.equal(k.line, 'Level 3 is your hardest to swish: 40%, against 80% on level 2. Practice level 3 free');
     await page.click('.lvsw .ends-go');
