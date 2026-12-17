@@ -117,11 +117,16 @@ test('a tab closed at the checkpoint keeps that level\'s clear, and the run is c
     }
     assert.equal(at, 'checkpoint');
     const before = await page.evaluate(() => __solDunk.profile.lv[0][0].slice(0, 2));
+    // what this tab has written by now, read back from storage: the try and clear and the run waiting at the checkpoint
+    const raw = () => page.evaluate(() => { const g = (k) => { try { return JSON.parse(localStorage.getItem('soldunk.' + k)); } catch (e) { return 'bad'; } }; const p = g('profile'), r = g('run'); return { lv: p && p.lv ? p.lv[0][0].slice(0, 2) : null, run: r ? r.at || 'set' : null, beat: !!g('beat'), keys: Object.keys(localStorage).length }; });
+    const stored = await raw();
+    assert.deepEqual(stored.lv, before, 'the clear is in storage at the checkpoint ' + JSON.stringify(stored));
+    await page.waitForTimeout(1500); // the browser commits what the page stored; a reload straight after can come back to an older copy
     await page.reload();
     await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     await page.waitForTimeout(800);
     const r = await settled(page);
-    assert.deepEqual(r.lv, before, 'the try and clear counted before the reload are all kept ' + JSON.stringify({ before, r }));
+    assert.deepEqual(r.lv, before, 'the try and clear counted before the reload are all kept ' + JSON.stringify({ before, stored, r, after: await raw() }));
     assert.ok(r.lv[1] >= 1, 'level 1 has its clear');
     assert.deepEqual(r.h, { result: 'cashout', level: 1 }, 'cashed out at checkpoint 1 for the player');
     assert.match(r.toast, /^Your last run was cashed out for you/);
