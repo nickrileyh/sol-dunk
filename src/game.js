@@ -1278,10 +1278,10 @@
       return { seedHash: hex(sha256(utf8(serverSeed))), clientSeed, nonce: 0, levelSeed };
     },
     // practice on the course of the player's practice record (its own seeds, kept on this device), from level 1
-    startRec(di, rec) { // rec.n: a regular run's nonce (the best run's course); practice courses are nonce 0
+    startRec(di, rec, L = 1) { // rec.n: a regular run's nonce (the best run's course); practice courses are nonce 0. L: from that level (the best run's last)
       const n = Number.isInteger(rec.n) && rec.n >= 0 ? rec.n : 0;
-      this.cur = { di, serverSeed: rec.s, clientSeed: rec.c, nonce: n, level: 1, total: 1, streak: 0, drill: rec.k && DRILL[rec.k] ? rec.k : null };
-      return { seedHash: hex(sha256(utf8(rec.s))), clientSeed: rec.c, nonce: n, levelSeed: deriveLevelSeed(rec.s, rec.c, n, 1) };
+      this.cur = { di, serverSeed: rec.s, clientSeed: rec.c, nonce: n, level: L, total: 1, streak: 0, drill: rec.k && DRILL[rec.k] ? rec.k : null };
+      return { seedHash: hex(sha256(utf8(rec.s))), clientSeed: rec.c, nonce: n, levelSeed: deriveLevelSeed(rec.s, rec.c, n, L) };
     },
     // a ring drill (DRILL) from level 1 on a fresh course
     startDrill(di, k, L = 1) { // from level L (Stats' "from level N" link); the levels after it are fresh too
@@ -1763,7 +1763,7 @@
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = (run.drill ? 'Drill' : 'Practice') + (run.slow ? ' · 3/4 speed' : ''); potShown = 0; return; } // a slowed retry says so all the way through, not only on its prompt
+    if (practicing()) { const bt = !run.slow && run.bestOf && !run.watch && run.bestOf.o ? swishTally() : null; setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = bt && bt.n ? 'Best run: ' + (bt.a > bt.b ? '+' + (bt.a - bt.b) : bt.a < bt.b ? '−' + (bt.b - bt.a) : 'even') + (bt.a === bt.b ? '' : Math.abs(bt.a - bt.b) === 1 ? ' swish' : ' swishes') : (run.drill ? 'Drill' : 'Practice') + (run.slow ? ' · 3/4 speed' : ''); potShown = 0; return; } // flying the best run's course: swishes against its, ring for ring // a slowed retry says so all the way through, not only on its prompt
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
@@ -2361,6 +2361,7 @@
     if ('swRec' in o) o.swRec = obj(o.swRec) && day(o.swRec.day) && n(o.swRec.best) > 0 ? { day: o.swRec.day, best: n(o.swRec.best) } : null;
     if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('prev' in o) o.prev = obj(o.prev) && day(o.prev.day) && Array.isArray(o.prev.taps) && o.prev.taps.length <= 4000 && o.prev.taps.every((t, i) => Number.isInteger(t) && t >= 0 && (!i || t > o.prev.taps[i - 1])) ? { day: o.prev.day, score: n(o.prev.score), rings: n(o.prev.rings), taps: o.prev.taps.slice() } : null;
+    if ('bo' in o) o.bo = obj(o.bo) && day(o.bo.day) && n(o.bo.score) > 0 && typeof o.bo.o === 'string' && /^[SFNRX]{1,200}$/.test(o.bo.o) ? { day: o.bo.day, score: n(o.bo.score), o: o.bo.o } : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
       ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => Object.assign({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) }, Number.isInteger(r.rings) && r.rings >= 0 ? { rings: r.rings } : {})).slice(-8) } : null;
@@ -2570,6 +2571,7 @@
     for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 34) delete dunk.mh[d];
     for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 34) delete dunk.hist[d];
     dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
+    if (you.score > 0 && you.score >= dunk.best && /^[SFNRX]{1,200}$/.test(f.log || '')) dunk.bo = { day: k.day, score: you.score, o: f.log }; // the best day's rings as they went, for Stats' strip (a tie keeps the newer)
     dunkSave();
     const got = grantUnlocks();
     if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
@@ -3646,7 +3648,7 @@
     if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || goalLine(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); }
     const nk = sp || du || pt || dk || re || run.drill || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
-      : re ? lastTryLine(re, def) : bo && run.level === 1 ? 'Your best run’s course, free. It flies beside you: ' + ringsText(run.bestOf.rings) + '. Beat it.' : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
+      : re ? lastTryLine(re, def) : bo && run.bestOf.at > 1 && run.level === run.bestOf.at ? 'Level ' + run.level + ' of your best run’s course. It went out at ring ' + (run.bestOf.ringsAt + 1) + ' here, and it flies beside you. Get past it.' : bo && run.level === 1 ? 'Your best run’s course, free. It flies beside you: ' + ringsText(run.bestOf.rings) + '. Beat it.' : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gd ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : goalLine()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
     if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + (run.swRun === 0 && !run.drill && pracSwBest() > 0 ? 'Your best: ' + pracSwBest() + ' in a row. ' : '') + ui.promptS.textContent;
     if (wa) { const w = dk && run.dk.watch, who = w && w.gold ? 'The gold pace, flown by the autopilot.' : w && w.side != null ? 'Today’s try, flown again beside the gold pace.' : 'Today’s try, flown again.'; showPrompt('Replay', run.bestOf && run.bestOf.watch ? (run.level === 1 ? 'Your best run, flown again by itself: ' + ringsText(run.bestOf.rings) + '.' : 'Your best run, level ' + run.level + '.') : w ? who + (w.rings >= run.st.hoops.length ? ' It slows down near the end.' : ' It slows down near ring ' + (w.rings + 1) + ', where it went out.') : 'Your last try, flown again. It slows down near the miss.'); }
@@ -3793,7 +3795,8 @@
     if (run.mode === 'dunk') dunkLive();
     // a practice retry: past the ring where the last try went out
     let calledBeat = false;
-    if (practicing() && run.bestOf && !run.told.bo && run.hoops > run.bestOf.rings) { run.told.bo = 1; notice('n-pot', ICON.check, 'Past your best run', 'Your best regular run got ' + ringsText(run.bestOf.rings), true); }
+    if (practicing() && run.bestOf && run.bestOf.at > 1 && !run.told.bo && run.hoops > run.bestOf.ringsAt) { run.told.bo = 1; notice('n-pot', ICON.check, 'Past where your best run ended', 'It went out at ring ' + (run.bestOf.ringsAt + 1) + ' of level ' + run.bestOf.at, true); }
+    else if (practicing() && run.bestOf && !(run.bestOf.at > 1) && !run.told.bo && run.hoops > run.bestOf.rings) { run.told.bo = 1; notice('n-pot', ICON.check, 'Past your best run', 'Your best regular run got ' + ringsText(run.bestOf.rings), true); }
     if (practicing() && run.recOf && run.recOf.friend && !run.told.fr && run.hoops > run.recOf.rings) { run.told.fr = 1; notice('n-pot', ICON.check, 'Past ' + run.recOf.friend, run.recOf.friend + '’s record was ' + run.recOf.rings + ' rings', true); }
     if (run.beat != null && st.outcomes.length > run.beat && !st.done) { run.beat = null; calledBeat = true; callout('Past your last try', 'Ring ' + st.outcomes.length + ' of ' + st.hoops.length, 'gold'); Sound.best(); buzz([8, 30, 8]); }
     // free practice keeps a record per difficulty: the most rings passed in one practice run. Passing it is called
@@ -4254,6 +4257,9 @@
   // is settled and its seeds spent, so nothing rides on flying it again; it is never shared (its nonce isn't 0).
   function keepLvTaps(L, taps) { if (run.mode === 'run') (run.lvTaps || (run.lvTaps = {}))[L] = taps.slice(); }
   const runBest = () => { const r = prefs.runBest; return r && typeof r === 'object' && r.v === E.VERSION && (r.d === 0 || r.d === 1) && /^[0-9a-f]{64}$/.test(r.s) && /^[0-9a-f]{16}$/.test(r.c) && Number.isInteger(r.n) && r.n >= 0 && Array.isArray(r.lv) && r.lv.length >= 1 && r.lv.length <= NL && r.lv.every((t) => Array.isArray(t) && t.length <= 4000 && t.every((x, i) => Number.isInteger(x) && x >= 0 && (!i || x > t[i - 1]))) && Number.isInteger(r.rings) && r.rings > 0 ? r : null; };
+  // the level the best run went out on (a miss ends its last level), when that's past level 1; 0 otherwise (it cashed out,
+  // or went out on level 1, which "Fly your best run again" already starts)
+  const bestEnd = (r) => (r && Array.isArray(r.o) && r.o.length === r.lv.length && r.o.length >= 2 && r.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l)) && /X$/.test(r.o[r.o.length - 1]) ? r.o.length : 0);
   function keepRunBest() {
     if (run.mode !== 'run' || !run.lvTaps || !/^[0-9a-f]{64}$/.test(run.serverSeed || '') || !/^[0-9a-f]{16}$/.test(run.clientSeed || '') || !Number.isInteger(run.nonce)) return;
     const lv = []; for (let L = 1; L <= run.level; L++) { if (!run.lvTaps[L]) return; lv.push(run.lvTaps[L].slice()); }
@@ -4261,13 +4267,16 @@
   }
   // startBestRun(true): the best run flies by itself from its own taps, level by level, as practice's Watch it again
   // does (run.bestOf.watch); it goes exactly as it did and slows near its end. Nothing is counted or kept
-  async function startBestRun(watch) {
+  // startBestRun(false, L): free practice from level L of the best run's course, the level it went out on (bestEnd()),
+  // with the best run's own flight on that level beside you (run.bestOf.at)
+  async function startBestRun(watch, at) {
     const rec = runBest();
     if (!rec || run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    const L = !watch && at > 1 && at === bestEnd(rec) ? at : 1;
     Sound.unlock();
     prefs.di = rec.d;
-    const r = PracticeBank.startRec(rec.d, rec);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: rec.d, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, bestOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings, watch: !!watch } });
+    const r = PracticeBank.startRec(rec.d, rec, L), o = Array.isArray(rec.o) && rec.o.every((l) => typeof l === 'string') ? rec.o.slice() : null;
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: rec.d, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, bestOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings, watch: !!watch, o, at: L, ringsAt: L > 1 && o ? o[L - 1].replace(/X/g, '').length : 0 } });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -4474,7 +4483,9 @@
     else if (practicing() && run.drill && !run.watch && run.hoops > 0) out.push(run.newDrillBest ? 'New ' + DRILL[run.drill].short + ' drill best: ' + ringsText(run.hoops) : DRILL[run.drill].name + ' drill: ' + ringsText(run.hoops) + (drillBest(run.drill) > run.hoops ? ', your best is ' + drillBest(run.drill) : ''));
     if (practicing() && run.newSwBest) out.push('New swish only best: ' + pracSwBest() + ' in a row');
     else if (practicing() && run.swPrac && run.swRun > 0 && !run.watch) out.push('Swish only: ' + run.swRun + ' in a row' + (pracSwBest() > run.swRun ? ', your best is ' + pracSwBest() : ''));
-    if (practicing() && run.bestOf && !run.watch) out.push(run.hoops > run.bestOf.rings ? 'Past your best run’s ' + ringsText(run.bestOf.rings) : 'Your best run: ' + ringsText(run.bestOf.rings) + ', you: ' + run.hoops);
+    if (practicing() && run.bestOf && run.bestOf.at > 1 && !run.watch) out.push(run.hoops > run.bestOf.ringsAt ? 'Past where your best run went out on level ' + run.bestOf.at : 'Your best run got ' + ringsText(run.bestOf.ringsAt) + ' on level ' + run.bestOf.at + ', you: ' + run.hoops);
+    else if (practicing() && run.bestOf && !run.watch) out.push(run.hoops > run.bestOf.rings ? 'Past your best run’s ' + ringsText(run.bestOf.rings) : 'Your best run: ' + ringsText(run.bestOf.rings) + ', you: ' + run.hoops);
+    if (practicing() && run.bestOf && !run.watch && run.bestOf.o) { const c = swishVsBest(); if (c) out.push(c); } // swishes against the best run's, ring for ring
     if (practicing() && run.recOf && run.recOf.friend && !run.watch) out.push(run.hoops > run.recOf.rings ? 'Beat ' + run.recOf.friend + '’s ' + run.recOf.rings + ' rings' : run.recOf.friend + (run.drill ? '’s drill best: ' : '’s record: ') + run.recOf.rings + ' rings, you: ' + run.hoops);
     if (practicing() && run.newPracBest) out.push('New practice best: ' + pracBest() + ' rings');
     else if (practicing() && run.tiedPrac && !run.watch) out.push('Tied your practice best: ' + pracBest() + ' rings'); // a tie the next ring didn't beat
@@ -4493,6 +4504,20 @@
   }
   // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
   // thing reads as near ("one ring from the checkpoint").
+  // flying the best run's course: swishes against the best run's on the rings both passed (display only)
+  // your swishes (a) and the best run's (b) on the n rings both passed so far; the HUD keeps the difference as you fly
+  function swishTally() {
+    const o = run.bestOf.o, me = run.log || [], sw = (x) => x === 'S' || x === 'F' || x === 'N', off = (run.bestOf.at || 1) - 1;
+    let a = 0, b = 0, n = 0;
+    me.forEach((l, i) => { const t = o[i + off] || ''; l.forEach((x, j) => { if (j >= t.length || x === 'X' || t[j] === 'X') return; n++; if (sw(x)) a++; if (sw(t[j])) b++; }); });
+    return { a, b, n };
+  }
+  function swishVsBest() {
+    const { a, b, n } = swishTally();
+    if (n < 3) return null;
+    if (a === b) return 'Swish for swish with your best run: ' + a + ' each';
+    return a > b ? a + ' swishes to your best run’s ' + b + ' on the same rings' : 'Your best run swished ' + (b - a) + ' more of the same rings';
+  }
   function ringStrip() {
     const el = $('resRings'), lv = run.log && run.log[run.log.length - 1], n = run.st ? run.st.hoops.length : 0;
     if (!el) return;
@@ -5629,7 +5654,10 @@
   // meet on the ball, and the haze over the crowd turns green, then all of it fades as the card comes up. Play has
   // stopped by then (the ball floats up out of the level), so nothing here is on top of a ring in play.
   // Reduced motion keeps the beams still (they only fade in on the ball).
-  const CPSHOW = { t: -1 }, CP_SHOW_T = 1.9;
+  // While the checkpoint card is up, the hall keeps a little of that green: the haze over the crowd holds a faint
+  // green afterglow that breathes slowly (CPSHOW.h eases in behind the card and out as play goes on). It sits low
+  // over the crowd, below every ring, under the card's dim. Reduced motion keeps it still.
+  const CPSHOW = { t: -1, h: 0 }, CP_SHOW_T = 1.9;
   let beamEl = null;
   function beamSprite() { // a long beam of light, narrow at the lamp and wide where it lands, with soft edges
     if (beamEl) return beamEl;
@@ -5655,6 +5683,11 @@
   }
   function drawCpShow(c) {
     const t = CPSHOW.t;
+    if (CPSHOW.h > 0.003) {
+      const L = view.wl != null ? view.wl : view.camX, R = view.wr != null ? view.wr : view.camX + VIEW_W;
+      const br = REDUCED ? 1 : 1 + 0.28 * Math.sin(WISP.t * 1.3);
+      softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 130, '20,241,149', 0.16 * CPSHOW.h * br);
+    }
     if (t < 0) return;
     const env = Math.min(1, t / 0.12) * (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / (CP_SHOW_T - 0.8)));
     if (env <= 0.002) return;
@@ -5706,6 +5739,7 @@
   }
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
+    { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
@@ -7199,6 +7233,8 @@
     if (stats.ringRun) L.push('Most rings in a run: ' + stats.ringRun);
     if (stats.deepest) L.push('Deepest level: ' + stats.deepest);
     if (t.swish) L.push('Swishes in all: ' + t.swish.toLocaleString('en-US'));
+    const rb = runBest(), o = rb && Array.isArray(rb.o) && rb.o.length <= NL && rb.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l)) ? rb.o : null;
+    if (L.length && o) L.push('My best run, ring by ring (' + E.DIFFS[rb.d].name + '):', ...o.map((l) => [...l].map((x) => SHARE_EM[x]).join(''))); // the best run's rings, as a result shares them
     return L.length ? ['SOL DUNK · My records', ...L, 'Beat them: ' + shareBase()].join('\n') : '';
   }
   async function shareRecords() {
@@ -7217,7 +7253,7 @@
     const rows = r.o.map((l, i) => `<div><b>Level ${i + 1}</b><span>${[...l].map((o) => `<i class="${cls[o] || 'r'}"></i>`).join('')}</span></div>`).join('');
     return `<div class="best-strip" role="img" aria-label="Your best run, ring by ring: ${words}"><p class="bs-h">Your best run, ring by ring</p>${rows}<p class="bs-k">${words[0].toUpperCase() + words.slice(1)}</p></div>`;
   }
-  const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run again, free (${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</button><button class="link best-watch">Watch your best run</button></p>` : ''; };
+  const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run again, free (${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</button><button class="link best-watch">Watch your best run</button>${bestEnd(r) ? `<button class="link best-end">Practice level ${bestEnd(r)}, where it went out</button>` : ''}</p>` : ''; };
   // how many of the dated records (streak, cash-out, rings in a run, deepest level) were last set in the past 7 UTC
   // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
   function recWeekHtml() {
@@ -7265,6 +7301,13 @@
   // once a drill best has reached level 3 or further, that level a tap away (a fresh course from there; no best kept)
   const drillFromLinks = (ks) => { const xs = ks.map((k) => [k, drillBest(k) ? Math.min(NL, Math.floor(drillBest(k) / NH) + 1) : 0]).filter(([, lv]) => lv >= 3);
     return xs.length ? `<p class="rec-sends">${xs.map(([k, lv]) => `<button class="link drill-from" data-k="${k}" data-l="${lv}">Drill ${DRILL[k].short} from level ${lv}</button>`).join('')}</p>` : ''; };
+  // the best Daily Dunk day, ring by ring: the best-run strip's dots for that day's counted try (kept since it was set)
+  function dunkBestStrip() {
+    const b = dunk.bo; if (!b || b.score !== dunk.best || !/^[SFNRX]{1,200}$/.test(b.o)) return '';
+    const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' }, sw = (b.o.match(/[SFN]/g) || []).length, rim = (b.o.match(/R/g) || []).length;
+    const words = pointsText(b.score) + ': ' + (sw === 1 ? '1 swish' : sw + ' swishes') + ' and ' + (rim === 1 ? '1 rim' : rim + ' rims'), dn = new Date(b.day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return `<div class="best-strip" role="img" aria-label="Your best Daily Dunk, ${dn}, ring by ring: ${words.replace(':', ',')}"><p class="bs-h">Your best Daily Dunk, ring by ring</p><div><b>${dn}</b><span>${[...b.o].map((o) => `<i class="${cls[o]}"></i>`).join('')}</span></div><p class="bs-k">${words}</p></div>`;
+  }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
     if (!dunk.days) return '';
@@ -7274,7 +7317,7 @@
     const n = days.filter((x) => x in (dunk.hist || {})).length, mh = dunk.mh || {};
     const strip = `<div class="form dd-month"><div class="form-h"><span>Last 35 days${Object.keys(mh).length ? ' · the brighter days earned a medal' : ''}</span><b>${n} flown</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in (dunk.hist || {}) ? ` class="on${mh[x] ? ' md' : ''}"` : ''}></i>`).join('')}</span></div>`;
     const sr = dunkSwRec(), swl = sr ? `<p class="dd-wbest">Swish only best: <b>${sr.best} in a row</b>, ${sr.day === today ? 'today' : new Date(sr.day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</p>` : '';
-    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${swl}`;
+    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${dunkBestStrip()}${swl}`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
   // the last 14 days' play, a tally a UTC day (stats.wk[day] = [runs, rings, swishes]: every play Stats counts, not
@@ -7359,6 +7402,7 @@
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-watch').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(true); }));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .best-end').forEach((b) => b.addEventListener('click', () => { const r = runBest(), L = bestEnd(r); if (!L || run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(false, L); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-send').forEach((b) => b.addEventListener('click', () => sendKept(b.dataset.t, b.dataset.k)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
     if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => showTour(0), 280); });

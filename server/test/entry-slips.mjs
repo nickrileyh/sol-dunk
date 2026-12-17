@@ -1,4 +1,4 @@
-// Stakes, entries and limits set below 0 (security round 157). Launch prep round 84 refused a special entry or a
+// Stakes, entries and limits set below 0 (security round 159, brought from the launch branch). Launch prep round 84 refused a special entry or a
 // mission need below 0, but the daily pot's entry, the duel entry, the payout cap, the minimum deposit and the count of
 // results the new-account review waits for passed with no word. Proven on a local server: POT_ENTRY_LAMPORTS at
 // -0.05 SOL paid a player 0.05 SOL each time they entered the pot (0.1 -> 0.15), and DUEL_ENTRY_LAMPORTS below 0 put a
@@ -19,6 +19,8 @@ for (const [k, v] of [['POT_ENTRY_LAMPORTS', -0.05 * SOL], ['DUEL_ENTRY_LAMPORTS
 check(/duel and special stake/.test(err({ DUEL_ENTRY_LAMPORTS: '-1' })), 'a duel stake below 0 is refused');
 check(/NEW_WIN_RESULTS must be a whole number, 0 or more/.test(err({ NEW_WIN_RESULTS: '-1' })), 'a results count below 0 (the new-account review ends at once) is refused');
 check(!/NEW_WIN_RESULTS must/.test(err({ NEW_WIN_RESULTS: '0' })), 'a count of 0 is still allowed (mainnet warns about it)');
+check(/MISSION_DAY_LAMPORTS and MISSION_WEEK/.test(err({ MISSION_DAY_LAMPORTS: "-1" })), "a mission need below 0 is refused");
+check(/SPECIAL_ENTRY_LAMPORTS must be a whole number above 0/.test(err({ SPECIAL_ENTRY_LAMPORTS: "-1" })), "a special entry below 0 is refused");
 check(loadConfig({ DUEL_MAX_STAKE_LAMPORTS: '-1' }).CFG.duelStakes.every((x) => x > 0), 'a duel max stake below 0 leaves only the entry on offer');
 
 console.log(failed() ? 'entry slips: FAILED' : 'entry slips: all checks passed');

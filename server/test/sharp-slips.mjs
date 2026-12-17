@@ -1,0 +1,35 @@
+// The winner check's settings (security round 161). A regular run counts at most SHARP_RUN_CAP x its bet toward the
+// SHARP_RTP line, so a cap at or below the line turns the line off for regular runs: a steady 114% player (1.9x on 6
+// runs in 10) was flagged at about 150 runs at the default cap of 2, and never in 600 runs at a cap of 1 or below. The
+// other settings at 0 or below flag every account that is ahead at all. No server needed.
+import { check, failed } from './lib/harness.mjs';
+import { loadConfig } from '../lib/config.mjs';
+import { sharpAdd, sharpWhy } from '../lib/sharp.mjs';
+
+const SOL = 1e9;
+const err = (env) => loadConfig(env).errors.join(' | ');
+check(!/SHARP_/.test(err({})), 'the defaults pass');
+check(!/SHARP_/.test(err({ NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example' })), '... on mainnet too');
+for (const v of ['1.08', '1', '0.5', '-1']) check(/SHARP_RUN_CAP must be above SHARP_RTP/.test(err({ SHARP_RUN_CAP: v })), `a run cap of ${v} (not above the 1.08 line) is refused`);
+check(/SHARP_RUN_CAP must be above SHARP_RTP/.test(err({ SHARP_RTP: '1.5', SHARP_RUN_CAP: '1.4' })), 'a cap below a raised line is refused');
+check(!/SHARP_RUN_CAP/.test(err({ SHARP_RTP: '1.5', SHARP_RUN_CAP: '3' })), 'a cap above a raised line passes');
+for (const v of ['1', '0.9', '-1']) check(/SHARP_RTP must be above 1/.test(err({ SHARP_RTP: v })), `a line of ${v} is refused`);
+for (const v of ['0', '-1']) check(/SHARP_Z must be above 0/.test(err({ SHARP_Z: v })), `SHARP_Z at ${v} is refused`);
+for (const k of ['SHARP_MIN_RUNS', 'SHARP_Z_MIN_RUNS']) check(/SHARP_MIN_RUNS and SHARP_Z_MIN_RUNS/.test(err({ [k]: '-1' })), `${k} below 1 is refused`);
+
+// what the bound protects: the line flags this player at the default cap, and can't at a cap of 1
+const flagAt = (env) => {
+  const { CFG } = loadConfig(env), u = { wagered: 0, returned: 0, runs: 0 };
+  let x = 3; const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = 0; i < 600; i++) {
+    const bet = 0.1 * SOL, pay = rnd() < 0.6 ? 1.9 * bet : 0;
+    u.wagered += bet; u.returned += pay; u.runs++; sharpAdd(u, bet, pay, true, CFG);
+    const why = sharpWhy(u, CFG); if (why) return why;
+  }
+  return null;
+};
+check(flagAt({}) === 'high return', 'a steady 114% player is flagged by the line at the default cap: ' + flagAt({}));
+check(flagAt({ SHARP_RUN_CAP: '1' }) !== 'high return', 'at a cap of 1 the line never flags them (why the cap must be above the line)');
+
+console.log(failed() ? 'sharp slips: FAILED' : 'sharp slips: all checks passed');
+process.exit(failed() ? 1 : 0);

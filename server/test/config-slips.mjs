@@ -30,7 +30,7 @@ check(/SPECIAL_UNLOCK_LAMPORTS can't be below 0/.test(err({ SPECIAL_UNLOCK_LAMPO
 check(/SPECIAL_UNLOCK_LAMPORTS is below/.test(warn({ SPECIAL_UNLOCK_LAMPORTS: '10000000' })), 'an unlock below ten entries is warned about on mainnet');
 
 // ---- the winner check
-check(/SHARP_RUN_CAP must be at least 1 and above SHARP_RTP/.test(err({ SHARP_RUN_CAP: '0' })), 'a run cap of 0 (the line stops counting run winnings) is refused');
+check(/SHARP_RUN_CAP must be above SHARP_RTP/.test(err({ SHARP_RUN_CAP: '0' })), 'a run cap of 0 (the line stops counting run winnings) is refused');
 check(/SHARP_RTP must be above 1/.test(err({ SHARP_RTP: '1' })), 'a line at 1 (everyone ahead is limited) is refused');
 check(/SHARP_Z must be above 0/.test(err({ SHARP_Z: '0' })), 'a z of 0 is refused');
 check(/SHARP_MIN_RUNS and SHARP_Z_MIN_RUNS must be whole numbers/.test(err({ SHARP_MIN_RUNS: '0' })), 'a minimum of 0 results is refused');
@@ -46,8 +46,8 @@ check(!!winner(2), 'with the measured cap, an account paid back 120% on regular 
 check(!winner(0), '(with SHARP_RUN_CAP=0 the same account is never limited, which is why 0 is refused)');
 // security round 161: a cap of 1 (allowed before) or anything up to the line turns the line off just the same
 check(!winner(1) && !winner(1.08), '(nor with a cap of 1 or of SHARP_RTP itself, which is why the cap must be above the line)');
-for (const v of ['1', '1.08']) check(/SHARP_RUN_CAP must be at least 1 and above SHARP_RTP/.test(err({ SHARP_RUN_CAP: v })), `a run cap of ${v} (not above the 1.08 line) is refused`);
-check(/SHARP_RUN_CAP must be at least 1 and above SHARP_RTP/.test(err({ SHARP_RTP: '1.5', SHARP_RUN_CAP: '1.4' })), 'a cap below a raised line is refused');
+for (const v of ['1', '1.08']) check(/SHARP_RUN_CAP must be above SHARP_RTP/.test(err({ SHARP_RUN_CAP: v })), `a run cap of ${v} (not above the 1.08 line) is refused`);
+check(/SHARP_RUN_CAP must be above SHARP_RTP/.test(err({ SHARP_RTP: '1.5', SHARP_RUN_CAP: '1.4' })), 'a cap below a raised line is refused');
 check(!/SHARP_RUN_CAP/.test(err({ SHARP_RTP: '1.5', SHARP_RUN_CAP: '3' })), 'a cap above a raised line passes');
 
 // ---- how long things last

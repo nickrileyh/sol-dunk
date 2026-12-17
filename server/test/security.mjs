@@ -805,7 +805,10 @@ function runConfig(env) {
     check(!hm.hold, 'R130: a pro player\'s pot flights hold nothing: ' + JSON.stringify([honest, hm.hold]));
     // it plans offline as often as it likes and hands in the best plan (the course is the same all day)
     let plan = null;
-    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || POTS.cmp(f, plan.f) < 0) plan = { taps, f }; }
+    // it keeps the plan with the most swishes (then the best score): picking by score alone handed in a 206 with too few
+    // swishes on GitHub once in about 50 runs, and this check is about the swish count (security round 160)
+    const sw = (f) => f.outcomes.filter((o) => o === 'S').length;
+    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || sw(f) > sw(plan.f) || (sw(f) === sw(plan.f) && POTS.cmp(f, plan.f) < 0)) plan = { taps, f }; }
     const s = await P.api('/api/pot/start', {});
     const r = await P.api('/api/pot/finish', { runId: s.runId, taps: plan.taps });
     const pm = await P.api('/api/me'), again = await P.api('/api/pot/start', {});

@@ -829,3 +829,139 @@ test('stats: the best run shows ring by ring, a row a level', OPTS, async () => 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 53: flying the best run's course, the result names your swishes against its swishes on the same rings
+test('best run race: the result compares swishes with the best run, ring for ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 1 })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    if ((await page.evaluate(() => __solDunk.run.hoops)) < 3) return; // too short to compare
+    await page.click('#lobbyBtn');
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.best-run');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const o = await page.evaluate(() => __solDunk.run.bestOf.o);
+    assert.ok(Array.isArray(o) && o.length >= 1, 'the best run keeps its rings');
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    for (let i = 0; i < 2400; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(400); await page.click('button:has-text("Keep going")'); await page.evaluate(() => __solDunk.tap()); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 20000 });
+    await page.waitForTimeout(3500);
+    const want = await page.evaluate(() => { // the same count, worked out here from both logs
+      const b = __solDunk.run.bestOf.o, me = __solDunk.run.log, sw = (x) => 'SFN'.includes(x); let a = 0, c = 0, n = 0;
+      me.forEach((l, i) => { const t = b[i] || ''; l.forEach((x, j) => { if (j >= t.length || x === 'X' || t[j] === 'X') return; n++; if (sw(x)) a++; if (sw(t[j])) c++; }); });
+      return n < 3 ? null : a === c ? 'Swish for swish with your best run: ' + a + ' each' : a > c ? a + ' swishes to your best run’s ' + c + ' on the same rings' : 'Your best run swished ' + (c - a) + ' more of the same rings';
+    });
+    if (want) assert.ok((await page.textContent('#resHl')).includes(want), want);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 54: "Share your records" adds the best run, ring by ring, as a result shares its rings
+test('stats: shared records end with the best run ring by ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 1, s: 'a'.repeat(64), c: 'b'.repeat(16), n: 0, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSRSFN', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 8 })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.rec-share');
+    await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
+    const lines = (await page.evaluate(() => window.__shared)).split('\n');
+    assert.deepEqual(lines.slice(0, 5), ['SOL DUNK · My records', 'Most rings in a run: 8', 'My best run, ring by ring (Hard):', '🏀🏀⚪🏀🔥💥', '🏀⚪❌']);
+    assert.ok(lines[5].startsWith('Beat them: http'), lines[5]);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 55: Stats offers free practice on the level the best run went out on, the best run's flight there beside you
+test('stats: practice the level your best run went out on', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 0, s: 'a'.repeat(64), c: 'b'.repeat(16), n: 3, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSRSFN', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 8 })); } catch { /* storage off */ } }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    assert.equal(await page.textContent('.best-end'), 'Practice level 2, where it went out');
+    await page.click('.best-end');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const p = await page.evaluate(() => { const r = __solDunk.run; return { mode: r.mode, level: r.level, at: r.bestOf.at, ringsAt: r.bestOf.ringsAt, pracAt: r.pracAt, prompt: document.getElementById('prompt').textContent }; });
+    assert.deepEqual({ mode: p.mode, level: p.level, at: p.at, ringsAt: p.ringsAt, pracAt: p.pracAt }, { mode: 'practice', level: 2, at: 2, ringsAt: 2, pracAt: 0 });
+    assert.ok(p.prompt.includes('Level 2 of your best run’s course. It went out at ring 3 here'), p.prompt);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 56: flying the best run's course, the HUD keeps your swishes against its on the rings you've both passed
+test('practice: the HUD counts swishes against the best run as you fly its course', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 0, s: 'c'.repeat(64), c: 'd'.repeat(16), n: 2, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSSSSS', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 8 })); } catch { /* storage off */ } }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.best-run');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.textContent('#hudPot'), 'Practice');
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    await page.waitForFunction(() => (__solDunk.run.log[0] || []).some((x) => x !== 'X') || __solDunk.phase() === 'over', null, { timeout: 20000 });
+    const t = await page.evaluate(() => { const l = __solDunk.run.log[0], sw = l.filter((x) => 'SFN'.includes(x)).length, n = l.filter((x) => x !== 'X').length, d = sw - n; return { text: document.getElementById('hudPot').textContent, n, d }; });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    if (t.n >= 1) assert.ok(t.text.startsWith('Best run: ' + (t.d === 0 ? 'even' : '−')), t.text); // its first level was all swishes, so you can only be level with it or behind
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 57: Stats' Daily Dunk card draws the best day's counted try ring by ring
+test('stats: the best Daily Dunk day shows ring by ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const dk = { day: '2026-12-14', last: '2026-12-14', streak: 1, best: 9, days: 2, top: 1, hist: { '2026-12-14': 9 }, bo: { day: '2026-12-14', score: 9, o: 'SSRFRX' } };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.dunk', JSON.stringify(v)); } catch { /* storage off */ } }, dk);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.best-strip', { timeout: 5000 });
+    const s = await page.evaluate(() => { const e = document.querySelector('.best-strip'); return { label: e.getAttribute('aria-label'), cls: [...e.querySelectorAll('i')].map((i) => i.className), key: e.querySelector('.bs-k').textContent }; });
+    assert.deepEqual(s, { label: 'Your best Daily Dunk, Dec 14, ring by ring: 9 points, 3 swishes and 2 rims', cls: ['s', 's', 'r', 's f', 'r', 'x'], key: '9 points: 3 swishes and 2 rims' });
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
