@@ -1567,7 +1567,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // a run or special attempt that's called off: its bet comes back in full, as a payout of exactly the bet, and it
   // counts as no loss and no win (rakeback nets it to nothing; it never reaches the skill check)
   async function refundRun(t, u, run) {
-    Object.assign(run, { status: 'refunded', endedAt: Date.now(), exposure: 0, total: 1, payout: run.bet });
+    Object.assign(run, { status: 'refunded', endedAt: Date.now(), exposure: 0, total: 1, payout: run.bet }); coverBack(t); // the refunded bet's cover is free again at once (security round 198)
     await t.credit(u, run.bet, 'payout', run.id);
     u.returned += run.bet;
     rakePay(u, run.kind === 'special' ? 'special' : 'run', run.bet);
