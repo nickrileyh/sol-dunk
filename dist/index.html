@@ -11752,13 +11752,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // a damaged save's day (not a real YYYY-MM-DD) is left out rather than shown as "Invalid Date"
     const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
+    // today's regular runs (UTC) and the most rings in one of them (stats.dayRun, kept by record())
+    const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) ? stats.dayRun : null;
+    const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
       const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
       const pv = list.filter((x) => x <= v).pop() || 0, lit = Math.min(4, Math.floor(((v - pv) / (nx - pv)) * 5));
       return `<div class="mile-m" role="img" aria-label="${f(v)} of ${f(nx)}, your ${f(nx)}th ${noun}"><span>${f(nx)}th ${noun}</span><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span><small class="num">${f(v)} / ${f(nx)}</small></div>`;
     };
-    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
+    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}${tod}</p>` : '';
   }
   // the records as text for a friend (Stats' Records card): only the ones set, then the game's address. Display only
   function recShareText() {
