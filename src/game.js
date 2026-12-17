@@ -21,6 +21,8 @@
   function fmtBal(x) { return x >= 1 ? x.toFixed(2) : x.toFixed(4); }
   // a display amount: fmtSol's precision without the trailing zeros, but at least two decimals (0.13, 0.10, 0.1186)
   function fmtAmt(x) { const [i, f = ''] = fmtSol(x).split('.'), t = f.replace(/0+$/, ''); return i + '.' + (t.length >= 2 ? t : (t + '00').slice(0, 2)); }
+  // an amount in a third-of-a-row tile: four decimals under 10 SOL, two from 10 and none from 1,000, so "+12.39" and "−1234" fit beside their neighbours at 320 ("+12.3885" ran into the next tile)
+  function tileAmt(x) { return x < 10 ? fmtAmt(x) : x < 1000 ? x.toFixed(2) : Math.round(x).toString(); }
   function fmtBet(x) { return (Math.round(x * 1e4) / 1e4).toString(); }
   // an amount to claim: fmtBet, but one too small for four decimals keeps two significant digits (0.000043), never "0"
   // an amount and its unit kept on one line in running text ("1" alone at a line's end, "SOL" on the next, read badly)
@@ -2238,7 +2240,7 @@
     return `<div class="pot-goal"><span class="pot-ic">${ICON.trophy}</span><div><b>${T ? T.name : 'Today’s course'}</b><span>${T ? T.blurb + '. ' : ''}${p.rings}\u00a0rings long</span></div></div>
       <div class="sp-card"><canvas class="sp-course" id="potCourse" aria-hidden="true"></canvas><div class="sp-cap">The first 16 rings of today’s course. It’s the same for everyone, all day.</div></div>
       <div class="sp-prize pot"><span class="k">In the pot</span><div class="big"><span class="num">${fmtAmt(p.pool)}</span><span class="unit">SOL</span></div></div>
-      <div class="tiles places">${pays.map((v, i) => `<div><b>${fmtAmt(v)}</b><span>${ordinal(i + 1)} · ${Math.round(p.places[i] * 100)}%</span></div>`).join('')}</div>
+      <div class="tiles places">${pays.map((v, i) => `<div><b>${tileAmt(v)}</b><span>${ordinal(i + 1)} · ${Math.round(p.places[i] * 100)}%</span></div>`).join('')}</div>
       ${play}
       ${mine}
       ${p.sealed ? `<div class="empty">${p.entrants ? 'Scores stay sealed until the pot closes at midnight UTC. Then the full board shows and the best three are paid.' : 'Nobody has flown today’s course yet. Scores stay sealed until it closes at midnight UTC.'}</div>` : p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
@@ -7183,7 +7185,7 @@
     if (!CFG.serverUrl) {
       const net = stats.returned - stats.wagered, flat = Math.abs(net) < 0.00005;
       return `<div class="sp-prize wl-bal"><span class="k">Demo balance</span><div class="big"><span class="num">${fmtBal(wallet.balance)}</span><span class="unit">SOL</span></div></div>
-        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
+        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + tileAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
         ${rulesHtml([
           ['practice', 'You’re playing with demo SOL. Nothing won or lost here is real.'],
           ['next', 'Real SOL play runs through the SOL DUNK server, with Phantom or Solflare.'],
@@ -7258,7 +7260,7 @@
 
   function statsHtml() {
     const rtp = stats.wagered > 0 ? (stats.returned / stats.wagered * 100).toFixed(1) + '%' : '–', net = stats.returned - stats.wagered;
-    return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
+    return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + tileAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
       ${formHtml()}
       ${lastWeekHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
