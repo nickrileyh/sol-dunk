@@ -11554,7 +11554,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function levelsHtml() {
     const all = Array.isArray(stats.lvsw) ? stats.lvsw : [], pc = (p) => Math.round(p * 100) + '%';
     const out = E.DIFFS.map((D, di) => {
-      const L = Array.from({ length: NL }, (_, k) => { const a = Array.isArray(all[di]) && Array.isArray(all[di][k]) ? all[di][k] : [], nn = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(nn, Math.max(0, Math.floor(+a[1] || 0))); return { l: k + 1, n: nn, p: nn ? sw / nn : 0 }; });
+      const L = Array.from({ length: NL }, (_, k) => { const a = Array.isArray(all[di]) && Array.isArray(all[di][k]) ? all[di][k] : [], cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, nn = cnt(a[0]), sw = Math.min(nn, cnt(a[1])); return { l: k + 1, n: nn, p: nn ? sw / nn : 0 }; });
       const ok = L.filter((r) => r.n >= 10);
       if (ok.length < 3) return '';
       const lo = ok.reduce((a, r) => (r.p < a.p ? r : a)), hi = ok.reduce((a, r) => (r.p > a.p ? r : a)), gap = Math.round((hi.p - lo.p) * 100);
@@ -11569,7 +11569,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function perfLvHtml() {
     const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [];
     const out = E.DIFFS.map((D, di) => {
-      const m = Math.floor(+pl[di] || 0) & ((1 << NL) - 1); if (!m) return '';
+      const v = +pl[di], m = Number.isFinite(v) && v > 0 ? Math.floor(v) & ((1 << NL) - 1) : 0; if (!m) return '';
       const got = Array.from({ length: NL }, (_, k) => !!(m & (1 << k))), c = got.filter(Boolean).length, next = got.indexOf(false) + 1;
       const segs = got.map((g, k) => `<i${g ? ' class="on"' : ''} title="Level ${k + 1}"></i>`).join('');
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
