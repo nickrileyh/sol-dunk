@@ -999,7 +999,12 @@ test('daily dunk: a try short of gold shows the gold pace ring by ring', OPTS, a
     await page.waitForFunction(() => !!__solDunk.dunkPace(), null, { timeout: 30000 }); // the day's field, and its gold pace, are in
     await page.click('#chDunk');
     await fly(page, 'novice');
-    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
+    // a try that itself gets gold has no gold pace to show beside it (k.medal 'gold'), so the strip is left off; the
+    // novice bot gets gold on an easy day's course now and then, which made this test fail at random (ace4e41)
+    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 }).catch(() => {});
+    const got = await page.evaluate(() => ({ medal: __solDunk.run.dk && __solDunk.run.dk.medal, strip: !!document.querySelector('#resRings .best-strip.race'), score: __solDunk.run.score, pace: __solDunk.dunkPace() && __solDunk.dunkPace().score }));
+    if (got.medal === 'gold') { assert.equal(got.strip, false, 'a gold try has no gold pace strip ' + JSON.stringify(got)); assert.deepEqual(errors, []); return; }
+    assert.ok(got.strip, 'a try short of gold shows the race strip ' + JSON.stringify(got));
     const s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), gap: e.querySelectorAll('i.gap').length, key: e.querySelector('.bs-k').textContent }; });
     assert.deepEqual(s.names, ['You', 'Gold pace']);
     assert.ok(s.rows.every((n) => n >= 1), 'each flight has its dots');
