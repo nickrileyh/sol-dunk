@@ -633,9 +633,24 @@
         s = null; this.last = null;
       }
       const day = POTS.dayKey(Date.now());
-      this.s = s && s.open != null ? s : this.fresh(day, POTS.dayStart(day), 0);
+      this.s = s && s.open != null ? this.fix(s, day) : this.fresh(day, POTS.dayStart(day), 0);
       this.save();
       return this.s;
+    },
+    // a pot read back from the device's save: a day key and seed it can fly, a known theme, real amounts and a best
+    // with its taps, or the part that can't be read is put right (a pot whose day or course is unreadable starts fresh)
+    fix(s, day) {
+      const fin = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+      const carry = fin(s.carryIn) ? s.carryIn : 0;
+      if (typeof s.key !== 'string' || !/^\d{4}-\d{2}-\d{2}(#\d+)?$/.test(s.key) || !Number.isFinite(POTS.dayStart(s.key)) || typeof s.seed !== 'string' || !/^[0-9a-f]{8,}$/.test(s.seed)) return this.fresh(day, POTS.dayStart(day), carry);
+      if (!fin(s.open)) s.open = POTS.dayStart(s.key);
+      if (typeof s.theme !== 'string' || !Object.prototype.hasOwnProperty.call(POTS.THEME_BY, s.theme)) s.theme = POTS.themeFor(s.key).id;
+      s.carryIn = carry;
+      const me = s.me && typeof s.me === 'object' && !Array.isArray(s.me) ? s.me : {};
+      const b = me.best && typeof me.best === 'object' ? me.best : null;
+      s.me = Object.assign({}, me, { attempts: fin(me.attempts) ? Math.floor(me.attempts) : 0,
+        best: b && fin(b.rings) && fin(b.score) && Array.isArray(b.taps) && b.taps.every((x) => typeof x === 'number' && Number.isFinite(x)) ? b : null });
+      return s;
     },
     fresh(key, open, carryIn) { return { key, open, seed: randomHex(16), theme: POTS.themeFor(key).id, carryIn, me: { attempts: 0, best: null } }; },
     save() { store.set('pot', this.s); store.set('potLast', this.last); },

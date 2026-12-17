@@ -2,7 +2,8 @@
 // are free, so one network with many wallets sending made-up signatures spent the house's RPC quota (60 new wallets on
 // one address: 2,412 lookups in 2 minutes, more with every wallet added), the quota real deposits and withdrawals need.
 // Now one network gets DEPOSIT_NET_LOOKUPS lookups a minute; past that the answer is the usual "seen, it'll be credited"
-// with no lookup, and another network's real deposit is still looked up and credited at once.
+// with no lookup, and another network's real deposit is still looked up and credited at once. Round 184: deposit
+// prepares share one blockhash reading instead of asking the node each time.
 import bs58 from 'bs58';
 import nacl from 'tweetnacl';
 import { Keypair, Message, Transaction, Connection } from '@solana/web3.js';
@@ -30,6 +31,13 @@ try {
   const n = (rpc.calls.getTransaction || 0) - n0, all = rs.flat();
   check(all.every((r) => r.status === 'pending'), '60 made-up confirmations from 12 wallets on one network are each told it will be credited: ' + JSON.stringify([...new Set(all.map((r) => r.status))]));
   check(n <= 30, `and the Solana node is asked about at most that network's budget, not every one: ${n} lookups (60 or more before)`);
+  // round 184: preparing a deposit asked the node for a fresh blockhash every time; now one shared reading serves all
+  // asking within 5 s, so free wallets can't spend the quota that way either
+  const b0 = rpc.calls.getLatestBlockhash || 0;
+  const preps = await Promise.all(ws.slice(0, 8).flatMap((c) => [1, 2, 3, 4, 5].map(() => c.api('/api/deposit/prepare', { lamports: 0.1 * SOL }, bad))));
+  const nb = (rpc.calls.getLatestBlockhash || 0) - b0;
+  check(preps.every((r) => r.message), '40 deposit prepares from 8 wallets are each answered: ' + JSON.stringify([...new Set(preps.map((r) => r.status + ' ' + (r.error || '')))]));
+  check(nb <= 3, `and share the node's blockhash: ${nb} lookups (40 before)`);
   // a real deposit from another network is looked up and credited at once
   const kp = nacl.sign.keyPair(), wallet = Keypair.fromSecretKey(kp.secretKey), p = apiClient(srv.url);
   await rpc.ctl({ airdrop: { address: wallet.publicKey.toBase58(), lamports: 2 * SOL } });
