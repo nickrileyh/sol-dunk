@@ -672,7 +672,11 @@ export function mountAdmin(app, ctx) {
     const resuming = ['deposits', 'withdrawals'].filter((k) => cur[k] && next[k] === false);
     let forced = null;
     if (onGone && resuming.length) {
-      if (b.force !== true) throw Object.assign(new HttpError(409, `The hot wallet ${chain.address} was evacuated, so its key may be in someone else's hands: ${resuming.join(' and ')} stay paused until the server runs on a new hot wallet key (keygen, put the old address in RETIRED_HOUSE_ADDRESSES, restart, top it up from the cold wallet). To resume on this key anyway, add --force`), { code: 'evacuated' });
+      if (b.force !== true) throw Object.assign(new HttpError(409, `The hot wallet ${chain.address} was evacuated, so its key may be in someone else's hands: ${resuming.join(' and ')} stay paused until the server runs on a new hot wallet key (keygen, put the old address in RETIRED_HOUSE_ADDRESSES, restart, top it up from the cold wallet). To resume on this key anyway, add --force (with two admins, a second confirms it)`), { code: 'evacuated' });
+      // with two admins it takes both: one stolen admin token alone can't turn deposits back on into a wallet whose
+      // key someone else holds (security launch round 99)
+      const pend = await second(t, req, { action: 'pause.force', target: chain.address + ' ' + resuming.join('+'), lamports: 0, always: true });
+      if (pend) return pend;
       forced = chain.address;
     }
     await t.putSetting('pause', next);
