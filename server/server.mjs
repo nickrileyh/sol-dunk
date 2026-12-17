@@ -360,7 +360,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   app.use('/api', (req, res, next) => { res.set('cache-control', 'no-store'); next(); });
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
-  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + netKey(req.ip); };
+  // A sign-in the operator cancelled (revoke: a stolen token) counts apart from the player's sign-ins since (security round
+  // 168): counted by wallet alone, a thief kept sending the dead token and the real player, signed in again, got "too many
+  // requests" on play, the balance and withdrawals for as long as the token lasted.
+  const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address + ':' + tk.ver : 'ip:' + netKey(req.ip); };
   // One limit for everything a player sends: 600 a minute, counted by the signed-in wallet, or by address for requests
   // with no sign-in. Counted by address for everyone, players behind one public address (a phone carrier's, a campus's,
   // a café's) shared it with strangers: one with no account sent 600 quick requests a minute and every signed-in player

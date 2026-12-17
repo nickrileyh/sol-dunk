@@ -566,7 +566,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .pot-goal { display: flex; align-items: center; gap: 12px; margin: 2px 0 6px; }
 .pot-ic { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; background: var(--surface-2); color: var(--label); }
 .pot-ic svg { width: 22px; height: 22px; }
-.pot-goal b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; color: var(--label); }
+.pot-goal b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--label); text-wrap: balance; } /* a two-line title (the duel's on a small phone) set close and even */
 .pot-goal span { font-size: 13px; color: var(--label-2); }
 .tiles b.sm { font-size: 17px; line-height: 25.2px; white-space: nowrap; } /* a time left, in words; its units small (leftTile); the line of a 21px tile number, so "Left" sits level with the labels beside it */
 @media (max-width: 359px) { .tiles b.sm { font-size: 15px; } }
@@ -977,7 +977,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 @media (max-width: 374px) { /* the odds table tightens, and "5+ streak" may take two lines, so the totals fit */
   .tbl { padding: 2px 8px; }
   .tbl table { font-size: 13px; }
-  .tbl th { white-space: normal; }
+  .tbl th { white-space: normal; vertical-align: bottom; line-height: 1.25; } /* a two-line "5+ streak" keeps the other labels on its last line */
 }
 @media (max-width: 359px) { /* small phones: a shorter title line, and the balance without its Demo tag */
   .ltitle, .vtitle, #lobby .ltitle { font-size: 23px; padding-right: 112px; }
@@ -9473,6 +9473,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
+    // a ring the ball knocked on its way in rocks for a moment once it's through, tipping toward the side that was
+    // hit and settling (harder after a rattle). Drawn only, and only once the ring is passed, so the rings in play
+    // keep their exact collision shape. None with reduced motion.
+    if (o !== 'S' && !REDUCED) { const sx = (st.ball.x - h.x) * h.c + (st.ball.y - hy) * h.s; v.wob = rat ? 1 : 0.6; v.wt = 0; v.wd = sx < 0 ? -1 : 1; }
     // dead center: the ball's middle went through within CENTER_EDGE px of the ring's middle (about 1 swish in 10).
     // Read only for what the player is shown, like the rattle; the engine and the payouts never see it.
     const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
@@ -9964,6 +9968,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (v.flash > 0) v.flash = Math.max(0, v.flash - dt * 2.2);
       if (v.heat > 0) v.heat = Math.max(0, v.heat - dt * 2.4);
       if (v.pop > 0) v.pop = v.pop < 0.004 ? 0 : v.pop * Math.exp(-dt * 6.5);
+      if (v.wob > 0) { v.wt += dt; v.wob = v.wob < 0.01 ? 0 : v.wob * Math.exp(-dt * 4.2); }
     };
     if (view.st) view.st.hoops.forEach(springs);
     const lp = run.lastPing;
@@ -10804,6 +10809,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
+    if (h.st === 1 && v.wob > 0) c.rotate(v.wd * 0.09 * v.wob * Math.sin(v.wt * 21)); // a knocked ring rocks once it's through (scoreFx)
     const rx = wn / 2, ry = rx * RING_RY, pop = v.pop || 0;
     if (back && h.st !== 2) {
       // each ring glows with its own light, so it sits in the dark hall: the one you're heading for breathes
