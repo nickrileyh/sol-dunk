@@ -3823,12 +3823,14 @@
       run.perfect++;
       // the levels ever flown perfect, a bit a level per difficulty (Stats' Perfect levels card; regular runs and
       // free practice, not drills or watching a try again). Display only
+      let pc = 0;
       if ((run.mode === 'run' || practicing()) && !run.watch && !run.drill) {
         const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv.slice(0, E.DIFFS.length) : [], b = 1 << (run.level - 1);
         while (pl.length < E.DIFFS.length) pl.push(0);
-        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); saveAll(); }
+        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
       }
-      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
+      // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
+      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
       addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();
