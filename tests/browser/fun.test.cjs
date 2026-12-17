@@ -1124,3 +1124,23 @@ test('stats: swish rate by level, and the hardest level\'s practice', OPTS, asyn
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 65: practice that swishes a level well above that level's rate in runs says so on its result card
+test('practice: a level swished well above its rate in runs says so', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, pracClears: 9, runs: 9 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 9, hoops: 100, swishes: 30, lvsw: [[[40, 10], [40, 10], [40, 10], [40, 10]]] })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#practiceBtn');
+    await fly(page, 'pro');
+    const r = await page.evaluate(() => ({ plt: __solDunk.run.plt, hl: [...document.getElementById('resHl').children].map((c) => c.textContent) }));
+    const lv = Object.entries(r.plt || {}).filter(([L, q]) => +L <= 4 && q[0] >= 5 && Math.round((100 * q[1]) / q[0]) >= 35);
+    if (!lv.length) return; // no level well above 25% this time
+    const want = lv.reduce((a, b) => (b[1][0] > a[1][0] ? b : a));
+    assert.ok(r.hl.includes('Level ' + want[0] + ': ' + want[1][1] + ' of ' + want[1][0] + ' swished, against 25% in your runs') || r.hl.length === 4, r.hl.join(' / '));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
