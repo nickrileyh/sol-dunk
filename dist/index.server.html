@@ -6643,6 +6643,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('prev' in o) o.prev = obj(o.prev) && day(o.prev.day) && Array.isArray(o.prev.taps) && o.prev.taps.length <= 4000 && o.prev.taps.every((t, i) => Number.isInteger(t) && t >= 0 && (!i || t > o.prev.taps[i - 1])) ? { day: o.prev.day, score: n(o.prev.score), rings: n(o.prev.rings), taps: o.prev.taps.slice() } : null;
     if ('bo' in o) o.bo = obj(o.bo) && day(o.bo.day) && n(o.bo.score) > 0 && typeof o.bo.o === 'string' && /^[SFNRX]{1,200}$/.test(o.bo.o) ? { day: o.bo.day, score: n(o.bo.score), o: o.bo.o } : null;
+    if ('ends' in o) o.ends = obj(o.ends) && day(o.ends.day) && n(o.ends.t) > 0 && obj(o.ends.r) ? { day: o.ends.day, t: n(o.ends.t), r: Object.fromEntries(Object.entries(o.ends.r).filter(([k, v]) => /^\d{1,3}$/.test(k) && n(v) > 0).map(([k, v]) => [k, n(v)])) } : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
       ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => Object.assign({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) }, Number.isInteger(r.rings) && r.rings >= 0 ? { rings: r.rings } : {})).slice(-8) } : null;
@@ -6934,9 +6935,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (k.from && k.from.gap) { const past = you.rings > k.from.ring, sw2 = past && you.outcomes[k.from.ring] === 'S'; title = how === 'clear' ? 'Course cleared' : sw2 ? 'Swished it this time' : past ? 'Through ring ' + (k.from.ring + 1) : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + ', where the pace pulled ahead' + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' from there' : '') + ' · nothing counts'; }
     else if (k.from) { const past = you.rings > k.from.ring, hd = k.from.hard; title = how === 'clear' ? 'Course cleared' : past ? (hd ? 'Past the hardest ring' : 'Past where you fell') : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (hd ? ', today’s hardest' : '') + (past ? ' · ' + ringsText(you.rings - k.from.ring) + (hd ? ' past it' : ' further than today’s try') : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
+    const outs = how !== 'clear' && k.day === ddDay() ? dunkEnd(k.day, you.rings + 1) : null; // where today's tries go out: once 3 have at this ring, the result says so
+    if (outs) setTimeout(() => { const t = $('resTip'); if (t) t.textContent = 'Ring ' + outs.ring + ' has ended ' + outs.n + ' of your ' + outs.t + ' tries today.' + (t.textContent ? ' ' + t.textContent : ''); }, (cls ? 700 : REDUCED ? 200 : 650) + 50);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
     if (cls) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
     setTimeout(() => showResult(title, String(you.score), cls, sub), cls ? 700 : REDUCED ? 200 : 650);
+  }
+  // today's Daily Dunk tries that went out, by the ring they went out at (on this device; display only)
+  function dunkEnd(day, ring) {
+    dunkLoad(store.get('dunk', null));
+    const e = dunk.ends && dunk.ends.day === day ? dunk.ends : { day, t: 0, r: {} };
+    e.t++; e.r[ring] = (e.r[ring] || 0) + 1; dunk.ends = e; dunkSave();
+    return e.r[ring] >= 3 ? { ring, n: e.r[ring], t: e.t } : null;
   }
   // vs: the friend whose link this flight raced, so the share goes back to them as a reply
   function dunkLines(day, score, rings, log, taps, vs) {
@@ -8732,7 +8742,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (prac && run.lost && run.pracAt === 1 && !run.watch) noteSession(); // a replay is no try
     $('resHl').innerHTML = highlights().map((x) => `<span>${esc(x)}</span>`).join(''); // the run's best moments, win or lose (escaped: some name a friend from a link)
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
-    $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.watch ? 'Watch again' : run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
+    $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.watch ? 'Watch again' : run.dk.beat ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
     $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && !dk && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
     $('againAmt').textContent = prac ? '' : dk ? 'free' : fmtBet(sp || du || pt ? run.bet : prefs.bet) + ' SOL';
     $('lobbyBtn').textContent = sp || du || pt || prac ? 'Back' : 'Change bet';

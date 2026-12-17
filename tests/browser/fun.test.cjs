@@ -1009,3 +1009,30 @@ test('practice: a missed retry shows this try beside the last one', OPTS, async 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 60: once three of today's Daily Dunk tries have gone out at one ring, the result says so
+test('daily dunk: the result names a ring that keeps ending today\'s tries', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE), day = new Date().toISOString().slice(0, 10), r = {};
+  for (let i = 1; i <= 80; i++) r[i] = 2; // every ring has ended two tries already, so the next miss is the third
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.dunk', JSON.stringify(v)); } catch { /* storage off */ } }, { ends: { day, t: 160, r } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.click('#chDunk');
+    let tip = '';
+    for (let t = 0; t < 5 && !tip; t++) {
+      if (t) await page.click('#againBtn');
+      await fly(page, 'casual');
+      await page.waitForTimeout(900);
+      tip = await page.evaluate(() => (__solDunk.run.hoops > 0 && __solDunk.phase() === 'over' ? document.getElementById('resTip').textContent : ''));
+    }
+    assert.match(tip, /^Ring \d+ has ended 3 of your 16\d tries today\./);
+    const ends = await page.evaluate(() => JSON.parse(localStorage.getItem('soldunk.dunk')).ends);
+    assert.equal(ends.day, day);
+    assert.ok(ends.t >= 161);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
