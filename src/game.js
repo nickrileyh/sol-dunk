@@ -2105,6 +2105,8 @@
     }
   }
   const leftText = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; };
+  // the same in a tile, its units small and grey like the tiles' other units ("20 h 33 min" in full size ran past a third of a small phone)
+  const leftTile = (ms) => leftText(ms).replace(/ (h|min)\b/g, '<i> $1</i>');
   // the pot's card on the Challenges tab and its page, kept current while they're open
   function renderPotRow() {
     if (phase !== 'lobby') return;
@@ -2136,7 +2138,7 @@
       ${play}
       ${mine}
       ${p.sealed ? `<div class="empty">${p.entrants ? 'Scores stay sealed until the pot closes at midnight UTC. Then the full board shows and the best three are paid.' : 'Nobody has flown today’s course yet. Scores stay sealed until it closes at midnight UTC.'}</div>` : p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
-      <div class="tiles"><div><b>${p.entrants}</b><span>Players</span></div><div><b>${p.attempts}</b><span>Attempts</span></div><div><b class="sm">${left > 0 ? leftText(left) : 'Closing'}</b><span>Left</span></div></div>
+      <div class="tiles"><div><b>${p.entrants}</b><span>Players</span></div><div><b>${p.attempts}</b><span>Attempts</span></div><div><b class="sm">${left > 0 ? leftTile(left) : 'Closing'}</b><span>Left</span></div></div>
       ${rulesHtml([
         ['swish', `Fly today’s course as often as you like. Each attempt costs ${nwSol(fmtBet(p.fee))} and goes into the pot.`],
         ['star', 'Your best attempt counts: the highest score, then the most rings.'],
@@ -2977,7 +2979,7 @@
       </div>
       <div class="sp-prize"><span class="k">Clear every ring to win</span><div class="big"><span class="num">${fmtAmt(k.prize)}</span><span class="unit">SOL</span></div><span class="x">${c.x}× your ${fmtBet(st)} SOL stake</span></div>
       ${play}
-      <div class="tiles"><div><b>${c.me.tries}</b><span>Tries today</span></div><div><b>${Math.min(c.me.wins, c.of || c.me.wins)}<i> / ${c.of || 1}</i></b><span>Cleared today</span></div><div><b class="sm">${left > 0 ? leftText(left) : 'Soon'}</b><span>New specials</span></div></div>
+      <div class="tiles"><div><b>${c.me.tries}</b><span>Tries today</span></div><div><b>${Math.min(c.me.wins, c.of || c.me.wins)}<i> / ${c.of || 1}</i></b><span>Cleared today</span></div><div><b class="sm">${left > 0 ? leftTile(left) : 'Soon'}</b><span>New specials</span></div></div>
       <div class="sec-h"><h3>Set for you</h3></div>
       <div class="group sp-odds">
         <div class="row"><span>Your level at ${fmtBet(st)} SOL</span><b>${k.course.levelName || SP.levelName(k.course.level)}</b></div>
