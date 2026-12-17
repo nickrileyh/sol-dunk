@@ -1650,7 +1650,7 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
    under them, not another ticket */
 #resGains { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
 #resGains .gain { display: flex; width: 100%; min-height: 34px; padding: 0 10px 0 16px; gap: 8px; font-size: 13px; text-align: left; }
-#resGains .gain > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#resGains .gain > span { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: 1.3; padding: 7px 0; } /* a long ticket ("0.0016 SOL waiting · bet 2 SOL more today") takes a second line on a small phone, not an ellipsis */
 #resGains .gain em { margin-left: auto; flex: none; }
 #resGains .gain.more { justify-content: center; min-height: 0; padding: 2px 0 0; background: none; -webkit-mask: none; mask: none; color: var(--label-3); font-size: 12px; font-weight: 600; }
 #resGains .gain.more > span { flex: none; }
@@ -8973,9 +8973,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // the mission to go for next, with where it stands and what it pays: there's always a goal for the next run
     const nm = run.mode === 'run' && !(vh < 720 && tix > 0) ? nearestMission(runFacts0()) : null, nx = $('resNext'); // a short screen shows the claim instead
     nx.innerHTML = nm ? `<div class="rn-h">${ICON.target}<span>${nm.text}</span><b>${nm.p}/${nm.n}${nm.sol ? ' · ' + fmtBet(nm.sol) + ' SOL' : ' · ' + nm.xp + ' XP'}</b></div><div class="rn-bar"><i style="width:${(nm.p / nm.n * 100).toFixed(1)}%"></i></div>` : '';
-    const room = Math.max(1, (vh < 720 ? 3 : 4) - (pr.unlocks.length ? 1 : 0) - (nm && vh < 720 ? 1 : 0) - tix), more = g.length > room ? g.length - (room - 1) : 0;
-    $('resGains').innerHTML = (rbReady > 0 ? rakeChip(rbReady) : '') + (msReady > 0 ? missionChip(msReady) : '') + g.slice(0, more ? room - 1 : room).map((x, i) => (x[3] ? unlockChip(x[3], i) : gainChip(x[0], x[1], x[2], i))).join('') +
-      (more ? gainChip('more', '', '+' + more + ' more', room - 1) : '');
+    // at least one gain always shows: with room for one, "+12 more" alone hid even a new item the run unlocked
+    const room = Math.max(1, (vh < 720 ? 3 : 4) - (pr.unlocks.length ? 1 : 0) - (nm && vh < 720 ? 1 : 0) - tix), shown = g.length > room ? Math.max(1, room - 1) : g.length, more = g.length - shown;
+    $('resGains').innerHTML = (rbReady > 0 ? rakeChip(rbReady) : '') + (msReady > 0 ? missionChip(msReady) : '') + g.slice(0, shown).map((x, i) => (x[3] ? unlockChip(x[3], i) : gainChip(x[0], x[1], x[2], i))).join('') +
+      (more ? gainChip('more', '', '+' + more + ' more', shown) : '');
     wireUnlockChips();
     const rc = $('rbChip');
     if (rc) rc.addEventListener('click', () => { if (armed(ui.res)) claimRakeback(rc); });
