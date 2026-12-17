@@ -269,11 +269,16 @@ export async function createServer(CFG, log) {
     const { address, signature } = req.body || {};
     if (!validAddress(address) || typeof signature !== 'string') throw bad('Invalid sign-in');
     return tx(async (t) => {
-      const n = await t.peekNonce(address);
-      if (!n || n.exp < Date.now()) throw bad('Sign-in expired. Try again.');
-      let ok = false;
-      try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
-      if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
+      // the newest message, or the one it replaced while that one lasts (a stranger can ask for a new one; round 220)
+      const live = (await t.peekNonces(address)).filter((x) => x.exp >= Date.now());
+      if (!live.length) throw bad('Sign-in expired. Try again.');
+      let n = null;
+      for (const x of live) {
+        let ok = false;
+        try { ok = nacl.sign.detached.verify(Buffer.from(x.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
+        if (ok) { n = x; break; }
+      }
+      if (!n) throw new HttpError(401, 'Signature check failed'); // the messages stay for their owner to sign
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const u = await t.user(address);
