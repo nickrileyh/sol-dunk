@@ -108,6 +108,16 @@ export async function createServer(CFG, log) {
     if (!fresh) { bankrollReading = p; const done = () => { if (bankrollReading === p) bankrollReading = null; }; p.then(done, done); }
     return p;
   }
+  // Cover went back to the house (a run ended or parked): the shared reading is read again on its next use, once this
+  // commits
+  const coverBack = (t) => t.afterCommit(() => { limitCache.at = 0; bankrollReading = null; });
+  // The free bankroll from the shared reading above (at most 10 s old, read again after every bet and every run that
+  // ends), or null if it can't be read. A bet, a special or a Keep going that can't fit in it is turned down before it
+  // queues for the bankroll lock: turned down only under the lock, the refusal cost nothing, so funded wallets sending
+  // bets just over the moment's top bet kept every other player's run start, and with the database's connections all
+  // waiting, every other request too, in line (security round 181: 150 wallets with 0.075 SOL each made run starts take
+  // 1.8 s and the balance 1.6 s). The check under the lock still decides what goes through.
+  const freeNow = async () => { try { return (await bankroll()).free; } catch { return null; } };
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
     let m = Math.min(CFG.maxBet, Math.floor(payoutCap / E.DIFFS[di].maxWin));
@@ -780,7 +790,7 @@ export async function createServer(CFG, log) {
     return r;
   }
   async function settle(t, u, run, status) {
-    run.status = status; run.endedAt = Date.now(); run.exposure = 0;
+    run.status = status; run.endedAt = Date.now(); run.exposure = 0; coverBack(t);
     let payout = 0;
     if (OVER.includes(status)) { payout = Math.floor(run.bet * run.total); await t.credit(u, payout, 'payout', run.id); }
     run.payout = payout;
@@ -826,6 +836,11 @@ export async function createServer(CFG, log) {
     if (typeof clientSeed !== 'string' || !/^[0-9a-zA-Z]{4,64}$/.test(clientSeed)) throw bad('Invalid client seed');
     if (!Number.isSafeInteger(bet) || !(bet >= CFG.minBet)) throw bad(`Minimum bet is ${solText(CFG.minBet)} SOL`);
     await pausedPlay();
+    const now = await freeNow();
+    if (now != null) {
+      const m = maxBetFor(null, di, now);
+      if (bet > m) throw bad(m >= CFG.minBet ? `Maximum bet on ${E.DIFFS[di].name} is ${solText(m)} SOL right now` : 'The house can’t take bets right now. Try again later.');
+    }
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
@@ -904,7 +919,7 @@ export async function createServer(CFG, log) {
       // house until the player goes on (/api/run/continue takes it again). Round 135: runs parked at checkpoint 1 (a
       // Hard level 1 pays at least 1x, so parking there costs nothing) each held 1000x their bet for 10 minutes, and a
       // few hundred minimum bets from 16 networks stopped every bet on the site.
-      if (status === 'checkpoint') { run.status = 'checkpoint'; run.exposure = Math.floor(run.bet * run.total); }
+      if (status === 'checkpoint') { run.status = 'checkpoint'; run.exposure = Math.floor(run.bet * run.total); coverBack(t); }
       else payout = await settle(t, u, run, status);
       return {
         status, total: run.total, outcomes: r.outcomes.slice(0, counted), streak: run.streak,
@@ -1061,7 +1076,7 @@ export async function createServer(CFG, log) {
       run.levels.push({ level: 1, taps: taps.length, outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks });
       run.total = won ? run.prize / run.bet : 0;
       const status = won ? 'won' : 'lost';
-      run.status = status; run.endedAt = Date.now(); run.exposure = 0;
+      run.status = status; run.endedAt = Date.now(); run.exposure = 0; coverBack(t);
       const payout = won ? run.prize : 0;
       run.payout = payout;
       if (payout) { await t.credit(u, payout, 'special_prize', run.id); }
