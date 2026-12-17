@@ -78,10 +78,10 @@ function bestWin(di) {
   return { total, capped: false };
 }
 
-test('best possible win: Easy 88x (its 100x cap never reached), Hard 394x since pros are capped at 99% there (owner, Dec 11)', () => {
+test('best possible win: Easy 89x (its 100x cap never reached), Hard 394x since pros are capped at 99% there (owner, Dec 11)', () => {
   const easy = bestWin(0), hard = bestWin(1);
   assert.equal(easy.capped, false);
-  assert.equal(Math.floor(easy.total), 88);
+  assert.equal(Math.floor(easy.total), 89);
   assert.equal(hard.capped, false);
   assert.equal(Math.floor(hard.total), 394);
 });
@@ -94,7 +94,8 @@ test('the tables were calibrated in edge mode with the caps CLAUDE.md gives', ()
   assert.equal(M.capGood, 0.97);
   assert.equal(M.capPro, 0.99, 'pros lose on every Hard level, so rewards on top leave them behind');
   assert.equal(M.cap1Pro, 0.99);
-  assert.deepEqual(M.capProTiers, ['hard'], 'pros are capped on Hard only, so Easy keeps its 88x');
+  assert.deepEqual(M.capProTiers, ['hard'], 'pros are capped on Hard at every level, so Easy keeps its top prize');
+  assert.deepEqual(M.capProAt, [{ tier: 'easy', L: 2 }], 'on Easy, pros are capped at checkpoint 2 only (owner, Dec 12)');
 });
 
 test("the calibration's average player: at most 90% back at checkpoint 1, and at least 10% lost on every later level", () => {
@@ -104,9 +105,9 @@ test("the calibration's average player: at most 90% back at checkpoint 1, and at
     assert.ok(rtp[0] <= 0.9 + 1e-9, `mode ${di} checkpoint 1: ${rtp[0]}`);
     for (let L = 1; L < rtp.length; L++) assert.ok(rtp[L] <= rtp[L - 1] * 0.9 + 1e-4, `mode ${di} checkpoint ${L + 1}: ${rtp[L]} vs ${rtp[L - 1]}`);
   }
-  // the design doc's table: Easy 90 / 79 / 67 / 6%; Hard 77 / 50 / 27 / 0% since pros are capped at 99% there (was 82 / 60 / 40 / 1%)
+  // the design doc's table: Easy 90 / 76 / 67 / 6% since pros are capped at checkpoint 2 there (was 90 / 79 / 67 / 6%); Hard 77 / 50 / 27 / 0% since pros are capped at 99% there (was 82 / 60 / 40 / 1%)
   const pct = (x) => Math.round(x * 100);
-  assert.deepEqual([0, 1, 2, 7].map((i) => pct(PAY.AVG_RTP[0][i])), [90, 79, 67, 6]);
+  assert.deepEqual([0, 1, 2, 7].map((i) => pct(PAY.AVG_RTP[0][i])), [90, 76, 67, 6]);
   assert.deepEqual([0, 1, 2, 7].map((i) => pct(PAY.AVG_RTP[1][i])), [77, 50, 27, 0]);
 });
 

@@ -162,6 +162,16 @@ test('the duel course is the same from one seed, starts wide and still, and gets
   assert.ok(!a.walls, 'a duel has no walls');
 });
 
+test('a course feature tilt(i) forces a lean (true) or keeps rings level (false), and leaves every other ring as it was', () => {
+  const base = DU.generate('tf1'), on = DU.generate('tf1', DU.RINGS, { tilt: () => true }), off = DU.generate('tf1', DU.RINGS, { tilt: () => false });
+  assert.ok(on.hoops.every((h) => h.tilt !== 0), 'every ring leans');
+  assert.ok(off.hoops.every((h) => h.tilt === 0), 'no ring leans');
+  // the same draws: positions, sizes and motion match the plain course, so duels and pots are untouched
+  for (const c of [on, off]) c.hoops.forEach((h, i) => { const b = base.hoops[i]; assert.equal(h.w, b.w); assert.equal(h.amp, b.amp); assert.equal(h.x, b.x); });
+  // a ring that leans on the plain course leans the same way when forced
+  base.hoops.forEach((b, i) => { if (b.tilt) assert.equal(on.hoops[i].tilt, b.tilt); });
+});
+
 test('duel flights: a stop never adds a ring, and fly() agrees with the engine replay', () => {
   for (let s = 0; s < 8; s++) {
     const def = DU.generate('fly' + s), { taps, st } = playBot(def, 'good', s);

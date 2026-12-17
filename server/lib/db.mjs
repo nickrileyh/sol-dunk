@@ -158,6 +158,12 @@ function userDoc(u) {
   return doc;
 }
 
+// What a player put in, per address, over ledger rows of kind deposit, faucet or adjust: deposits and test SOL, plus what
+// operators credited by hand net of what they took back (at least 0). Counting only the positive adjustments let a credit
+// that was put right by a second adjustment (a mistake undone) stay counted as money put in, and that much of the
+// player's winnings then went out past the winner reviews (round 129).
+const PAID_IN = `coalesce(sum(delta) filter (where kind in ('deposit', 'faucet') and delta > 0), 0) + greatest(0, coalesce(sum(delta) filter (where kind = 'adjust'), 0))`;
+
 export class Tx {
   constructor(c) { this.c = c; this.users = new Map(); this.runs = new Map(); this.after = []; }
   q(sql, args) { return this.c.query(sql, args); }
@@ -312,29 +318,44 @@ export class Tx {
       : await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where auto and status in ('queued', 'sending', 'sent') and created_at >= $1`, [new Date(since)]);
     return r.rows[0].s;
   }
+  // of the automatic withdrawals since `since`, the part beyond what each of those players ever put in: winnings, as
+  // against players' own deposits going back out (round 127: four wallets returning their own 5 SOL trip the breaker)
+  async autoBeyondSince(since) {
+    const r = await this.q(`with today as (select address, sum(lamports) as s from withdrawals where auto and status in ('queued', 'sending', 'sent') and created_at >= $1 group by address),
+      outs as (select address, sum(lamports) as o from withdrawals where status in ('review', 'queued', 'sending', 'sent') and address in (select address from today) group by address),
+      ins as (select address, ${PAID_IN} as i from ledger where kind in ('deposit', 'faucet', 'adjust') and address in (select address from today) group by address)
+      select coalesce(sum(least(t.s, greatest(0, coalesce(o.o, 0) - coalesce(i.i, 0)))), 0)::bigint as s from today t left join outs o using (address) left join ins i using (address)`, [new Date(since)]);
+    return r.rows[0].s;
+  }
   async withdrawnTotal(address) {
     const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('review', 'queued', 'sending', 'sent')`, [address]);
     return r.rows[0].s;
   }
-  // what a player put in: deposits, test SOL from the faucet and operator credits
+  // withdrawals on their way or sent (not ones still waiting for review, which a person may yet reject)
+  async sentTotal(address) {
+    const r = await this.q(`select coalesce(sum(lamports), 0)::bigint as s from withdrawals where address = $1 and status in ('queued', 'sending', 'sent')`, [address]);
+    return r.rows[0].s;
+  }
+  // what a player put in: deposits, test SOL from the faucet and operator credits (net of what operators took back)
   async paidInTotal(address) {
-    const r = await this.q(`select coalesce(sum(delta), 0)::bigint as s from ledger where address = $1 and delta > 0 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
+    const r = await this.q(`select (${PAID_IN})::bigint as s from ledger where address = $1 and kind in ('deposit', 'faucet', 'adjust')`, [address]);
     return r.rows[0].s;
   }
   // what new accounts that withdrew since `since` have taken out beyond what they put in (each counted from 0, the
   // asking account left out): the budget for new accounts' winnings, so many fresh wallets can't each take a small
-  // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes left
+  // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes, and runs cashed out at checkpoint 1, left
   // out), so a wallet that stops before the winner flag and waits out the days still counts.
   async youngProfitTaken(since, wagered, except) {
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
-      left join (select address, sum(delta) as s from ledger where delta > 0 and kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
+      left join (select address, ${PAID_IN} as s from ledger where kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
       where w.last >= $1 and u.address <> $3
-        and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
+        and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) - coalesce((u.doc->>'cp1')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;
   }
   youngProfitLock() { return this.q(`select pg_advisory_xact_lock(7311064)`); }
+  withdrawDayLock() { return this.q(`select pg_advisory_xact_lock(7311065)`); }
   async recentWithdrawals(address, limit = 10) {
     const r = await this.q(`select id, lamports, status, signature, reason, created_at from withdrawals where address = $1 order by created_at desc limit $2`, [address, limit]);
     return r.rows;
@@ -361,7 +382,7 @@ export class Tx {
       (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
       (select coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0) from users)::bigint as rakeback,
       (select coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0) from users)::bigint as missions,
-      (select coalesce(ceil(sum(least(coalesce((doc->>'trOpen')::numeric, 0), greatest(0, $1::numeric * coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'trophyPaid')::numeric, 0))))), 0) from users)::bigint as trophies,
+      (select coalesce(ceil(sum(least(coalesce((doc->>'trOpen')::numeric, 0), greatest(0, $1::numeric * (coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'cp1')::numeric, 0)) - coalesce((doc->>'trophyPaid')::numeric, 0))))), 0) from users)::bigint as trophies,
       (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $2::bigint)::bigint as "sentLately"`, [TR.RATE, Number.isSafeInteger(slot) ? slot : null]);
     const o = r.rows[0];
     // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed; trophies:

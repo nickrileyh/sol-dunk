@@ -26,6 +26,18 @@ export async function stopAll() {
 process.on('exit', () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } });
 
 // a server in mock mode unless env says otherwise; returns { port, url, proc, dbUrl, kill() }
+// The daily pot takes no entry in its last minutes (POTS.CUTOFF_MS) and closes at midnight UTC, so a test that enters a
+// pot fails when CI happens to run just before midnight (Dec 16 23:56). A pot test calls this on its server: that close
+// to midnight it moves the server's day clock (a dev endpoint) a minute past it, so the test plays on a pot with the whole
+// day ahead. Pot tests read the close from /api/pot, so they hold; the day clock also drives missions, specials and duel
+// days, so a test that checks those against a local replay of today mustn't call it.
+const NEAR_MIDNIGHT_MS = Number(process.env.SOLDUNK_TEST_NEAR_MIDNIGHT_MS || 12 * 60000);
+export async function clearOfMidnight(url) {
+  const left = 864e5 - (Date.now() % 864e5);
+  if (left >= NEAR_MIDNIGHT_MS) return;
+  try { await fetch(url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ms: left + 60000 }) }); } catch { /* no dev endpoints: nothing to move */ }
+}
+
 export async function bootServer(env = {}, { quiet = true } = {}) {
   const port = await freePort();
   const p = await testPostgres();

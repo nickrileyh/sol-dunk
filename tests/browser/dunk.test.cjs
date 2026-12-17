@@ -301,6 +301,22 @@ test('daily dunk: the friends you raced today show how far they got, on the boar
     assert.deepEqual(rows[0], ['Sam', '5 rings', '9'], 'Sam\'s rings beside the points');
     assert.ok(rows.some((r) => r[0] === 'Old' && r[1] === ''), 'a friend saved before rings were kept shows none');
     assert.match(await page.$eval('.dd-cap', (e) => e.textContent), /Small circles mark where Sam went out\.$/);
+    assert.equal(await page.locator('#chDunkBoard').count(), 0, 'no board to share before today\'s counted try');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 38: after today's counted try, the friends board has "Share today's board", which sends it as plain text
+test('daily dunk: today\'s friends board shares as text, by points', T, async () => {
+  const d = today();
+  const { ctx, page, errors } = await open(PHONE, seed({ day: d, mine: { score: 7, rings: 4, swishes: 2, best: 1, taps: [], log: '' }, streak: 1, last: d, best: 7, days: 1, top: 1, saved: '', hist: { [d]: 7 }, rivals: { day: d, list: [{ name: 'Sam', score: 9, mine: 4, rings: 5 }, { name: 'Jo', score: 3, mine: 2 }] } }));
+  try {
+    await toChallenges(page);
+    await page.waitForSelector('#chDunkBoard', { state: 'visible', timeout: 5000 });
+    const lines = (await page.evaluate(() => __solDunk.dunkBoardText())).split('\n');
+    assert.match(lines[0], /^SOL DUNK · Daily Dunk #\d+ · today’s board$/);
+    assert.deepEqual(lines.slice(1, 4), ['1. Sam · 9 points', '2. You · 7 points', '3. Jo · 3 points']);
+    assert.match(lines[4], /^Fly today’s course: http/);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -455,7 +471,8 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
     assert.match(await page.$eval('#resSub', (e) => e.textContent), side ? /A replay · .* · the gold pace: \d+ points? · nothing counts/ : /A replay · .* nothing counts/);
     // round 21: beside the pace, the tip names the ring that cost the most against it (none when the try never fell behind)
     const tip = await page.$eval('#resTip', (e) => e.textContent);
-    if (side) assert.match(tip, /^$|^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
+    // (a try that never fell behind keeps the replay's own miss line, as any replay does: no pace line)
+    if (side && /gold pace/.test(tip)) assert.match(tip, /^Ring \d+ cost the most against the gold pace: (your rim hit scored 1, its swish \d+|its swish scored \d+ on a longer streak, yours \d+)\.$/);
     else assert.doesNotMatch(tip, /gold pace/);
     if (side) {
       // round 21 (tests): the ring it names is the one where the try lost the most points to the pace, each flown on today's
@@ -468,7 +485,7 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
       }, mine.taps);
       const lost = g.map((r) => r.db - r.da), most = Math.max(0, ...lost), at = lost.findIndex((d) => d === most);
       const info = JSON.stringify({ tip, g });
-      if (most <= 0) assert.equal(tip, '', 'never behind on a ring: no line ' + info);
+      if (most <= 0) assert.doesNotMatch(tip, /gold pace/, 'never behind on a ring: no pace line (the miss\'s own line may stay) ' + info);
       else {
         const r = g[at], ring = 'Ring ' + (at + 1) + ' cost the most against the gold pace: ';
         const want = ring + (r.a !== 'S' ? (r.b === 'S' ? 'your rim hit scored ' + r.da + ', its swish ' + r.db + '.' : 'your rim hit scored ' + r.da + ', its ' + r.db + '.') : 'its swish scored ' + r.db + ' on a longer streak, yours ' + r.da + '.');
@@ -698,4 +715,94 @@ test('a free run pauses when the window loses focus: a practice run and a Daily 
     assert.deepEqual(errors.concat(o.errors), []);
     await o.ctx.close();
   } catch (e) { await ctx.close().catch(() => {}); throw e; }
+});
+
+// Round 33: yesterday's course, flown again for free after today's try, with yesterday's try beside it; nothing counts
+test('daily dunk: fly yesterday\'s course again, free, against yesterday\'s try', T, async () => {
+  const y = dayAgo(1), taps = Array.from({ length: 18 }, (_, i) => 20 + i * 40);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: { score: 12, rings: 6, swishes: 3, best: 2, taps, log: '' }, streak: 1, last: y, best: 12, days: 1, top: 1, saved: '', hist: { [y]: 12 } }));
+  try {
+    await toChallenges(page);
+    assert.equal(await page.$('#chDunkYday'), null, 'not before today\'s try');
+    const r = await fly(page, 'good');
+    if (!r.mine) await fly(page, 'good');
+    const prev = await page.evaluate(() => __solDunk.dunk().store.prev);
+    assert.deepEqual(prev, { day: y, score: 12, rings: 6, taps }, 'yesterday\'s try is kept once today\'s counts');
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    assert.equal(await page.textContent('#chDunkYday'), 'Fly yesterday’s course against your 12 points');
+    const before = await page.evaluate(() => JSON.stringify(__solDunk.dunk().store.hist) + __solDunk.dunk().store.days), m0 = await money(page);
+    await page.click('#chDunkYday');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    const k = await page.evaluate(() => ({ day: __solDunk.run.dk.day, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf && __solDunk.run.ghostOf.name, prompt: document.getElementById('prompt').textContent }));
+    assert.deepEqual({ day: k.day, counted: k.counted, ghost: k.ghost }, { day: y, counted: false, ghost: 'Your try' });
+    assert.match(k.prompt, /Yesterday’s course, free\. Your try that day: 12 points\. It flies beside you\./);
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    await page.waitForTimeout(400);
+    const res = await page.evaluate(() => ({ sub: document.getElementById('resSub').textContent, noshare: document.getElementById('result').classList.contains('noshare') }));
+    assert.match(res.sub, /^Yesterday’s course · free · your try that day: 12 points/);
+    assert.equal(res.noshare, true, 'nothing to share');
+    assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store.hist) + __solDunk.dunk().store.days), before, 'the Daily Dunk record is unchanged');
+    assert.deepEqual(await money(page), m0, 'and nothing in the wallet');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 34: the week's best day, when it's an earlier day, gets "Fly it again" after today's try: its course, free
+test('daily dunk: the week\'s best day can be flown again, free, against its score', T, async () => {
+  const y = dayAgo(1), d3 = dayAgo(3);
+  const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 99999, days: 2, top: 1, saved: '', hist: { [y]: 12, [d3]: 99999 } }));
+  try {
+    await toChallenges(page);
+    assert.equal(await page.$('#chDunkBestDay'), null, 'not before today\'s try');
+    const r = await fly(page, 'casual');
+    if (!r.mine) await fly(page, 'casual');
+    await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
+    await toChallenges(page);
+    assert.equal(await page.getAttribute('#chDunkBestDay', 'data-day'), d3);
+    const before = await page.evaluate(() => JSON.stringify(__solDunk.dunk().store.hist) + __solDunk.dunk().store.days);
+    await page.click('#chDunkBestDay');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
+    const k = await page.evaluate(() => ({ day: __solDunk.run.dk.day, counted: __solDunk.run.dk.counted, ghost: __solDunk.run.ghostOf, prompt: document.getElementById('prompt').textContent }));
+    assert.deepEqual({ day: k.day, counted: k.counted, ghost: k.ghost }, { day: d3, counted: false, ghost: null });
+    assert.match(k.prompt, /’s course, free\. Your try that day: 99999 points\./);
+    await page.evaluate(() => { __solDunk.autoplay('casual'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForSelector('#result:not(.hide)', { timeout: 10000 });
+    await page.waitForTimeout(400);
+    assert.match(await page.textContent('#resSub'), /’s course · free · your try that day: 99999 points/);
+    assert.equal(await page.evaluate(() => JSON.stringify(__solDunk.dunk().store.hist) + __solDunk.dunk().store.days), before, 'the Daily Dunk record is unchanged');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Security round 158 (f422068): a name from someone else's link loses control characters, < >, and characters that
+// reorder or hide text (a right-to-left override could make "evE" read the other way round inside the line around it),
+// keeps at most 16 characters, and is "A friend" when nothing is left. Checked on the page itself, not only the helper.
+test('daily dunk: a challenge link\'s name can\'t reorder, hide or mark up the text around it', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    const base = page.url().split('#')[0], BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/; // the page's own line breaks and tabs aside
+    const names = { '\u202eevE': 'evE', 'A\u200bn\u200dn\u2066a': 'Anna', '\u0007Bob\u0000': 'Bob', '  \u202a\u202c  ': 'A friend', '<img src=x id=pwned>': 'img src=x id=pwn', 'Zoë 🏀': 'Zoë 🏀' };
+    for (const [n, want] of Object.entries(names)) {
+      const p = await ctx.newPage();
+      p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+      await p.goto(base + '#beat=' + code({ v: 1, s: 'dailydunk|' + today(), n, t: '' }));
+      await p.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+      await p.waitForFunction(() => !!__solDunk.dunk().beat, null, { timeout: 5000 }).catch(() => {});
+      const r = await p.evaluate(() => ({ name: __solDunk.dunk().beat && __solDunk.dunk().beat.name, text: document.body.innerText, injected: document.querySelectorAll('#pwned').length }));
+      assert.equal(r.name, want, JSON.stringify(n));
+      const at = r.text.search(BAD);
+      assert.equal(at, -1, JSON.stringify(n) + ': nothing on the page reorders or hides text: ' + JSON.stringify(r.text.slice(Math.max(0, at - 30), at + 30)));
+      assert.equal(r.injected, 0);
+      await p.close();
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
 });

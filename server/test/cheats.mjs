@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -23,7 +23,7 @@ const flyPot = (seed, skill, salt) => {
 (async () => {
   // ---- the daily pot: nobody gets another player's taps while the pot is open, so a flight can't be copied
   const fee = 50_000_000;
-  const srv = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: String(fee) });
+  const srv = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: String(fee) }); await clearOfMidnight(srv.url);
   const A = apiClient(srv.url), X = apiClient(srv.url), Y = apiClient(srv.url), anon = apiClient(srv.url);
   for (const c of [A, X, Y]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1e9 }); }
   const p0 = await anon.api('/api/pot');
@@ -36,11 +36,10 @@ const flyPot = (seed, skill, salt) => {
     if (r.improved) best = f;
   }
   const seen = await anon.api('/api/pot');
-  check(seen.leader && seen.leader.rings === best.rings, 'pot: the board still shows the leader\'s rings and score');
-  check(seen.leader && !seen.leader.taps, 'pot: the leader\'s taps are not handed to anyone who asks for the pot');
+  check(seen.sealed && seen.leader === null && seen.board.length === 0 && seen.marks.length === 0 && best, 'pot: while the pot is open nobody sees the leader\'s score, rings or taps');
   const xs = await X.api('/api/pot/start', {});
   check(!xs.ghost || xs.ghost.name !== 'Leader', 'pot: another player\'s attempt doesn\'t get the leader\'s flight as its ghost');
-  check(!xs.pot.leader.taps, 'pot: an attempt\'s view of the pot has no taps of another player');
+  check(xs.pot.sealed && !xs.pot.leader && xs.pot.board.length === 0, 'pot: an attempt\'s view of the pot has no score or taps of another player');
   // two accounts of one person try to copy whatever flight they were given, to tie the leader and share first place
   const stolen = (seen.leader && seen.leader.taps) || (xs.ghost && xs.ghost.name === 'Leader' && xs.ghost.taps) || null;
   check(!stolen, 'pot: there is no leader\'s flight to copy');

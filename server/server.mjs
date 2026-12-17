@@ -24,7 +24,7 @@ import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { levelSignals, addSignals, botScore, swishWhy } from './lib/botcheck.mjs';
+import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
@@ -161,9 +161,9 @@ export async function createServer(CFG, log) {
     if (LV.stepsOf(u.xp) > before) { u.rb = LV.fix(u.rb); LV.release(u.rb, true); }
   }
   // a new account: made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house (duel and pot
-  // stakes left out). New accounts share one budget for winnings taken out (see /api/withdraw), and can lose in duels
+  // stakes left out, and runs cashed out at checkpoint 1, which risk nothing for a player who never misses there). New accounts share one budget for winnings taken out (see /api/withdraw), and can lose in duels
   // and the pot only what they put in (see youngStake)
-  const isYoung = (u) => u.createdAt >= Date.now() - CFG.youngDays * 86_400_000 || (u.wagered || 0) - ((u.sharp && u.sharp.pb) || 0) < CFG.youngWagered;
+  const isYoung = (u) => u.createdAt >= Date.now() - CFG.youngDays * 86_400_000 || (u.wagered || 0) - ((u.sharp && u.sharp.pb) || 0) - (u.cp1 || 0) < CFG.youngWagered;
   // A duel or pot entry from a new account: what it could lose there in all (lost so far, open duels and this stake)
   // must come from what it put in, not from house winnings. Otherwise a skilled player could win on many fresh wallets
   // and lose it on purpose to a seasoned wallet of their own (posting a bad mark and taking it themselves), moving the
@@ -340,10 +340,17 @@ export async function createServer(CFG, log) {
       // best of many human-like flights, passes the tap check and clears nearly every level: only the winner check
       // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
       // Results count by stake (sharpResults), or 75 runs at the smallest bet would stand in for them (round 120).
+      const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
       if (CFG.newWinReview && (botScore(u.bot).score == null || sharpResults(u) < CFG.newWinResults)) {
-        const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
+      // Any account: a bot that plans each level picks its own results, so it can mix deep wins with runs it loses on
+      // purpose, keeping its return under the line and its spread wide enough that the winner check takes a long time
+      // (round 125: +95 SOL over 1,500 Easy runs at 0.08 SOL, never limited, nothing for a person to look at). So winnings
+      // taken out past CFG.winReview beyond what was put in wait for a person, counted from where the account stood when
+      // a person last approved one of its withdrawals (u.winSeen, set in lib/admin.mjs), so an honest big winner waits
+      // once per CFG.winReview, not on every withdrawal after.
+      if (CFG.winReview && ahead - (u.winSeen || 0) > CFG.winReview) reasons.push('far ahead of deposits');
       // new accounts (made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house) that withdrew in
       // that window share one budget for winnings taken out: one skilled player with many fresh wallets gets the edge of
       // each until the winner flag (a few SOL apiece), and changing networks or waiting out the days doesn't help
@@ -361,17 +368,26 @@ export async function createServer(CFG, log) {
         }
       }
       const day = utcDayStart();
+      // withdrawals by different players at the same moment take turns here, so they can't each see room under the
+      // total and all go out (round 131: 12 at once took 1.5 SOL past a 1 SOL total)
+      if (CFG.withdrawDayTotal) await t.withdrawDayLock();
       if (CFG.withdrawDayUser && (await t.autoWithdrawnSince(u.address, day)) + lamports > CFG.withdrawDayUser) reasons.push('over the daily limit');
+      let breaker = null;
       if (CFG.withdrawDayTotal && (await t.autoWithdrawnSince(null, day)) + lamports > CFG.withdrawDayTotal) {
         reasons.push('daily circuit breaker');
-        t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached today's limit of ${solText(CFG.withdrawDayTotal)} SOL. New ones wait for review.`));
+        // The breaker counts players' own deposits going back out too, so a few wallets can trip it for everyone with
+        // their own money (round 127). It stays that way, as the backstop for credits that shouldn't exist (a forged
+        // deposit is "paid in" too), but the operator is told how much of today's total was winnings, to judge quickly.
+        breaker = Number(await t.autoBeyondSince(day));
+        t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached today's limit of ${solText(CFG.withdrawDayTotal)} SOL. New ones wait for review. ${solText(breaker)} SOL of today's was beyond what those players had put in; the rest was their own deposits going back.`));
       }
       if (youngAlert) t.afterCommit(() => log.alert('young-profit', youngAlert));
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
       await t.credit(u, -lamports, 'withdraw', id);
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null });
       if (status === 'review') {
-        await t.addReview('withdrawal', u.address, id, { lamports, reasons });
+        // aheadLamports: how far past what they put in this would take the player (below 0: their own money going back)
+        await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }) });
         t.afterCommit(() => log.alert('review-' + id, `Withdrawal of ${solText(lamports)} SOL by ${u.address} is waiting for review (${reasons.join('; ')}).`));
       }
       return { id, status, u: publicMe(u) };
@@ -485,7 +501,7 @@ export async function createServer(CFG, log) {
       const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
     }
-    return out;
+    return p.settled ? out : POTS.seal(out); // scores, places and the leader stay sealed until the pot closes (POTS.seal)
   }
   async function lastPot(t, u) {
     const p = await t.lastSettledPot();
@@ -570,6 +586,7 @@ export async function createServer(CFG, log) {
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
         await botCheck(t, u, def, taps, run.id);
+        await flightCheck(t, u, f, POTS.RINGS, run.id);
         xpAdd(u, LV.specialXp(f.score, false));
       }
       const r = await potFinish(t, u, run, f, taps);
@@ -656,9 +673,10 @@ export async function createServer(CFG, log) {
   // and special entries), so trophy SOL stays inside the house's edge and a fresh account can't farm the easy ones.
   const TR_UNIT = Math.round(TR.UNIT * 1e9); // lamports per XP of a trophy
   // trophy SOL earned and not yet claimed, in lamports: counted as owed (db owed()) as far as the player's bets cover it
-  const trOpen = (u) => TR.view(u.tro, u.wagered, TR_UNIT).list.filter((x) => x.earned && !x.claimed).reduce((a, x) => a + x.reward, 0);
+  const trBets = (u) => Math.max(0, (u.wagered || 0) - (u.cp1 || 0)); // what trophy SOL is measured against: checkpoint 1 cash-outs left out
+  const trOpen = (u) => TR.view(u.tro, trBets(u), TR_UNIT).list.filter((x) => x.earned && !x.claimed).reduce((a, x) => a + x.reward, 0);
   function trophyView(u) {
-    const v = TR.view(u.tro, u.wagered, TR_UNIT);
+    const v = TR.view(u.tro, trBets(u), TR_UNIT);
     return { rate: v.rate, playedLamports: v.played, claimedLamports: v.claimed, open: v.open,
       list: v.list.map((x) => ({ id: x.id, xp: x.xp, rewardLamports: x.reward, earned: x.earned, claimedLamports: x.claimed, can: x.can, moreLamports: Math.ceil(x.more) })) };
   }
@@ -666,7 +684,7 @@ export async function createServer(CFG, log) {
   app.post('/api/trophies/claim', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
     const id = String((req.body || {}).id || '');
-    const r = TR.claim(u.tro, id, u.wagered, TR_UNIT);
+    const r = TR.claim(u.tro, id, trBets(u), TR_UNIT);
     u.tro = r.s; u.trOpen = trOpen(u);
     if (r.error === 'unknown') throw new HttpError(404, 'Trophy not found');
     if (r.error === 'locked') throw bad('Earn this trophy first');
@@ -717,6 +735,11 @@ export async function createServer(CFG, log) {
     const b = botScore(u.bot);
     if (b.score != null && b.score >= CFG.botReview) await hold(t, u, 'tap precision', { ref, ...b });
   }
+  // a duel or pot flight that swished at nearly every ring of its course (lib/botcheck.mjs, flightWhy): a planned flight
+  async function flightCheck(t, u, f, rings, ref) {
+    const w = flightWhy(f.outcomes, rings);
+    if (w) await hold(t, u, 'superhuman flight', { ref, ...w });
+  }
 
   // Every open run holds its biggest possible win (a Hard bet: 1000x) of the house's cover until it ends. Without a
   // limit, a few dozen minimum bets from fresh wallets, kept open, could tie up the cover and stop everyone else
@@ -744,13 +767,23 @@ export async function createServer(CFG, log) {
     if (OVER.includes(status)) { payout = Math.floor(run.bet * run.total); await t.credit(u, payout, 'payout', run.id); }
     run.payout = payout;
     u.returned += payout; u.runs++;
-    sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    // A regular run's bet counts as play here, once the run is over (runs started before this rule counted it at the
+    // bet: no pc). A run cashed out at checkpoint 1 doesn't count: level 1 pays at least 1x, so a player who never
+    // misses there would be paid mission SOL, rakeback and trophy SOL, work off a new account's bets and pad the winner
+    // check's record, all at no risk. A voided run counts for nothing either. The bets of checkpoint 1 cash-outs add up in
+    // u.cp1, which the trophy SOL and new-account sums leave out.
+    const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && run.level === 1;
+    const counts = !deferred || (status !== 'void' && !cp1);
+    if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
+    else sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    let playReady = [];
+    if (deferred && counts) { rakeAdd(u, 'run', run.bet); playReady = missionPlay(t, u, run.bet); }
     // rakeback nets the payout against the bet; a voided run is no loss to pay back (its bet is treated as returned)
-    rakePay(u, run.kind === 'special' ? 'special' : 'run', status === 'void' ? run.bet : payout);
+    if (counts) rakePay(u, run.kind === 'special' ? 'special' : 'run', status === 'void' ? run.bet : payout);
     // missions move on from the levels the server verified (a voided run doesn't count)
     if (run.kind !== 'special' && status !== 'void') {
       const r = MS.run(u.ms, verifiedLevels(run), potNow(), CFG.missionNeed);
-      u.ms = r.s; run.missions = { done: r.done, opened: r.opened, ready: missionReady(r.ready) };
+      u.ms = r.s; run.missions = { done: r.done, opened: r.opened, ready: playReady.concat(missionReady(r.ready)) };
       xpAdd(u, LV.runXp(r.facts) + r.done.reduce((a, d) => a + d.xp, 0)); // the XP the server can vouch for; a level up releases rakeback
       // trophies are earned from the same verified levels; their SOL is claimed separately (/api/trophies/claim)
       const tr = TR.run(u.tro, verifiedLevels(run), { paid: payout > 0, total: run.total, hard: run.di === E.DIFFS.length - 1, nl: E.LEVELS }, Date.now());
@@ -787,10 +820,11 @@ export async function createServer(CFG, log) {
       const src = await netCover(t, req, free, exposure);
       await t.credit(u, -bet, 'bet', null);
       u.wagered += bet; u.runPlayed = (await runPlayed(t, u)) + bet;
-      rakeAdd(u, 'run', bet);
-      const ready = missionPlay(t, u, bet);
+      // the bet counts as play (mission SOL, rakeback, trophy SOL, the new-account bets) when the run settles, and not
+      // if it's cashed out at checkpoint 1 (see settle)
+      const ready = [];
       const run = {
-        id: crypto.randomUUID(), address: u.address, kind: 'run', di, bet, exposure,
+        id: crypto.randomUUID(), address: u.address, kind: 'run', di, bet, exposure, pc: 1,
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
         createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
@@ -840,7 +874,11 @@ export async function createServer(CFG, log) {
       else if (run.level >= E.LEVELS) status = 'final';
       else status = 'checkpoint';
       let payout = 0;
-      if (status === 'checkpoint') run.status = 'checkpoint';
+      // parked at a checkpoint, the run holds only what it would cash out for: the rest of its cover goes back to the
+      // house until the player goes on (/api/run/continue takes it again). Round 135: runs parked at checkpoint 1 (a
+      // Hard level 1 pays at least 1x, so parking there costs nothing) each held 1000x their bet for 10 minutes, and a
+      // few hundred minimum bets from 16 networks stopped every bet on the site.
+      if (status === 'checkpoint') { run.status = 'checkpoint'; run.exposure = Math.floor(run.bet * run.total); }
       else payout = await settle(t, u, run, status);
       return {
         status, total: run.total, outcomes: r.outcomes.slice(0, counted), streak: run.streak,
@@ -852,13 +890,28 @@ export async function createServer(CFG, log) {
     }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
 
-  app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
-    const u = await auth(t, req);
-    const run = await getRun(t, u, (req.body || {}).runId);
-    if (run.status !== 'checkpoint') throw bad('Nothing to continue');
-    run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.updatedAt = Date.now();
-    return { level: run.level, levelSeed: levelSeed(run, run.level) };
-  })));
+  app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => {
+    const reserves = await chain.reserves();
+    const out = await tx(async (t) => {
+      const u = await auth(t, req);
+      const run = await getRun(t, u, (req.body || {}).runId);
+      if (run.status !== 'checkpoint') throw bad('Nothing to continue');
+      // going on takes back the run's whole cover (its biggest possible win), under the same checks as a new bet
+      const need = run.bet * E.DIFFS[run.di].maxWin, held = Number(run.exposure) || 0;
+      if (need > held) {
+        await t.bankrollLock();
+        const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
+        if (free - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
+        const src = await netCover(t, req, free, need - held);
+        if (src) run.src = src;
+        run.exposure = need;
+      }
+      run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.updatedAt = Date.now();
+      return { level: run.level, levelSeed: levelSeed(run, run.level) };
+    });
+    limitCache.at = 0; bankrollReading = null;
+    return out;
+  }));
 
   app.post('/api/run/cashout', limit('runs', 240, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
@@ -1115,6 +1168,7 @@ export async function createServer(CFG, log) {
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
+        await flightCheck(t, u, f, DU.RINGS, run.id);
         await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
       }
       await duelFinish(t, u, run, f, taps);

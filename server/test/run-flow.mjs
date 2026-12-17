@@ -125,20 +125,19 @@ function playTaps(seed, di, L, skill, salt) {
   check(a1.status === 200 && a1.seed === p0.seed && a1.ghost === null && a1.balance === 1e9 - fee, 'pot: an attempt takes the entry and gives the day\'s course ' + JSON.stringify([a1.status, a1.error]));
   check((await A.api('/api/run/level', { runId: a1.runId, level: 1, taps: [0] })).status === 404 && (await A.api('/api/pot/start', {})).status === 400, 'pot: an attempt can\'t be played as a run, and one is open at a time');
   const fa1 = flyPot(p0.seed, 'good', 'pa1'), ra1 = await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps });
-  check(ra1.status === 200 && ra1.you.rings === fa1.rings && ra1.you.score === fa1.score && ra1.improved && ra1.place === 1 && ra1.pot.entrants === 1 && ra1.pot.board[0].me && ra1.pot.board[0].rings === fa1.rings, 'pot: the flight is replayed on the day\'s course and becomes the best ' + JSON.stringify([ra1.you, fa1.rings]));
+  check(ra1.status === 200 && ra1.you.rings === fa1.rings && ra1.you.score === fa1.score && ra1.improved && ra1.place === null && ra1.pot.entrants === 1 && ra1.pot.sealed && ra1.pot.board.length === 0 && ra1.pot.me.best.rings === fa1.rings, 'pot: the flight is replayed on the day\'s course and becomes the best, with no place shown while the pot is open ' + JSON.stringify([ra1.you, fa1.rings]));
   check((await A.api('/api/pot/finish', { runId: a1.runId, taps: fa1.taps })).status === 400, 'pot: a second finish is refused');
   const a2 = await A.api('/api/pot/start', {});
   check(a2.ghost && a2.ghost.name === 'Your best' && a2.ghost.rings === fa1.rings && JSON.stringify(a2.ghost.taps) === JSON.stringify(fa1.taps), 'pot: the leader races their own best as the ghost');
   const ra2 = await A.api('/api/pot/finish', { runId: a2.runId, taps: [0] });
   check(!ra2.improved && ra2.best.rings === fa1.rings && ra2.pot.attempts === 2 && ra2.pot.entrants === 1 && ra2.pot.poolLamports === Math.floor(2 * fee * (1 - POTS.RAKE)), 'pot: a worse attempt keeps the best, and every attempt adds to the pot ' + JSON.stringify([ra2.best, ra2.pot.poolLamports]));
   const b1 = await Bc.api('/api/pot/start', {});
-  check(b1.ghost === null && b1.pot.leader && b1.pot.leader.rings === fa1.rings && !b1.pot.leader.taps, 'pot: another player sees the leader\'s rings and score but never their taps (they could copy them to tie for first)');
+  check(b1.ghost === null && b1.pot.sealed && b1.pot.leader === null && b1.pot.board.length === 0 && b1.pot.marks.length === 0 && b1.pot.entrants === 1, 'pot: another player sees how many are in but no score, place or taps until the pot closes (a planner can\'t see the score to beat)');
   const fb1 = flyPot(p0.seed, 'perfect', 'pb1'), rb1 = await Bc.api('/api/pot/finish', { runId: b1.runId, taps: fb1.taps });
   const bAhead = POTS.better(fb1, fa1);
-  check(rb1.place === (bAhead ? 1 : 2) && rb1.pot.marks.length === 2 && POTS.cmp({ rings: rb1.pot.marks[0][0], score: rb1.pot.marks[0][1] }, { rings: rb1.pot.marks[1][0], score: rb1.pot.marks[1][1] }) <= 0 && rb1.pot.marks[0][1] >= rb1.pot.marks[1][1], 'pot: standings by score, then rings ' + JSON.stringify([fb1.score, fa1.score, rb1.place]));
+  check(rb1.place === null && rb1.pot.marks.length === 0 && rb1.pot.entrants === 2, 'pot: a finish says nothing about places while the pot is open ' + JSON.stringify([fb1.score, fa1.score, rb1.place]));
   const c1 = await C.api('/api/pot/start', {}); const rc1 = await C.api('/api/pot/finish', { runId: c1.runId, taps: [0] });
-  check(rc1.place === 3 && rc1.you.rings === 0, 'pot: a flight with no rings still takes a place');
-  const balsBefore = await Promise.all([A, Bc, C].map(async (x) => (await x.api('/api/me')).balance)), keyBefore = rc1.pot.key;
+    const balsBefore = await Promise.all([A, Bc, C].map(async (x) => (await x.api('/api/me')).balance)), keyBefore = rc1.pot.key;
   await A.api('/api/dev/pot/advance', {});
   const after = await A.api('/api/pot');
   const pool = 4 * fee - Math.ceil(4 * fee * POTS.RAKE), first = Math.floor(pool * 0.5), second = Math.floor(pool * 0.3), third = Math.floor(pool * 0.2);
@@ -146,6 +145,8 @@ function playTaps(seed, di, L, skill, salt) {
   const [winA, winB] = bAhead ? [second, first] : [first, second];
   check(balsAfter[0] - balsBefore[0] === winA && balsAfter[1] - balsBefore[1] === winB && balsAfter[2] - balsBefore[2] === third, 'pot: the best three take half, three tenths and a fifth of the pot less the house\'s cut ' + JSON.stringify(balsAfter.map((v, i) => v - balsBefore[i])));
   check(after.last && after.last.key === keyBefore && after.last.results.length === 3 && after.last.results[0].wonLamports === first && after.last.me.place === (bAhead ? 2 : 1) && after.last.me.wonLamports === winA, 'pot: the last pot\'s results are shown ' + JSON.stringify(after.last && after.last.results));
+  const res = (after.last && after.last.results) || [];
+  check(res.length === 3 && res[0].score >= res[1].score && res[1].score >= res[2].score && res[2].rings === 0 && res[2].place === 3, 'pot: at close the board shows standings by score, then rings, and a flight with no rings still takes a place ' + JSON.stringify(res));
   check(after.entrants === 0 && after.seed !== p0.seed && after.key !== keyBefore && after.carryInLamports === 0, 'pot: a new pot opens empty, on a new course');
   check(winA + winB + third + Math.ceil(4 * fee * POTS.RAKE) <= 4 * fee, 'pot: the house keeps its cut and the dust, nothing more');
   // the split from the rules alone: ties share their places, fewer than three share it all, nobody rolls over
@@ -198,9 +199,9 @@ function playTaps(seed, di, L, skill, salt) {
   for (let i = 0; i < 8; i++) {
     const bet = 10_000_000, di = 0;
     const s = await M.api('/api/run/start', { difficulty: di, lamports: bet, clientSeed: 'mis' + i + 'x' });
-    mbal -= bet; mine = MS.play(mine, bet, Date.now(), NEED).s; addReady(s.missions); LV.add(rbS, 'run', bet);
+    mbal -= bet; addReady(s.missions);
     check(s.balance === mbal, `missions run ${i}: start balance ${s.balance} vs ${mbal}`);
-    check(s.rakeback.accLamports === Math.floor(rbS.acc) && s.rakeback.readyLamports === rbS.ready && s.rakeback.betLamports === rbS.w[0], `rakeback run ${i}: 0.05% of the bet is set aside, and the bet counts toward the level's losses ` + JSON.stringify([s.rakeback, rbS.acc, rbS.ready]));
+    check(s.rakeback.accLamports === Math.floor(rbS.acc) && s.rakeback.readyLamports === rbS.ready && s.rakeback.betLamports === rbS.w[0] && !(s.missions.ready || []).length, `rakeback run ${i}: the bet doesn't count as play until the run is over ` + JSON.stringify([s.rakeback, rbS.acc, rbS.ready]));
     let L = 1, seed = s.levelSeed, total = 1, streak = 0, levels = [], end = null;
     while (!end) {
       const def = E.generateLevel(seed, di, L), pl = playTaps(seed, di, L, i % 2 ? 'perfect' : 'good', 'm' + i + ':' + L);
@@ -214,6 +215,7 @@ function playTaps(seed, di, L, skill, salt) {
       if (r.status === 'checkpoint') { end = await M.api('/api/run/cashout', { runId: s.runId }); mbal += end.payoutLamports; }
       else { end = r; mbal += r.payoutLamports; }
     }
+    mine = MS.play(mine, bet, Date.now(), NEED).s; LV.add(rbS, 'run', bet); // the run is over: its bet counts as play now
     const local = MS.run(mine, levels, Date.now(), NEED); mine = local.s;
     LV.pay(rbS, 'run', end.payoutLamports); if (end.payoutLamports < bet) lossSeen++;
     addReady(end.missions);
@@ -244,6 +246,29 @@ function playTaps(seed, di, L, skill, salt) {
     check(t0.playedLamports === 8 * 10_000_000 && t0.open === 0 && t0.list.every((x) => !x.can) && first.moreLamports === first.rewardLamports / TR.RATE - t0.playedLamports, 'trophy SOL waits until the bets cover it: ' + JSON.stringify([first.id, first.moreLamports]));
     const early = await M.api('/api/trophies/claim', { id: first.id });
     check(early.status === 400 && /more to claim/.test(early.error || '') && (await M.api('/api/me')).balance === mbal, 'a claim before then is refused and pays nothing: ' + early.error);
+  }
+  // a run cashed out at checkpoint 1 doesn't count as play: level 1 pays at least 1x, so a player who never misses there
+  // would earn mission SOL, rakeback and trophy SOL at no risk. Its rings still count toward missions.
+  {
+    const bet = 10_000_000, di = 0, before = await M.api('/api/missions'), tb = (await M.api('/api/trophies')).trophies;
+    const s = await M.api('/api/run/start', { difficulty: di, lamports: bet, clientSeed: 'cp1only' });
+    mbal -= bet;
+    const def = E.generateLevel(s.levelSeed, di, 1), pl = playTaps(s.levelSeed, di, 1, 'perfect', 'cp1:1');
+    const a = E.applyLevel(PAY.PAYTABLE[di][0], pl.outcomes, 1, E.DIFFS[di].maxWin, 0);
+    const r = await M.api('/api/run/level', { runId: s.runId, level: 1, taps: pl.taps });
+    check(r.status === 'checkpoint', 'checkpoint 1 reached for the cash-out test: ' + r.status);
+    LV.rate(LV.rings(rbS, di, 1, pl.outcomes.length, false, bet), SP.regular(LV.recOf(rbS)).m);
+    const end = await M.api('/api/run/cashout', { runId: s.runId }); mbal += end.payoutLamports;
+    const levels = [{ outcomes: pl.outcomes.join(''), clear: true, mov: pl.outcomes.map((o, k) => (def.hoops[k].amp ? '1' : '0')).join(''), tilt: pl.outcomes.map((o, k) => (def.hoops[k].tilt ? '1' : '0')).join('') }];
+    const local = MS.run(mine, levels, Date.now(), NEED); mine = local.s; addReady(end.missions);
+    xpUp(LV.runXp(local.facts) + local.done.reduce((x, d) => x + d.xp, 0));
+    tro = TR.run(tro, levels, { paid: true, total: a.total, hard: false, nl: E.LEVELS }, 1).s;
+    const v = end.missions.view, ta = end.trophies;
+    check(end.payoutLamports >= bet && end.balance === mbal, 'a checkpoint 1 cash-out pays at least the bet: ' + end.payoutLamports);
+    check(v.playedLamports.day === before.playedLamports.day && v.playedLamports.week === before.playedLamports.week, 'a checkpoint 1 cash-out adds nothing to the missions\' play ' + JSON.stringify([v.playedLamports, before.playedLamports]));
+    check(v.all.day.every((d, k) => d.p === mine.d[k].p), 'its rings still count toward the missions');
+    check(end.rakeback.betLamports === rbS.w[0] && end.rakeback.accLamports === Math.floor(rbS.acc) && end.rakeback.readyLamports === rbS.ready, 'a checkpoint 1 cash-out adds nothing to rakeback ' + JSON.stringify([end.rakeback, rbS.w[0], rbS.acc]));
+    check(ta.playedLamports === tb.playedLamports, 'a checkpoint 1 cash-out adds nothing to what trophy SOL is measured against: ' + [ta.playedLamports, tb.playedLamports]);
   }
   check(sawLocked, 'a mission done before the need was played waited for it');
   check(sawRound, 'finishing a round of daily missions opened the next');
@@ -284,12 +309,13 @@ function playTaps(seed, di, L, skill, salt) {
   const spF = await fresh.api('/api/special');
   check(spF.specials.every((x) => { const c = SP.courseFor(SP.START, 'gauntlet', x.x); return x.course.grade === c.g && x.course.rings === c.n && x.course.level === SP.START; }), 'special: someone new gets the courses set for a new player ' + JSON.stringify(view(spF)));
   check(view(spF).join() !== view(sp0).join(), 'special: a player who has shown skill gets other courses than someone new');
-  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.08
+  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.09 (every
+  // regular bet counts toward this, a checkpoint 1 cash-out's too: it opens the specials, it pays nothing)
   const unlock = SP.UNLOCK * sfee;
-  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 8 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
+  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 9 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
   const lockedTry = await M.api('/api/special/start', { clientSeed: 'lock1', slot: 0 });
   check(lockedTry.status === 400 && /unlock/.test(lockedTry.error || ''), 'special: an entry before the unlock is refused: ' + lockedTry.error);
-  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 8 * 10_000_000, clientSeed: 'openrun' });
+  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 9 * 10_000_000, clientSeed: 'openrun' });
   check((await M.api('/api/special/start', { clientSeed: 'sp0x', slot: 0 })).status === 400, 'special refused while a run is open');
   const pl1 = playTaps(open1.levelSeed, 0, 1, 'novice', 'open1');
   const e1 = await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: pl1.taps });
@@ -625,7 +651,9 @@ function playTaps(seed, di, L, skill, salt) {
     // Y races the oldest mark: the same course, the mark's taps for the ghost, and the duel settles at the finish
     const xb = await bal(X), b = await Y.api('/api/duel/start', { clientSeed: 'duelB1' });
     check(b.status === 200 && b.seed === a.seed && b.rival && b.rival.rings === fa.rings && b.rival.score === fa.score && JSON.stringify(b.rival.taps) === JSON.stringify(fa.taps) && b.balance === 1e9 - fee, 'duel: the next player gets the mark\'s course and its flight ' + JSON.stringify([b.status, b.error]));
-    const fb = flyBot(b.seed, fa.rings > 8 ? 'novice' : 'perfect', 'db');
+    // a good bot, not a perfect one: a perfect flight swishes nearly every ring about 3 times in 4, and that holds Y for a
+    // look (security round 130), which would refuse Y's duels in the stakes checks below
+    const fb = flyBot(b.seed, fa.rings > 8 ? 'novice' : 'good', 'db');
     const cmp = DU.compare(fb, fa), rb = await Y.api('/api/duel/finish', { runId: b.runId, taps: fb.taps });
     const exp = cmp > 0 ? 'won' : cmp < 0 ? 'lost' : 'draw', pay = DU.payouts(fee, cmp);
     check(rb.status === exp && rb.payoutLamports === pay.a && rb.you.rings === fb.rings && rb.rival.rings === fa.rings && rb.balance === 1e9 - fee + pay.a, `duel: settled from the two replays (${fb.rings} v ${fa.rings}: ${rb.status}, paid ${rb.payoutLamports})`);

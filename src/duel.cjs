@@ -55,7 +55,8 @@
   // feat (the daily pot's course, src/pots.cjs; a duel has none, and its rings are exactly what they were): prefix
   // names its stream of random numbers; up(i) stands ring i on its side and pulse(i) makes it breathe (engine v17);
   // moveAll makes every ring from the fourth on move, and move(i) ring i; wide(i) makes ring i that many units wider
-  // (narrower if less than 0); still(i) keeps it still and level; wall(i) stands a wall in front of it, to fly over
+  // (narrower if less than 0); still(i) keeps it still and level; tilt(i) true tilts ring i and false keeps it level
+  // (only the free ring drills use it; the draws are the same either way); wall(i) stands a wall in front of it, to fly over
   // (engine v16). Breathing rings and walls draw from streams of their own (three numbers a ring, two a gap), so ring
   // i never depends on the course's length.
   const GATE_W = [18, 8], PULSE = { w: [9, 14], p: [1.6, 2.4] };
@@ -86,7 +87,8 @@
       if (y - amp < E.Y_MIN) y = E.Y_MIN + amp;
       if (y + amp > E.Y_MAX) y = E.Y_MAX - amp;
       let tilt = 0;
-      if (r6 < C.tiltP && !up && !still) tilt = (r7 < 0.5 ? -1 : 1) * C.tiltMax * (0.6 + 0.4 * r8) * DEG;
+      const tf = F && F.tilt ? F.tilt(i) : null; // a free ring drill (game.js): true tilts every ring, false none
+      if ((tf === true || (tf !== false && r6 < C.tiltP)) && !up && !still) tilt = (r7 < 0.5 ? -1 : 1) * C.tiltMax * (0.6 + 0.4 * r8) * DEG;
       let w = up ? Math.round((C.w + lerp(GATE_W[0], GATE_W[1], Math.min(1, i / RAMP))) * 10) / 10 : C.w;
       if (F && F.wide) w = Math.max(W_MIN, Math.round((w + (F.wide(i) || 0)) * 10) / 10);
       const hp = { i, x, y0: y, w, amp, period, phase, tilt, c: E.dcos(tilt), s: E.dsin(tilt), cp: i === n - 1 };

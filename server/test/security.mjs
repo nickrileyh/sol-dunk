@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { bootServer, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { publicIp } from '../lib/http.mjs';
 import { checkNetwork, GENESIS } from '../lib/chain.mjs';
@@ -262,6 +262,69 @@ function runConfig(env) {
     // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
     const padded = await planner({}, 75);
     check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));
+    // any account, judged or not: a bot that picks its own results can mix in lost runs and stay under the winner check
+    // for a long time (round 125: +95 SOL over 1,500 runs, never limited), so winnings taken out past WIN_REVIEW_LAMPORTS
+    // beyond what was put in wait for a person, counted again from where the account stood when a person last approved
+    {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_RESULTS: '1', WIN_REVIEW_LAMPORTS: String(0.3 * SOL), YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+      const c = apiClient(sv.url), A = adminClient(sv.url, ADMIN); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      for (let runs = 0; runs < 18 && (runs < 5 || (await c.api('/api/me')).balance < 1.65 * SOL); runs++) {
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'wonrev' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'wr' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 1500)); // past the young window
+      const bal = (await c.api('/api/me')).balance;
+      const why = async (w) => { const rv = (await A('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w.id); return rv && rv.details.reasons; };
+      const w1 = await c.api('/api/withdraw', { lamports: 0.7 * SOL }); // 0.2 beyond the 0.5 put in
+      const w2 = await c.api('/api/withdraw', { lamports: 0.2 * SOL }); // 0.4 beyond
+      const r2 = await why(w2);
+      const ap = await A(`/withdrawals/${w2.id}/approve`, {});
+      const w3 = await c.api('/api/withdraw', { lamports: 0.2 * SOL }); // 0.6 beyond, 0.2 past what the person saw
+      const w4 = await c.api('/api/withdraw', { lamports: 0.15 * SOL }); // 0.35 past what the person saw
+      const r4 = await why(w4);
+      // round 126: a second withdrawal waiting at the same time mustn't count as seen if the person then rejects it
+      const w5 = await c.api('/api/withdraw', { lamports: 0.3 * SOL });
+      const ap4 = await A(`/withdrawals/${w4.id}/approve`, {}), rj5 = await A(`/withdrawals/${w5.id}/reject`, { note: 'no' });
+      const w6 = await c.api('/api/withdraw', { lamports: 0.32 * SOL }); // 0.32 past what the person approved
+      const r6 = await why(w6);
+      sv.kill();
+      const got = { bal, w1: w1.status, w2: w2.status, r2, ap: ap.ok, w3: w3.status, w4: w4.status, r4, w5: w5.status, ap4: ap4.ok, rj5: rj5.ok, w6: w6.status, r6 };
+      check(w5.status === 'review' && ap4.ok && rj5.ok && w6.status === 'review' && JSON.stringify(r6) === '["far ahead of deposits"]', 'a withdrawal the person rejected doesn\'t count as winnings they approved: ' + JSON.stringify(got));
+      check(bal >= 1.65 * SOL && w1.status === 'sent', 'a judged account takes out winnings within WIN_REVIEW_LAMPORTS: ' + JSON.stringify(got));
+      check(w2.status === 'review' && JSON.stringify(r2) === '["far ahead of deposits"]', 'winnings past it wait for a person, even once the winner check can judge the account: ' + JSON.stringify(got));
+      check(ap.ok && w3.status === 'sent', 'once a person approves, the account counts on from where it stood: ' + JSON.stringify(got));
+      check(w4.status === 'review' && JSON.stringify(r4) === '["far ahead of deposits"]', 'and waits again the next WIN_REVIEW_LAMPORTS on: ' + JSON.stringify(got));
+    }
+    // round 129: an operator's credit taken back by a second adjustment (a mistake put right) left the credit counted as
+    // paid in, since only positive lines counted, so that much of the player's winnings then went out past every review
+    {
+      const sv = await bootServer({ ADMIN_TOKEN: ADMIN, NEW_WIN_RESULTS: '1', WIN_REVIEW_LAMPORTS: String(0.3 * SOL), YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+      const c = apiClient(sv.url), A = adminClient(sv.url, ADMIN); const { address } = await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+      for (let runs = 0; runs < 18 && (runs < 5 || (await c.api('/api/me')).balance < 1.2 * SOL); runs++) {
+        const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.05 * SOL, clientSeed: 'takeback' + runs });
+        let L = 1, seed = st.levelSeed;
+        for (;;) {
+          const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: planned(seed, L, 'tb' + runs + ':' + L) });
+          if (r.status !== 'checkpoint') break;
+          const n = await c.api('/api/run/continue', { runId: st.runId }); L = n.level; seed = n.levelSeed;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 1500)); // past the young window
+      const bal = (await c.api('/api/me')).balance;
+      const a1 = await A(`/users/${address}/adjust`, { lamports: 2 * SOL, note: 'credited the wrong player' });
+      const a2 = await A(`/users/${address}/adjust`, { lamports: -2 * SOL, note: 'taking back the wrong credit' });
+      const w1 = await c.api('/api/withdraw', { lamports: 0.7 * SOL }); // 0.2 beyond the 0.5 put in
+      const w2 = await c.api('/api/withdraw', { lamports: 0.3 * SOL }); // 0.5 beyond
+      const rv = (await A('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w2.id);
+      sv.kill();
+      const got = { bal, a1: a1.ok, a2: a2.ok, w1: w1.status, w2: w2.status, r2: rv && rv.details.reasons };
+      check(bal >= 1.2 * SOL && a1.ok && a2.ok && w1.status === 'sent' && w2.status === 'review' && JSON.stringify(got.r2) === '["far ahead of deposits"]', 'a credit an operator took back doesn\'t count as money the player put in: ' + JSON.stringify(got));
+    }
   }
 
   // ---- duels: both players see the whole course at the start (and the rival sees the mark's score), so a bot can try
@@ -363,7 +426,7 @@ function runConfig(env) {
     // only a public address names a network: a private one means an untrusted proxy, and carrier NAT is many people
     const pub = ['127.0.0.1', '::1', '10.1.2.3', '::ffff:192.168.1.9', '100.70.1.1', 'fe80::1', '198.51.100.7', '2001:db8::1'].map(publicIp);
     check(JSON.stringify(pub) === JSON.stringify([false, false, false, false, false, false, true, true]), 'only public addresses link pot places: ' + JSON.stringify(pub));
-    const s10 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' });
+    const s10 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' }); await clearOfMidnight(s10.url);
     const A10 = adminClient(s10.url, ADMIN);
     const ONE = { 'x-forwarded-for': '198.51.100.7' }, OTHER = { 'x-forwarded-for': '203.0.113.9' };
     const enter = async (hdr, taps) => {
@@ -510,7 +573,7 @@ function runConfig(env) {
   // ---- money checks before a duel or pot entry: no stake beyond the balance, and no pot entry in its last minutes,
   // when a flight might not land before the pot closes and pays out
   {
-    const sB = await bootServer({});
+    const sB = await bootServer({}); await clearOfMidnight(sB.url);
     const poor = apiClient(sB.url); await poor.signIn(); await poor.api('/api/dev/faucet', { lamports: 0.005 * SOL });
     const pd = await poor.api('/api/duel/start', { clientSeed: 'poorduel1' });
     check(pd.status === 400 && /Not enough balance for that stake/.test(pd.error || ''), 'a duel stake beyond the balance is refused: ' + JSON.stringify([pd.status, pd.error]));
@@ -531,7 +594,7 @@ function runConfig(env) {
     sB.kill();
   }
 
-  // ---- the same request sent many times at once pays once: one checkpoint cashed out, a trophy claimed, rakeback
+  // ---- the same request sent many times at once pays once: one checkpoint (2) cashed out, a trophy claimed, rakeback
   // claimed, each by a burst of parallel requests (the player's row lock makes them take turns)
   {
     const sR = await bootServer({});
@@ -540,8 +603,12 @@ function runConfig(env) {
     const gains = [];
     for (let k = 0; k < 3; k++) {
       const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'racecash' + k });
-      const r = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
-      if (r.status !== 'checkpoint') { gains.push('no checkpoint: ' + r.status); continue; }
+      // to checkpoint 2: a cash-out at checkpoint 1 counts toward no trophy SOL, which the claims below need
+      const r1 = await c.api('/api/run/level', { runId: st.runId, level: 1, taps: taps(st.levelSeed, 0, 1, 'perfect', 'rc' + k) });
+      if (r1.status !== 'checkpoint') { gains.push('no checkpoint: ' + r1.status); continue; }
+      const nx = await c.api('/api/run/continue', { runId: st.runId });
+      const r = await c.api('/api/run/level', { runId: st.runId, level: 2, taps: taps(nx.levelSeed, 0, 2, 'perfect', 'rc2' + k) });
+      if (r.status !== 'checkpoint') { gains.push('no checkpoint 2: ' + r.status); continue; }
       const b0 = await bal();
       const outs = await Promise.all(Array.from({ length: 10 }, () => c.api('/api/run/cashout', { runId: st.runId })));
       const ok = outs.filter((o) => !o.error);
@@ -588,7 +655,7 @@ function runConfig(env) {
   // ---- a big pot win waits for a person, as a big run or duel win does: the day's course is public, so a bot can plan
   {
     const POTS = require('../../src/pots.cjs');
-    const s9 = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: '50000000', BIG_WIN_LAMPORTS: '60000000' });
+    const s9 = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: '50000000', BIG_WIN_LAMPORTS: '60000000' }); await clearOfMidnight(s9.url);
     const cs = [apiClient(s9.url), apiClient(s9.url), apiClient(s9.url)];
     for (const c of cs) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL }); }
     const seed = (await cs[0].api('/api/pot')).seed;
@@ -609,7 +676,7 @@ function runConfig(env) {
   // ---- a flight handed in right at the end of the day still counts: the pot closes a short grace after midnight, so
   // a hand-in that was on time reaches the standings before they're read
   {
-    const s10 = await bootServer({ POT_THEME: 'doors' });
+    const s10 = await bootServer({ POT_THEME: 'doors' }); await clearOfMidnight(s10.url);
     const A = apiClient(s10.url);
     await A.signIn(); await A.api('/api/dev/faucet', { lamports: 1 * SOL });
     const p0 = await A.api('/api/pot'), a = await A.api('/api/pot/start', {});
@@ -624,7 +691,7 @@ function runConfig(env) {
   // ---- the abandoned-run sweep waits for a flight's own on-time deadline: a pot course runs up to 140 s, so on the
   // widest timing settings a valid hand-in can come later than PLAYING_TIMEOUT_MS
   {
-    const s11 = await bootServer({ POT_THEME: 'doors', PLAYING_TIMEOUT_MS: '1000', LATE_RATIO: '0.5', MAX_LATE_MS: '30000' });
+    const s11 = await bootServer({ POT_THEME: 'doors', PLAYING_TIMEOUT_MS: '1000', LATE_RATIO: '0.5', MAX_LATE_MS: '30000' }); await clearOfMidnight(s11.url);
     const A = apiClient(s11.url);
     await A.signIn(); await A.api('/api/dev/faucet', { lamports: 1 * SOL });
     const a = await A.api('/api/pot/start', {});
@@ -633,6 +700,88 @@ function runConfig(env) {
     const f = await A.api('/api/pot/finish', { runId: a.runId, taps: [0, 40, 80] });
     check(f.status === 200 && f.improved === true, `a pot attempt past PLAYING_TIMEOUT_MS but still on time isn't swept away ${JSON.stringify({ status: f.status, error: f.error, improved: f.improved })}`);
   }
+  // ---- the daily circuit breaker counts players' own deposits going back out, so four wallets can trip it with their own
+  // money (round 127). It stays strict as the backstop for credits that shouldn't exist, but the review says how far
+  // ahead the player is and how much of the day's total was winnings, so the operator can tell at a glance
+  {
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, WITHDRAW_DAY_USER_LAMPORTS: String(5 * SOL), WITHDRAW_DAY_TOTAL_LAMPORTS: String(20 * SOL) });
+    const A = adminClient(sv.url, ADMIN), out = [];
+    for (let i = 0; i < 4; i++) {
+      const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 5 * SOL });
+      out.push((await c.api('/api/withdraw', { lamports: 5 * SOL })).status);
+    }
+    const h = apiClient(sv.url); await h.signIn(); await h.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const w = await h.api('/api/withdraw', { lamports: 0.5 * SOL });
+    const rv = (await A('/reviews')).reviews.find((r) => r.ref === w.id);
+    sv.kill();
+    const d = rv && rv.details;
+    check(out.every((x) => x === 'sent') && w.status === 'review' && JSON.stringify(d.reasons) === '["daily circuit breaker"]', 'own money going back out trips the breaker for everyone: ' + JSON.stringify([out, w.status, d]));
+    check(d.aheadLamports === -0.5 * SOL && d.todayWinningsLamports === 0, 'the review shows the player is taking back their own money and none of the day\'s total was winnings: ' + JSON.stringify(d));
+  }
+
+  // ---- R130: the pot's course is the same all day and shown to everyone. A bot plans its flight ring by ring from
+  // human-like tries, keeping a try that swishes, and takes first place with one entry: about 200 where the best of
+  // 30 pro flights scores about 100. It passes the tap check, and pots are kept out of the winner check, so nothing
+  // looked at it. A flight that swishes at nearly every ring now holds the account for a person.
+  {
+    const POTS = require('../../src/pots.cjs');
+    const sv = await bootServer({ POT_THEME: 'storm', POT_ENTRY_LAMPORTS: String(0.05 * SOL), MIN_REALTIME: '0' });
+    const at = (def, taps, end) => { const st = E.createState(def); let i = 0; while (!st.done && st.tick < end) { const tap = i < taps.length && taps[i] === st.tick; if (tap) i++; E.step(st, tap); } return st; };
+    const tryOn = (def, taps, end, salt) => { // a human-like bot flies on from there to its next ring
+      const st = at(def, taps, end), n0 = st.outcomes.length, bot = B.createBot('good', E.makeRng(salt)), out = taps.slice();
+      let tap = B.decide(bot, st);
+      while (!st.done && st.outcomes.length === n0) { if (tap) out.push(st.tick); E.step(st, tap); tap = B.decide(bot, st); }
+      return { taps: out, end: st.tick, o: st.outcomes[n0] };
+    };
+    const planPot = (def, salt) => {
+      let taps = [0], end = 1;
+      for (let ring = 0; ring < POTS.RINGS; ring++) {
+        let pick = null;
+        for (let j = 0; j < 40 && !(pick && pick.o === 'S'); j++) { const e = tryOn(def, taps, end, salt + ':' + ring + ':' + j); if (e.o && (!pick || e.o === 'S')) pick = e; }
+        if (!pick) break;
+        ({ taps, end } = pick);
+      }
+      return taps;
+    };
+    const flyPro = (def, salt) => { const st = E.createState(def), bot = B.createBot('pro', E.makeRng(salt)), taps = []; let tap = true;
+      while (!st.done) { if (tap) taps.push(st.tick); E.step(st, tap); tap = B.decide(bot, st); } return taps; };
+    const H = apiClient(sv.url), P = apiClient(sv.url);
+    for (const c of [H, P]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL }); }
+    const p0 = await P.api('/api/pot'), def = POTS.course(p0.seed, p0.theme.id);
+    let honest = 0;
+    for (let k = 0; k < 6; k++) {
+      const s = await H.api('/api/pot/start', {});
+      const r = await H.api('/api/pot/finish', { runId: s.runId, taps: flyPro(def, 'pro' + k) });
+      honest = Math.max(honest, r.you.score);
+    }
+    const hm = await H.api('/api/me');
+    check(!hm.hold, 'R130: a pro player\'s pot flights hold nothing: ' + JSON.stringify([honest, hm.hold]));
+    // it plans offline as often as it likes and hands in the best plan (the course is the same all day)
+    let plan = null;
+    // it keeps the plan with the most swishes (then the best score): picking by score alone handed in a 206 with too few
+    // swishes on GitHub once in about 50 runs, and this check is about the swish count (security round 160)
+    const sw = (f) => f.outcomes.filter((o) => o === 'S').length;
+    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || sw(f) > sw(plan.f) || (sw(f) === sw(plan.f) && POTS.cmp(f, plan.f) < 0)) plan = { taps, f }; }
+    const s = await P.api('/api/pot/start', {});
+    const r = await P.api('/api/pot/finish', { runId: s.runId, taps: plan.taps });
+    const pm = await P.api('/api/me'), again = await P.api('/api/pot/start', {});
+    sv.kill();
+    check(r.you.score > honest && r.place === null, 'R130: the planned flight beats the pro player\'s best, and the finish shows no place while the pot is open: ' + JSON.stringify([r.you, honest, r.place]));
+    check(pm.hold && again.status === 400, 'R130: a planned pot flight that swishes at nearly every ring holds the account for a person: ' + JSON.stringify([r.you, pm.hold, again.status]));
+  }
+
+  // ---- R131: twelve players withdraw at the same moment under a 1 SOL daily total. Each saw room under the total
+  // before the others' withdrawals were in, and 1.5 to 3 SOL went out. Withdrawals now take turns under the total.
+  {
+    const sv = await bootServer({ WITHDRAW_DAY_TOTAL_LAMPORTS: String(1 * SOL), WITHDRAW_WAIT_MS: '0' });
+    const cs = [];
+    for (let i = 0; i < 12; i++) { const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.6 * SOL }); cs.push(c); }
+    const rs = await Promise.all(cs.map((c) => c.api('/api/withdraw', { lamports: 0.5 * SOL })));
+    sv.kill();
+    const out = rs.filter((r) => r.status && r.status !== 'review').length * 0.5;
+    check(out <= 1 && rs.every((r) => r.status), 'R131: withdrawals at the same moment stay under the daily total: ' + JSON.stringify([out, rs.map((r) => r.status || r.error)]));
+  }
+
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'security: all checks passed');
   process.exitCode = failed() ? 1 : 0;

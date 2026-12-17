@@ -109,6 +109,10 @@ export function loadConfig(env = process.env) {
     newWinResults: num('NEW_WIN_RESULTS', 75),                 // ... and until it has this many results against the house, for the winner check
                                                                // (SHARP_Z_MIN_RUNS) to judge it: a bot that plans each level from its seed flies
                                                                // like a person, so only its winning shows it (0 = rings only)
+    winReview: num('WIN_REVIEW_LAMPORTS', sol(10)),             // any account: taking out more than this beyond what it put in, counted from where it
+                                                               // stood when a person last approved one of its withdrawals, waits for review. A bot
+                                                               // that picks its own results can stay under the winner check for a long time (round
+                                                               // 125: +95 SOL in 1,500 runs, never limited), so a person looks at each 10 SOL (0 = off)
     youngProfit: num('YOUNG_PROFIT_LAMPORTS', sol(25)),        // new accounts that withdrew in the last YOUNG_DAYS together may take out this much beyond what
     youngDays: num('YOUNG_DAYS', 7),                           // they put in; past it new winners wait for review (many fresh wallets each taking a
                                                                // skilled player's small edge before the winner flag). 0 = off
@@ -142,12 +146,32 @@ export function loadConfig(env = process.env) {
     specialDayTries: num('SPECIAL_DAY_TRIES', 0),          // attempts at each special per player per day (0 = no limit)
     missionNeed: { day: num('MISSION_DAY_LAMPORTS', sol(MS.NEED.day)), week: num('MISSION_WEEK_LAMPORTS', sol(MS.NEED.week)) },
     checkpointTimeoutMs: num('CHECKPOINT_TIMEOUT_MS', 10 * 60 * 1000),
-    playingTimeoutMs: num('PLAYING_TIMEOUT_MS', 3 * 60 * 1000),
+    // a level left mid-flight is closed (bet lost) once no hand-in could still count: its course's time, the late
+    // allowance and 30 s (sweepDue), or this, whichever is later. Until then it holds its whole win of the house's cover,
+    // so a long wait here let runs left open tie up the cover longer for the same lost bet (security round 141: 3
+    // minutes became 1; a regular level now closes about 90 s in)
+    playingTimeoutMs: num('PLAYING_TIMEOUT_MS', 60 * 1000),
     devEndpoints: mock || env.DEV_ENDPOINTS === '1'
   };
 
   // ---- checks
   const errors = [], warnings = [];
+  // money amounts below 0 pay players instead of charging them (security round 159, the launch branch's rounds 84 and
+  // 157 brought here): POT_ENTRY_LAMPORTS at -0.05 SOL paid 0.05 SOL on each pot entry, and a duel entry below 0 put a
+  // stake below 0 on offer; a results count below 0 ends the new-account review at once
+  for (const [k, v] of [['POT_ENTRY_LAMPORTS', CFG.potEntry], ['DUEL_ENTRY_LAMPORTS', CFG.duelEntry], ['SPECIAL_ENTRY_LAMPORTS', CFG.specialEntry], ['MAX_PAYOUT_LAMPORTS', CFG.maxPayout], ['MIN_DEPOSIT_LAMPORTS', CFG.minDeposit]])
+    if (!(Number.isSafeInteger(v) && v > 0)) errors.push(`${k} must be a whole number above 0 (it is ${v})`);
+  if (!CFG.duelStakes.every((x) => Number.isSafeInteger(x) && x > 0) || !CFG.specialStakes.every((x) => Number.isSafeInteger(x) && x > 0)) errors.push('Every duel and special stake must be a whole number above 0 (see DUEL_ENTRY_LAMPORTS, SPECIAL_ENTRY_LAMPORTS and their MAX_STAKE settings)');
+  if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
+  if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
+  // the winner check (lib/sharp.mjs): a slip that turns it off or flags everyone (security round 161). A regular run counts
+  // at most SHARP_RUN_CAP x its bet toward the line, so at or below SHARP_RTP no run, however good, can push an account
+  // over the line: a steady 114% player (1.9x on 6 runs in 10) was flagged at about 150 runs at the default cap of 2 and
+  // never in 600 runs at a cap of 1 (the launch branch's bound) or below, unless the second test caught it
+  if (!(CFG.sharpRtp > 1)) errors.push(`SHARP_RTP must be above 1 (it is ${CFG.sharpRtp}: at 1 or below every account that is ahead at all is limited; 1.08 was measured)`);
+  if (!(CFG.sharpRunCap > CFG.sharpRtp)) errors.push(`SHARP_RUN_CAP must be above SHARP_RTP (it is ${CFG.sharpRunCap}: a regular run counts at most this x its bet toward the line, so at or below SHARP_RTP regular runs can never cross it; 2 was measured)`);
+  if (!(CFG.sharpZ > 0)) errors.push('SHARP_Z must be above 0 (at 0 or below every account that is ahead at all is limited; 4.5 was measured)');
+  if (!(Number.isInteger(CFG.sharpMinRuns) && CFG.sharpMinRuns >= 1) || !(Number.isInteger(CFG.sharpZMinRuns) && CFG.sharpZMinRuns >= 1)) errors.push('SHARP_MIN_RUNS and SHARP_Z_MIN_RUNS must be whole numbers of at least 1');
   if (!NETWORKS.includes(network)) errors.push(`NETWORK must be one of ${NETWORKS.join(', ')}`);
   if (!['open', 'allowlist'].includes(CFG.access)) errors.push('ACCESS must be open or allowlist');
   if (!['on', 'report-only', 'off'].includes(CFG.csp)) errors.push('CSP must be on, report-only or off');
@@ -197,6 +221,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.withdrawDayTotal) warnings.push('WITHDRAW_DAY_TOTAL_LAMPORTS is not set: there is no daily circuit breaker on automatic withdrawals');
     // a bot that plans each level wins steadily, and the winner check can't stop it before it is well ahead (security report, round 123): with no
     // per-player daily limit it took 24 SOL out of one account before being limited, with 5 SOL a day 2.4 SOL
+    if (!CFG.winReview) warnings.push('WIN_REVIEW_LAMPORTS is 0: a player can take out any amount of winnings without a person looking, until the winner check limits them');
     if (!CFG.withdrawDayUser) warnings.push('WITHDRAW_DAY_USER_LAMPORTS is not set: one player\'s automatic withdrawals have no daily limit (deploy/.env.example sets 5 SOL)');
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
