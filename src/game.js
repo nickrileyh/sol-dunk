@@ -23,6 +23,8 @@
   function fmtAmt(x) { const [i, f = ''] = fmtSol(x).split('.'), t = f.replace(/0+$/, ''); return i + '.' + (t.length >= 2 ? t : (t + '00').slice(0, 2)); }
   function fmtBet(x) { return (Math.round(x * 1e4) / 1e4).toString(); }
   // an amount to claim: fmtBet, but one too small for four decimals keeps two significant digits (0.000043), never "0"
+  // an amount and its unit kept on one line in running text ("1" alone at a line's end, "SOL" on the next, read badly)
+  const nwSol = (x) => `<span class="nw">${x} SOL</span>`;
   function fmtClaim(x) { if (!(x > 0) || x >= 0.0001) return fmtBet(x); const d = Math.min(9, Math.ceil(-Math.log10(x)) + 1); return x.toFixed(d).replace(/0+$/, ''); }
   // a share as a percent, e.g. 0.05 -> "5%", 0.035 -> "3.5%"
   const pctTxt = (x) => (Math.round(x * 1000) / 10) + '%';
@@ -2135,7 +2137,7 @@
       ${p.sealed ? `<div class="empty">${p.entrants ? 'Scores stay sealed until the pot closes at midnight UTC. Then the full board shows and the best three are paid.' : 'Nobody has flown today’s course yet. Scores stay sealed until it closes at midnight UTC.'}</div>` : p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
       <div class="tiles"><div><b>${p.entrants}</b><span>Players</span></div><div><b>${p.attempts}</b><span>Attempts</span></div><div><b class="sm">${left > 0 ? leftText(left) : 'Closing'}</b><span>Left</span></div></div>
       ${rulesHtml([
-        ['swish', `Fly today’s course as often as you like. Each attempt costs ${fmtBet(p.fee)} SOL and goes into the pot.`],
+        ['swish', `Fly today’s course as often as you like. Each attempt costs ${nwSol(fmtBet(p.fee))} and goes into the pot.`],
         ['star', 'Your best attempt counts: the highest score, then the most rings.'],
         ['fire', 'A rim hit scores 1. A swish scores 2, and each swish in a row 1 more, up to 6.'],
         ['split', `At midnight UTC the best three split the pot: ${p.places.map((x) => Math.round(x * 100) + '%').join(', ')}.` + (p.carryIn > 0 ? ' This pot includes ' + fmtAmt(p.carryIn) + ' SOL rolled over.' : '')],
@@ -2196,11 +2198,20 @@
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
       const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
-      const sub = r.late ? 'The pot had closed before this flight came in' : !r.place ? (r.improved ? 'Your best so far · ' + ringsText(you.rings) + ' · places show at midnight UTC' : best ? 'Your best: ' + pointsText(best.score) + ' · places show at midnight UTC' : '') : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
+      const sub = r.late ? 'The pot had closed before this flight came in' : !r.place ? potSealedSub(r, you, best) : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
       const title = r.improved ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
-      if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
-      setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top ? 700 : wait);
+      const beat = !r.place && r.improved && run.myBest && you.score > run.myBest.score; // a sealed board has no place to cheer, so beating your own best gets a smaller cheer
+      if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); } else if (beat) { confetti(ball.x, ball.y - 30, 18); winFx(0.4); }
+      setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top || beat ? 700 : wait);
     }).catch(netFail);
+  }
+  // the result line while the board is sealed: how this flight compares with the player's own best
+  function potSealedSub(r, you, best) {
+    const tail = ' · places show at midnight UTC', prev = run.myBest;
+    if (r.improved) return (prev && you.score > prev.score ? 'Up ' + pointsText(you.score - prev.score) + ' on your best' : 'Your best so far') + ' · ' + ringsText(you.rings) + tail;
+    if (!best) return '';
+    const d = best.score - you.score;
+    return (d === 0 ? 'Tied your best of ' + pointsText(best.score) : d <= 5 ? pointsText(d) + ' short of your best of ' + best.score : 'Your best: ' + pointsText(best.score)) + tail;
   }
   function recordPot(r) {
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
@@ -2921,7 +2932,7 @@
   function stakeHtml(kind, st, list, small) {
     const i = list.findIndex((k) => near(k.stake, st)), up = list[i + 1], bal = bank.balance();
     const canUp = !!up && up.open !== false && up.stake <= bal + 1e-9;
-    const note = up && up.open === false ? `Bet ${fmtBet(up.need)} SOL in regular runs to stake ${fmtBet(up.stake)} SOL` : '';
+    const note = up && up.open === false ? `Bet ${nwSol(fmtBet(up.need))} in regular runs to stake ${nwSol(fmtBet(up.stake))}` : '';
     return `<div class="stake${small ? ' sm' : ''}" data-stake="${kind}"><span class="stake-k">Stake</span><span class="stake-c"><button class="round stake-b" data-d="-1" aria-label="Smaller stake"${i > 0 ? '' : ' disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><span class="stake-v"><b class="num">${fmtBet(st)}</b><span class="unit">SOL</span></span><button class="round stake-b" data-d="1" aria-label="Bigger stake"${canUp ? '' : ' disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button></span></div>${note && !small ? `<p class="stake-note">${note}</p>` : ''}`;
   }
   function wireStakes(root, redraw) {
@@ -2968,7 +2979,7 @@
         ['next', `Clear it and a new special takes its place${c.next ? ` (next: ${c.next.name})` : ''}: ${c.of || SP.PER_SLOT} a day for each prize.`],
         ['level', `Your level settles where you clear it ${oneIn(SP.TARGET / c.x)}, so over time you get back about ${pct}% of your stakes.`],
         ['clock', 'New specials every day at midnight UTC.'],
-        ['mission', `They open once you’ve bet ${fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee)} SOL in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;
+        ['mission', `They open once you’ve bet ${nwSol(fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee))} in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;
   }
   // a sketch of a course: the rings in order, how wide each is, how far it bobs, and the green finish
   function drawCourse(el, def, miss, fo, fr) {
@@ -6770,7 +6781,7 @@
       row('flag', 'gold', 'Checkpoints', `Every ${NH} rings, the green ring ends the level. Cash out, or keep going for more.`) +
       row('practice', 'blue', 'Practice', `${KB ? 'Click' : 'Tap'} <b>Practice for free</b> under Play for a run with nothing at stake.`) +
       row('star', 'gold', 'Score and XP', `Rings score points, more for swishes and streaks. Points, missions and trophies earn XP, which unlocks balls, wings and trails. Neither changes what a run pays.`) +
-      row('mission', 'purple', 'Missions', `Three at a time, new every day and every week, whatever you bet; finish them for the next round, up to ${MS.ROUNDS}. Their SOL unlocks once you've bet ${fmtBet(mview().base.day)} SOL that day or ${fmtBet(mview().base.week)} SOL that week, more for later rounds; tap Claim to collect it.`) +
+      row('mission', 'purple', 'Missions', `Three at a time, new every day and every week, whatever you bet; finish them for the next round, up to ${MS.ROUNDS}. Their SOL unlocks once you've bet ${nwSol(fmtBet(mview().base.day))} that day or ${nwSol(fmtBet(mview().base.week))} that week, more for later rounds; tap Claim to collect it.`) +
       row('medal', 'gold', 'Trophies', `Fifteen one-time goals. Each adds XP and pays a little SOL: claim it on the Trophies page once your bets cover it.`) +
       row('back', 'green', 'Rakeback', `Each level up pays back ${pctTxt(LV.LOSS)} of what you lost since the last one, net of what you won, plus a little of every bet. The strongest players get ${pctTxt(LV.LOSS_TOP)} of their run losses.`) +
       row('trophy', 'gold', 'Special levels', `Pick a stake and clear every ring to win 2×, 3× or 5× it. A clear brings up a new one; some have walls to fly over, rings on their side, rings that breathe or rings packed close. They open after ${fmtBet(specState && specState.unlock ? specState.unlock.need : SP.UNLOCK * SP.ENTRY)} SOL of regular runs.`) +
@@ -6946,7 +6957,7 @@
       return `<span class="tro-p" role="img" aria-label="${g[2] || g[0] + ' of ' + g[1]}"><small class="num">${g[2] || Math.min(g[0], g[1]) + ' / ' + g[1]}</small><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span></span>`;
     };
     // the summary's meter fills from the left with the count, like every meter, whichever trophies were won
-    return `<p class="vsub">Each adds XP and pays a little SOL. Every 1 SOL you bet opens ${fmtBet(tv.rate)} SOL of it to claim.</p>
+    return `<p class="vsub">Each adds XP and pays a little SOL. Every ${nwSol(1)} you bet opens ${nwSol(fmtBet(tv.rate))} of it to claim.</p>
       <div class="tro-sum" aria-hidden="true"><b class="num">${got}<small> / ${ACH.length}</small></b><span class="tro-seg">${ACH.map((a, i) => `<i${i < got ? ' class="on"' : ''}></i>`).join('')}</span></div>
       <p class="tro-sol"><span>${fmtBet(tv.claimed)} of ${fmtBet(total)} SOL claimed</span>${open > 0 ? `<b>${fmtBet(open)} SOL to claim</b>` : next > 0 ? `<span>Next: bet ${more(next)} SOL more</span>` : ''}</p>
       <div class="trophies">${ACH.map((a) => { const on = profile.ach[a.id] || (T[a.id] && T[a.id].earned); return `<div class="tro${on ? ' got' : ''}"><span class="ti">${troIcon(a.id)}</span><b>${a.name}</b><span>${a.desc}</span>${on ? '' : toward(a)}${foot(a)}</div>`; }).join('')}</div>`;
@@ -7013,7 +7024,8 @@
   function mileLine() {
     const h = stats.hoops || 0, m = RING_MILES.find((x) => x > h), w = stats.swishes || 0, ms = SWISH_MILES.find((x) => x > w), f = (v) => v.toLocaleString('en-US');
     const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
-    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
+    // a damaged save's day (not a real YYYY-MM-DD) is left out rather than shown as "Invalid Date"
+    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
@@ -7379,7 +7391,7 @@
     const owed = mv.due[win] != null && got < mv.due[win] - 1e-9;
     const need = owed ? mv.due[win] : mv.need[win], met = got >= need - 1e-9;
     const shown = Math.min(need, Math.floor(got * 100 + 1e-6) / 100);
-    const text = met ? (mv.ready[win] > 0 ? fmtBet(mv.ready[win]) + ' SOL ready to claim' : 'SOL rewards unlocked ' + when) : owed ? `Bet ${fmtBet(need)} SOL ${when} to collect ${fmtBet(mv.waiting[win])} SOL` : `Bet ${fmtBet(need)} SOL ${when} to unlock SOL rewards`;
+    const text = met ? (mv.ready[win] > 0 ? fmtBet(mv.ready[win]) + ' SOL ready to claim' : 'SOL rewards unlocked ' + when) : owed ? `Bet ${nwSol(fmtBet(need))} ${when} to collect ${nwSol(fmtBet(mv.waiting[win]))}` : `Bet ${nwSol(fmtBet(need))} ${when} to unlock SOL rewards`;
     return `<div class="mneed${met ? ' met' : ''}"><div class="mn-h"><span>${text}</span><b>${fmtBet(shown)} / ${fmtBet(need)} SOL</b></div>
       <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div>${met ? '' : '<p class="mn-note">A run cashed out at checkpoint 1 doesn’t count as a bet here.</p>'}</div>`;
   }
@@ -7387,7 +7399,7 @@
   function roundFoot(mv, win) {
     const nx = mv.next[win], list = win === 'day' ? mv.daily : mv.weekly, left = list.filter((c) => !c.done).length;
     if (!left && nx) return `<div class="mfoot">${ICON.check}<span>Round ${nx.round + 1} opens with your next run</span><b>+${fmtBet(nx.reward)} SOL</b></div>`;
-    if (!left) return `<div class="mfoot done">${ICON.check}<span>All done. ${fmtBet(mv.paid[win] + mv.waiting[win])} SOL earned ${win === 'day' ? 'today' : 'this week'}.</span></div>`;
+    if (!left) return `<div class="mfoot done">${ICON.check}<span>All done. ${nwSol(fmtBet(mv.paid[win] + mv.waiting[win]))} earned ${win === 'day' ? 'today' : 'this week'}.</span></div>`;
     if (!nx) return `<div class="mfoot"><span>Last round ${win === 'day' ? 'today' : 'this week'}.</span></div>`;
     return `<div class="mfoot">${ICON.lock}<span>Finish all three to open round ${nx.round + 1}</span><b>+${fmtBet(nx.reward)} SOL</b></div>`;
   }
@@ -7575,9 +7587,9 @@
   // what has built up toward the next level, or what a level up has released to claim
   function rakeHtml(v) {
     const rb = bank.rakeback.view(), ready = rb.ready > 0;
-    const lost = rb.loss > 0.00005 ? ` · ${fmtBet(rb.loss)} SOL lost since level ${v.l}` : '';
+    const lost = rb.loss > 0.00005 ? ` · ${nwSol(fmtBet(rb.loss))} lost since level ${v.l}` : '';
     const back = rb.share < LV.LOSS - 1e-9 ? `${pctTxt(rb.share)} of your run losses and ${pctTxt(LV.LOSS)} of challenge losses come back at each level up` : `${pctTxt(LV.LOSS)} of what you lose comes back at each level up`;
-    const sub = ready ? (rb.acc > 0 ? `${fmtBet(rb.acc)} SOL more at level ${v.l + 1}` : 'Yours from levelling up') : rb.acc > 0 ? `Claim it at level ${v.l + 1}${lost}` : back;
+    const sub = ready ? (rb.acc > 0 ? `${nwSol(fmtBet(rb.acc))} more at level ${v.l + 1}` : 'Yours from levelling up') : rb.acc > 0 ? `Claim it at level ${v.l + 1}${lost}` : back;
     return `<div class="rake${ready ? ' ready' : ''}"><span class="rk-i">${ICON.gift}</span><span class="rk-t"><b>Rakeback<span class="num">${fmtClaim(ready ? rb.ready : rb.acc)} SOL</span></b><small>${sub}</small></span>${ready ? `<button class="btn btn-green rk-b" id="rbBtn">Claim</button>` : ''}</div>`;
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
