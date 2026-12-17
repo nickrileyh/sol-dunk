@@ -15,7 +15,8 @@ async function play(c, n, bet) {
     if (!st.runId) { console.log('start', st.error); return; }
     let L = 1, seed = st.levelSeed;
     for (;;) { const r = await c.api('/api/run/level', { runId: st.runId, level: L, taps: fly(E.generateLevel(seed, 0, L), 'f' + salt + L) });
-      if (r.status !== 'checkpoint') break; if (L >= 2) { await c.api('/api/run/cashout', { runId: st.runId }); break; }
+      if (r.status !== 'checkpoint') break; if (L >= 3) { await c.api('/api/run/cashout', { runId: st.runId }); break; }
+      // cash out at checkpoint 3: since payouts round 26 (Dec 17) a cash-out for no more than the bet (Easy checkpoint 2 flown perfectly pays 1×) doesn't count as play
       const n2 = await c.api('/api/run/continue', { runId: st.runId }); L = n2.level; seed = n2.levelSeed; }
   }
 }

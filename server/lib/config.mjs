@@ -253,6 +253,7 @@ export function loadConfig(env = process.env) {
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
     shutdownWaitMs: num('SHUTDOWN_WAIT_MS', 10_000),         // on a restart, how long requests and background jobs already running get to finish
+    newAccountsHourAlert: num('NEW_ACCOUNTS_HOUR_ALERT', 300), // alert when this many new accounts sign in for the first time in an hour (0: never)
     schemaAheadOk: num('SCHEMA_AHEAD_OK', 0),             // start this (older) release on a database a newer one set up: the newer schema version, checked by hand (lib/db.mjs)
     serverLockWaitMs: num('SERVER_LOCK_WAIT_MS', 30_000),    // at start, how long to wait for another server on the same database to stop (one server per database, lib/single.mjs)
     serverLockStaleMs: num('SERVER_LOCK_STALE_MS', 60_000),  // a server holding the database that hasn't been heard from for this long is taken to have stopped
@@ -383,6 +384,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
   if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
   if (!(CFG.shutdownWaitMs >= 1000 && CFG.shutdownWaitMs <= 60_000)) errors.push('SHUTDOWN_WAIT_MS must be from 1000 to 60000');
+  if (!(Number.isInteger(CFG.newAccountsHourAlert) && CFG.newAccountsHourAlert >= 0)) errors.push('NEW_ACCOUNTS_HOUR_ALERT must be a whole number: how many first sign-ins in an hour raise an alert (0 for never)');
   if (!(Number.isInteger(CFG.schemaAheadOk) && CFG.schemaAheadOk >= 0)) errors.push('SCHEMA_AHEAD_OK must be a whole number: the schema version of the newer release whose database this older one may start on (0 for never)');
   if (!(CFG.serverLockWaitMs >= 0 && CFG.serverLockWaitMs <= 600_000)) errors.push('SERVER_LOCK_WAIT_MS must be from 0 to 600000');
   if (!(CFG.serverLockStaleMs >= 10_000 && CFG.serverLockStaleMs <= 3_600_000)) errors.push('SERVER_LOCK_STALE_MS must be from 10000 to 3600000 (a running server is heard from every 3 s)');
@@ -416,6 +418,7 @@ export function loadConfig(env = process.env) {
   if (mainnet) {
     // a real-money server: refuse anything that would be unsafe with real SOL
     if (mock) errors.push('MOCK_CHAIN can\'t be used on mainnet');
+    if (CFG.newAccountsHourAlert === 0) warnings.push('NEW_ACCOUNTS_HOUR_ALERT is 0: nobody is told when a flood of new wallets starts signing in (a farm of accounts, or a stranger filling the database)');
     if (env.DEV_ENDPOINTS === '1') errors.push('DEV_ENDPOINTS can\'t be used on mainnet');
     if (!CFG.databaseUrl) errors.push('DATABASE_URL is required on mainnet');
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');

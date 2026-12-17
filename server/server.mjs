@@ -519,6 +519,25 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       return { message, txMessage: signInTx(address, message), signIn: signInInput(message) };
     });
   }));
+  // First sign-ins: a wallet costs nothing to make, so a flood of new accounts (a farm working through the new-account
+  // rules, or a stranger filling the database one row a sign-in) can start without anything else looking odd. Kept in
+  // memory for the last hour; past NEW_ACCOUNTS_HOUR_ALERT the operator hears it once an hour, with the busiest network.
+  const firsts = { at: [], net: new Map(), told: 0 };
+  const noteNewAccount = (ip) => {
+    const max = CFG.newAccountsHourAlert;
+    if (!max) return;
+    const now = Date.now(), hour = 60 * 60_000, k = netKey(ip || '');
+    firsts.at.push({ t: now, k }); firsts.net.set(k, (firsts.net.get(k) || 0) + 1);
+    while (firsts.at.length && (now - firsts.at[0].t > hour || firsts.at.length > max * 4 + 100)) {
+      const o = firsts.at.shift(), n = (firsts.net.get(o.k) || 1) - 1;
+      if (n > 0) firsts.net.set(o.k, n); else firsts.net.delete(o.k);
+    }
+    if (firsts.at.length < max || now - firsts.told < hour) return;
+    firsts.told = now;
+    let top = '', most = 0;
+    for (const [n, c] of firsts.net) if (c > most) { most = c; top = n; }
+    log.alert('new-accounts', `${firsts.at.length} wallets signed in for the first time in the last hour (the alert is set at ${max}). ${most} of them came from one network (${top}). A farm of accounts may be starting, or someone is filling the database; if it keeps up, limit sign-ins from that network at the proxy or CDN, or close sign-ups for a while (ACCESS=allowlist).`, { level: 'warn', everyMs: hour });
+  };
   app.post('/api/auth/verify', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address, signature, signedTx, signedMessage } = req.body || {};
     if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000) ||
@@ -547,7 +566,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
+      const isNew = !(await t.peekUser(address));
       const u = await t.user(address);
+      if (isNew) t.afterCommit(() => noteNewAccount(req.ip));
       // a balance move to a new wallet (lib/admin.mjs): a stolen wallet can't sign in during it or after it; a wallet
       // said to be lost that signs in during the wait isn't lost, so the move is cancelled and the operator hears it
       if (u.moved && u.moved.mode === 'stolen' || u.moving && u.moving.mode === 'stolen') {
