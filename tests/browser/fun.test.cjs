@@ -1100,3 +1100,27 @@ test('result: a run swishing well above your usual rate says so', OPTS, async ()
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 64: Stats' swish rate by level in regular runs, with the hardest level's free practice a tap away
+test('stats: swish rate by level, and the hardest level\'s practice', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 9, hoops: 100, swishes: 64, lvsw: [[[40, 30], [30, 24], [20, 8], [6, 1], 'x'], [[5, 5]]] })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.lvsw', { timeout: 5000 });
+    const k = await page.evaluate(() => ({ n: document.querySelectorAll('.lvsw').length, head: document.querySelector('.lvsw .form-h').textContent, on: [...document.querySelectorAll('.lvsw .ends-bars i')].map((i) => i.className), line: document.querySelector('.lvsw .ends-l').textContent }));
+    assert.equal(k.n, 1, 'Hard has too few rings to show');
+    assert.equal(k.head, 'Easy · swish rate by levelBest: level 2, 80%');
+    assert.deepEqual(k.on, ['has', 'has', 'on', '', '', '', '', ''], 'level 4 (6 rings) and a broken tally are left out');
+    assert.equal(k.line, 'Level 3 is your hardest to swish: 40%, against 80% on level 2. Practice level 3 free');
+    await page.click('.lvsw .ends-go');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => __solDunk.run.level), 3);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

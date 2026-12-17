@@ -1555,8 +1555,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, vsUsual: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, vsUsual: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, vsUsual: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -3664,7 +3664,7 @@
     const was = run.streak;
     run.streak = o === 'S' ? run.streak + 1 : 0;
     if (o === 'S') { run.swishes++; run.lvlSw++; if (h.amp) run.mov++; if (h.tilt) run.tilt++; } else run.rims++;
-    if (!practicing() && !run.watch) { const kt = run.kt || (run.kt = {}), kk = h.v ? 'v' : h.amp > 0 ? 'amp' : h.tilt ? 'tilt' : 'still', t = kt[kk] || (kt[kk] = [0, 0]); t[0]++; if (o === 'S') t[1]++; } // rings passed and swished, by kind (Stats' swish rate by ring; display only)
+    if (!practicing() && !run.watch) { const kt = run.kt || (run.kt = {}), kk = h.v ? 'v' : h.amp > 0 ? 'amp' : h.tilt ? 'tilt' : 'still', t = kt[kk] || (kt[kk] = [0, 0]); t[0]++; if (o === 'S') t[1]++; if (run.mode === 'run') { const lt = run.lt || (run.lt = {}), q = lt[run.level] || (lt[run.level] = [0, 0]); q[0]++; if (o === 'S') q[1]++; } } // rings passed and swished, by kind and, in regular runs, by level (Stats' swish rates; display only)
     run.best = Math.max(run.best, run.streak);
     if (run.streak === 3) run.fires++; else if (run.streak === 5) run.novas++;
     const sp = course();
@@ -7062,6 +7062,7 @@
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       ${endsHtml()}
       ${kindsHtml()}
+      ${levelsHtml()}
       <div class="sec-h"><h3>Records</h3>${recWeekHtml()}</div>
       ${recordsHtml()}
       ${pracRecordsHtml()}
@@ -7096,6 +7097,21 @@
     const gap = Math.round((hi.p - lo.p) * 100), drill = lo.k !== 'still' && DRILL[lo.k];
     const line = gap >= 10 && lo !== hi ? RING_KIND[lo.k] + ' are your hardest to swish: ' + pc(lo.p) + ', against ' + pc(hi.p) + ' on ' + RING_KIND[hi.k].toLowerCase() + '.' + (drill ? ` <button class="link kinds-go" data-k="${lo.k}">Drill ${DRILL[lo.k].short} free</button>` : '') : 'You swish every kind of ring about as often.';
     return `<div class="sec-h"><h3>Swish rate by ring</h3></div><div class="form kinds">${rows.map((r) => `<div class="kd-r"><span>${RING_KIND[r.k]}</span><span class="kd-m" aria-hidden="true"><i style="--w:${r.p.toFixed(3)}"${r === lo && lo !== hi && gap >= 10 ? ' class="lo"' : ''}></i></span><b class="num">${pc(r.p)}</b><em>of ${r.n.toLocaleString('en-US')}</em></div>`).join('')}<p class="ends-l">${line}</p></div>`;
+  }
+  // Swish rate by level in regular runs, a bar a level for each difficulty with 3 levels of 10 rings or more: the
+  // hardest level to swish lit, and a free practice of it a tap away. Display only
+  function levelsHtml() {
+    const all = Array.isArray(stats.lvsw) ? stats.lvsw : [], pc = (p) => Math.round(p * 100) + '%';
+    const out = E.DIFFS.map((D, di) => {
+      const L = Array.from({ length: NL }, (_, k) => { const a = Array.isArray(all[di]) && Array.isArray(all[di][k]) ? all[di][k] : [], nn = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(nn, Math.max(0, Math.floor(+a[1] || 0))); return { l: k + 1, n: nn, p: nn ? sw / nn : 0 }; });
+      const ok = L.filter((r) => r.n >= 10);
+      if (ok.length < 3) return '';
+      const lo = ok.reduce((a, r) => (r.p < a.p ? r : a)), hi = ok.reduce((a, r) => (r.p > a.p ? r : a)), gap = Math.round((hi.p - lo.p) * 100);
+      const bars = L.map((r) => `<i${r.n >= 10 ? (r === lo && gap >= 10 ? ' class="on"' : ' class="has"') : ''} style="--h:${r.n >= 10 ? r.p.toFixed(3) : 0}"></i>`).join('');
+      const line = gap >= 10 ? `Level ${lo.l} is your hardest to swish: ${pc(lo.p)}, against ${pc(hi.p)} on level ${hi.l}. <button class="link ends-go" data-di="${di}" data-l="${lo.l}">Practice level ${lo.l} free</button>` : 'You swish every level about as often.';
+      return `<div class="form ends lvsw"><div class="form-h"><span>${D.name} · swish rate by level</span><b>Best: level ${hi.l}, ${pc(hi.p)}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${L.map((r) => `<i>${r.l}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
+    }).join('');
+    return out ? `<div class="sec-h"><h3>Swish rate by level</h3></div>${out}` : '';
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
   // the next round number of career rings (RING_MILES; the result card names it when it's passed). Display only
@@ -7221,6 +7237,11 @@
       const ks = stats.kinds && typeof stats.kinds === 'object' && !Array.isArray(stats.kinds) ? stats.kinds : {}, out = {};
       for (const k of KIND_KEYS) { const a = Array.isArray(ks[k]) ? ks[k] : [], b = run.kt[k] || [0, 0], c = [n(a[0]) + b[0], n(a[1]) + b[1]]; if (c[0]) out[k] = [c[0], Math.min(c[0], c[1])]; }
       stats.kinds = out; run.kt = null;
+    }
+    if (run.lt) { // regular runs' swishes by level, a list per difficulty (a saved tally may be edited: keep NL levels of two counts)
+      const all = Array.isArray(stats.lvsw) ? stats.lvsw : [];
+      stats.lvsw = E.DIFFS.map((_, di) => Array.from({ length: NL }, (_2, k) => { const a = Array.isArray(all[di]) && Array.isArray(all[di][k]) ? all[di][k] : [], b = di === run.di && run.lt[k + 1] || [0, 0], c = n(a[0]) + b[0]; return [c, Math.min(c, n(a[1]) + b[1])]; }));
+      run.lt = null;
     }
     // the most rings in one UTC day (kept apart from wk, which forgets after 14 days); seeded from wk the first time
     const bd = Array.isArray(stats.bday) ? stats.bday : (stats.bday = Object.keys(wk).filter((k) => k !== d).reduce((b, k) => (wk[k][1] > b[1] ? [k, wk[k][1]] : b), ['', 0]));
