@@ -11396,7 +11396,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function mileLine() {
     const h = stats.hoops || 0, m = RING_MILES.find((x) => x > h), w = stats.swishes || 0, ms = SWISH_MILES.find((x) => x > w), f = (v) => v.toLocaleString('en-US');
     const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
-    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
+    // a damaged save's day (not a real YYYY-MM-DD) is left out rather than shown as "Invalid Date"
+    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
