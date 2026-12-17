@@ -159,3 +159,25 @@ export function publicIp(ip) {
   const v = isIP(a);
   return v === 4 ? !SHARED.check(a, 'ipv4') : v === 6 ? !SHARED.check(a, 'ipv6') : false;
 }
+
+// Tells the operator, once a day, when the proxy setup means the server sees the wrong addresses (launch prep round
+// 103). Every limit counts by address (sign-ins, new wallets, requests, the cover a network may hold), so:
+//  - behind a proxy with no TRUST_PROXY (requests come from a private address with X-Forwarded-For), every player
+//    looks like the proxy and shares one count: the whole site gets 30 sign-ins and 15 new wallets a minute;
+//  - behind Cloudflare with no IP_HEADER (requests carry CF-Connecting-IP), every player gets a Cloudflare address,
+//    a few hundred shared by everyone.
+// The startup warning only guesses at this; the requests show it. Nothing is refused: the fix is in the settings.
+export function proxyCheck(CFG, log) {
+  const told = { xff: false, cf: false };
+  return (req, res, next) => {
+    if (!told.xff && !CFG.trustProxy && !CFG.ipHeader && req.get('x-forwarded-for') && !publicIp(req.socket.remoteAddress)) {
+      told.xff = true;
+      log.alert('proxy-unseen', 'Requests reach the server through a proxy (they carry X-Forwarded-For from a private address), but TRUST_PROXY is not set, so every player looks like the proxy and shares one count: the whole site gets 30 sign-ins and 15 new wallets a minute, and the per-network cover limit is off. Set TRUST_PROXY to the number of proxies in front (1 for the bundled Caddy) and restart.', { level: 'error', everyMs: 24 * 60 * 60_000 });
+    }
+    if (!told.cf && !CFG.ipHeader && req.get('cf-connecting-ip')) {
+      told.cf = true;
+      log.alert('proxy-cloudflare', 'Requests come through Cloudflare (they carry CF-Connecting-IP), but IP_HEADER is not set, so every player gets a Cloudflare address and shares its limits with strangers. Set IP_HEADER=cf-connecting-ip with ORIGIN_SECRET (or ORIGIN_PRIVATE=1 behind a tunnel) and restart.', { level: 'error', everyMs: 24 * 60 * 60_000 });
+    }
+    next();
+  };
+}

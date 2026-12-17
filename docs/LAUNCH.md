@@ -107,7 +107,9 @@ Before real money:
   absorbs floods. Keep `TRUST_PROXY=1` and set `IP_HEADER=cf-connecting-ip` (the bundled Caddy passes on only the
   address that reached it, so `TRUST_PROXY=2` alone would give every player a Cloudflare address), and either use a Cloudflare Tunnel (no open ports: remove `80:80` and `443:443` from docker-compose.yml, and set `ORIGIN_PRIVATE=1`) or set `ORIGIN_SECRET` and
   add a Transform Rule that sends it as the `x-origin-secret` header, so the country header can't be faked by going
-  around Cloudflare.
+  around Cloudflare. If either setting is missing, the server sees it in the requests and sends one alert a day
+  ("TRUST_PROXY is not set" or "IP_HEADER is not set"): fix the setting and restart, because until then every player
+  shares one sign-in count.
 - **Alerts.** Put a Slack or Discord webhook in `ALERT_WEBHOOK_URL` and run `npm run admin -- alert-test`: it sends one
   and says whether the webhook took it. Alerts never ping the channel (`@everyone`, `<!channel>`) or carry a live link,
   whatever text reaches them, so turn on notifications for the channel itself. On mainnet the server also says "Server started" on the channel at every start

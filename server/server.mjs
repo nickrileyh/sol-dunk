@@ -31,7 +31,7 @@ import { createPayments } from './lib/payments.mjs';
 import { pinCold, pinReserves } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, proxyCheck } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
@@ -388,6 +388,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     return live.size;
   }
   app.use(originGuard(CFG));
+  app.use(proxyCheck(CFG, log)); // before clientIp: it looks at what reached the server (launch prep round 103)
   app.use(clientIp(CFG));
   app.use(securityHeaders(CFG));
   app.use(requestLog(log));
