@@ -525,7 +525,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // First sign-ins: a wallet costs nothing to make, so a flood of new accounts (a farm working through the new-account
   // rules, or a stranger filling the database one row a sign-in) can start without anything else looking odd. Kept in
   // memory for the last hour; past NEW_ACCOUNTS_HOUR_ALERT the operator hears it once an hour, with the busiest network.
-  const firsts = { at: [], net: new Map(), told: 0 };
+  // It speaks again inside the hour when the count has doubled since it last spoke (security round 169): otherwise a
+  // stranger could spend the one alert an hour on a small decoy from a throwaway network, and the real farm that follows
+  // went unmentioned for the rest of the hour while the only alert named the decoy. The window holds at most four times
+  // the setting plus 100, so with the default of 300 that is two more alerts an hour at most.
+  const firsts = { at: [], net: new Map(), told: 0, toldN: 0 };
   const noteNewAccount = (ip) => {
     const max = CFG.newAccountsHourAlert;
     if (!max) return;
@@ -535,11 +539,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
       const o = firsts.at.shift(), n = (firsts.net.get(o.k) || 1) - 1;
       if (n > 0) firsts.net.set(o.k, n); else firsts.net.delete(o.k);
     }
-    if (firsts.at.length < max || now - firsts.told < hour) return;
-    firsts.told = now;
+    if (firsts.at.length < max || (now - firsts.told < hour && firsts.at.length < firsts.toldN * 2)) return;
+    const again = now - firsts.told < hour;
+    firsts.told = now; firsts.toldN = firsts.at.length;
     let top = '', most = 0;
     for (const [n, c] of firsts.net) if (c > most) { most = c; top = n; }
-    log.alert('new-accounts', `${firsts.at.length} wallets signed in for the first time in the last hour (the alert is set at ${max}). ${most} of them came from one network (${top}). A farm of accounts may be starting, or someone is filling the database; if it keeps up, limit sign-ins from that network at the proxy or CDN, or close sign-ups for a while (ACCESS=allowlist).`, { level: 'warn', everyMs: hour });
+    log.alert('new-accounts', `${again ? 'Still rising: ' : ''}${firsts.at.length} wallets signed in for the first time in the last hour (the alert is set at ${max}${again ? ', and this is twice the count of the last alert' : ''}). ${most} of them came from one network (${top}). A farm of accounts may be starting, or someone is filling the database; if it keeps up, limit sign-ins from that network at the proxy or CDN, or close sign-ups for a while (ACCESS=allowlist).`, { level: 'warn', everyMs: 0 });
   };
   app.post('/api/auth/verify', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address, signature, signedTx, signedMessage } = req.body || {};
