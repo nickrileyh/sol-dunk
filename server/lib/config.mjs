@@ -510,6 +510,35 @@ export function loadConfig(env = process.env) {
     if (CFG.tokenDays > 30) warnings.push(`TOKEN_DAYS is ${CFG.tokenDays}: a stolen sign-in keeps working that many days unless the player signs out (the default is 7)`);
     if (CFG.specialUnlock < Math.round(SP.UNLOCK * CFG.specialEntry)) warnings.push(`SPECIAL_UNLOCK_LAMPORTS is below ${Math.round(SP.UNLOCK * CFG.specialEntry)}: a strong player reaches the specials before their regular runs have raised where their levels start, so their first attempts there pay them more than about 90%`);
     if (CFG.bigWin > 5 * LAMPORTS) warnings.push(`BIG_WIN_LAMPORTS is ${CFG.bigWin / LAMPORTS} SOL: past 5 SOL a deep Easy pro takes about 67 SOL an account before a person looks (about 42 at the 3 SOL the owner chose)`);
+    // A check set far past its default is as off as one set to 0, which is warned about, but it went by without a word
+    // (security round 173: a sweep of every setting at 0 and at 1e15 on mainnet). Past ten times the default, say so.
+    if (CFG.depositCrossCheck > CFG.minDeposit) warnings.push(`DEPOSIT_CROSSCHECK_LAMPORTS is ${CFG.depositCrossCheck}: deposits under ${CFG.depositCrossCheck / LAMPORTS} SOL are credited on one RPC provider's word, so a provider that is hacked or lies could make them up (the default, 1, checks every deposit)`);
+    for (const [k, v, max, what] of [
+      ['WIN_REVIEW_LAMPORTS', CFG.winReview, sol(100), 'how far past what it put in any account may take winnings out before a person looks'],
+      ['NEW_WIN_REVIEW_LAMPORTS', CFG.newWinReview, sol(5), 'how far past what it put in a new account may take winnings out before a person looks'],
+      ['BIG_WIN_X', CFG.bigWinX, 2000, 'the multiplier that holds a big win for review'],
+      ['BIG_WIN_X_MIN_LAMPORTS', CFG.bigWinXMin, sol(5), 'the smallest payout the multiplier rule holds for review'],
+      ['HOUSE_LOSS_MIN_LAMPORTS', CFG.houseLossMinLamports, sol(10), 'the smallest house loss that pauses play'],
+      ['TWO_PERSON_LAMPORTS', CFG.twoPersonLamports, sol(5), 'the balance change one admin may make alone'],
+      ['TWO_PERSON_WITHDRAW_LAMPORTS', CFG.twoPersonWithdrawLamports, sol(100), 'the held withdrawal one admin may approve alone'],
+      ['TWO_PERSON_DAY_LAMPORTS', CFG.twoPersonDayLamports, sol(10), 'what one admin may change alone in a day'],
+      ['TWO_PERSON_WITHDRAW_DAY_LAMPORTS', CFG.twoPersonWithdrawDayLamports, sol(200), 'what one admin may approve alone in a day'],
+      ['SEND_TRIES_REVIEW', CFG.sendTriesReview, 80, 'how often a failing withdrawal is signed again before a person looks'],
+      ['NEW_ACCOUNTS_HOUR_ALERT', CFG.newAccountsHourAlert, 3000, 'how many new wallets in an hour raise an alert'],
+      ['NEW_ACCOUNTS_DAY_ALERT', CFG.newAccountsDayAlert, 20000, 'how many new wallets in a day raise an alert'],
+      ['HIDDEN_ALERT_MS', CFG.hiddenAlertMs, 20 * 60_000, 'how long a deposit one provider hides goes unreported'],
+      ['SECOND_LOOK_UNSEEN_MS', CFG.unseenMs, 20 * 60_000, 'how long a send the second provider hasn\'t seen goes unreported'],
+      ['BACKUP_MAX_AGE_HOURS', CFG.backupMaxAgeHours, 260, 'how old the last backup may get before anyone hears'],
+      ['BLOCKED_WALLETS_MAX_AGE_H', CFG.blockedWalletsMaxAgeH, 1680, 'how old the blocked wallets list may get before anyone hears'],
+      ['CLOCK_DRIFT_ALERT_S', CFG.clockDriftAlertS, 300, 'how far the server\'s clock may drift from the chain\'s before anyone hears'],
+      ['YOUNG_PROFIT_LAMPORTS', CFG.youngProfit, sol(250), 'what all new accounts together may take out past what they put in before their winners wait'],
+      ['WITHDRAW_REVIEW_LAMPORTS', CFG.withdrawReview, sol(200), 'the withdrawal that waits for a person however the account looks'],
+      ['DUEL_PAIR_MIN', CFG.duelPairMin, 30, 'how many duels two wallets play each other before the pair is looked at'],
+      ['DUEL_PAIR_NET_LAMPORTS', CFG.duelPairNet, sol(10), 'how much one wallet may win from another in duels before the pair is looked at'],
+      ['POT_PAIR_NET_LAMPORTS', CFG.potPairNet, sol(5), 'how much one wallet may win from another in pots before the pair is looked at'],
+      ['BLOCKED_WALLETS_MAX_DROP', CFG.blockedWalletsMaxDrop, 50, 'how many addresses a new blocked wallets list may drop without a person accepting it'],
+      ['ADMIN_REFUSED_ALERT', CFG.adminRefusedAlert, 100, 'how many refused operator sign-ins raise an alert']
+    ]) if (v > max) warnings.push(`${k} is ${v}, more than ten times its default: it sets ${what}, so it may never apply`);
   }
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
   CFG.reservesFromCold = !CFG.reserveAddresses.length && !!CFG.coldAddress;
