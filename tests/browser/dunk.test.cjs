@@ -113,7 +113,7 @@ const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10
 // seed the record on the page's first load only: on a reload of a file:// page, Chromium could read the key as missing
 // at the moment the init script runs, and the seed then wrote over the saved record (the reload read back the seed)
 const seed = (d) => `if (!sessionStorage.getItem('sd.seeded')) { sessionStorage.setItem('sd.seeded', '1'); if (!localStorage.getItem('soldunk.dunk')) localStorage.setItem('soldunk.dunk', ${JSON.stringify(JSON.stringify(d))}); }`;
-const cardText = (page) => page.evaluate(() => (document.querySelector('.cc.dunk') || {}).textContent || '');
+const cardText = (page) => page.evaluate(() => ((document.querySelector('.cc.dunk') || {}).textContent || '').replace(/\u00a0/g, ' ')); // no-break spaces read as spaces
 const toTab = (page, id) => page.evaluate((i) => document.getElementById(i).click(), id);
 // The Challenges dot also lights for a new special until it's been seen on the tab. Today's special can arrive while a
 // flight is on screen, and then nothing marks it seen; so before reading the dot, see the special on the tab, then go to
