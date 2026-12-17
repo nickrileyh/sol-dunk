@@ -560,6 +560,20 @@ function runConfig(env) {
       const r = run(u);
       check(r.status === 2 && /must be https/.test(r.stderr), 'the admin tool refuses ' + u + ': ' + r.status);
     }
+    // round 234: a redirect from ADMIN_URL used to be followed: fetch dropped the token on a move to another host but
+    // sent ORIGIN_SECRET there, and a 307 sent the action again. Now the tool stops at the redirect
+    {
+      const http = (await import('node:http')).default;
+      const seen = [];
+      const far = http.createServer((q, s) => { seen.push(q.headers); s.setHeader('content-type', 'application/json'); s.end('{}'); });
+      const near = http.createServer((q, s) => { s.writeHead(307, { location: 'http://127.0.0.1:' + far.address().port + q.url }); s.end(); });
+      await new Promise((ok) => far.listen(0, '127.0.0.1', ok)); await new Promise((ok) => near.listen(0, '127.0.0.1', ok));
+      const { execFile } = await import('node:child_process');
+      const r = await new Promise((ok) => execFile(process.execPath, [tool, 'release', 'So11111111111111111111111111111111111111112'], { env: { ...process.env, ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ORIGIN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_URL: 'http://127.0.0.1:' + near.address().port }, timeout: 20_000 }, (e, out, err) => ok({ code: e ? e.code : 0, err })));
+      check(seen.length === 0, 'the admin tool follows no redirect: ' + seen.length + ' request(s) reached the other host' + (seen[0] && seen[0]['x-origin-secret'] ? ', ORIGIN_SECRET included' : ''));
+      check(r.code === 1 && /tried to send this request on/.test(r.err), 'the admin tool says the server redirected: ' + r.code + ' ' + r.err.slice(0, 120));
+      far.close(); near.close();
+    }
     // round 230: a sender dripping a request one byte at a time used to hold its connection for Node's default
     // 5 minutes; now it is dropped at REQUEST_TIMEOUT_MS (30 s; 3 s here), headers at half that
     {
@@ -597,6 +611,18 @@ function runConfig(env) {
       check(s6 === 200 && !/nested too deeply/.test(t6), 'a body as deep as a real one (5 levels) still goes through: ' + s6);
       check(tooDeep(JSON.parse(deepArr)) === true && tooDeep({ taps: [1, 2, 3] }) === false, 'the depth check itself never runs out of stack');
       sD.kill();
+    }
+    // round 233: a request for a 15 KB made-up address wrote all 15 KB to the log, with no rate limit outside /api, so
+    // about 7,000 such requests pushed every kept log (5 x 20 MB in the deploy kit) out of rotation
+    {
+      const sL = await bootServer({ LOG_LEVEL: 'info', ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) }, { quiet: false });
+      const long = 'a'.repeat(15000), b0 = sL.output().length;
+      for (const p of ['/' + long, '/api/' + long, '/api/admin/' + long, '/api/run/' + long]) for (let i = 0; i < 10; i++) await (await fetch(sL.url + p)).arrayBuffer();
+      await new Promise((ok) => setTimeout(ok, 300));
+      const added = sL.output().slice(b0), longest = Math.max(0, ...added.split('\n').map((l) => l.length));
+      check(added.length < 40 * 600 && longest < 1000, 'requests for 15 KB addresses add little to the log: ' + added.length + ' bytes for 40, longest line ' + longest);
+      check(/"p":"\/api\/a{190,200}…\(15005\)"/.test(added), 'the log still shows the start of a long address and its length');
+      sL.kill();
     }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);

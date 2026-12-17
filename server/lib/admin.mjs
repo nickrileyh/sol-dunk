@@ -1,7 +1,7 @@
 // The operator's API, under /api/admin, behind ADMIN_TOKEN (and ADMIN_IPS if set). Without ADMIN_TOKEN it doesn't
 // exist. Every change is written to the audit table. scripts/admin.mjs is a command-line client for it.
 import express from 'express';
-import { safeEqual, createLimiter } from './http.mjs';
+import { safeEqual, createLimiter, logPath } from './http.mjs';
 import { validAddress } from './chain.mjs';
 import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
@@ -17,7 +17,7 @@ export function mountAdmin(app, ctx) {
     if (CFG.adminIps.length && !CFG.adminIps.includes(req.ip)) return res.status(403).json({ error: 'Forbidden' });
     const h = req.get('authorization') || '';
     if (!h.startsWith('Bearer ') || !safeEqual(h.slice(7), CFG.adminToken)) {
-      log.warn('admin sign-in refused', { ip: req.ip, p: req.path });
+      log.warn('admin sign-in refused', { ip: req.ip, p: logPath(req) });
       return res.status(401).json({ error: 'Unauthorized' });
     }
     res.locals.who = 'admin';

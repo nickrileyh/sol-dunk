@@ -27,7 +27,7 @@ import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, bodyDepth } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, bodyDepth, logPath } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 
 const require = createRequire(import.meta.url);
@@ -218,7 +218,7 @@ export async function createServer(CFG, log) {
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     const status = e.status || 500;
-    if (status >= 500) log.error('request failed', { err: e, p: req.path });
+    if (status >= 500) log.error('request failed', { err: e, p: logPath(req) });
     if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'Server error' : e.message });
   });
   const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.'); };
@@ -1351,7 +1351,7 @@ export async function createServer(CFG, log) {
   // malformed JSON and other errors from the parsers
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     const status = err.status || err.statusCode || 500;
-    if (status >= 500) log.error('unhandled', { err, p: req.path });
+    if (status >= 500) log.error('unhandled', { err, p: logPath(req) });
     res.status(status).json({ error: status >= 500 ? 'Server error' : 'Bad request' });
   });
 
