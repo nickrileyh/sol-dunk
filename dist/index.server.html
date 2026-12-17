@@ -9399,8 +9399,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let lastInput = performance.now();
   const touched = () => { lastInput = performance.now(); };
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach((n) => window.addEventListener(n, touched, { capture: true, passive: true }));
+  const IDLE_PHASES = { lobby: 1, ready: 1, paused: 1, over: 1, checkpoint: 1 }; // phases where nothing runs on its own clock, so drawing at half rate when idle saves battery
   function frame(tNow) {
-    if (phase === 'lobby' && !dbg.hold && tNow - last < 30 && tNow - lastInput > 20000) { requestAnimationFrame(frame); return; } // idle demo: about 30 a second
+    if (IDLE_PHASES[phase] && !dbg.hold && tNow - last < 30 && tNow - lastInput > 20000) { requestAnimationFrame(frame); return; } // nobody has touched it for 20 s outside a run (lobby demo, waiting for the first tap, paused, a result or checkpoint card): about 30 a second
     let dt = (tNow - last) / 1000; last = tNow;
     if (dbg.hold) { // frozen for tests; step(n) plays n more frames of 1/60 s
       if (!(dbg.steps > 0)) { tickCounts(tNow); requestAnimationFrame(frame); return; }
