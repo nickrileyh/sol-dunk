@@ -75,3 +75,61 @@ test('a sound save waiting at a checkpoint is cashed out for the player, damaged
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// 7e888a3: a level's try is saved the moment it starts, and its clear the moment it's cleared, so a tab closed
+// mid-level or at the checkpoint still has them when the next visit settles the run
+async function startEasy(page) {
+  await page.evaluate(() => document.querySelector('#diff0').click());
+  await page.click('#playBtn');
+  await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+  await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+}
+const settled = (page) => page.evaluate(() => ({ lv: __solDunk.profile.lv[0][0].slice(0, 2), h: (({ result, level }) => ({ result, level }))(__solDunk.stats.history[0] || {}), toast: document.getElementById('toast').textContent }));
+
+test('a tab closed mid-level keeps that level\'s try when the run is settled', { skip, timeout: 90000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE, `localStorage.setItem('soldunk.prefs', '{"tour":1}');`);
+  try {
+    assert.deepEqual(await page.evaluate(() => __solDunk.profile.lv[0][0].slice(0, 2)), [0, 0], 'a fresh player');
+    await startEasy(page);
+    await page.waitForTimeout(1500); // mid-flight on level 1
+    assert.notEqual(await page.evaluate(() => __solDunk.phase()), 'checkpoint');
+    await page.reload();
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.waitForTimeout(800);
+    const r = await settled(page);
+    assert.deepEqual(r.lv, [1, 0], 'one try on level 1, no clear ' + JSON.stringify(r));
+    assert.deepEqual(r.h, { result: 'bust', level: 1 }, 'the run ended on level 1');
+    assert.match(r.toast, /Your last run ended when the page closed, on level 1/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('a tab closed at the checkpoint keeps that level\'s clear, and the run is cashed out for the player', { skip, timeout: 120000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE, `localStorage.setItem('soldunk.prefs', '{"tour":1}');`);
+  try {
+    let at = null;
+    for (let i = 0; i < 3 && at !== 'checkpoint'; i++) { // the perfect bot rarely loses level 1
+      if (i) { await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }); }
+      await startEasy(page);
+      await page.waitForFunction(() => __solDunk.phase() === 'checkpoint' || __solDunk.phase() === 'over', null, { timeout: 60000 });
+      await page.evaluate(() => __solDunk.autoplay(null));
+      at = await page.evaluate(() => __solDunk.phase());
+    }
+    assert.equal(at, 'checkpoint');
+    const before = await page.evaluate(() => __solDunk.profile.lv[0][0].slice(0, 2));
+    // what this tab has written by now, read back from storage: the try and clear and the run waiting at the checkpoint
+    const raw = () => page.evaluate(() => { const g = (k) => { try { return JSON.parse(localStorage.getItem('soldunk.' + k)); } catch (e) { return 'bad'; } }; const p = g('profile'), r = g('run'); return { lv: p && p.lv ? p.lv[0][0].slice(0, 2) : null, run: r ? r.at || 'set' : null, beat: !!g('beat'), keys: Object.keys(localStorage).length }; });
+    const stored = await raw();
+    assert.deepEqual(stored.lv, before, 'the clear is in storage at the checkpoint ' + JSON.stringify(stored));
+    await page.waitForTimeout(1500); // the browser commits what the page stored; a reload straight after can come back to an older copy
+    await page.reload();
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.waitForTimeout(800);
+    const r = await settled(page);
+    assert.deepEqual(r.lv, before, 'the try and clear counted before the reload are all kept ' + JSON.stringify({ before, stored, r, after: await raw() }));
+    assert.ok(r.lv[1] >= 1, 'level 1 has its clear');
+    assert.deepEqual(r.h, { result: 'cashout', level: 1 }, 'cashed out at checkpoint 1 for the player');
+    assert.match(r.toast, /^Your last run was cashed out for you/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
