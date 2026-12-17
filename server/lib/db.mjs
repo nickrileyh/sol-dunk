@@ -447,15 +447,27 @@ export class Tx {
   async putNonce(address, message, exp) {
     // anyone can ask for a message for any address, so expired ones are cleared as new ones go in (they'd pile up)
     await this.q(`delete from nonces where exp < $1`, [Date.now() - 60_000]);
+    // the message being replaced stays good until its own expiry, under '~' and the address ('~' isn't in base58, so no
+    // wallet has that key): its owner may be signing it, and a stranger who asked for a new one as it neared its end
+    // made that sign-in fail (security round 220)
+    await this.q(`insert into nonces (address, message, exp) select '~' || address, message, exp from nonces where address = $1 and exp > $2
+      on conflict (address) do update set message = excluded.message, exp = excluded.exp`, [address, Date.now()]);
     return this.q(`insert into nonces (address, message, exp) values ($1, $2, $3) on conflict (address) do update set message = excluded.message, exp = excluded.exp`, [address, message, exp]);
   }
   async peekNonce(address) {
     const r = await this.q(`select message, exp from nonces where address = $1`, [address]);
     return r.rows[0] || null;
   }
-  // used up only by the sign-in that signed this very message, so a wrong signature can't burn someone else's
+  // the messages a sign-in for this address may have signed: the newest, then the one it replaced while that lasts
+  async peekNonces(address) {
+    const r = await this.q(`select message, exp from nonces where address in ($1, '~' || $1) order by (address = $1) desc`, [address]);
+    return r.rows;
+  }
+  // used up only by the sign-in that signed this very message, so a wrong signature can't burn someone else's; a sign-in
+  // that used either message clears both
   async takeNonce(address, message) {
-    const r = await this.q(`delete from nonces where address = $1 and message = $2 returning message, exp`, [address, message]);
+    const r = await this.q(`delete from nonces where address in ($1, '~' || $1) and message = $2 returning message, exp`, [address, message]);
+    if (r.rows[0]) await this.q(`delete from nonces where address in ($1, '~' || $1)`, [address]);
     return r.rows[0] || null;
   }
 
