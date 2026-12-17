@@ -921,3 +921,28 @@ test('stats: practice the level your best run went out on', OPTS, async () => {
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 56: flying the best run's course, the HUD keeps your swishes against its on the rings you've both passed
+test('practice: the HUD counts swishes against the best run as you fly its course', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 0, s: 'c'.repeat(64), c: 'd'.repeat(16), n: 2, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSSSSS', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 8 })); } catch { /* storage off */ } }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.best-run');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.textContent('#hudPot'), 'Practice');
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    await page.waitForFunction(() => (__solDunk.run.log[0] || []).some((x) => x !== 'X') || __solDunk.phase() === 'over', null, { timeout: 20000 });
+    const t = await page.evaluate(() => { const l = __solDunk.run.log[0], sw = l.filter((x) => 'SFN'.includes(x)).length, n = l.filter((x) => x !== 'X').length, d = sw - n; return { text: document.getElementById('hudPot').textContent, n, d }; });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    if (t.n >= 1) assert.ok(t.text.startsWith('Best run: ' + (t.d === 0 ? 'even' : '−')), t.text); // its first level was all swishes, so you can only be level with it or behind
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

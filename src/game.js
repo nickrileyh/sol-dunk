@@ -1658,7 +1658,7 @@
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = (run.drill ? 'Drill' : 'Practice') + (run.slow ? ' · 3/4 speed' : ''); potShown = 0; return; } // a slowed retry says so all the way through, not only on its prompt
+    if (practicing()) { const bt = !run.slow && run.bestOf && !run.watch && run.bestOf.o ? swishTally() : null; setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = bt && bt.n ? 'Best run: ' + (bt.a > bt.b ? '+' + (bt.a - bt.b) : bt.a < bt.b ? '−' + (bt.b - bt.a) : 'even') + (bt.a === bt.b ? '' : Math.abs(bt.a - bt.b) === 1 ? ' swish' : ' swishes') : (run.drill ? 'Drill' : 'Practice') + (run.slow ? ' · 3/4 speed' : ''); potShown = 0; return; } // flying the best run's course: swishes against its, ring for ring // a slowed retry says so all the way through, not only on its prompt
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
@@ -4387,10 +4387,15 @@
   // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
   // thing reads as near ("one ring from the checkpoint").
   // flying the best run's course: swishes against the best run's on the rings both passed (display only)
-  function swishVsBest() {
+  // your swishes (a) and the best run's (b) on the n rings both passed so far; the HUD keeps the difference as you fly
+  function swishTally() {
     const o = run.bestOf.o, me = run.log || [], sw = (x) => x === 'S' || x === 'F' || x === 'N', off = (run.bestOf.at || 1) - 1;
     let a = 0, b = 0, n = 0;
     me.forEach((l, i) => { const t = o[i + off] || ''; l.forEach((x, j) => { if (j >= t.length || x === 'X' || t[j] === 'X') return; n++; if (sw(x)) a++; if (sw(t[j])) b++; }); });
+    return { a, b, n };
+  }
+  function swishVsBest() {
+    const { a, b, n } = swishTally();
     if (n < 3) return null;
     if (a === b) return 'Swish for swish with your best run: ' + a + ' each';
     return a > b ? a + ' swishes to your best run’s ' + b + ' on the same rings' : 'Your best run swished ' + (b - a) + ' more of the same rings';
