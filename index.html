@@ -4493,6 +4493,21 @@ const L = store.get('live', null);
 store.set('live', null);
 const c = L && L.cur;
 if (!c || typeof c !== 'object') return null;
+const fin = (x) => typeof x === 'number' && Number.isFinite(x), cnt = (x) => Number.isInteger(x) && x >= 0;
+if (L.kind === 'special' && !(typeof c.seed === 'string' && Object.prototype.hasOwnProperty.call(SP.BY, c.recipe) && Number.isInteger(c.g) && c.g >= 0 && c.g < SP.GRADES.length
+&& Number.isInteger(c.n) && c.n >= SP.N_MIN && c.n <= SP.N_MAX && Number.isInteger(c.slot) && c.slot >= 0 && c.slot < SP.SLOTS.length
+&& fin(c.fee) && c.fee > 0 && c.fee <= SP.MAX_STAKE + 1e-9 && fin(c.prize) && c.prize >= 0)) return null;
+if (L.kind === 'duel') {
+if (!(typeof c.seed === 'string' && fin(c.fee) && c.fee > 0 && c.fee <= DU.MAX_STAKE + 1e-9)) return null;
+const rv = c.rival;
+if (!(rv && typeof rv === 'object' && cnt(rv.rings) && rv.rings <= DU.RINGS && fin(rv.score) && rv.score >= 0)) {
+DemoDuel.cur = null;
+const t = DemoDuel.tally(); t.l++; t.lv = Math.max(0, t.lv - 0.3);
+t.last = { status: 'lost', you: { rings: 0, score: 0 }, rival: { rings: 0, score: 0 }, payout: 0, t: Date.now() };
+store.set('duel', t); saveAll();
+return { kind: 'duel', c: { serverSeed: typeof c.serverSeed === 'string' ? c.serverSeed : '', clientSeed: typeof c.clientSeed === 'string' ? c.clientSeed : '', nonce: fin(c.nonce) ? c.nonce : 0, fee: c.fee }, payout: 0, status: 'lost' };
+}
+}
 try {
 if (L.kind === 'special' && c.seed && c.recipe != null) { DemoSpecial.cur = c; const r = DemoSpecial.finish([]); return { kind: 'special', c, payout: r.payout, status: r.status }; }
 if (L.kind === 'duel' && c.seed && c.rival) { DemoDuel.cur = c; const r = DemoDuel.finish([], 0); return { kind: 'duel', c, payout: r.payout, status: r.status }; }
