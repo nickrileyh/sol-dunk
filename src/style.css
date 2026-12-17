@@ -1300,8 +1300,8 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 }
 @container (max-width: 379px) { .rd span i { display: none; } }
 @container (max-width: 359px) { /* the desktop's missions columns at 1280 wide are a small phone's width: the same room in each box */
-  .rounds { gap: 3px; padding: 12px 6px 0; }
-  .rd b { letter-spacing: -0.02em; }
+  .rounds { gap: 2px; padding: 12px 4px 0; }
+  .rd b { letter-spacing: -0.04em; }
 }
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
@@ -1405,6 +1405,7 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .ends-ax { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-top: 5px; }
 .ends-ax i { font-style: normal; font-size: 12px; text-align: center; color: var(--label-2); }
 .ends-l { margin: 10px 0 0; font-size: 13px; color: var(--label-2); text-wrap: balance; }
+.ends-l.perf-new { margin-top: 4px; } /* the newest perfect level, under the next one to fly */
 .perf-segs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .perf-segs i { height: 10px; border-radius: 3px; background: var(--track); }
 .perf-segs i.on { background: var(--green); box-shadow: 0 0 8px rgba(20, 241, 149, 0.35); }
@@ -1498,10 +1499,10 @@ body.desk .ms-panels .msp { display: block; }
   .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
   .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
   .ms-seg button i { font-size: 12px; }
-  .rounds { gap: 3px; padding: 12px 6px 0; } /* a little more room in each box, so "0.025" doesn't touch its edges */
+  .rounds { gap: 2px; padding: 12px 4px 0; } /* a little more room in each box, so a week's "0.045" and "0.075" don't touch its edges */
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
-  .rd b { font-size: 12px; letter-spacing: -0.02em; }
+  .rd b { font-size: 12px; letter-spacing: -0.04em; }
   .mxp small i { display: block; } /* "0.0016 SOL" over "waiting", so a done mission's name keeps the row's width and doesn't break after one word */
 }
 

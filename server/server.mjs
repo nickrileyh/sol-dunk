@@ -1090,23 +1090,31 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
   // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
-    const list = await potStandings(t, p.day), pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
+    // while the pot is open everything the standings would add is sealed (POTS.seal), so only the count is read: loading
+    // every entry's best flight took about 0.6 s at 20,000 entrants, inside the pot start that holds the pot's row
+    // (speed round 49)
+    if (!p.settled) return POTS.seal(await potViewOf(t, p, u, null, await t.potEntrants(p.day)));
+    const list = await potStandings(t, p.day);
+    return potViewOf(t, p, u, list, list.length);
+  }
+  async function potViewOf(t, p, u, list, entrants) {
+    const pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
     const out = {
       key: p.day, seed: p.seed, theme: T ? { id: T.id, name: T.name, blurb: T.blurb } : null, rings: POTS.RINGS, legacy: !!p.goal,
       feeLamports: p.fee, rake: POTS.RAKE, places: POTS.PLACES, poolLamports: pool, carryInLamports: p.carryIn,
-      entrants: list.length, attempts: p.attempts || 0, closesAt: POTS.closesAt(p.day) - potClock, cutoffMs: POTS.CUTOFF_MS, simulated: false,
-      board: list.slice(0, 10).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, me: !!(u && e.id === u.address) })),
-      marks: list.slice(0, 300).map((e) => [e.rings, e.score]),
+      entrants, attempts: p.attempts || 0, closesAt: POTS.closesAt(p.day) - potClock, cutoffMs: POTS.CUTOFF_MS, simulated: false,
+      board: list ? list.slice(0, 10).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, me: !!(u && e.id === u.address) })) : [],
+      marks: list ? list.slice(0, 300).map((e) => [e.rings, e.score]) : [],
       // the leader's taps only ever go to the leader: the course is the same for everyone, so another player could hand
       // the same taps in and tie for first (two accounts of one person would take two thirds of the pot)
-      leader: list.length ? { rings: list[0].rings, score: list[0].score, me: !!(u && list[0].id === u.address) } : null
+      leader: list && list.length ? { rings: list[0].rings, score: list[0].score, me: !!(u && list[0].id === u.address) } : null
     };
     if (out.leader && out.leader.me) out.leader.taps = list[0].taps || [];
     if (u) {
-      const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
-      out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
+      const e = await t.potEntry(p.day, u.address), best = e && e.best ? e.best : null, mine = best && list ? list.find((x) => x.id === u.address) : null;
+      out.me = { attempts: (e && e.attempts) || 0, best: best ? { rings: best.rings, score: best.score, taps: best.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
     }
-    return p.settled ? out : POTS.seal(out); // scores, places and the leader stay sealed until the pot closes (POTS.seal)
+    return out;
   }
   async function lastPot(t, u) {
     const p = await t.lastSettledPot();
@@ -1834,7 +1842,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   async function duelView(t, u) {
     const fee = CFG.duelEntry, out = { feeLamports: fee, prizeLamports: DU.pot(fee), rake: DU.RAKE, rings: DU.RINGS, today: { w: 0, l: 0, d: 0 }, last: null, waiting: [] };
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
-    const m = await t.q(`select (doc->>'bet')::bigint as bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 and not (address = any($2::text[])) and not ${closedSql(3)} group by 1`, [u ? u.address : '', screen.list(), Date.now()]);
+    // the bet column is the mark's stake (doc.bet, set when the mark is made and never changed)
+    const m = await t.q(`select bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 and not (address = any($2::text[])) and not ${closedSql(3)} group by bet`, [u ? u.address : '', screen.list(), Date.now()]);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1944,7 +1953,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // right now, and any from a wallet on the blocked wallets list: its stake must never pass to another player)
       // (and never a mark flown under other rules: its course isn't the one this release builds from its seed, nor one
       // from an account closed to play since it was flown: it goes back to its owner)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 and not (address = any($3::text[])) and coalesce(doc->>'rules', $4) = $4 and not ${closedSql(5)} order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list(), RULES, Date.now()]);
+      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2 and not (address = any($3::text[])) and coalesce(doc->>'rules', $4) = $4 and not ${closedSql(5)} order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list(), RULES, Date.now()]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -2051,7 +2060,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     };
   })));
 
-  // Replay a run, special attempt, pot attempt or duel flight from its kept taps (migration 9), for the operator
+  // Replay a run, special attempt, pot attempt or duel flight from its kept taps (migration 12), for the operator
   // (admin /runs/:id): what each level does on this code against what was recorded and paid. A complaint ("my run was
   // voided", "it paid less than it showed") is checked from the seeds and the taps alone, as a player could.
   async function verifyRun(t, run) {

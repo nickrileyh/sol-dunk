@@ -158,7 +158,22 @@ const MIGRATIONS = [
     add column tr_base numeric generated always as (coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'cp1')::numeric, 0)) stored,
     add column tr_paid numeric generated always as (coalesce((doc->>'trophyPaid')::numeric, 0)) stored;
   `,
-  // 5: what the house owes its players, kept as a running total. Every bet checks the house can cover it under one lock,
+  // 5: what each player paid in (deposits, faucet, operator credits) without reading their bets and wins: the withdrawal
+  // checks add this up, and a heavy player's ledger is nearly all bets (speed round 48)
+  `
+  create index ledger_paid_in on ledger(address) include (delta, kind) where kind in ('deposit', 'faucet', 'adjust');
+  `,
+  // 6: whether a pot entry has a best flight, so the open pot's entrant count reads no flights (speed round 49)
+  `
+  alter table pot_entries add column has_best boolean generated always as (jsonb_typeof(doc->'best') = 'object') stored;
+  create index pot_entries_best on pot_entries(day) where has_best;
+  `,
+  // 7: marks waiting for a rival, by stake: the duel page counts them and a new entry finds the oldest at its stake from the
+  // bet column instead of each mark's saved flight (speed round 50)
+  `
+  create index runs_duel_stakes on runs(bet, created_at) where kind = 'duel' and status = 'waiting';
+  `,
+  // 8: what the house owes its players, kept as a running total. Every bet checks the house can cover it under one lock,
   // and adding up every account there cost about 1 ms per 1,000 accounts on every bet. A trigger writes each change to a
   // player's balance, rakeback, mission SOL or trophy SOL as a row of owed_deltas (append-only, so writers never wait on each other);
   // owed() reads owed_base plus the deltas in one statement, and compactOwed() folds the deltas into the base now and then.
@@ -185,20 +200,20 @@ const MIGRATIONS = [
   create trigger users_owed after insert or update or delete on users for each row execute function owed_track();
   insert into owed_base select 1, coalesce(sum(balance), 0), coalesce(sum(owed_rb(doc)), 0), coalesce(sum(owed_ms(doc)), 0), 0 from users;
   `,
-  // 6: a withdrawal request carries the key the page made for it, so sending it again (a double tap, or a retry after
+  // 9: a withdrawal request carries the key the page made for it, so sending it again (a double tap, or a retry after
   // a dropped answer) finds the first one instead of making a second
   `
   alter table withdrawals add column client_key text;
   create unique index withdrawals_client_key on withdrawals (address, client_key) where client_key is not null;
   `,
-  // 7: money the operator moves by hand past a set size waits for a second person (lib/admin.mjs, two-person rule)
+  // 10: money the operator moves by hand past a set size waits for a second person (lib/admin.mjs, two-person rule)
   `
   create table approvals (id bigserial primary key, action text not null, target text not null, lamports bigint not null,
     path text not null, body jsonb not null, requested_by text not null, status text not null default 'pending',
     decided_by text, decided_at timestamptz, created_at timestamptz not null default now());
   create index approvals_pending on approvals (status, created_at);
   `,
-  // 8: the money report (admin /report) reads the ledger by day. The ledger is the biggest table, and a plain create
+  // 11: the money report (admin /report) reads the ledger by day. The ledger is the biggest table, and a plain create
   // index stops every write to it (every bet, payout and deposit) until the index is built; worse, while it waits for
   // a running transaction, every later write queues behind it. Built concurrently, writes carry on: a server still
   // running the old code (a rolling deploy) keeps taking bets. Concurrently can't run inside a transaction, and an
@@ -208,7 +223,7 @@ const MIGRATIONS = [
     if (bad) await c.query('drop index concurrently if exists ledger_by_time');
     await c.query('create index concurrently if not exists ledger_by_time on ledger(created_at)');
   } },
-  // 9: the taps of every level, attempt and flight (lib/taps.mjs), so the operator can replay any of them later: a run's
+  // 12: the taps of every level, attempt and flight (lib/taps.mjs), so the operator can replay any of them later: a run's
   // doc kept only how many taps there were, so a complaint about a payout or a void couldn't be checked. One row per
   // level as it's handed in (a voided one too), in the same transaction as its result; a duel's stop, if it had one.
   `
@@ -221,7 +236,7 @@ const MIGRATIONS = [
     primary key (run_id, level)
   );
   `,
-  // 10: tokens (USDC and the like) sent to the hot wallet by mistake (lib/payments.mjs watchTokens). The game only takes
+  // 13: tokens (USDC and the like) sent to the hot wallet by mistake (lib/payments.mjs watchTokens). The game only takes
   // SOL, so they are never credited: each is kept here until the operator sends it back to the token account it came
   // from (the return's signature is recorded before it is broadcast, like every house send) or marks it handled.
   `
@@ -246,7 +261,7 @@ const MIGRATIONS = [
   );
   create index token_deposits_return on token_deposits(return_signature) where return_signature is not null;
   `,
-  // 11: moving a player's balance to a new wallet (a lost wallet, or one whose key was stolen): asked for by support,
+  // 14: moving a player's balance to a new wallet (a lost wallet, or one whose key was stolen): asked for by support,
   // confirmed by a second admin, carried out only after a waiting time in which the old wallet can stop it
   `
   create table wallet_moves (
@@ -265,7 +280,7 @@ const MIGRATIONS = [
   );
   create unique index wallet_moves_one on wallet_moves(from_address) where status = 'waiting';
   `,
-  // 12: a player's claim on SOL set aside under another sender (sent from an exchange or another of their wallets):
+  // 15: a player's claim on SOL set aside under another sender (sent from an exchange or another of their wallets):
   // anyone can see a transaction on chain, so a claim is only a lead for the operator, who checks it before crediting
   `
   create table deposit_claims (
@@ -365,7 +380,7 @@ export class Tx {
     const r = await this.q(`select coalesce(sum(exposure), 0)::bigint as e from runs where status in ('playing', 'checkpoint') and doc->>'src' = $1`, [src]);
     return Number(r.rows[0].e);
   }
-  // a level's taps as handed in (migration 9); the first hand-in of a level wins (a resend gets the first answer anyway)
+  // a level's taps as handed in (migration 12); the first hand-in of a level wins (a resend gets the first answer anyway)
   putTaps(runId, level, packed, stop = null) {
     return this.q(`insert into run_taps (run_id, level, taps, stop) values ($1, $2, $3, $4) on conflict do nothing`, [runId, level, packed, stop]);
   }
@@ -410,6 +425,11 @@ export class Tx {
   async potEntries(day) {
     const r = await this.q(`select address, doc from pot_entries where day = $1`, [day]);
     return r.rows.map((x) => ({ address: x.address, ...x.doc }));
+  }
+  // how many have a best flight in a day's pot (the standings' length)
+  async potEntrants(day) {
+    const r = await this.q(`select count(*)::int as n from pot_entries where day = $1 and has_best`, [day]);
+    return r.rows[0].n;
   }
   async potCounts(day) {
     const r = await this.q(`select count(*)::int as n, count(*) filter (where (doc->>'done')::boolean)::int as done from pot_entries where day = $1`, [day]);
@@ -521,10 +541,12 @@ export class Tx {
   // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes, and runs cashed out at checkpoint 1, left
   // out), so a wallet that stops before the winner flag and waits out the days still counts.
   async youngProfitTaken(since, wagered, except) {
+    // what was paid in is read only for the accounts that pass the other tests, from ledger_paid_in (speed round 48:
+    // grouping the whole ledger took about 0.3 s at 2 million lines, under the lock every new account's withdrawal waits on)
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
-      left join (select address, ${PAID_IN} as s from ledger where kind in ('deposit', 'faucet', 'adjust', 'move-in') group by address) p on p.address = u.address
+      left join lateral (select ${PAID_IN} as s from ledger where address = u.address and kind in ('deposit', 'faucet', 'adjust', 'move-in')) p on true
       where w.last >= $1 and u.address <> $3
         and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) - coalesce((u.doc->>'cp1')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;
@@ -550,7 +572,7 @@ export class Tx {
   // slot: the chain slot of the reserves reading this is compared with (chain.reserves().slot). A withdrawal that
   // landed after it has left what's owed but may still be in that reading, so it stays owed here (sentLately).
   async owed(slot = null) {
-    // the players' part from the running total (migration 5): it runs under the bankroll lock on every bet
+    // the players' part from the running total (migration 8): it runs under the bankroll lock on every bet
     const r = await this.q(`with d as (select coalesce(sum(balances), 0) as b, coalesce(sum(rakeback), 0) as r, coalesce(sum(missions), 0) as m, coalesce(sum(trophies), 0) as tr from owed_deltas),
       p as (select (o.balances + d.b)::bigint as balances, ceil(o.rakeback + d.r)::bigint as rakeback, ceil(o.missions + d.m)::bigint as missions,
         ceil(o.trophies + d.tr)::bigint as trophies from owed_base o, d)
@@ -638,7 +660,7 @@ export class Tx {
   }
 }
 
-// owed_tr() (migration 5) carries TR.RATE as a number. When the rate the server runs with isn't the one it was written
+// owed_tr() (migration 8) carries TR.RATE as a number. When the rate the server runs with isn't the one it was written
 // with, write it again and count the trophy part of the base afresh, with players' rows locked so no change slips in
 // between the count and the new function. Runs under the migration lock, at every start.
 const OWED_TR_FORM = 'cp1';
@@ -738,7 +760,7 @@ export async function openDb(url, log, limits = {}) {
     for (let i = 0; i < MIGRATIONS.length; i++) {
       if (done.has(i + 1)) continue;
       const m = MIGRATIONS[i];
-      if (m.noTx) { // its own steps can't share a transaction (see 8); each is safe to run again if the server stops mid-way
+      if (m.noTx) { // its own steps can't share a transaction (see 11); each is safe to run again if the server stops mid-way
         await m.run(c);
         await c.query('insert into schema_migrations (v) values ($1) on conflict do nothing', [i + 1]);
       } else {

@@ -1,4 +1,4 @@
-// The running total of what the house owes its players (db.mjs migration 5) must always equal a full count of every
+// The running total of what the house owes its players (db.mjs migration 8) must always equal a full count of every
 // account: after inserts, updates and deletes, with fractional rakeback, mission SOL and trophy SOL, while the deltas are folded
 // into the base at the same time as players change, and when the server reads it under the bankroll lock.
 import pg from 'pg';
@@ -103,7 +103,7 @@ try {
   // a server from before the running total, with players in it: the migration starts the total from them
   const old = new pg.Client({ connectionString: s.dbUrl }); old.on('error', () => {}); await old.connect();
   await old.query(`drop trigger users_owed on users; drop function owed_track(); drop table owed_deltas; drop table owed_base;
-    drop function owed_rb(jsonb); drop function owed_ms(jsonb); drop function owed_tr(jsonb); delete from schema_migrations where v = 5;
+    drop function owed_rb(jsonb); drop function owed_ms(jsonb); drop function owed_tr(jsonb); delete from schema_migrations where v = 8;
     delete from settings where key = 'owed_tr_rate'`);
   await old.query(`update users set balance = balance + 1, doc = jsonb_set(doc, '{rb,acc}', '0.77'::jsonb) where address like 'o1%'`);
   await old.end();

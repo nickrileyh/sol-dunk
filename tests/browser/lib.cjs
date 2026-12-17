@@ -5,8 +5,8 @@ const { ROOT } = require('../helpers.cjs');
 
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { /* not installed */ }
-const PAGE = 'file://' + path.join(ROOT, 'dist', 'index.html') + '?notour';
-const skip = !chromium ? 'playwright is not installed (npm install)' : !fs.existsSync(path.join(ROOT, 'dist', 'index.html')) ? 'no build (npm run build)' : false;
+const PAGE = 'file://' + path.join(ROOT, 'index.html') + '?notour';   // the page GitHub Pages serves (built without comments)
+const skip = !chromium ? 'playwright is not installed (npm install)' : !fs.existsSync(path.join(ROOT, 'index.html')) ? 'no build (npm run build)' : false;
 
 const PHONE = { viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const DESKTOP = { viewport: { width: 1440, height: 900 } };

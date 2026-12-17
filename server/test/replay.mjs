@@ -1,4 +1,4 @@
-// Every run, special attempt, pot attempt and duel flight keeps its taps (run_taps, migration 9), and the operator can
+// Every run, special attempt, pot attempt and duel flight keeps its taps (run_taps, migration 12), and the operator can
 // look any of them up and replay it (admin /runs/:id, `run <id>` in the CLI): its record, the money it moved, its
 // reviews, and whether the replay from the seeds and the taps matches what was recorded and paid. Before, a run kept
 // only how many taps there were, so a complaint about a payout or a void couldn't be checked, and a licence's game
