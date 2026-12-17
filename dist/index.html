@@ -6594,7 +6594,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     sheetTopC = -1;
     const di = prefs.di, D = E.DIFFS[di];
     document.querySelectorAll('#diffs button').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.di === di)));
-    $('diffInfo').innerHTML = D.blurb + (profile.best[di] ? ` <span class="dim">· Best ${profile.best[di]}</span>` : '');
+    $('diffInfo').innerHTML = D.blurb + (profile.best[di] ? `\u00a0<span class="dim">·\u00a0Best\u00a0${profile.best[di]}</span>` : ''); // "Best 169" kept whole and tied to the line before it, never "169" alone
     const wl = $('winLine'); wl.innerHTML = `Win up to <b>${fmtBet(prefs.bet * TOP[di])} SOL</b>`;
     refreshProfileHud();
     if (!keepInput) $('betInput').value = fmtBet(prefs.bet);
