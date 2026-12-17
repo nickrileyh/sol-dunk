@@ -87,6 +87,9 @@ try {
   A.mode = 'hide';
   const w1 = await g.c.api('/api/withdraw', { lamports: 0.2 * SOL });
   check(!w1.error, 'a withdrawal is asked for: ' + (w1.error || 'ok'));
+  // under load the withdrawal can come back queued, before its first send is signed: wait for that first signature, so
+  // the check below compares against the send that really went out (security round 156 saw this flake on a busy machine)
+  for (let i = 0; i < 80 && !w1.signature; i++) { const x = await g.wOf(w1.id); if (x.signature) w1.signature = x.signature; else await sleep(100); }
   await g.settle();
   const x1 = await g.wOf(w1.id);
   check(paidTo(g.me) === 0.2 * SOL, 'the player is paid once, not again for each time RPC_URL hides it: ' + paidTo(g.me) / SOL + ' SOL');

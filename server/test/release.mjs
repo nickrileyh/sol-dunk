@@ -71,6 +71,8 @@ try {
   check((await alice(`/users/${addr}/hold`, { reason: 'again' })).hold === true, 'putting a hold on is never held up');
 
   // ---- approving a withdrawal the hold sent to review: the same SOL out with the hold still on, so the same rule
+  // the first one is dealt with (one withdrawal waits for review at a time: launch prep round 86)
+  check((await alice(`/withdrawals/${w.id}/reject`, { note: 'asked again later' })).ok, 'its first withdrawal is rejected, back to the balance');
   const wh = await winner.api('/api/withdraw', { lamports: 0.1 * SOL });
   check(wh.status === 'review', 'held again, its withdrawal waits for review: ' + wh.status);
   const wstat = async (id) => (await pool.query('select status from withdrawals where id = $1', [id])).rows[0].status;

@@ -314,6 +314,13 @@ export function loadConfig(env = process.env) {
   // settings that pay or charge players: a slip below 0 turns a reward into a charge, or a stake into a payment (launch prep round 84)
   if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
   if (!(Number.isSafeInteger(CFG.specialEntry) && CFG.specialEntry > 0)) errors.push('SPECIAL_ENTRY_LAMPORTS must be a whole number above 0');
+  // the other stakes and entries, and the payout cap: below 0, entering the daily pot paid the player its entry, and a
+  // duel offered a stake below 0 (security round 157)
+  for (const [k, v] of [['POT_ENTRY_LAMPORTS', CFG.potEntry], ['DUEL_ENTRY_LAMPORTS', CFG.duelEntry], ['MAX_PAYOUT_LAMPORTS', CFG.maxPayout], ['MIN_DEPOSIT_LAMPORTS', CFG.minDeposit]])
+    if (!(Number.isSafeInteger(v) && v > 0)) errors.push(`${k} must be a whole number above 0 (it is ${v})`);
+  if (!CFG.duelStakes.every((x) => Number.isSafeInteger(x) && x > 0) || !CFG.specialStakes.every((x) => Number.isSafeInteger(x) && x > 0)) errors.push('Every duel and special stake must be a whole number above 0 (see DUEL_ENTRY_LAMPORTS, SPECIAL_ENTRY_LAMPORTS and their MAX_STAKE settings)');
+  // a count of results below 0 ends the new-account review at once, with no warning (security round 157)
+  if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
   if (!(CFG.specialUnlock >= 0)) errors.push('SPECIAL_UNLOCK_LAMPORTS can\'t be below 0');
   // the winner check: a value no one measured that turns it off (or limits everyone) without a word (launch prep round 84)
   if (!(CFG.sharpRtp > 1)) errors.push(`SHARP_RTP must be above 1 (it is ${CFG.sharpRtp}: at 1 or below every account that is ahead at all is limited; 1.08 was measured)`);

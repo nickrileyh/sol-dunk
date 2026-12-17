@@ -230,13 +230,17 @@ async function waitFor(fn, ms = 8000, step = 150) {
 
   // ---- reviews: large withdrawals wait; approve sends, reject refunds
   const r0 = await bal(rich);
+  const wrj = await rich.c.api('/api/withdraw', { lamports: 2 * SOL });
+  check(wrj.status === 'review' && (await bal(rich)) === r0 - 2 * SOL, 'a large withdrawal waits for review (taken off the balance)');
+  // one waiting for review at a time (launch prep round 86)
+  const wr2 = await rich.c.api('/api/withdraw', { lamports: 2 * SOL });
+  check(wr2.status === 409 && (await bal(rich)) === r0 - 2 * SOL, 'a second one that would wait is refused meanwhile, the balance untouched');
+  const rej = await A(`/withdrawals/${wrj.id}/reject`, { note: 'test' });
+  check(rej.ok && (await bal(rich)) === r0, 'rejected: refunded to the balance');
   const wr = await rich.c.api('/api/withdraw', { lamports: 2 * SOL });
-  check(wr.status === 'review' && (await bal(rich)) === r0 - 2 * SOL, 'a large withdrawal waits for review (taken off the balance)');
+  check(wr.status === 'review' && (await bal(rich)) === r0 - 2 * SOL, 'after it, a new large one can wait');
   const rr = await A('/reviews');
   check(rr.withdrawals.some((x) => x.id === wr.id), 'it is in the review queue');
-  const wrj = await rich.c.api('/api/withdraw', { lamports: 2 * SOL });
-  const rej = await A(`/withdrawals/${wrj.id}/reject`, { note: 'test' });
-  check(rej.ok && (await bal(rich)) === r0 - 2 * SOL, 'rejected: refunded to the balance');
   const rw1 = rpc.balance(rich.address);
   await transfer(cold, hotAddr, 2 * SOL); await sleep(150);
   const ap = await A(`/withdrawals/${wr.id}/approve`, {});

@@ -449,6 +449,11 @@ export class Tx {
     const r = await this.q(`select * from withdrawals where status = any($1) order by created_at limit $2${lock ? ' for update skip locked' : ''}`, [statuses, limit]);
     return r.rows;
   }
+  // whether the player has a withdrawal waiting for a person (launch prep round 86: one at a time, or a player whose
+  // withdrawals all go to review could bury the reviewers and the alert channel in thousands of small ones)
+  async withdrawalInReview(address) {
+    return (await this.q(`select 1 from withdrawals where address = $1 and status = 'review' limit 1`, [address])).rowCount > 0;
+  }
   // automatic withdrawals (not ones a reviewer let through) since a time, for one player or everyone
   async autoWithdrawnSince(address, since) {
     const r = address
@@ -465,11 +470,12 @@ export class Tx {
       select coalesce(sum(least(t.s, greatest(0, coalesce(o.o, 0) - coalesce(i.i, 0)))), 0)::bigint as s from today t left join outs o using (address) left join ins i using (address)`, [new Date(since)]);
     return r.rows[0].s;
   }
-  // SOL the player has out on runs still open (a run in play or at a checkpoint, a duel mark waiting for a rival): it
-  // comes back to the balance when the run is cashed out or the mark refunded, so it counts toward how far an account is
-  // ahead (security round 151: a held winner's stake on an open run hid it from the second-admin check)
+  // SOL the player has out on runs still open (a run in play or at a checkpoint, a duel mark waiting for a rival or
+  // being flown against: security round 156): it comes back to the balance when the run is cashed out or the mark
+  // refunded, so it counts toward how far an account is ahead (security round 151: a held winner's stake on an open
+  // run hid it from the second-admin check)
   async stakedTotal(address) {
-    const r = await this.q(`select coalesce(sum((doc->>'bet')::bigint), 0)::bigint as s from runs where address = $1 and status in ('playing', 'checkpoint', 'waiting')`, [address]);
+    const r = await this.q(`select coalesce(sum((doc->>'bet')::bigint), 0)::bigint as s from runs where address = $1 and status in ('playing', 'checkpoint', 'waiting', 'matched')`, [address]);
     return r.rows[0].s;
   }
   async withdrawnTotal(address) {

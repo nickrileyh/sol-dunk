@@ -853,6 +853,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
         t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached their limit of ${solText(CFG.withdrawDayTotal)} SOL in 24 hours. New ones wait for review. ${solText(breaker)} SOL of the last 24 hours' was beyond what those players had put in; the rest was their own deposits going back.`));
       }
       if (youngAlert) t.afterCommit(() => log.alert('young-profit', youngAlert));
+      // one withdrawal waiting for a person at a time (launch prep round 86): every one that goes to review is a row a
+      // reviewer has to clear and an alert of its own, and the rate limit alone let a held, limited or over-the-limit
+      // player ask for 20 a minute, burying honest players' reviews. The balance isn't touched: the request is refused.
+      if (reasons.length && await t.withdrawalInReview(u.address)) {
+        throw new HttpError(409, 'You already have a withdrawal waiting for a person to look at. Once it has been dealt with, you can ask for another.');
+      }
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
       await t.credit(u, -lamports, 'withdraw', id);
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null, clientKey: key || null });
