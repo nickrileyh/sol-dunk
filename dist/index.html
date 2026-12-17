@@ -12541,7 +12541,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-end').forEach((b) => b.addEventListener('click', () => { const r = runBest(), L = bestEnd(r); if (!L || run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(false, L); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-send').forEach((b) => b.addEventListener('click', () => sendKept(b.dataset.t, b.dataset.k)));
     if (kind === 'stats') document.querySelectorAll('#pgBody .ends-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; const L = +b.dataset.l; closePage(true); setTab('play', true); refreshLobby(); if (L > 1) startPracticeAt(L); else startPractice(); }));
-    if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => showTour(0), 280); });
+    // the tour opens once the page has slid away; a run started in that gap (Play pressed at once) keeps the screen
+    if (kind === 'how') on('howTour', () => { closePage(); setTimeout(() => { if (phase === 'lobby' && !nav.page && !tourOpen()) showTour(0); }, 280); });
     if (kind === 'odds') document.querySelectorAll('#oddsSeg button').forEach((b) => b.addEventListener('click', () => { oddsTier = +b.dataset.t; Sound.click(); renderPage(true); }));
     on('fairVerify', () => {
       const h = stats.history[0];
