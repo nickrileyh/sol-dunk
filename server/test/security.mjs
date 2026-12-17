@@ -102,12 +102,16 @@ function runConfig(env) {
     TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', ADMIN_IPS: '203.0.113.7', ALERT_WEBHOOK_URL: 'https://hooks.example.com/x', ORIGIN_SECRET: 'a1b2c3d4e5f60789a1b2c3d4e5f60789', WITHDRAW_DAY_USER_LAMPORTS: '5000000000', WITHDRAW_DAY_TOTAL_LAMPORTS: '20000000000',
     TERMS_VERSION: '2027-01', TERMS_URL: 'https://play.example.com/terms', METRICS_TOKEN: '9f8e7d6c5b4a3210'.repeat(4) })) };
   const link = (env) => { const r = loadConfig({ ...fullEnv, ...env }); return [r.errors.join(' | '), r.warnings.join(' | ')]; };
-  check(link({ DATABASE_URL: 'postgres://soldunk:pw@db:5432/soldunk' }).join('') === '', 'the bundled database on the deployment\'s own network needs no encryption');
-  check(link({ DATABASE_URL: 'postgres://u@/soldunk?host=/var/run/postgresql' }).join('') === '' && link({ DATABASE_URL: 'postgres://u:pw@127.0.0.1/soldunk' }).join('') === '', 'nor one on the same machine');
-  check(/DATABASE_URL reaches db\.example\.com without encryption/.test(link({ DATABASE_URL: 'postgres://u:pw@db.example.com:5432/soldunk' })[0]), 'mainnet refuses a managed database reached in plain text');
-  check(/DATABASE_URL reaches db\.example\.com without encryption/.test(link({ DATABASE_URL: 'postgres://u:pw@db.example.com/soldunk?sslmode=disable' })[0]) && /10\.0\.0\.5 without/.test(link({ DATABASE_URL: 'postgres://u:pw@10.0.0.5/soldunk' })[0]), 'with sslmode=disable too, and over a private network address');
-  check(link({ DATABASE_URL: 'postgres://u:pw@db.example.com/soldunk?sslmode=verify-full' }).join('') === '', 'and takes it with sslmode=verify-full');
-  const nv = link({ DATABASE_URL: 'postgres://u:pw@db.example.com/soldunk?sslmode=no-verify' });
+  // round 228: mainnet refuses the deploy kit's example database password, without printing it
+  for (const db of ['postgres://soldunk:change-me@db:5432/soldunk', 'postgres://u:postgres@db:5432/x', 'postgres://u:aaaabbbb@db:5432/x'])
+    check(/database password in DATABASE_URL .* is the example's or guessable/.test(link({ DATABASE_URL: db })[0]), 'mainnet refuses a stock database password: ' + db.replace(/:[^:@]*@/, ':***@'));
+  check(!link({ DATABASE_URL: 'postgres://u:change-me@db:5432/x' }).join('').includes('change-me'), 'and the refusal doesn\'t print it');
+  check(link({ DATABASE_URL: 'postgres://soldunk:9f86d081884c7d65@db:5432/soldunk' }).join('') === '', 'the bundled database on the deployment\'s own network needs no encryption');
+  check(link({ DATABASE_URL: 'postgres://u@/soldunk?host=/var/run/postgresql' }).join('') === '' && link({ DATABASE_URL: 'postgres://u:9f86d081884c7d65@127.0.0.1/soldunk' }).join('') === '', 'nor one on the same machine');
+  check(/DATABASE_URL reaches db\.example\.com without encryption/.test(link({ DATABASE_URL: 'postgres://u:9f86d081884c7d65@db.example.com:5432/soldunk' })[0]), 'mainnet refuses a managed database reached in plain text');
+  check(/DATABASE_URL reaches db\.example\.com without encryption/.test(link({ DATABASE_URL: 'postgres://u:9f86d081884c7d65@db.example.com/soldunk?sslmode=disable' })[0]) && /10\.0\.0\.5 without/.test(link({ DATABASE_URL: 'postgres://u:9f86d081884c7d65@10.0.0.5/soldunk' })[0]), 'with sslmode=disable too, and over a private network address');
+  check(link({ DATABASE_URL: 'postgres://u:9f86d081884c7d65@db.example.com/soldunk?sslmode=verify-full' }).join('') === '', 'and takes it with sslmode=verify-full');
+  const nv = link({ DATABASE_URL: 'postgres://u:9f86d081884c7d65@db.example.com/soldunk?sslmode=no-verify' });
   check(nv[0] === '' && /sslmode=no-verify/.test(nv[1]), 'an encrypted link whose certificate isn\'t checked starts, with a warning');
   check(/RPC_URL must be an https:\/\/ address on mainnet/.test(link({ RPC_URL: 'http://rpc.example.com' })[0]) && /RPC_URL_BACKUP must be an https/.test(link({ RPC_URL_BACKUP: 'http://rpc2.example.com' })[0]), 'mainnet refuses an RPC provider reached in plain text (a fake answer could credit a deposit)');
   check(!/RPC_URL/.test(link({ RPC_URL: 'http://127.0.0.1:8899' })[0]), 'but takes a node on the same machine');

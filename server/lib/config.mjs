@@ -446,6 +446,11 @@ export function loadConfig(env = process.env) {
     if (CFG.newAccountsHourAlert === 0) warnings.push('NEW_ACCOUNTS_HOUR_ALERT is 0: nobody is told when a flood of new wallets starts signing in (a farm of accounts, or a stranger filling the database)');
     if (env.DEV_ENDPOINTS === '1') errors.push('DEV_ENDPOINTS can\'t be used on mainnet');
     if (!CFG.databaseUrl) errors.push('DATABASE_URL is required on mainnet');
+    // the deploy kit's .env.example sets POSTGRES_PASSWORD=change-me, which the repository shows to everyone: a server
+    // started on it (or on another stock password) has a database password anyone can read (security round 228)
+    { let pw = ''; try { pw = decodeURIComponent(new URL(CFG.databaseUrl).password || ''); } catch { /* no password, or not a URL */ }
+      if (pw && (/^(change-?me|changeit|password|postgres|soldunk|admin|secret|pw|pass)$/i.test(pw) || new Set(pw).size < 8))
+        errors.push('The database password in DATABASE_URL (POSTGRES_PASSWORD in the deploy kit) is the example\'s or guessable: make it with openssl rand -hex 24'); }
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
     if (!CFG.adminKeys.some((x) => x.role === 'admin')) errors.push('ADMIN_TOKEN (or ADMIN_TOKENS) is required on mainnet (at least 32 random characters)');
     else if (!CFG.adminIps.length) warnings.push('ADMIN_IPS is not set: the operator API (which credits SOL and approves withdrawals) answers from anywhere, so a stolen token works from anywhere. Set it to the addresses you work from; until then, each new address a token is used from raises an alert');
