@@ -3793,7 +3793,8 @@
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); // says it's points: a rings record ("New record", "past your 11") can come up seconds before Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
+      // says it's points: a rings record ("New record", "past your 11") can come up seconds before
+      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
@@ -4469,7 +4470,7 @@
     const all = Array.isArray(stats.lvsw) && Array.isArray(stats.lvsw[run.di]) ? stats.lvsw[run.di] : [], pc = (p) => Math.round(p * 100);
     let best = null;
     for (const L of Object.keys(run.plt || {})) {
-      const q = run.plt[L], a = Array.isArray(all[L - 1]) ? all[L - 1] : [], n = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(n, Math.max(0, Math.floor(+a[1] || 0)));
+      const q = run.plt[L], a = Array.isArray(all[L - 1]) ? all[L - 1] : [], cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, n = cnt(a[0]), sw = Math.min(n, cnt(a[1]));
       if (q[0] < 5 || n < 10 || pc(q[1] / q[0]) - pc(sw / n) < 10) continue;
       if (!best || q[0] > best.q[0]) best = { L, q, r: pc(sw / n) };
     }
@@ -7291,7 +7292,7 @@
     const pb = prefs.pracBest || [], ps = prefs.pracSw || [];
     if (!E.DIFFS.some((D, i) => pb[i] > 0 || ps[i] > 0)) return '';
     const tile = (ic, v, label) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v ? '' : ' nil'}">${v || '–'}</b><span>${label}</span></span></div>`;
-    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>${sendLinks(E.DIFFS.map((D, i) => [i, D]).filter(([i]) => pracRec(i)).map(([i, D]) => ['prac', i, 'Send your ' + D.name + ' record course']))}`;
+    return `<div class="sec-h"><h3>Practice</h3></div><div class="recs pr">${E.DIFFS.map((D, i) => tile('practice', pb[i] || 0, D.name + ', rings in a run')).join('')}${E.DIFFS.map((D, i) => tile('swish', ps[i] || 0, D.name + ', swish only in a row')).join('')}</div>${sendLinks(E.DIFFS.map((D, i) => [i, D]).filter(([i]) => pracRec(i)).map(([i, D]) => ['prac', i, 'Send your ' + D.name + ' record course']))}`;
   }
   // a kept course (a practice record's or a drill best's) can be sent from Stats any time, not only on the card that set it
   const sendLinks = (xs) => (xs.length ? `<p class="rec-sends">${xs.map(([t, k, label]) => `<button class="link rec-send" data-t="${t}" data-k="${k}">${label}</button>`).join('')}</p>` : '');
