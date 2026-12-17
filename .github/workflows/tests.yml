@@ -32,15 +32,15 @@ jobs:
         run: node sim/same.cjs | tee same.txt && grep -q "digest a38a47c6b066bfd3" same.txt
   browser:
     # the browser suite plays whole flights one file at a time (about 18 min in one job by Dec 12, nearer 28 by Dec 13),
-    # so it runs in three parts side by side: the Daily Dunk file, the two long flight files (moments, perfect: about
-    # 7.5 min together) and every other file. A new file joins "rest" by itself.
+    # so it runs in four parts side by side: the Daily Dunk file, the two long flight files (moments, perfect: about
+    # 7.5 min together), the fun file (about 15 min by Dec 16) and every other file. A new file joins "rest" by itself.
     name: Browser smoke (Playwright, ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        part: [dunk, flights, rest]
+        part: [dunk, flights, fun, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,7 +51,8 @@ jobs:
         run: |
           if [ "${{ matrix.part }}" = dunk ]; then files=tests/browser/dunk.test.cjs
           elif [ "${{ matrix.part }}" = flights ]; then files="tests/browser/moments.test.cjs tests/browser/perfect.test.cjs"
-          else files=$(ls tests/browser/*.test.cjs | grep -vE '/(dunk|moments|perfect)\.test\.cjs$'); fi
+          elif [ "${{ matrix.part }}" = fun ]; then files=tests/browser/fun.test.cjs
+          else files=$(ls tests/browser/*.test.cjs | grep -vE '/(dunk|moments|perfect|fun)\.test\.cjs$'); fi
           echo "$files"
           node --test --test-concurrency=1 $files
   server:
