@@ -991,6 +991,25 @@ test('daily dunk: racing a friend shows both flights ring by ring', OPTS, async 
   } finally { await ctx.close(); }
 });
 
+// Round 62: today's counted Daily Dunk try, short of gold, shows itself beside the gold pace ring by ring
+test('daily dunk: a try short of gold shows the gold pace ring by ring', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.waitForFunction(() => !!__solDunk.dunkPace(), null, { timeout: 30000 }); // the day's field, and its gold pace, are in
+    await page.click('#chDunk');
+    await fly(page, 'novice');
+    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
+    const s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), gap: e.querySelectorAll('i.gap').length, key: e.querySelector('.bs-k').textContent }; });
+    assert.deepEqual(s.names, ['You', 'Gold pace']);
+    assert.ok(s.rows.every((n) => n >= 1), 'each flight has its dots');
+    assert.ok(s.gap <= 1, 'at most one ring is marked');
+    assert.match(s.key, /^You swished \d+ of \d+ rings?, the gold pace \d+ of \d+(\. Ring \d+ cost you the most points against it)?$/);
+    if (s.gap) assert.match(s.key, /Ring \d+ cost/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 59: a practice retry that misses shows this try and the try it raced, ring by ring
 test('practice: a missed retry shows this try beside the last one', OPTS, async () => {
   const { ctx, page, errors } = await open({ tour: 1, runs: 9, pracClears: 9 });

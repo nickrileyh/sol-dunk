@@ -2554,6 +2554,8 @@
     if (k.from && k.from.gap) { const past = you.rings > k.from.ring, sw2 = past && you.outcomes[k.from.ring] === 'S'; title = how === 'clear' ? 'Course cleared' : sw2 ? 'Swished it this time' : past ? 'Through ring ' + (k.from.ring + 1) : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + ', where the pace pulled ahead' + (past ? ' · ' + ringsText(you.rings - k.from.ring) + ' from there' : '') + ' · nothing counts'; }
     else if (k.from) { const past = you.rings > k.from.ring, hd = k.from.hard; title = how === 'clear' ? 'Course cleared' : past ? (hd ? 'Past the hardest ring' : 'Past where you fell') : BUST_TITLES[kind] || 'Missed'; cls = past ? 'win' : ''; sub = 'Free practice from ring ' + (k.from.ring + 1) + (hd ? ', today’s hardest' : '') + (past ? ' · ' + ringsText(you.rings - k.from.ring) + (hd ? ' past it' : ' further than today’s try') : ' · nothing counts'); }
     const pc = dunkPct(k.day, you.score);
+    const gp = !k.race && !k.yday && !k.from && k.day === ddDay() && (k.counted || k.pace) && k.medal !== 'gold' ? (k.pace && g && Array.isArray(g.taps) ? g : dunkPace(k.day)) : null; // today's try, or a race against the gold pace: both flights ring by ring
+    if (gp) { const th = DU.fly(DU.generate(run.levelSeed), gp.taps), gr = paceGapRing(you.outcomes, gp); k.race = { name: 'Gold pace', pace: true, me: you.outcomes.join(''), them: th.outcomes.join(''), meOut: !you.cleared, themOut: !th.cleared, gap: gr ? gr.ring : 0 }; }
     const outs = how !== 'clear' && k.day === ddDay() ? dunkEnd(k.day, you.rings + 1) : null; // where today's tries go out: once 3 have at this ring, the result says so
     if (outs) setTimeout(() => { const t = $('resTip'); if (t) t.textContent = 'Ring ' + outs.ring + ' has ended ' + outs.n + ' of your ' + outs.t + ' tries today.' + (t.textContent ? ' ' + t.textContent : ''); }, (cls ? 700 : REDUCED ? 200 : 650) + 50);
     if (k.counted) sub = (k.newBest ? 'Your best yet · ' : '') + sub + ' · ' + (dunk.streak > 1 ? dunk.streak + '-day streak' : 'day 1 of your streak') + (k.saved ? ', kept by your streak saver' : '') + ' · ' + (pc != null ? (k.medal ? medalName(k.medal) + ' medal, ' : '') + pctText(pc) : 'share it to challenge a friend');
@@ -4438,9 +4440,9 @@
     const el = $('resRings'), lv = run.log && run.log[run.log.length - 1], n = run.st ? run.st.hoops.length : 0;
     if (!el) return;
     if (run.mode === 'dunk' && run.dk && run.dk.race) { const R = run.dk.race, sw = (o) => (o.match(/S/g) || []).length; // racing a friend's flight: yours and theirs, ring by ring
-      const row = (who, o, out) => `<div><b>${esc(who)}</b><span>${[...o].map((x) => `<i class="${x === 'S' ? 's' : 'r'}"></i>`).join('')}${out ? '<i class="x"></i>' : ''}</span></div>`;
-      const words = 'You swished ' + sw(R.me) + ' of ' + ringsText(R.me.length) + ', ' + R.name + ' ' + sw(R.them) + ' of ' + R.them.length;
-      el.innerHTML = `<div class="best-strip race">${row('You', R.me, R.meOut)}${row(R.name, R.them, R.themOut)}<p class="bs-k">${esc(words)}</p></div>`;
+      const row = (who, o, out, gap) => `<div><b>${esc(who)}</b><span>${[...o].map((x, i) => `<i class="${x === 'S' ? 's' : 'r'}${i + 1 === gap ? ' gap' : ''}"></i>`).join('')}${out ? '<i class="x"></i>' : ''}</span></div>`;
+      const words = 'You swished ' + sw(R.me) + ' of ' + ringsText(R.me.length) + ', ' + (R.pace ? 'the gold pace' : R.name) + ' ' + sw(R.them) + ' of ' + R.them.length + (R.gap ? '. Ring ' + R.gap + ' cost you the most points against it' : '');
+      el.innerHTML = `<div class="best-strip race">${row('You', R.me, R.meOut, R.gap)}${row(R.name, R.them, R.themOut)}<p class="bs-k">${esc(words)}</p></div>`;
       el.setAttribute('aria-label', 'Ring by ring: ' + words); return; }
     if (!run.lost || course() || !lv || !n || lv[lv.length - 1] !== 'X') { el.innerHTML = ''; el.removeAttribute('aria-label'); return; }
     const k = lv.length; // the ring missed, counted from 1
