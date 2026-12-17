@@ -456,7 +456,7 @@ mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), 
 .sp-lock { margin-top: 16px; }
 .sp-lock p { margin: 0; padding: 0 16px 13px; font-size: 13px; line-height: 1.4; color: var(--label-2); }
 .sp-done b { display: block; padding: 14px 16px 4px; font-family: var(--font-round); font-weight: 700; font-size: 17px; color: var(--green); }
-.tiles b i { font-style: normal; font-size: 0.62em; color: var(--label-2); }
+.tiles b i { font-style: normal; font-size: 0.62em; line-height: 1; color: var(--label-2); }
 .sp-card { border-radius: 22px; background: var(--surface); overflow: hidden; }
 .sp-head { padding: 14px 16px 4px; }
 .sp-k { font-size: 13px; color: var(--label-2); }
@@ -494,7 +494,7 @@ mask-image: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px), 
 .pot-goal b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--label); text-wrap: balance; }
 .pot-goal span { font-size: 13px; color: var(--label-2); }
 .tiles b.sm { font-size: 17px; line-height: 25.2px; white-space: nowrap; }
-@media (max-width: 359px) { .tiles b.sm { font-size: 15px; } }
+@media (max-width: 359px) { .tiles b.sm { font-size: 15px; line-height: 22.8px; } }
 .pot-me { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 18px; background: var(--surface); }
 .pot-me svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-hi); }
 .pot-me.done svg { color: var(--green); }
@@ -6667,7 +6667,7 @@ return `<div class="sp-card">
 ['swish', `Pick your stake and win ${c.x}× it for clearing every ring. Miss one and the stake is gone.`],
 ['stake', 'Each stake keeps its own level, so a big stake’s course is set by how you play at that stake.'],
 SP.BY[c.recipe.id] && SP.BY[c.recipe.id].ob ? ['wall', 'Touch a wall and the attempt ends.'] : null,
-['next', `Clear it and a new special takes its place${c.next ? ` (next: ${c.next.name})` : ''}: ${c.of || SP.PER_SLOT} a day for each prize.`],
+['next', `Clear it and a new special takes its place${c.next ? ` (next: <span class="nw">${c.next.name}</span>)` : ''}: ${c.of || SP.PER_SLOT} a day for each prize.`],
 ['level', `Your level settles where you clear it ${oneIn(SP.TARGET / c.x)}, so over time you get back about ${pct}% of your stakes.`],
 ['clock', 'New specials every day at midnight UTC.'],
 ['mission', `They open once you’ve bet ${nwSol(fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee))} in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;

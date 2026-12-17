@@ -35,3 +35,25 @@ test('Net SOL tiles: two decimals from 10 SOL, none from 1,000, and they fit at 
     }
   }
 });
+
+// 61f5e96: under a trophy that was earned but waits for more betting, "Bet 0.1 more" stays on one line on the smallest
+// phones (it broke with "more" alone on a second line)
+test('Trophies: "Bet … more" under an earned trophy stays on one line at 320', { skip, timeout: 120000 }, async () => {
+  for (const width of [320, 340, 360]) {
+    const { ctx, page, errors } = await open({ ...SMALL, viewport: { width, height: 700 } }, `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.profile', '{"ach":{"swish1":1,"cp1":1,"fire3":1}}');`);
+    try {
+      await page.click('#tabbar [data-tab="profile"]');
+      await page.click('.menu-list button:has-text("Trophies")');
+      await page.waitForSelector('.tx.wait', { timeout: 5000 });
+      await page.waitForTimeout(300);
+      const lines = await page.evaluate(() => [...document.querySelectorAll('.tx.wait')].map((em) => {
+        const t = [...em.childNodes].find((n) => n.nodeType === 3 && /Bet/.test(n.textContent)), r = document.createRange();
+        r.selectNodeContents(t);
+        return { text: t.textContent, lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size };
+      }));
+      assert.ok(lines.length >= 3, 'three earned trophies wait for bets at ' + width + ': ' + JSON.stringify(lines));
+      for (const l of lines) assert.equal(l.lines, 1, `"${l.text}" on one line at ${width}`);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
