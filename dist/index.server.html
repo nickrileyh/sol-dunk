@@ -8867,7 +8867,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const all = Array.isArray(stats.lvsw) && Array.isArray(stats.lvsw[run.di]) ? stats.lvsw[run.di] : [], pc = (p) => Math.round(p * 100);
     let best = null;
     for (const L of Object.keys(run.plt || {})) {
-      const q = run.plt[L], a = Array.isArray(all[L - 1]) ? all[L - 1] : [], n = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(n, Math.max(0, Math.floor(+a[1] || 0)));
+      const q = run.plt[L], a = Array.isArray(all[L - 1]) ? all[L - 1] : [], cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, n = cnt(a[0]), sw = Math.min(n, cnt(a[1]));
       if (q[0] < 5 || n < 10 || pc(q[1] / q[0]) - pc(sw / n) < 10) continue;
       if (!best || q[0] > best.q[0]) best = { L, q, r: pc(sw / n) };
     }
