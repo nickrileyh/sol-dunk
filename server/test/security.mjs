@@ -8,7 +8,7 @@ import bs58 from 'bs58';
 import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { FLIGHT } from '../lib/botcheck.mjs';
-import { publicIp } from '../lib/http.mjs';
+import { publicIp, tooDeep } from '../lib/http.mjs';
 import { checkNetwork, GENESIS } from '../lib/chain.mjs';
 import http from 'node:http';
 import zlib from 'node:zlib';
@@ -597,6 +597,24 @@ function runConfig(env) {
       check(head.ms != null && head.ms < 6000, 'headers dripped a line at a time are dropped sooner: ' + head.ms + ' ms');
       const ok = await fetch(sT.url + '/api/config'); check(ok.status === 200, 'an ordinary request still works');
       sT.kill();
+    }
+    // round 231: a body nested thousands of levels deep (a 64 KB body can nest 30,000) made 17 endpoints run out of
+    // stack and answer with a logged server error; now anything deeper than a real request is a plain 400
+    {
+      const AD = 'fedcba9876543210'.repeat(3);
+      const sD = await bootServer({ ADMIN_TOKEN: AD });
+      const cD = apiClient(sD.url); await cD.signIn(); await cD.api('/api/dev/faucet', { lamports: 1e9 });
+      const deepArr = '['.repeat(30000) + ']'.repeat(30000), deepObj = '{"a":'.repeat(10000) + '1' + '}'.repeat(10000);
+      const post = (p, body, tok) => fetch(sD.url + p, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body }).then(async (r) => [r.status, await r.text()]);
+      const codes = [];
+      for (const [p, f, tok] of [['/api/run/start', 'clientSeed', cD.token], ['/api/run/level', 'runId', cD.token], ['/api/withdraw', 'lamports', cD.token], ['/api/deposit/confirm', 'signature', cD.token], ['/api/admin/unmatched/resolve', 'signature', AD], ['/api/admin/reviews/1/resolve', 'note', AD]])
+        for (const deep of [deepArr, deepObj]) codes.push((await post(p, JSON.stringify({ difficulty: 0, lamports: 1e7, clientSeed: 'abcd1234', [f]: '@' }).replace('"@"', deep), tok))[0]);
+      check(codes.every((c) => c === 400), 'deeply nested bodies are a plain 400 on every endpoint tried: ' + codes.join(','));
+      check(!/"level":"error"/.test(sD.output()), 'and none is logged as a server error');
+      const [s6, t6] = await post('/api/run/start', JSON.stringify({ difficulty: 0, lamports: 1e7, clientSeed: 'abcd1234', extra: [[[[1]]]] }), cD.token);
+      check(s6 === 200 && !/nested too deeply/.test(t6), 'a body as deep as a real one (5 levels) still goes through: ' + s6);
+      check(tooDeep(JSON.parse(deepArr)) === true && tooDeep({ taps: [1, 2, 3] }) === false, 'the depth check itself never runs out of stack');
+      sD.kill();
     }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);

@@ -181,3 +181,23 @@ export function proxyCheck(CFG, log) {
     next();
   };
 }
+
+// Request bodies nested deeper than any real one (the deepest is a list of taps or addresses, 2 levels) are turned
+// away before any route sees them: a 64 KB body can nest 30,000 levels, and anything that walked it recursively
+// (pg turning it into a query value, Array.join, JSON.stringify) ran out of stack, so 17 endpoints answered with a
+// server error and logged it as one (security round 231). The walk here keeps its own list, so it can't run out.
+export const MAX_BODY_DEPTH = 6;
+export function tooDeep(v, max = MAX_BODY_DEPTH) {
+  const stack = [[v, 1]];
+  while (stack.length) {
+    const [x, d] = stack.pop();
+    if (x === null || typeof x !== 'object') continue;
+    if (d > max) return true;
+    for (const k of Object.keys(x)) stack.push([x[k], d + 1]);
+  }
+  return false;
+}
+export function bodyDepth(max = MAX_BODY_DEPTH) {
+  return (req, res, next) => (req.body && typeof req.body === 'object' && tooDeep(req.body, max))
+    ? res.status(400).json({ error: 'Request body is nested too deeply' }) : next();
+}
