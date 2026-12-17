@@ -563,7 +563,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const now = Date.now(), exp = now + 5 * 60_000;
       // A message still good for a while is handed out again instead of replaced: anyone can ask for any address's
       // message, and replacing it would break that wallet's sign-in while its owner is signing.
-      const live = await t.peekNonce(address);
+      const live = await t.peekNonce(address, { lock: true });
       // txMessage: the same sign-in as a transaction that's never sent, for wallets that can't sign a message (a Ledger)
       if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message, txMessage: signInTx(address, live.message), signIn: signInInput(live.message) };
       // Sign-In With Solana style, so wallets show which site is asking
