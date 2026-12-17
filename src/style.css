@@ -830,6 +830,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .lk-grid .item.locked .nm { color: var(--label-3); }
 .lk-grid .item .lock { z-index: 1; }
 @media (max-width: 359px) { .lk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lk-grid .item { aspect-ratio: auto; padding: 8px 4px 9px; } .lk-grid .item canvas { width: 48px; } } /* the smallest phones: three to a row, so a one-word name like "Supernova" fits whole */
+@media (max-height: 470px) and (orientation: landscape) and (min-width: 640px) { #vLocker { width: min(100%, 600px); } .lk-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } } /* a phone on its side: the collection spreads to six across at the same size, so a short window shows ten items, not six */
 
 /* ---------- Profile ---------- */
 .pcard { display: grid; grid-template-columns: 68px minmax(0, 1fr) 14px; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 14px 16px 16px; border-radius: 22px; text-align: left; width: 100%;
