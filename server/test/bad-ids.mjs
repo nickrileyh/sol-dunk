@@ -18,6 +18,22 @@ try {
   check(!/request failed/.test(srv.output()), 'and none of it is logged as a server error');
   const ok = await fetch(srv.url + '/api/run/00000000-0000-0000-0000-000000000000');
   check(ok.status === 404, 'a well-formed id that names no run is still just not found');
+  // Round 186: the admin API had the same kind of hole. A review id that isn't a whole number, or an allowlist change whose
+  // add or remove isn't a list, reached the database or a loop and came back as a logged 500 instead of a plain answer.
+  const ADM = 'bad-ids-admin-token-' + 'x'.repeat(32);
+  const as = await bootServer({ ADMIN_TOKEN: ADM });
+  const call = (p, body) => fetch(as.url + '/api/admin' + p, { method: 'POST', headers: { authorization: 'Bearer ' + ADM, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  for (const id of ['abc', '1.5', '1e30', '99999999999999999999', '%00']) {
+    const r = await call('/reviews/' + id + '/resolve', {});
+    check(r.status === 404, `resolving review ${id}: not found (${r.status})`);
+  }
+  for (const v of [null, true, 1e308, {}, { a: 1 }]) {
+    const r = await call('/allowlist', { add: v });
+    check(r.status === 400, `allowlist add=${JSON.stringify(v)}: a plain 400 (${r.status})`);
+  }
+  const fine = await call('/reviews/123456/resolve', {});
+  check(fine.status === 404, 'a whole-number review id that names nothing is still just not found');
+  check(!/request failed/.test(as.output()), 'and none of the admin calls is logged as a server error');
 } catch (e) { check(false, 'threw: ' + (e.stack || e)); }
 await stopAll();
 console.log(failed() ? 'malformed ids: FAILED' : 'malformed ids: all checks passed');
