@@ -1710,6 +1710,10 @@ body.desk .recs.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mile-m + .mile-l { margin-top: 10px; }
 .tro .tro-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; }
 /* the player card's last line: what the next level up unlocks */
+.pbest { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--label-2); }
+.pbest svg { flex: none; width: 13px; height: 13px; color: var(--accent-hi); }
+.pbest span { min-width: 0; margin: 0; font-size: 12px; color: inherit; }
+.pbest b { font-weight: 700; color: var(--label); }
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
 .pnext svg { flex: none; width: 13px; height: 13px; }
 .pnext span { min-width: 0; margin: 0; font-size: 12px; color: inherit; text-wrap: balance; }

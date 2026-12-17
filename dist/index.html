@@ -1719,6 +1719,10 @@ body.desk .recs.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mile-m + .mile-l { margin-top: 10px; }
 .tro .tro-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; }
 /* the player card's last line: what the next level up unlocks */
+.pbest { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--label-2); }
+.pbest svg { flex: none; width: 13px; height: 13px; color: var(--accent-hi); }
+.pbest span { min-width: 0; margin: 0; font-size: 12px; color: inherit; }
+.pbest b { font-weight: 700; color: var(--label); }
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
 .pnext svg { flex: none; width: 13px; height: 13px; }
 .pnext span { min-width: 0; margin: 0; font-size: 12px; color: inherit; text-wrap: balance; }
@@ -6671,6 +6675,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const j = JSON.stringify({ v: 1, s: seed, n: String(name || '').slice(0, 16), t });
     return btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  // a name from someone else's link: no control characters, no < or >, and no characters that reorder or hide text
+  // (right-to-left overrides and the like), which could make a name read as part of the line around it (security round 158)
+  const friendName = (n) => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').trim().slice(0, 16) || 'A friend';
   function dunkUnpack(code) {
     try {
       if (code.length > 8000) return null;
@@ -6687,7 +6694,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         p += d; if (p > def.maxTicks) return null;
         taps.push(p);
       }
-      const name = String(j.n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16) || 'A friend';
+      const name = friendName(j.n);
       return { seed: j.s, day: m[1], name, taps, flight: DU.fly(def, taps) };
     } catch (e) { return null; }
   }
@@ -7795,7 +7802,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         if (r.result !== 'clear') break; // the level the record ended on
       }
       if (rings < 1) return null;
-      const name = String(j.n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16) || 'A friend';
+      const name = friendName(j.n);
       return { di: j.d, name, rec: Object.assign({ v: E.VERSION, s: j.s, c: j.c, lv, rings }, k ? { k } : {}) };
     } catch (e) { return null; }
   }
@@ -8673,6 +8680,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function showResult(title, amount, cls, sub, rollTo) {
     const pr = run.prog, nb = !!(pr && pr.newBest && run.score > 0);
     resultUp = true;
+    if (practicing() && run.bestOf && run.bestOf.watch) { // the best run, flown by itself: name it, not as a practice result
+      title = 'Your best run, flown again';
+      sub = ringsText(run.hoops) + ' on ' + E.DIFFS[run.di].name + ', level ' + run.level + ', exactly as it flew';
+    }
     $('resTitle').textContent = title;
     if (rollTo != null) countUp($('resNum'), 0, rollTo, (x) => '+' + fmtAmt(x), 800); else { $('resNum')._cu = ($('resNum')._cu || 0) + 1; $('resNum').textContent = amount; }
     $('resAmount').className = 'big ' + cls;
@@ -8698,7 +8709,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const recSh = !drSh && prac && !run.watch && !run.drill && (run.recSet || (run.recOf && !run.recOf.friend)) ? pracRec(run.di) : null; // a practice record's course to send a friend
     ui.res.classList.toggle('recshare', !!(recSh || drSh || back)); if (back) { run.share = drillBackShareText(back, run.drill, run.recOf); $('shareBtn').lastChild.textContent = 'Send it back'; } else if (drSh) { run.share = drillRecShareText(drSh, run.drill); $('shareBtn').lastChild.textContent = 'Share drill'; } else if (recSh) { run.share = pracRecShareText(recSh, run.di); $('shareBtn').lastChild.textContent = 'Share course'; }
     if (prac && run.lost && run.pracAt === 1 && !run.watch) noteSession(); // a replay is no try
-    $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
+    $('resHl').innerHTML = highlights().map((x) => `<span>${esc(x)}</span>`).join(''); // the run's best moments, win or lose (escaped: some name a friend from a link)
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
     $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.watch ? 'Watch again' : run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
     $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && !dk && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
@@ -11869,13 +11880,21 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const names = UNLOCKS.filter((u) => u.lvl === at).map(itemName);
     return `<span class="pnext">${ICON.shirt}<span>Level ${at} unlocks the ${names.join(' and the ')}</span></span>`;
   }
+  // the player card's best moments: the longest swish streak and the most rings in one regular run, once set
+  function cardBestHtml() {
+    const parts = [];
+    const sk = (profile.tot && profile.tot.streak) || 0, rr = stats.ringRun || 0;
+    if (sk >= 2) parts.push(`Best streak <b class="num">${sk}</b>`);
+    if (rr >= 1) parts.push(`Most rings <b class="num">${rr}</b>`);
+    return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join(' · ')}</span></span>` : '';
+  }
   function renderProfileView() {
     const v = lvlOf(profile.xp), T = TITLE_BY[profile.card.title] || TITLES[0];
     const got = ACH.filter((a) => profile.ach[a.id]).length, fresh = profile.fresh.length > 0;
     const row = (page, ic, name, val) => `<button data-page="${page}"><span class="mi mi-${page}">${ic}</span><span class="mn">${name}</span><span class="mv num">${val || ''}</span><span class="chev">${ICON.chev}</span></button>`;
     $('pBody').innerHTML = `<div class="vcol"><h2 class="vtitle">Profile</h2><div class="dk-cols"><div class="dk-col">
       <button class="pcard" id="pfCard" aria-label="Edit your player card" style="${avStyle(profile.card.color)}"><span class="pav" style="${avStyle(profile.card.color)}">${emblemSvg(profile.card.emblem)}</span>
-        <span class="pid"><span class="pname">${esc(playerName())}</span><span class="ptitle">${ICON.medal}${T.name}</span>
+        <span class="pid"><span class="pname">${esc(playerName())}</span><span class="ptitle">${ICON.medal}${T.name}</span>${cardBestHtml()}
           <span class="plv"><span>Level ${v.l}</span><span class="num">${v.into} / ${v.need} XP</span></span><span class="pxp"><i style="width:${(v.into / v.need * 100).toFixed(1)}%"></i></span>${nextUnlockHtml(v.l)}</span>
         <span class="chev">${ICON.chev}</span></button>${rakeHtml(v)}
       <div class="menu-list"><button id="pfLocker"><span class="mi mi-locker">${ICON.shirt}</span><span class="mn">Locker</span><span class="mv">${fresh ? '<i class="dot" aria-label="New items"></i>' : ''}</span><span class="chev">${ICON.chev}</span></button>${row('trophies', ICON.medal, 'Trophies', (tview().open > 0 ? '<i class="dot gap" aria-label="SOL to claim"></i>' : '') + got + ' of ' + ACH.length)}${row('stats', ICON.chart, 'Stats', stats.runs === 1 ? '1 run' : stats.runs + ' runs')}</div>
