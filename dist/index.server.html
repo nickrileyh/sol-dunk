@@ -318,7 +318,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .kicker { font-size: 13px; font-weight: 600; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .card-title { margin: 0 0 12px; font-family: var(--font-title); font-weight: 700; font-size: 20px; line-height: 1.2; }
 .big { font-family: var(--font-round); font-weight: 700; font-size: 52px; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.big .unit { margin-left: 0.22em; font-size: 0.3em; font-weight: 600; letter-spacing: 0; color: var(--label-3); vertical-align: 0.3em; }
+.big .unit { margin-left: 0.5em; /* about 7px under a 46px figure: at 0.22em of the unit's own small size it nearly touched the last digit */  font-size: 0.3em; font-weight: 600; letter-spacing: 0; color: var(--label-3); vertical-align: 0.3em; }
 .big .sol-ico { vertical-align: 0.08em; }
 .big .sol-ico img { width: 0.5em; height: 0.5em; margin-right: 0.12em; }
 .big.win .unit, .big.loss .unit { color: inherit; opacity: 0.6; }
