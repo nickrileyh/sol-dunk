@@ -1,7 +1,8 @@
 // Security round 220: anyone can ask for any wallet's sign-in message, and once the stored one had less than 90 s left
 // a stranger's ask replaced it. A stranger who asks for a wallet's message as it crosses that line (the message shows
 // its own expiry) made the owner's sign-in fail whenever the owner took longer to sign than the time left over 90 s.
-// A message handed out now stays good until its own expiry, even after a newer one replaces it.
+// A message handed out now stays good until its own expiry, even after a newer one replaces it, and asks for one
+// wallet's message take turns (round 221).
 import nacl from 'tweetnacl'; import bs58 from 'bs58'; import pg from 'pg';
 import { bootServer, stopAll, check, failed } from './lib/harness.mjs';
 try {
@@ -23,6 +24,17 @@ try {
     if (i === 0) console.log('stranger got a new message:', theirs !== mine, '| owner verify:', r.status, r.error || 'token');
   }
   check(lost === 0, `the owner's signed message still signs in after a stranger asks for a new one (${ok} signed in, ${lost} refused)`);
+  // round 221: a stranger sending twelve asks at once as the message crosses 90 s left. Without a lock a later
+  // ask also replaced the new message and pushed the owner's out of the kept slot (2 to 4 of 20 owners refused in three tries)
+  let lost2 = 0;
+  for (let i = 0; i < 20; i++) {
+    const kp = nacl.sign.keyPair(), address = bs58.encode(kp.publicKey);
+    const mine = (await post('/api/auth/nonce', { address })).message;
+    await db.query('update nonces set exp = $2 where address = $1', [address, Date.now() + 85_000]);
+    await Promise.all(Array.from({ length: 12 }, () => post('/api/auth/nonce', { address })));
+    if (!(await post('/api/auth/verify', { address, signature: sign(kp, mine) })).token) lost2++;
+  }
+  check(lost2 === 0, `twelve asks at once by a stranger don't push out the owner's message (${lost2} of 20 refused)`);
   // the replaced message is still one use only, and a sign-in with either message clears both
   const kp = nacl.sign.keyPair(), address = bs58.encode(kp.publicKey);
   const a = (await post('/api/auth/nonce', { address })).message;

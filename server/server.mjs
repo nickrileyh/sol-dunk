@@ -257,7 +257,7 @@ export async function createServer(CFG, log) {
       const now = Date.now(), exp = now + 5 * 60_000;
       // A message still good for a while is handed out again instead of replaced: anyone can ask for any address's
       // message, and replacing it would break that wallet's sign-in while its owner is signing.
-      const live = await t.peekNonce(address);
+      const live = await t.peekNonce(address, { lock: true });
       if (live && live.exp - now > NONCE_REUSE_MS) return { message: live.message };
       // Sign-In With Solana style, so wallets show which site is asking
       const message = `${CFG.domain} wants you to sign in with your Solana account:\n${address}\n\nSign in to SOL DUNK. This doesn't send a transaction or cost anything.\n\nURI: ${CFG.publicUrl || 'http://' + CFG.domain}\nVersion: 1\nChain ID: ${CFG.signinChain}\nNonce: ${crypto.randomBytes(12).toString('hex')}\nIssued At: ${new Date(now).toISOString()}\nExpiration Time: ${new Date(exp).toISOString()}`;

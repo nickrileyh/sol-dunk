@@ -454,7 +454,11 @@ export class Tx {
       on conflict (address) do update set message = excluded.message, exp = excluded.exp`, [address, Date.now()]);
     return this.q(`insert into nonces (address, message, exp) values ($1, $2, $3) on conflict (address) do update set message = excluded.message, exp = excluded.exp`, [address, message, exp]);
   }
-  async peekNonce(address) {
+  // lock: two asks at once for one wallet's message wait for each other (until the transaction ends), so the second
+  // sees the first's new message instead of replacing it too and pushing out the one its owner is signing (security
+  // round 221). A lock on the address rather than the row, so it holds before the wallet has a message too.
+  async peekNonce(address, { lock = false } = {}) {
+    if (lock) await this.q(`select pg_advisory_xact_lock(7311221, hashtext($1))`, [address]);
     const r = await this.q(`select message, exp from nonces where address = $1`, [address]);
     return r.rows[0] || null;
   }
