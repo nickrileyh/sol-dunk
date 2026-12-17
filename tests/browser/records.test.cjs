@@ -101,3 +101,25 @@ test('stats: a damaged best-day date is left out, a real one is named', { skip, 
   const d = day(2), dn = new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   assert.deepEqual(await line([d, 30]), { day: 'Your best day was ' + dn + ', with 30 rings.', invalid: false, injected: 0 });
 });
+
+// Stats' "Today: N runs" line (stats.dayRun = [day, best rings, runs]). A damaged count is left out rather than shown
+// as "Today: Infinity runs" (83d9cd6); a sound one reads in whole numbers. Raw JSON: 1e999 reads back as Infinity.
+test('stats: a damaged count of today\'s runs is left out, a sound one is shown', { skip, timeout: 90000 }, async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const line = async (dayRun) => {
+    const raw = `{"runs":9,"hoops":140,"swishes":40,"dayRun":${dayRun}}`;
+    const { ctx, page, errors } = await open(PHONE, `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.stats', ${JSON.stringify(raw)});`);
+    try {
+      await page.click('#tabbar [data-tab="profile"]');
+      await page.click('.menu-list button:has-text("Stats")');
+      await page.waitForSelector('.mile-l', { timeout: 5000 });
+      const r = await page.evaluate(() => { const t = document.getElementById('pgBody').innerText, m = /Today: [^.]*\./.exec(t); return { today: m ? m[0] : null, bad: /Infinity|NaN|undefined/.test(t) }; });
+      assert.deepEqual(errors, []);
+      return r;
+    } finally { await ctx.close(); }
+  };
+  for (const dr of [`["${today}",4,1e999]`, `["${today}",1e999,3]`, `["${today}","x",3]`, `["${today}",4,"x"]`, `["${today}",4,0]`, `["2001-01-01",4,3]`])
+    assert.deepEqual(await line(dr), { today: null, bad: false }, dr);
+  assert.deepEqual(await line(`["${today}",4,3]`), { today: 'Today: 3 runs, the best with 4 rings.', bad: false });
+  assert.deepEqual(await line(`["${today}",4.7,2.9]`), { today: 'Today: 2 runs, the best with 4 rings.', bad: false }, 'whole numbers only');
+});
