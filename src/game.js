@@ -942,10 +942,11 @@
       return null;
     },
     // The run is over: pay it if it paid, count its bet as play and move the missions on, as the server's settle does.
-    // A run cashed out at checkpoint 1 doesn't count as play (level 1 pays at least 1x: no risk for a player who never
-    // misses there); its rings still count toward missions. A run from before this rule counted its bet when it started.
+    // A run cashed out at checkpoint 1, or for no more than its bet, doesn't count as play (level 1 pays at least 1x, and
+    // Easy's levels 1 and 2 pay 1x a hoop: no risk for a player who never misses there); its rings still count toward
+    // missions. A run from before this rule counted its bet when it started.
     _over(paid, cashout) {
-      const c = this.cur, counts = !c.pc || !(cashout && c.level === 1);
+      const c = this.cur, counts = !c.pc || !(cashout && (c.level === 1 || c.total <= 1));
       let ready = [];
       if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); }
       if (!counts) stats.cp1 = round9((stats.cp1 || 0) + c.bet);
@@ -7380,7 +7381,7 @@
     const shown = Math.min(need, Math.floor(got * 100 + 1e-6) / 100);
     const text = met ? (mv.ready[win] > 0 ? fmtBet(mv.ready[win]) + ' SOL ready to claim' : 'SOL rewards unlocked ' + when) : owed ? `Bet ${fmtBet(need)} SOL ${when} to collect ${fmtBet(mv.waiting[win])} SOL` : `Bet ${fmtBet(need)} SOL ${when} to unlock SOL rewards`;
     return `<div class="mneed${met ? ' met' : ''}"><div class="mn-h"><span>${text}</span><b>${fmtBet(shown)} / ${fmtBet(need)} SOL</b></div>
-      <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div>${met ? '' : '<p class="mn-note">A run cashed out at checkpoint 1 doesn’t count as a bet here.</p>'}</div>`;
+      <div class="bar"><i style="width:${(Math.min(1, got / need) * 100).toFixed(1)}%"></i></div>${met ? '' : '<p class="mn-note">A run cashed out at checkpoint 1, or for no more than its bet, doesn’t count as a bet here.</p>'}</div>`;
   }
   // under a round's three missions: what finishing them opens
   function roundFoot(mv, win) {

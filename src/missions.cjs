@@ -22,8 +22,8 @@
  * checkpoint 1; tests/stats checks the tables still leave room for all three), and sim/rakeback.cjs plays every way of
  * betting it has, a player who bets just enough to collect everything included, so the house keeps its edge however
  * a novice to good player bets. That holds only where the house has an edge on the play that counts, so a run cashed
- * out at checkpoint 1, which never pays less than its bet once level 1 is cleared, doesn't count as play (the server's
- * settle and the demo bank). Raise a need to raise a reward; don't raise the shares without both checks. Amounts are in whatever
+ * out at checkpoint 1, which never pays less than its bet once level 1 is cleared, or for no more than its bet (Easy
+ * checkpoint 2 with no misses pays the bet back exactly), doesn't count as play (the server's settle and the demo bank). Raise a need to raise a reward; don't raise the shares without both checks. Amounts are in whatever
  * unit NEED is in (SOL here, lamports on the server).
  *
  * Progress is judged from a run's verified ring outcomes per level, so the server decides it from the taps it replays.

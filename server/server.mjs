@@ -770,9 +770,11 @@ export async function createServer(CFG, log) {
     // A regular run's bet counts as play here, once the run is over (runs started before this rule counted it at the
     // bet: no pc). A run cashed out at checkpoint 1 doesn't count: level 1 pays at least 1x, so a player who never
     // misses there would be paid mission SOL, rakeback and trophy SOL, work off a new account's bets and pad the winner
-    // check's record, all at no risk. A voided run counts for nothing either. The bets of checkpoint 1 cash-outs add up in
-    // u.cp1, which the trophy SOL and new-account sums leave out.
-    const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && run.level === 1;
+    // check's record, all at no risk. Nor does any cash-out that pays back no more than the bet (Easy's levels 1 and 2 pay
+    // 1x a hoop, so a player who never misses there cashes out at checkpoint 2 with the bet back exactly; round 26). A
+    // voided run counts for nothing either. The bets of these cash-outs add up in u.cp1, which the trophy SOL and
+    // new-account sums leave out.
+    const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && (run.level === 1 || payout <= run.bet);
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
     else sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
