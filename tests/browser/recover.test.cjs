@@ -4,7 +4,7 @@
 // checkpoint is still cashed out for the player. Demo only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { skip, PHONE, launch, close, open } = require('./lib.cjs');
+const { skip, PHONE, PAGE, launch, close, open } = require('./lib.cjs');
 
 test.before(launch);
 test.after(close);
@@ -84,6 +84,18 @@ async function startEasy(page) {
   await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
   await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
 }
+// the tab is closed and the game opened again in a new one, as a player coming back does: a reload of a file page
+// sometimes came back with none of what the page had stored (seen in CI twice), a new tab in the same browser doesn't
+async function reopen(ctx, page) {
+  await page.close();
+  await new Promise((r) => setTimeout(r, 3000)); // past the 2.5 s in which a tab still flying holds its run
+  const next = await ctx.newPage(), errors = [];
+  next.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  await next.goto(PAGE);
+  await next.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+  await next.waitForTimeout(800);
+  return { page: next, errors };
+}
 const settled = (page) => page.evaluate(() => ({ lv: __solDunk.profile.lv[0][0].slice(0, 2), h: (({ result, level }) => ({ result, level }))(__solDunk.stats.history[0] || {}), toast: document.getElementById('toast').textContent }));
 
 test('a tab closed mid-level keeps that level\'s try when the run is settled', { skip, timeout: 90000 }, async () => {
@@ -93,14 +105,12 @@ test('a tab closed mid-level keeps that level\'s try when the run is settled', {
     await startEasy(page);
     await page.waitForTimeout(1500); // mid-flight on level 1
     assert.notEqual(await page.evaluate(() => __solDunk.phase()), 'checkpoint');
-    await page.reload();
-    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
-    await page.waitForTimeout(800);
-    const r = await settled(page);
+    const n = await reopen(ctx, page);
+    const r = await settled(n.page);
     assert.deepEqual(r.lv, [1, 0], 'one try on level 1, no clear ' + JSON.stringify(r));
     assert.deepEqual(r.h, { result: 'bust', level: 1 }, 'the run ended on level 1');
     assert.match(r.toast, /Your last run ended when the page closed, on level 1/);
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors.concat(n.errors), []);
   } finally { await ctx.close(); }
 });
 
@@ -118,18 +128,15 @@ test('a tab closed at the checkpoint keeps that level\'s clear, and the run is c
     assert.equal(at, 'checkpoint');
     const before = await page.evaluate(() => __solDunk.profile.lv[0][0].slice(0, 2));
     // what this tab has written by now, read back from storage: the try and clear and the run waiting at the checkpoint
-    const raw = () => page.evaluate(() => { const g = (k) => { try { return JSON.parse(localStorage.getItem('soldunk.' + k)); } catch (e) { return 'bad'; } }; const p = g('profile'), r = g('run'); return { lv: p && p.lv ? p.lv[0][0].slice(0, 2) : null, run: r ? r.at || 'set' : null, beat: !!g('beat'), keys: Object.keys(localStorage).length }; });
-    const stored = await raw();
+    const raw = (pg) => pg.evaluate(() => { const g = (k) => { try { return JSON.parse(localStorage.getItem('soldunk.' + k)); } catch (e) { return 'bad'; } }; const p = g('profile'), r = g('run'); return { lv: p && p.lv ? p.lv[0][0].slice(0, 2) : null, run: r ? r.at || 'set' : null, beat: !!g('beat'), keys: Object.keys(localStorage).length }; });
+    const stored = await raw(page);
     assert.deepEqual(stored.lv, before, 'the clear is in storage at the checkpoint ' + JSON.stringify(stored));
-    await page.waitForTimeout(1500); // the browser commits what the page stored; a reload straight after can come back to an older copy
-    await page.reload();
-    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
-    await page.waitForTimeout(800);
-    const r = await settled(page);
-    assert.deepEqual(r.lv, before, 'the try and clear counted before the reload are all kept ' + JSON.stringify({ before, stored, r, after: await raw() }));
+    const n = await reopen(ctx, page);
+    const r = await settled(n.page);
+    assert.deepEqual(r.lv, before, 'the try and clear counted before the tab closed are all kept ' + JSON.stringify({ before, stored, r, after: await raw(n.page) }));
     assert.ok(r.lv[1] >= 1, 'level 1 has its clear');
     assert.deepEqual(r.h, { result: 'cashout', level: 1 }, 'cashed out at checkpoint 1 for the player');
     assert.match(r.toast, /^Your last run was cashed out for you/);
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors.concat(n.errors), []);
   } finally { await ctx.close(); }
 });
