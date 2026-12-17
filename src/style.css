@@ -559,7 +559,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .pot-ic svg { width: 22px; height: 22px; }
 .pot-goal b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; color: var(--label); }
 .pot-goal span { font-size: 13px; color: var(--label-2); }
-.tiles b.sm { font-size: 16px; line-height: 1.6; white-space: nowrap; } /* a time left, in words */
+.tiles b.sm { font-size: 17px; line-height: 25.2px; white-space: nowrap; } /* a time left, in words; its units small (leftTile); the line of a 21px tile number, so "Left" sits level with the labels beside it */
+@media (max-width: 359px) { .tiles b.sm { font-size: 15px; } }
 .pot-me { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 18px; background: var(--surface); }
 .pot-me svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-hi); }
 .pot-me.done svg { color: var(--green); }
