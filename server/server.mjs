@@ -627,26 +627,29 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000) ||
       (signedMessage != null && (typeof signedMessage !== 'string' || signedMessage.length > 2000 || typeof signature !== 'string'))) throw bad('Invalid sign-in');
     return tx(async (t) => {
-      const n = await t.peekNonce(address);
-      if (!n || n.exp < Date.now()) throw bad('Sign-in expired. Try again.');
-      let ok = false;
-      if (typeof signedTx === 'string') ok = checkSignInTx(address, n.message, signedTx);
+      // the newest message, or the one it replaced while that one lasts (anyone can ask for a new one; security round 220)
+      const live = (await t.peekNonces(address)).filter((x) => x.exp >= Date.now());
+      if (!live.length) throw bad('Sign-in expired. Try again.');
+      let n = null;
+      if (typeof signedTx === 'string') n = live.find((x) => checkSignInTx(address, x.message, signedTx)) || null;
       else if (typeof signedMessage === 'string') {
         // solana:signIn: the wallet's own text, signed. Checked word for word against this sign-in before it counts
-        let bytes = null;
+        let bytes = null, ok = false;
         try { bytes = bs58.decode(signedMessage); ok = nacl.sign.detached.verify(bytes, bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
         if (ok) {
-          const why = siwsMismatch(Buffer.from(bytes).toString('utf8'), address, n.message);
-          if (why) {
+          const text = Buffer.from(bytes).toString('utf8');
+          n = live.find((x) => !siwsMismatch(text, address, x.message)) || null;
+          if (!n) {
+            const why = siwsMismatch(text, address, live[0].message);
             // one alert key for all wallets: anyone can make keypairs and hand in such sign-ins for free, so a key per
             // wallet let an outsider send the operator's channel 15 alerts a minute from each network (security round 144)
-            const n = siwsRefused(), more = n > 1 ? ` (${n} such sign-ins refused in the last 10 minutes)` : '';
+            const c = siwsRefused(), more = c > 1 ? ` (${c} such sign-ins refused in the last 10 minutes)` : '';
             log.alert('signin-mismatch', `A sign-in for ${address} was refused: the wallet signed a sign-in message, but ${why}${more}. A look-alike site may be asking players to sign in.`, { level: 'warn', everyMs: 600_000 });
             throw new HttpError(401, 'This sign-in wasn’t for this site. Sign in again here.');
           }
         }
-      } else try { ok = nacl.sign.detached.verify(Buffer.from(n.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { ok = false; }
-      if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
+      } else n = live.find((x) => { try { return nacl.sign.detached.verify(Buffer.from(x.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { return false; } }) || null;
+      if (!n) throw new HttpError(401, 'Signature check failed'); // the messages stay for their owner to sign
       if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       // An account the list no longer names still signs in, to take its SOL out (launch prep round 100); a wallet with no
