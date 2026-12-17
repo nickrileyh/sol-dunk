@@ -51,6 +51,7 @@ export function loadConfig(env = process.env) {
     adminToken: env.ADMIN_TOKEN || '',
     adminIps: list('ADMIN_IPS'),
     originSecret: env.ORIGIN_SECRET || '',
+    originPrivate: env.ORIGIN_PRIVATE === '1',                 // the server has no open ports (a Cloudflare Tunnel): only the CDN can reach it
     ipHeader: (env.IP_HEADER || '').trim().toLowerCase(),   // a CDN's header naming the visitor (cf-connecting-ip)
 
     // wallets: the hot wallet signs withdrawals; the cold (ideally multisig) address only ever receives sweeps
@@ -214,7 +215,11 @@ export function loadConfig(env = process.env) {
     if (!env.RPC_URL) errors.push('RPC_URL is required on mainnet (a dedicated RPC provider; the public endpoint is rate-limited)');
     if (CFG.depositCommitment !== 'finalized') warnings.push('DEPOSIT_COMMITMENT=confirmed credits deposits before they are final');
     if (!CFG.trustProxy && !CFG.ipHeader) warnings.push('TRUST_PROXY is not set: behind a proxy every player shares one address, so the rate limits count them together (set it to the number of proxies in front, 1 for the bundled Caddy)');
-    if (CFG.ipHeader && !CFG.originSecret) warnings.push('IP_HEADER is set without ORIGIN_SECRET: make sure only your CDN can reach the server (a tunnel), or players can fake their address');
+    // IP_HEADER believed from anyone who reaches the server is TRUST_PROXY=true's hole again: a made-up header passes
+    // ADMIN_IPS and dodges every rate limit, and the bundled docker-compose opens ports 80 and 443 even with a tunnel
+    // (security round 154). So on mainnet it needs ORIGIN_SECRET, or ORIGIN_PRIVATE=1 saying the ports are closed
+    if (CFG.ipHeader && !CFG.originSecret && !CFG.originPrivate) errors.push('IP_HEADER is set without ORIGIN_SECRET: anyone who reaches the server directly can send that header, pass ADMIN_IPS with a stolen operator token and dodge the rate limits. Set ORIGIN_SECRET (a Cloudflare Transform Rule adds x-origin-secret), or, with a Cloudflare Tunnel and ports 80 and 443 closed, ORIGIN_PRIVATE=1');
+    if (CFG.ipHeader && !CFG.originSecret && CFG.originPrivate) warnings.push('ORIGIN_PRIVATE=1: IP_HEADER is believed from anyone who reaches the server. The bundled docker-compose opens ports 80 and 443: remove them (the tunnel reaches Caddy inside), and check from outside that the server doesn\'t answer');
     if (CFG.trustProxy >= 2 && !CFG.ipHeader) warnings.push('TRUST_PROXY is 2 or more but IP_HEADER is not set: the bundled Caddy passes on only the address that reached it, so behind Cloudflare every player gets a Cloudflare address. Set IP_HEADER=cf-connecting-ip');
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');
