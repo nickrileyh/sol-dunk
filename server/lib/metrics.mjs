@@ -78,7 +78,7 @@ export function createMetrics({ CFG, log, info = {} }) {
       out.push(`soldunk_http_request_duration_seconds_bucket${lbl({ route: r, le: '+Inf' })} ${h.n}`);
       out.push(`soldunk_http_request_duration_seconds_sum${lbl({ route: r })} ${num(h.sum)}`, `soldunk_http_request_duration_seconds_count${lbl({ route: r })} ${h.n}`);
     }
-    metric('soldunk_events_total', 'counter', 'Things worth counting: requests the database turned away as busy (db_busy), lost database connections (db_lost), alerts raised (alert).',
+    metric('soldunk_events_total', 'counter', 'Things worth counting: requests the database turned away as busy (db_busy), lost database connections (db_lost), requests that waited on an RPC provider when none answered (rpc_down), alerts raised (alert).',
       [...counters].map(([k, v]) => [{ event: k }, v]));
     const g = await gauges();
     metric('soldunk_totals_ok', 'gauge', '1 when the totals below were read; 0 when the database or the chain could not be asked (the totals are then left out).', [[{}, g ? 1 : 0]]);

@@ -78,7 +78,7 @@ try {
   check(!/ana@|sam@|127\.0\.0\.1/.test(x.text), 'no operator\'s name or address (who did it is the operator\'s own record)');
   const aud = await A('/audit?limit=5');
   check(aud.audit.some((a) => a.action === 'user.export' && a.target === P.address && /^ana@/.test(a.actor)), 'the export is in the audit log under the operator\'s name');
-  const none = await getRaw(`${srv.url}/api/admin/users/${(await mk(0)).address.replace(/.$/, 'z')}/export`, ADM);
+  const none = await getRaw(`${srv.url}/api/admin/users/${(await mk(0)).address.replace(/.$/, (ch) => (ch === 'z' ? 'y' : 'z'))}/export`, ADM);
   check(none.status === 404 || none.status === 400, 'a wallet with no account answers no such player (' + none.status + ')');
 
   // ---- 2. a support token can make one, under its own name

@@ -3,6 +3,7 @@
 // only one open run (a unique index), a deposit's signature is credited once (a primary key), and every balance change
 // is written to the ledger with the balance after it.
 import pg from 'pg';
+import crypto from 'node:crypto';
 import { createRequire } from 'module';
 
 const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
@@ -746,29 +747,46 @@ export async function openDb(url, log, limits = {}) {
     await c.query("set statement_timeout = 0; set lock_timeout = 0; set idle_in_transaction_session_timeout = 0");
     await c.query('select pg_advisory_lock(7311000)');
     await c.query('create table if not exists schema_migrations (v int primary key, at timestamptz not null default now())');
-    const done = new Set((await c.query('select v from schema_migrations')).rows.map((r) => r.v));
+    // Each migration is known by a fingerprint of its text, not by its place in the list (security round 189). Main and
+    // this branch each add migrations, and this branch keeps main's first, so every migration main adds pushes this
+    // branch's own further down (launch prep rounds 93 and after: 5-12 became 8-15). Counted by place, a database this
+    // branch had set up then took main's new ones as done and ran this branch's last ones a second time: the server
+    // refused to start ("relation token_deposits already exists"), or, had that migration been safe to repeat, carried on
+    // without main's new columns and indexes, with nothing said. By fingerprint, whatever hasn't run runs, wherever it sits.
+    await c.query('alter table schema_migrations add column if not exists sum text');
+    const sumOf = (m) => crypto.createHash('sha256').update((typeof m === 'string' ? m : String(m.run)).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+    const sums = MIGRATIONS.map(sumOf);
+    // rows from before fingerprints were kept were counted by place: they name the migration at that place in this list
+    // (true of every database main set up, whose migrations this list starts with, word for word: test/migrations-main.mjs)
+    const legacy = (await c.query('select v from schema_migrations where sum is null')).rows.map((r) => r.v);
+    for (const v of legacy) if (v >= 1 && v <= sums.length) await c.query('update schema_migrations set sum = $2 where v = $1 and sum is null', [v, sums[v - 1]]);
+    const rows = (await c.query('select v, sum from schema_migrations')).rows;
+    const done = new Set(rows.map((r) => r.sum).filter(Boolean));
     // a database a newer release has set up (a rollback after a bad deploy, an old image restarted by mistake): this code
     // doesn't know the newer tables and columns, so it would carry on without them (a moved wallet, a count of what's
     // owed, a hold the newer code keeps there) and pay by older rules, with nothing said. Refuse, unless the operator
     // has checked that release's migrations and names its schema version in SCHEMA_AHEAD_OK (a stale 1 left set
-    // doesn't wave through the next one).
-    const top = Math.max(0, ...done);
-    if (top > MIGRATIONS.length) {
-      if (Number(limits.schemaAheadOk) !== top) throw Object.assign(new Error(`Refusing to start: this database was set up by a newer release (schema version ${top}; this release knows up to ${MIGRATIONS.length}). Running older code on it could skip the newer release's records and checks. Start the newer release again, or, if you have checked that its migrations ${MIGRATIONS.length + 1} to ${top} only added things this release can safely ignore, set SCHEMA_AHEAD_OK=${top} for this start.`), { schemaAhead: top });
-      log.error('starting an older release on a database set up by a newer one (SCHEMA_AHEAD_OK)', { schema: top, knows: MIGRATIONS.length });
+    // doesn't wave through the next one). A migration this code doesn't know is one whose fingerprint isn't in its list.
+    const top = Math.max(0, ...rows.map((r) => r.v));
+    const unknown = rows.filter((r) => !r.sum || !sums.includes(r.sum)).map((r) => r.v);
+    if (unknown.length) {
+      if (Number(limits.schemaAheadOk) !== top) throw Object.assign(new Error(`Refusing to start: this database was set up by a newer release (schema version ${top}; this release knows up to ${MIGRATIONS.length}, and doesn't know migration${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}). Running older code on it could skip the newer release's records and checks. Start the newer release again, or, if you have checked that those migrations only added things this release can safely ignore, set SCHEMA_AHEAD_OK=${top} for this start.`), { schemaAhead: top });
+      log.error('starting an older release on a database set up by a newer one (SCHEMA_AHEAD_OK)', { schema: top, knows: MIGRATIONS.length, unknown });
     }
+    let next = top;
     for (let i = 0; i < MIGRATIONS.length; i++) {
-      if (done.has(i + 1)) continue;
-      const m = MIGRATIONS[i];
+      if (done.has(sums[i])) continue;
+      const m = MIGRATIONS[i], v = ++next;
       if (m.noTx) { // its own steps can't share a transaction (see 11); each is safe to run again if the server stops mid-way
         await m.run(c);
-        await c.query('insert into schema_migrations (v) values ($1) on conflict do nothing', [i + 1]);
+        await c.query('insert into schema_migrations (v, sum) values ($1, $2) on conflict do nothing', [v, sums[i]]);
       } else {
         await c.query('begin');
-        try { await c.query(m); await c.query('insert into schema_migrations (v) values ($1)', [i + 1]); await c.query('commit'); }
+        try { await c.query(m); await c.query('insert into schema_migrations (v, sum) values ($1, $2)', [v, sums[i]]); await c.query('commit'); }
         catch (e) { await c.query('rollback'); throw e; }
       }
-      log.info('migrated', { v: i + 1 });
+      done.add(sums[i]);
+      log.info('migrated', { v, place: i + 1 });
     }
     await syncOwedRate(c, log);
   } finally {

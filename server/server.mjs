@@ -418,6 +418,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   const BUSY_TEXT = 'The server is busy. Nothing was changed; try again in a moment.';
   // the connection was lost while saving: what the page repeats gets its recorded answer when asked again
   const UNSURE_TEXT = 'The server lost its connection while saving this, so it can’t tell yet whether it went through. Check your balance and history before trying again.';
+  const CHAIN_DOWN_TEXT = 'The Solana network isn\'t answering right now. Try again in a minute; your balance is safe.';
   const dbAnswer = (req, res, e) => {
     if (unsureError(e)) { busyHit(req.path, e); if (!res.headersSent) res.status(503).set('retry-after', '2').json({ error: UNSURE_TEXT, code: 'unsure' }); return true; }
     if (busyError(e)) { busyHit(req.path, e); if (!res.headersSent) res.status(503).set('retry-after', '2').json({ error: BUSY_TEXT, code: 'busy' }); return true; }
@@ -425,6 +426,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   };
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     if (dbAnswer(req, res, e)) return;
+    // no RPC provider answered (lib/chain.mjs marks it): the player is told the network isn't answering and to try again,
+    // not "Server error"; the operator already has the rpc-down alert, so it isn't logged as the server's own fault
+    if (e && e.rpcDown) {
+      metrics.count('rpc_down');
+      log.warn('request waited on the Solana network, which is not answering', { p: req.path });
+      if (!res.headersSent) res.status(503).set('retry-after', '10').json({ error: CHAIN_DOWN_TEXT, code: 'chain-down' });
+      return;
+    }
     const status = e.status || 500;
     // a 503 the server meant (play or deposits paused) says so: the player is told why, and it isn't logged as a fault
     const meant = status === 503 && e instanceof HttpError;
@@ -2163,7 +2172,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   // malformed JSON and other errors from the parsers
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
-    if (dbAnswer(req, res, err)) return;
+    // a parser error (it carries a type: request.aborted, entity.parse.failed, entity.too.large...) is the client's, never
+    // the database's: a body the client stopped sending fails with ECONNABORTED, a code the database check counts as a
+    // lost connection, so anyone could hang up on ten half-sent bodies and set off the database alert (security round 188)
+    if (!err.type && dbAnswer(req, res, err)) return;
     const status = err.status || err.statusCode || 500;
     if (status >= 500) log.error('unhandled', { err, p: req.path });
     res.status(status).json({ error: status >= 500 ? 'Server error' : 'Bad request' });

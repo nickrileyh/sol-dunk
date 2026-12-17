@@ -153,7 +153,15 @@ export class RpcFailover {
     return { out, retry };
   }
   async call(name, args, at = null) {
-    if (this.conns.length === 1) { await this.checkNet(0); if (at) at.i = 0; return this.conns[0][name](...args); }
+    if (this.conns.length === 1) {
+      try { await this.checkNet(0); if (at) at.i = 0; return await this.conns[0][name](...args); } catch (e) {
+        // RPC_URL alone and it isn't answering: the operator hears it as with backups (before, only a server with
+        // backups raised rpc-down), and the request that waited on it tells the player the network isn't answering
+        if (!e || e.wrongNetwork || !noAnswer(e)) throw e;
+        this.log.warn('rpc: no answer', { provider: rpcHost(this.urls[0]), call: name, err: String(e && e.message || e).slice(0, 200) });
+        throw this.down(e);
+      }
+    }
     const { out, retry } = this.order();
     let last;
     for (const i of out) {
@@ -171,8 +179,15 @@ export class RpcFailover {
         this.log.warn('rpc: no answer', { provider: rpcHost(this.urls[i]), call: name, err: String(e && e.message || e).slice(0, 200) });
       }
     }
-    this.log.alert('rpc-down', `No RPC provider is answering (${this.urls.map(rpcHost).join(', ')}). Deposits and withdrawals wait until one does.`, { level: 'error', everyMs: 15 * 60 * 1000 });
+    if (last && !last.wrongNetwork) throw this.down(last);
     throw last;
+  }
+  // no provider answered: the operator hears it, and the error is marked (rpcDown) so a request that waited on it
+  // answers 503 "the Solana network isn't answering" (server.mjs wrap), not "Server error" logged as the server's fault
+  down(e) {
+    this.log.alert('rpc-down', `No RPC provider is answering (${this.urls.map(rpcHost).join(', ')}). Deposits and withdrawals wait until one does.`, { level: 'error', everyMs: 15 * 60 * 1000 });
+    if (e && typeof e === 'object') { try { e.rpcDown = true; } catch { return Object.assign(new Error(String(e.message || e)), { rpcDown: true }); } return e; }
+    return Object.assign(new Error(String(e)), { rpcDown: true });
   }
   // the same call asked of every provider but `not`, in order, until one answers: a second, independent opinion.
   // Returns { r, i } from the first that answers, or null when none of the others does (or there are none)
