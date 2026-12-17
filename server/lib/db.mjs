@@ -314,6 +314,9 @@ function userDoc(u) {
 // player's winnings then went out past the winner reviews (round 129).
 const PAID_IN = `coalesce(sum(delta) filter (where kind in ('deposit', 'faucet', 'move-in') and delta > 0), 0) + greatest(0, coalesce(sum(delta) filter (where kind = 'adjust'), 0))`;
 
+// A run or withdrawal id is a UUID in its usual form. Postgres refuses anything else, so a look-alike (36 hex digits and
+// dashes in any order) used to reach it and come back as a 500 logged as a server error (security round 185).
+const isUuid = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 export class Tx {
   constructor(c, qt = 0) { this.c = c; this.qt = qt; this.wrote = false; this.users = new Map(); this.runs = new Map(); this.after = []; }
   // qt: a longer wait for the database's answer (the slow jobs); wrote: anything but a plain read was sent, so a commit
@@ -356,7 +359,7 @@ export class Tx {
   // ---- runs (changed only while their player's row is locked)
   async run(id, { lock = true } = {}) {
     if (this.runs.has(id)) return this.runs.get(id);
-    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    if (!isUuid(id)) return null;
     const r = await this.q(`select doc from runs where id = $1${lock ? ' for update' : ''}`, [id]);
     if (!r.rows.length) return null;
     const run = r.rows[0].doc;
@@ -472,7 +475,7 @@ export class Tx {
     return (await this.q(`select * from withdrawals where address = $1 and client_key = $2`, [address, key])).rows[0] || null;
   }
   async withdrawal(id, { lock = true } = {}) {
-    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    if (!isUuid(id)) return null;
     const r = await this.q(`select * from withdrawals where id = $1${lock ? ' for update' : ''}`, [id]);
     return r.rows[0] || null;
   }

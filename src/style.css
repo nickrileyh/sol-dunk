@@ -846,8 +846,10 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .ptitle { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--accent-hi); }
 .ptitle svg { width: 13px; height: 13px; }
 /* the level and its XP, under the name */
-.plv { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; font-family: var(--font-round); font-size: 12.5px; font-weight: 700; color: var(--label); }
+.plv { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; row-gap: 2px; margin-top: 10px; font-family: var(--font-round); font-size: 12.5px; font-weight: 700; color: var(--label); }
 .plv .num { font-weight: 600; color: var(--label-2); }
+.plv span { white-space: nowrap; } /* "Level 10" and "223 / 385 XP" each stay whole; on a narrow card the XP drops under the level */
+.pbest .nw { white-space: nowrap; }
 .pxp { display: block; height: 6px; margin-top: 7px; background: var(--track); overflow: hidden; }
 .pxp i { display: block; height: 100%; background: var(--gold); }
 .vscroll .bests { margin-top: 10px; }
@@ -857,7 +859,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .tro .ti svg { width: 21px; height: 21px; }
 .tro.got .ti { background: var(--green); color: var(--green-ink); }
 .tro b { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.2; color: var(--label); }
-.tro span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; color: var(--label-3); }
+.tro span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; color: var(--label-3); text-wrap: balance; } /* "Swish 3 in a row" breaks as "Swish 3 / in a row", never leaving "row" alone */
 .tro:not(.got) b { color: var(--label-2); }
 .vscroll .list { border-radius: 18px; background: var(--surface); }
 .menu-list { border-radius: 18px; background: var(--surface); overflow: hidden; }
@@ -911,7 +913,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .rr + .rr { box-shadow: inset 0 1px 0 var(--sep); }
 .rr-t { min-width: 0; }
 .rr-t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); }
-.rr-t span { display: block; margin-top: 2px; font-size: 13px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-t span { display: block; margin-top: 2px; font-size: 13px; color: var(--label-2); text-wrap: balance; } /* wraps whole on a small phone ("Easy · 0.1 SOL" / "12 min ago"), never "Easy · 0.1 SOL · J…" */
 .rr-v { font-family: var(--font-round); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* the player card editor (a panel) */
@@ -969,8 +971,13 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
   .tbl { padding: 2px 8px; }
   .tbl table { font-size: 13px; }
   .tbl th { white-space: normal; vertical-align: bottom; line-height: 1.25; } /* a two-line "5+ streak" keeps the other labels on its last line */
+  .tbl td, .tbl th { padding-left: 3px; padding-right: 3px; }
+  .tbl td.tot { padding-left: 9px; letter-spacing: -0.02em; } /* Hard's "1.004 1.01–1.02×" read as one figure at 320 */
 }
 @media (max-width: 359px) { /* small phones: a shorter title line, and the balance without its Demo tag */
+  .cc-h { gap: 8px; padding: 8px 12px 8px 14px; } /* "Today’s specials" and its "New in 15h 11m" share one line at 320 */
+  .cc-h .cc-k { white-space: nowrap; }
+  .cc-h .cc-t { font-size: 12px; }
   .ltitle, .vtitle, #lobby .ltitle { font-size: 23px; padding-right: 112px; }
   .hud-lobby .cap { padding: 0 12px; }
   .hud-lobby .cap .tag { display: none; }
@@ -1724,7 +1731,7 @@ body.desk.kb.hud-play.inwin #keys { left: 26px; bottom: 24px; padding: 0; border
 .rec-t { min-width: 0; }
 .rec-t b { display: block; font-family: var(--font-round); font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--label); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec-t span { display: block; margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--label-2); text-wrap: balance; } /* "Most rings / in a run", not "Most rings in a / run" */
-.rec-t .rec-at { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-t .rec-at { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--label-2); text-wrap: balance; } /* "2 in one run, set today" wraps on a small phone, not "set t…" */
 /* Odds & fairness: the mode's best win and what an average player gets back sit over the table */
 .odds-tiles { margin: 12px 0; }
 /* rows and bars wrap into even lines, so a word like "wins" or "rewards" isn't left on a line of its own */

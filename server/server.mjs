@@ -13,6 +13,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import nacl from 'tweetnacl';
@@ -197,6 +198,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!fresh) { bankrollReading = p; const done = () => { if (bankrollReading === p) bankrollReading = null; }; p.then(done, done); }
     return p;
   }
+  // Cover went back to the house (a run ended or parked): the shared reading is read again on its next use, once this
+  // commits
+  const coverBack = (t) => t.afterCommit(() => { limitCache.at = 0; bankrollReading = null; });
+  // The free bankroll from the shared reading above (at most 10 s old, read again after every bet and every run that
+  // ends), or null if it can't be read. A bet, a special or a Keep going that can't fit in it is turned down before it
+  // queues for the bankroll lock: turned down only under the lock, the refusal cost nothing, so funded wallets sending
+  // bets just over the moment's top bet kept every other player's run start, and with the database's connections all
+  // waiting, every other request too, in line (security round 181: 150 wallets with 0.075 SOL each made run starts take
+  // 1.8 s and the balance 1.6 s). The check under the lock still decides what goes through.
+  const freeNow = async () => { try { return (await bankroll()).free; } catch { return null; } };
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
     let m = Math.min(CFG.maxBet, Math.floor(payoutCap / E.DIFFS[di].maxWin));
@@ -778,6 +789,19 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // deposit at a time, the server on at most DEPOSIT_WAITERS at once, and the same signature is looked up once however
   // many ask; anyone past that gets a single look (the deposit watcher still credits a real deposit that lands later).
   const depWaits = new Map(), depWallets = new Set();
+  // Lookups one network may ask of the Solana node a minute (security round 183). Each wallet is limited, but wallets are
+  // free: 60 new ones on one address sent made-up signatures at their own limits and made 2,412 lookups in 2 minutes,
+  // and every new wallet added more, spending the house's RPC quota that real deposits and withdrawals need. Past the
+  // budget the answer is the usual "seen, it'll be credited" with no lookup: the deposit watcher still credits a real one.
+  const depNets = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, b] of depNets) if (b.reset < now) depNets.delete(k); }, 60_000).unref();
+  function depNetSpend(req) {
+    if (!CFG.depositNetLookups) return true;
+    const k = netKey(req.ip), now = Date.now();
+    let b = depNets.get(k);
+    if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; depNets.set(k, b); }
+    return ++b.n <= CFG.depositNetLookups;
+  }
   async function depositLookup(signature, address) {
     if (depWaits.has(signature)) return depWaits.get(signature);
     if (depWallets.has(address) || depWaits.size >= CFG.depositWaiters) return chain.readTransfers(signature, CFG.depositCommitment);
@@ -796,7 +820,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const signature = String((req.body || {}).signature || '');
     if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(signature)) throw bad('Invalid transaction signature');
     const u = await tx((t) => auth(t, req, { lock: false }));
-    const tr = await depositLookup(signature, u.address);
+    const tr = depWaits.has(signature) || depNetSpend(req) ? await depositLookup(signature, u.address) : { found: false };
     if (!tr.found) { res.status(202); return { status: 'pending', message: 'Deposit seen. It will be credited as soon as the network finalizes it.' }; }
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
@@ -1496,7 +1520,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     return r;
   }
   async function settle(t, u, run, status) {
-    run.status = status; run.endedAt = Date.now(); run.exposure = 0;
+    run.status = status; run.endedAt = Date.now(); run.exposure = 0; coverBack(t);
     let payout = 0;
     if (OVER.includes(status)) { payout = Math.floor(run.bet * run.total); await t.credit(u, payout, 'payout', run.id); }
     run.payout = payout;
@@ -1560,6 +1584,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!Number.isSafeInteger(bet) || !(bet >= CFG.minBet)) throw bad(`Minimum bet is ${solText(CFG.minBet)} SOL`);
     fresh(req);
     await pausedPlay();
+    const now = await freeNow();
+    if (now != null) {
+      const m = maxBetFor(null, di, now);
+      if (bet > m) throw bad(m >= CFG.minBet ? `Maximum bet on ${E.DIFFS[di].name} is ${solText(m)} SOL right now` : 'The house can’t take bets right now. Try again later.');
+    }
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
@@ -1645,7 +1674,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         // house until the player goes on (/api/run/continue takes it again). Round 135: runs parked at checkpoint 1 (a
         // Hard level 1 pays at least 1x, so parking there costs nothing) each held 1000x their bet for 10 minutes, and a
         // few hundred minimum bets from 16 networks stopped every bet on the site.
-        if (status === 'checkpoint') { run.status = 'checkpoint'; run.exposure = Math.floor(run.bet * run.total); }
+        if (status === 'checkpoint') { run.status = 'checkpoint'; run.exposure = Math.floor(run.bet * run.total); coverBack(t); }
         else payout = await settle(t, u, run, status);
         return {
           status, total: run.total, outcomes: r.outcomes.slice(0, counted), streak: run.streak,
@@ -1659,7 +1688,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }));
 
   app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => {
-    const reserves = await chain.reserves();
+    const reserves = await chain.reserves(), now = await freeNow();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       const run = await getRun(t, u, (req.body || {}).runId), from = (req.body || {}).from;
@@ -1673,6 +1702,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // going on takes back the run's whole cover (its biggest possible win), under the same checks as a new bet
       const need = run.bet * E.DIFFS[run.di].maxWin, held = Number(run.exposure) || 0;
       if (need > held) {
+        // turned down before the lock when the shared bankroll reading already can't cover it (security round 182)
+        if (now != null && now - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
         await t.bankrollLock();
         const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
         if (free - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
@@ -1750,7 +1781,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!CFG.specialStakes.includes(stake)) throw bad('Pick one of the stakes on offer');
     fresh(req);
     await pausedPlay();
-    const reserves = await chain.reserves();
+    const reserves = await chain.reserves(), now = await freeNow();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       needTerms(u);
@@ -1763,6 +1794,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       if (s.done) throw bad(`You’ve cleared all ${s.of} of today’s ${s.x}× specials. New ones come at midnight UTC.`);
       if (u.balance < fee) throw bad('Not enough balance for that stake');
       if (s.prize > CFG.maxPayout) throw bad('That stake is too big for the house right now. Try a smaller one.'); // before the lock (security round 179)
+      // and over what the house can cover right now, from the shared bankroll reading (security round 182)
+      if (now != null && s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, now)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       await t.bankrollLock();
       const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's
@@ -1822,7 +1855,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         run.levels.push({ level: 1, taps: taps.length, outcomes: r.outcomes.join(''), result: r.result, ticks: r.ticks });
         run.total = won ? run.prize / run.bet : 0;
         const status = won ? 'won' : 'lost';
-        run.status = status; run.endedAt = Date.now(); run.exposure = 0;
+        run.status = status; run.endedAt = Date.now(); run.exposure = 0; coverBack(t);
         const payout = won ? run.prize : 0;
         run.payout = payout;
         if (payout) { await t.credit(u, payout, 'special_prize', run.id); }
@@ -2161,13 +2194,25 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     return 'window.SOL_DUNK_CONFIG = ' + JSON.stringify(c) + ';';
   }) : null;
   const policy = html ? pagePolicy(html) : null;
+  // Brotli at its best setting packs the page about 17% smaller than Caddy's gzip (about 204 KB against 247 KB),
+  // close to a second sooner on a slow phone connection. Packing takes about 1.5 s, so it runs once, off the main
+  // thread, at start; until it's done, and for a browser that doesn't take br, the plain page goes out and Caddy
+  // gzips it. Caddy leaves a reply that already has a content-encoding alone.
+  let htmlBr = null;
+  if (html) {
+    const raw = Buffer.from(html);
+    zlib.brotliCompress(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } },
+      (err, buf) => { if (err) log.error('page brotli failed', { err }); else htmlBr = buf; });
+  }
   app.get('/', (req, res) => {
     if (!html) return res.status(404).send('Build the game first: SERVER_URL=/ node build.cjs');
     const c = countryOf(CFG, req);
     if ((c && CFG.blockedCountries.includes(c)) || (!c && CFG.geoRequired)) return res.status(451).type('text/plain').send('SOL DUNK isn’t available where you are.');
     if (CFG.csp === 'on') res.set('content-security-policy', policy);
     else if (CFG.csp === 'report-only') res.set('content-security-policy-report-only', policy);
-    res.set('cache-control', 'no-cache').type('html').send(html);
+    res.set('cache-control', 'no-cache').vary('accept-encoding').type('html');
+    if (htmlBr && req.acceptsEncodings('br') === 'br') return res.set('content-encoding', 'br').send(htmlBr);
+    res.send(html);
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   // malformed JSON and other errors from the parsers

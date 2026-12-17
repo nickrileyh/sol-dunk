@@ -257,6 +257,8 @@ export function mountAdmin(app, ctx) {
     };
   }));
   r.post('/reviews/:id/resolve', wrap(async (req) => tx(async (t) => {
+    // Review ids are whole numbers: anything else (a typo, 1.5, 1e30) is simply not found, not a database error.
+    if (!/^\d{1,15}$/.test(String(req.params.id))) throw new HttpError(404, 'No open review with that id');
     const u = await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = $3 where id = $1 and status = 'open' returning id`, [Number(req.params.id), actor(req), (req.body || {}).note || null]);
     if (!u.rowCount) throw new HttpError(404, 'No open review with that id');
     await t.audit(actor(req), 'review.resolve', String(req.params.id), req.body || {});
@@ -699,6 +701,7 @@ export function mountAdmin(app, ctx) {
   r.get('/allowlist', wrap(async () => ({ access: CFG.access, addresses: (await db.pool.query(`select * from allowlist order by created_at`)).rows })));
   r.post('/allowlist', wrap(async (req) => tx(async (t) => {
     const { add = [], remove = [], note } = req.body || {};
+    if (!Array.isArray(add) || !Array.isArray(remove)) throw bad('add and remove must be lists of addresses');
     for (const a of add) await t.q(`insert into allowlist (address, note) values ($1, $2) on conflict do nothing`, [addr(a), note || null]);
     for (const a of remove) await t.q(`delete from allowlist where address = $1`, [addr(a)]);
     await t.audit(actor(req), 'allowlist', null, { add, remove });

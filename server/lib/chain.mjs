@@ -299,8 +299,17 @@ export class RpcChain {
   invalidate() { this.cache = null; this.reading = null; }
 
   // the deposit the player's wallet signs and sends: a plain transfer to the hot wallet, the player paying the fee
+  // The blockhash comes from one shared reading, at most 5 s old (security round 184): every request asked the node, and
+  // wallets are free, so 60 new ones on one address asking at their own limits spent 1,200 lookups a minute of the
+  // house's RPC quota. A blockhash stays good for about a minute, so 5 s off costs the player nothing.
   async depositMessage(from, lamports) {
-    const { blockhash, lastValidBlockHeight } = await this.conn.getLatestBlockhash('confirmed');
+    const now = Date.now();
+    if (!this.bh || now - this.bh.at > 5000) {
+      const p = this.conn.getLatestBlockhash('confirmed');
+      this.bh = { at: now, p };
+      p.catch(() => { if (this.bh && this.bh.p === p) this.bh = null; });
+    }
+    const { blockhash, lastValidBlockHeight } = await this.bh.p;
     const payer = new PublicKey(from);
     const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight })
       .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: this.house.publicKey, lamports }));

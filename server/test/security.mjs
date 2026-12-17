@@ -10,6 +10,7 @@ import { loadConfig } from '../lib/config.mjs';
 import { publicIp } from '../lib/http.mjs';
 import { checkNetwork, GENESIS } from '../lib/chain.mjs';
 import http from 'node:http';
+import zlib from 'node:zlib';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -165,6 +166,18 @@ function runConfig(env) {
   check(page.status === 200 && /script-src 'self'( 'sha256-[A-Za-z0-9+/=]+')+/.test(csp) && /frame-ancestors 'none'/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), 'the page has a hash-based script policy and can\'t be framed');
   check(page.headers.get('x-frame-options') === 'DENY' && page.headers.get('x-content-type-options') === 'nosniff', 'security headers set');
   check((await fetch(s1.url + '/', { headers: { 'cf-ipcountry': 'KP' } })).status === 451, 'the page is refused from a blocked country');
+  // the page goes out brotli-packed to browsers that take br, once the start-up packing is done, and plain otherwise
+  const raw = (ae) => new Promise((resolve, reject) => http.get(s1.url + '/', { headers: { 'accept-encoding': ae } }, (r) => {
+    const parts = []; r.on('data', (d) => parts.push(d)); r.on('end', () => resolve({ h: r.headers, body: Buffer.concat(parts) }));
+  }).on('error', reject));
+  let br;
+  for (let i = 0; i < 100 && !(br && br.h['content-encoding'] === 'br'); i++) { if (br) await new Promise((r) => setTimeout(r, 100)); br = await raw('gzip, deflate, br'); }
+  const plain = await raw('gzip, deflate');
+  check(br.h['content-encoding'] === 'br' && /accept-encoding/i.test(br.h.vary || '') && /text\/html/.test(br.h['content-type']), 'the page is sent brotli-packed when the browser takes br: ' + br.h['content-encoding']);
+  check(!plain.h['content-encoding'] && /accept-encoding/i.test(plain.h.vary || '') && zlib.brotliDecompressSync(br.body).equals(plain.body), 'it unpacks to exactly the plain page, which goes to browsers without br');
+  check(br.body.length < plain.body.length * 0.3 && br.h['content-security-policy'] === plain.h['content-security-policy'], 'packed it is under a third of the size, with the same script policy: ' + br.body.length + ' of ' + plain.body.length);
+  check(!(await raw('br;q=0, gzip')).h['content-encoding'], 'a browser that turns br down gets the plain page');
+  check((await raw('gzip, deflate, br')).h.etag !== plain.h.etag, 'the packed and plain pages have different ETags, so caches keep them apart');
   const junk = await fetch(s1.url + '/api/withdraw', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{nope' });
   check(junk.status === 400, 'malformed JSON is a 400');
   // admin lock

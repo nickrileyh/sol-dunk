@@ -633,9 +633,24 @@
         s = null; this.last = null;
       }
       const day = POTS.dayKey(Date.now());
-      this.s = s && s.open != null ? s : this.fresh(day, POTS.dayStart(day), 0);
+      this.s = s && s.open != null ? this.fix(s, day) : this.fresh(day, POTS.dayStart(day), 0);
       this.save();
       return this.s;
+    },
+    // a pot read back from the device's save: a day key and seed it can fly, a known theme, real amounts and a best
+    // with its taps, or the part that can't be read is put right (a pot whose day or course is unreadable starts fresh)
+    fix(s, day) {
+      const fin = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+      const carry = fin(s.carryIn) ? s.carryIn : 0;
+      if (typeof s.key !== 'string' || !/^\d{4}-\d{2}-\d{2}(#\d+)?$/.test(s.key) || !Number.isFinite(POTS.dayStart(s.key)) || typeof s.seed !== 'string' || !/^[0-9a-f]{8,}$/.test(s.seed)) return this.fresh(day, POTS.dayStart(day), carry);
+      if (!fin(s.open)) s.open = POTS.dayStart(s.key);
+      if (typeof s.theme !== 'string' || !Object.prototype.hasOwnProperty.call(POTS.THEME_BY, s.theme)) s.theme = POTS.themeFor(s.key).id;
+      s.carryIn = carry;
+      const me = s.me && typeof s.me === 'object' && !Array.isArray(s.me) ? s.me : {};
+      const b = me.best && typeof me.best === 'object' ? me.best : null;
+      s.me = Object.assign({}, me, { attempts: fin(me.attempts) ? Math.floor(me.attempts) : 0,
+        best: b && fin(b.rings) && fin(b.score) && Array.isArray(b.taps) && b.taps.every((x) => typeof x === 'number' && Number.isFinite(x)) ? b : null });
+      return s;
     },
     fresh(key, open, carryIn) { return { key, open, seed: randomHex(16), theme: POTS.themeFor(key).id, carryIn, me: { attempts: 0, best: null } }; },
     save() { store.set('pot', this.s); store.set('potLast', this.last); },
@@ -974,7 +989,15 @@
     recover() {
       const c = store.get('run', null);
       store.set('run', null);
-      if (!c || !(c.bet > 0) || !Array.isArray(c.levels)) return null;
+      if (!c || typeof c !== 'object' || !Array.isArray(c.levels)) return null;
+      // a damaged save: a bet that can't be read (or is over the mode's limit) has nothing to settle; a mode, multiplier
+      // or level that can't be read settles as a level left mid-flight (lost), so a reload never pays a made-up amount
+      const okDi = Number.isInteger(c.di) && c.di >= 0 && c.di < E.DIFFS.length, okL = Number.isInteger(c.level) && c.level >= 1 && c.level <= NL;
+      if (!(typeof c.bet === 'number' && Number.isFinite(c.bet) && c.bet >= CFG.minBet && c.bet <= (okDi ? demoCap(c.di) : CFG.maxBet) + 1e-9)) return null;
+      if (!(okDi && okL && typeof c.total === 'number' && Number.isFinite(c.total) && c.total >= 0 && c.total <= E.DIFFS[c.di].maxWin + 1e-9)) Object.assign(c, { di: okDi ? c.di : 0, level: okL ? c.level : 1, total: 0, at: 'fly' });
+      for (const k of ['serverSeed', 'clientSeed']) if (typeof c[k] !== 'string') c[k] = '';
+      if (!Number.isFinite(c.nonce)) c.nonce = 0;
+      c.levels = c.levels.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
       this.cur = c;
       const cp = c.at === 'cp';
       DemoMissions.view(); this._over(cp, cp);
@@ -1713,8 +1736,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, vsUsual: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, vsUsual: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -2931,7 +2954,9 @@
     c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92); c.textAlign = 'left';
     let hs = 64; c.font = '700 ' + hs + 'px ' + F; while (hs > 34 && c.measureText(head).width > R - L) { hs -= 4; c.font = '700 ' + hs + 'px ' + F; }
     c.fillStyle = '#ffffff'; c.fillText(head, L, 172);
-    c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 30px ' + F; c.fillText(`Score ${run.score} · best streak ${run.best}`, L, 222);
+    // a level flown perfect (every ring a swish) gets a green "Perfect" after its dots, and the count joins the line
+    const perf = (lv) => lv.length === NH && lv.every((o) => o === 'S' || o === 'F' || o === 'N'), nP = log.filter(perf).length;
+    c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 30px ' + F; c.fillText(`Score ${run.score} · best streak ${run.best}` + (nP ? ` · ${nP} perfect ${nP === 1 ? 'level' : 'levels'}` : ''), L, 222);
     const top = 262, gap = Math.min(44, (H - 40 - top) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
     log.forEach((lv, i) => {
       const y = top + gap * i + gap / 2;
@@ -2941,6 +2966,7 @@
         c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
         if (o === 'X') { c.strokeStyle = 'rgba(231,226,248,0.45)'; c.lineWidth = 3; c.stroke(); } else { c.fillStyle = o === 'R' ? '#9945ff' : '#14f195'; c.fill(); }
       });
+      if (perf(lv)) { c.fillStyle = '#14f195'; c.font = '700 ' + Math.round(r * 1.6) + 'px ' + F; c.fillText('Perfect', L + 56 + NH * (r * 3.2) + r * 1.4, y); }
     });
     return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'sol-dunk-run.png', { type: 'image/png' }) : null), 'image/png'));
   }
@@ -3552,7 +3578,10 @@
   // kept (prefs.pracRec, per difficulty), so the result card can offer the same course again with the record flying
   // beside as a ghost ("Your record"). Practice only: the seeds are the device's own, nothing is at stake, and a course
   // from another engine version isn't offered (its rings would differ).
-  const pracRec = (di) => { const r = (prefs.pracRec || [])[di]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
+  // a kept course read back from the device's save: seeds, a flight per level (taps as numbers) and a ring count, or it isn't offered
+  const okRec = (r) => !!r && r.v === E.VERSION && typeof r.s === 'string' && !!r.s && typeof r.c === 'string' && Number.isInteger(r.rings) && r.rings >= 0
+    && Array.isArray(r.lv) && r.lv.length <= NL && r.lv.every((t) => Array.isArray(t) && t.every((x) => typeof x === 'number' && Number.isFinite(x)));
+  const pracRec = (di) => { const r = (prefs.pracRec || [])[di]; return okRec(r) ? r : null; };
   function keepPracRec() {
     const c = PracticeBank.cur, old = pracRec(run.di);
     if (!practicing() || run.pracAt !== 1 || run.watch || !c || c.fixed || !c.taps || run.hoops < 1 || run.hoops < pracBest() || (old && run.hoops <= old.rings)) return false;
@@ -3592,7 +3621,7 @@
   let recHardOffer = null; // the record course's hardest level, offered on the result card
   let perfOffer = 0; // the lowest level this run reached that's never been flown perfect (Stats' Perfect levels)
   // a ring drill's best keeps its course the same way (prefs.drillRec, per kind), so it can be sent as a link
-  const drillRec = (k) => { const r = (prefs.drillRec || {})[k]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
+  const drillRec = (k) => { const r = Object.prototype.hasOwnProperty.call(prefs.drillRec || {}, k) ? prefs.drillRec[k] : null; return okRec(r) ? r : null; };
   function keepDrillRec() {
     const c = PracticeBank.cur;
     if (!practicing() || !run.drill || run.drillAt > 1 || !(run.hoops > (run.drillFrom || 0)) || run.watch || !c || !c.drill || !c.taps) return false;
@@ -4212,7 +4241,7 @@
       if (practicing()) { run.prog = null; showResult('Practice: cashed out', fmtMult(run.total), 'even', run.drill ? `${DRILL[run.drill].name} drill: ended after level ${run.level}. Nothing was bet.` : `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`); return; }
       record(r.payout, 'cashout', r.missions);
       const profit = r.payout - run.bet; // cashing out at 1.00× gives the bet back: no green +0
-      if (profit < 0.00005) showResult('Cashed out', '0', 'even', `Your bet back · ${fmtMult(run.total)} after level ${run.level}`);
+      if (profit < 0.00005) showResult('Cashed out', fmtAmt(r.payout), 'even', `Your bet back · ${fmtMult(run.total)} after level ${run.level}`); // the bet itself, not a bare 0: Easy's first two levels pay 1x, so this card is common
       else showResult('Cashed out', '+' + fmtSol(profit), 'win', `${fmtAmt(r.payout)} SOL · ${fmtMult(run.total)} after level ${run.level}`, profit);
     } catch (e) { run.busy = false; netFail(e); }
   }
@@ -4427,6 +4456,11 @@
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     if (run.level > stats.deepest) { stats.deepest = run.level; recDay('d'); }
     if ((run.hoops || 0) > was.rings) { stats.ringRun = run.hoops; recDay('r'); keepRunBest(); } else stats.ringRun = was.rings; // the most rings in one regular run
+    // the most rings in a regular run today (UTC): a run that beats today's earlier best, with two runs or more before
+    // it, says so among its highlights; a new rings record says it on its ticket instead. Display only
+    const nn = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() ? stats.dayRun : [ddDay(), 0, 0], hh = run.hoops || 0;
+    run.dayBest = run.mode === 'run' && nn(dr[2]) >= 2 && hh > nn(dr[1]) && hh >= 5 && hh <= was.rings ? [hh, nn(dr[1]), nn(dr[2]) + 1] : null;
+    stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1];
     if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
     if ((run.perfect || 0) > was.perf) { stats.perfRun = run.perfect; recDay('p'); } // the most perfect levels in one regular run
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
@@ -4650,6 +4684,7 @@
     if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
     if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
     if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
+    if (run.dayBest && !run.near && !practicing() && run.mode === 'run') out.unshift('Best of today’s ' + run.dayBest[2] + ' runs: ' + ringsText(run.dayBest[0]) + ', up from ' + run.dayBest[1]);
     if (run.near && !practicing() && run.mode === 'run') out.unshift(run.near);
     if (run.bday && !practicing()) out.unshift('Best day yet: ' + ringsText(run.bday) + ' today');
     if (run.smile && !practicing()) out.unshift('Your ' + run.smile.toLocaleString('en-US') + 'th swish');
@@ -7539,13 +7574,16 @@
     // a damaged save's day (not a real YYYY-MM-DD) is left out rather than shown as "Invalid Date"
     const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
+    // today's regular runs (UTC) and the most rings in one of them (stats.dayRun, kept by record())
+    const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) && Number.isFinite(+stats.dayRun[2]) ? stats.dayRun : null; // a damaged count is left out
+    const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
       const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
       const pv = list.filter((x) => x <= v).pop() || 0, lit = Math.min(4, Math.floor(((v - pv) / (nx - pv)) * 5));
       return `<div class="mile-m" role="img" aria-label="${f(v)} of ${f(nx)}, your ${f(nx)}th ${noun}"><span>${f(nx)}th ${noun}</span><span class="tro-pm">${[0, 1, 2, 3, 4].map((k) => `<i${k < lit ? ' class="on"' : ''}></i>`).join('')}</span><small class="num">${f(v)} / ${f(nx)}</small></div>`;
     };
-    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}</p>` : '';
+    return h > 0 && m ? meter(h, RING_MILES, 'ring') + meter(w, SWISH_MILES, 'swish') + `<p class="drills-l mile-l">${f(m - h)} more ${m - h === 1 ? 'ring' : 'rings'} to your ${f(m)}th, with ${f(h)} so far.${sw}${day}${tod}</p>` : '';
   }
   // the records as text for a friend (Stats' Records card): only the ones set, then the game's address. Display only
   function recShareText() {
@@ -7560,10 +7598,58 @@
     if (L.length && o) L.push('My best run, ring by ring (' + E.DIFFS[rb.d].name + '):', ...o.map((l) => [...l].map((x) => SHARE_EM[x]).join(''))); // the best run's rings, as a result shares them
     return L.length ? ['SOL DUNK · My records', ...L, 'Beat them: ' + shareBase()].join('\n') : '';
   }
+  // the records as a picture to send with the text where the phone takes files: the six tiles over the best run's
+  // rings, a row of dots a level (green a swish, purple a rim, a hollow ring the miss). Display only; made when Stats
+  // opens so the share runs inside the tap, and kept beside the text it was drawn from
+  let recPic = null;
+  function recordsPicture() {
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif', t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const L = 70, R = W - 70;
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#ffffff'; c.font = '700 48px ' + F; c.fillText('My records', L, 96);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92); c.textAlign = 'left';
+    const tiles = [[n(t.streak), 'Longest streak'], [stats.best ? fmtMult(stats.best) : '–', 'Best cash-out'], [n(t.swish), 'Swishes in all'], [n(t.perfect), 'Perfect levels'], [n(stats.ringRun), 'Most rings in a run'], [stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level']];
+    const tw = (R - L - 2 * 20) / 3, th = 104;
+    tiles.forEach(([v, label], i) => {
+      const x = L + (i % 3) * (tw + 20), y = 128 + Math.floor(i / 3) * (th + 16);
+      c.fillStyle = 'rgba(153,69,255,0.09)'; c.strokeStyle = 'rgba(231,226,248,0.12)'; c.lineWidth = 2;
+      c.beginPath(); if (c.roundRect) c.roundRect(x, y, tw, th, 18); else c.rect(x, y, tw, th); c.fill(); c.stroke();
+      c.fillStyle = v === '–' ? 'rgba(231,226,248,0.35)' : '#ffffff'; c.font = '700 44px ' + F; c.fillText(v, x + 24, y + 56);
+      c.fillStyle = 'rgba(231,226,248,0.6)'; c.font = '600 24px ' + F; c.fillText(label, x + 24, y + 88);
+    });
+    const rb = runBest(), o = rb && Array.isArray(rb.o) && rb.o.length && rb.o.length <= NL && rb.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l)) ? rb.o : null;
+    if (o) {
+      const top = 380;
+      c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 26px ' + F; c.fillText('My best run, ring by ring · ' + E.DIFFS[rb.d].name + ' · ' + ringsText(rb.rings), L, top);
+      const y0 = top + 18, gap = Math.min(32, (H - 24 - y0) / o.length), r = Math.min(10, gap * 0.34);
+      o.forEach((lv, i) => {
+        const y = y0 + gap * i + gap / 2;
+        c.fillStyle = 'rgba(231,226,248,0.45)'; c.font = '600 ' + Math.round(r * 1.7) + 'px ' + F; c.textBaseline = 'middle'; c.fillText(String(i + 1), L, y);
+        [...lv].forEach((x, k) => {
+          const cx = L + 44 + k * (r * 3.2) + r; if (cx > R) return;
+          c.beginPath(); c.arc(cx, y, r, 0, Math.PI * 2);
+          if (x === 'X') { c.strokeStyle = 'rgba(231,226,248,0.45)'; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = x === 'R' ? '#9945ff' : '#14f195'; c.fill(); }
+        });
+        c.textBaseline = 'alphabetic';
+      });
+    }
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'sol-dunk-records.png', { type: 'image/png' }) : null), 'image/png'));
+  }
+  function prepRecPic() {
+    const text = recShareText();
+    if (!text || (recPic && recPic.text === text)) return;
+    setTimeout(() => { const go = () => { if (recShareText() !== text) return; Promise.resolve().then(recordsPicture).then((f) => { if (f && recShareText() === text) recPic = { text, file: f }; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650);
+  }
   async function shareRecords() {
     const text = recShareText();
     if (!text) return;
     Sound.click();
+    const pic = recPic && recPic.text === text ? recPic.file : null;
+    if (navigator.share && pic && navigator.canShare && navigator.canShare({ files: [pic] })) {
+      try { await navigator.share({ text, files: [pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
     if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     toast((await copyText(text)) ? 'Copied your records. Paste them to a friend.' : 'Sharing isn’t available here.');
   }
@@ -7719,7 +7805,7 @@
       : h.result === 'bust' ? 'Out on level ' + h.level : h.result === 'maxwin' ? 'Max win · ' + fmtMult(h.mult) : h.result === 'final' ? 'All ' + NL + ' levels · ' + fmtMult(h.mult) : 'Cashed out at ' + fmtMult(h.mult));
     return `<div class="runs">${stats.history.map((h) => {
         const p = h.payout - h.bet;
-        return `<div class="rr"><i class="rr-i${p > 1e-9 ? ' win' : ''}" aria-hidden="true">${p > 1e-9 ? ICON.check : p < -1e-9 ? RUN_X : RUN_EVEN}</i><span class="rr-t"><b>${what(h)}</b><span>${h.kind === 'pot' ? 'Daily pot' : h.kind === 'duel' ? 'Duel' : h.kind === 'special' ? 'Special level' : E.DIFFS[h.di].name} · ${fmtBet(h.bet)} SOL · ${agoText(h.t)}</span></span><span class="rr-v num ${p > 1e-9 ? 'pos' : p < -1e-9 ? 'neg' : ''}">${p > 1e-9 ? '+' : p < -1e-9 ? '−' : ''}${fmtSol(Math.abs(p))}<span class="unit">SOL</span></span></div>`;
+        return `<div class="rr"><i class="rr-i${p > 1e-9 ? ' win' : ''}" aria-hidden="true">${p > 1e-9 ? ICON.check : p < -1e-9 ? RUN_X : RUN_EVEN}</i><span class="rr-t"><b>${what(h)}</b><span>${h.kind === 'pot' ? 'Daily pot' : h.kind === 'duel' ? 'Duel' : h.kind === 'special' ? 'Special level' : E.DIFFS[h.di].name}\u00a0· ${fmtBet(h.bet)}\u00a0SOL\u00a0· ${agoText(h.t).replace(/ /g, '\u00a0')}</span></span><span class="rr-v num ${p > 1e-9 ? 'pos' : p < -1e-9 ? 'neg' : ''}">${p > 1e-9 ? '+' : p < -1e-9 ? '−' : ''}${fmtSol(Math.abs(p))}<span class="unit">SOL</span></span></div>`;
       }).join('')}</div>`;
   }
   function wirePanel(kind) {
@@ -7738,7 +7824,7 @@
     if (kind === 'stats') document.querySelectorAll('#pgBody .kinds-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
-    if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
+    if (kind === 'stats') { document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords)); prepRecPic(); }
     if (kind === 'stats') document.querySelectorAll('#pgBody .perf-share').forEach((b) => b.addEventListener('click', sharePerf));
     if (kind === 'stats') document.querySelectorAll('#pgBody .perf-fly').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; closePage(true); setTab('play', true); refreshLobby(); startPerfFly(+b.dataset.di, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
@@ -8157,9 +8243,9 @@
   function cardBestHtml() {
     const parts = [];
     const sk = (profile.tot && profile.tot.streak) || 0, rr = stats.ringRun || 0;
-    if (sk >= 2) parts.push(`Best streak <b class="num">${sk}</b>`);
-    if (rr >= 1) parts.push(`Most rings <b class="num">${rr}</b>`);
-    return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join(' · ')}</span></span>` : '';
+    if (sk >= 2) parts.push(`<span class="nw">Best streak <b class="num">${sk}</b></span>`);
+    if (rr >= 1) parts.push(`<span class="nw">Most rings <b class="num">${rr}</b></span>`);
+    return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join('\u00a0· ')}</span></span>` : ''; // each record kept whole, so a narrow card breaks at the dot, not inside "Most rings"
   }
   function renderProfileView() {
     const v = lvlOf(profile.xp), T = TITLE_BY[profile.card.title] || TITLES[0];
