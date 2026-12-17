@@ -82,3 +82,24 @@ test('records: "set this week" counts only days that exist, and only this week\'
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+test('records: the perfect levels tile names the most in one run, with its day', { skip, timeout: 60000 }, async () => {
+  browser = browser || await require('playwright').chromium.launch();
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+  const stats = { runs: 9, ringRun: 14, perfRun: 3, recAt: { p: '2026-12-30' } };
+  await ctx.addInitScript((st) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify(st)); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 7, swish: 20, perfect: 5, rbest: 7 } })); } catch { /* storage off */ } }, stats);
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.recs .rec', { timeout: 5000 });
+    const r = await page.evaluate(() => ({ wk: (document.querySelector('.rec-wk') || {}).textContent || '', tile: [...document.querySelectorAll('.recs .rec')].map((e) => e.textContent).find((t) => /Perfect levels/.test(t)) }));
+    assert.equal(r.tile, '5Perfect levels3 in one run, set Dec 30');
+    assert.equal(r.wk, '1 set this week');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
