@@ -5570,7 +5570,7 @@
     if (CPSHOW.h > 0.003) {
       const L = view.wl != null ? view.wl : view.camX, R = view.wr != null ? view.wr : view.camX + VIEW_W;
       const br = REDUCED ? 1 : 1 + 0.28 * Math.sin(WISP.t * 1.3);
-      softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 130, '20,241,149', 0.1 * CPSHOW.h * br);
+      softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 130, '20,241,149', 0.16 * CPSHOW.h * br);
     }
     if (t < 0) return;
     const env = Math.min(1, t / 0.12) * (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / (CP_SHOW_T - 0.8)));
