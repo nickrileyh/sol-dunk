@@ -829,3 +829,50 @@ test('stats: the best run shows ring by ring, a row a level', OPTS, async () => 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 53: flying the best run's course, the result names your swishes against its swishes on the same rings
+test('best run race: the result compares swishes with the best run, ring for ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 1 })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    if ((await page.evaluate(() => __solDunk.run.hoops)) < 3) return; // too short to compare
+    await page.click('#lobbyBtn');
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.best-run');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const o = await page.evaluate(() => __solDunk.run.bestOf.o);
+    assert.ok(Array.isArray(o) && o.length >= 1, 'the best run keeps its rings');
+    await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
+    for (let i = 0; i < 2400; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(400); await page.click('button:has-text("Keep going")'); await page.evaluate(() => __solDunk.tap()); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 20000 });
+    await page.waitForTimeout(3500);
+    const want = await page.evaluate(() => { // the same count, worked out here from both logs
+      const b = __solDunk.run.bestOf.o, me = __solDunk.run.log, sw = (x) => 'SFN'.includes(x); let a = 0, c = 0, n = 0;
+      me.forEach((l, i) => { const t = b[i] || ''; l.forEach((x, j) => { if (j >= t.length || x === 'X' || t[j] === 'X') return; n++; if (sw(x)) a++; if (sw(t[j])) c++; }); });
+      return n < 3 ? null : a === c ? 'Swish for swish with your best run: ' + a + ' each' : a > c ? a + ' swishes to your best run’s ' + c + ' on the same rings' : 'Your best run swished ' + (c - a) + ' more of the same rings';
+    });
+    if (want) assert.ok((await page.textContent('#resHl')).includes(want), want);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
