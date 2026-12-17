@@ -1495,6 +1495,9 @@ body.desk .ms-panels .msp { display: block; }
   .rd span i { display: none; }
   .rd b { font-size: 12px; letter-spacing: -0.04em; }
   .mxp small i { display: block; } /* "0.0016 SOL" over "waiting", so a done mission's name keeps the row's width and doesn't break after one word */
+  .mrow { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; padding-left: 10px; } /* a smaller ring and gaps leave a mission's name room for "Swish a green ring" on one line */
+  .mring, .mring svg { width: 30px; height: 30px; }
+  .mring .ck svg { width: 16px; height: 16px; }
 }
 
 /* ---------- desktop, second pass (the owner asked to improve the desktop version) ----------
