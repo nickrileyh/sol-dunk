@@ -1535,6 +1535,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       needTerms(u);
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (bet > u.balance) throw bad('Not enough balance for that bet');
+      // A bet over the caps that don't depend on the bankroll (MAX_BET, Easy's top bet, a flagged account's) is turned
+      // down before the lock: turned down after it, the refusal cost nothing, and funded wallets sending over-cap bets
+      // held every other player's run start in line behind the lock and the count of what's owed (security round 179:
+      // 150 wallets made run starts take 3.7 s at 100,000 accounts)
+      const top = maxBetFor(u, di, Infinity);
+      if (bet > top) throw bad(`Maximum bet on ${E.DIFFS[di].name} is ${solText(top)} SOL`);
       await t.bankrollLock(); // one bet at a time from here: the cover check sees every other open bet
       const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       const max = maxBetFor(u, di, free);
@@ -1725,6 +1731,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const { day, fee, list } = specialsToday(u, stake), s = list[slot];
       if (s.done) throw bad(`You’ve cleared all ${s.of} of today’s ${s.x}× specials. New ones come at midnight UTC.`);
       if (u.balance < fee) throw bad('Not enough balance for that stake');
+      if (s.prize > CFG.maxPayout) throw bad('That stake is too big for the house right now. Try a smaller one.'); // before the lock (security round 179)
       await t.bankrollLock();
       const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's

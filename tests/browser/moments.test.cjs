@@ -131,9 +131,12 @@ test('the miss tip names the kind of ring that keeps ending runs, once a visit f
 
 // f8f3f44: a nova streak (5+) that a rim puts out is named once more as it ends, with the way back. 9a5173e: a green
 // ring that rattles in says "Saved by the rim". e30ed01: said twice a run at most, the second time without the way back. A pro on Easy streaks and rims often; up to 4 runs to see a nova end.
+// Fun round 58: a green ring that rattles in and puts out a nova streak says both in one "Saved by the rim" callout
+// ("... · it ends your 9-swish streak"), which counts as one of the two ends a run names.
+const isEnd = (k) => /^\d+-swish streak$/.test(k.t) || (k.t === 'Saved by the rim' && / ends your \d+-swish streak$/.test(k.s));
 test('a nova streak a rim puts out is named as it ends; a rattled-in green ring is Saved by the rim', { skip, timeout: 540000 }, async () => {
   const all = [];
-  for (let n = 0; n < 4 && !all.some((k) => /^\d+-swish streak$/.test(k.t)); n++) {
+  for (let n = 0; n < 4 && !all.some(isEnd); n++) {
     const { ctx, page, errors } = await open(PHONE);
     try {
       await page.evaluate(() => {
@@ -160,16 +163,16 @@ test('a nova streak a rim puts out is named as it ends; a rattled-in green ring 
     } finally { await ctx.close(); }
   }
   const info = JSON.stringify(all.map((k) => `${k.lvl}:${k.streak}:${k.t}/${k.s}`));
-  const ends = all.filter((k) => /^\d+-swish streak$/.test(k.t));
+  const ends = all.filter(isEnd);
   assert.ok(ends.length >= 1, 'a pro put out a nova streak with a rim in 4 runs ' + info);
   for (const k of ends) {
-    const n = parseInt(k.t, 10), i = ends.filter((x) => x.run === k.run).indexOf(k);
+    const saved = k.t === 'Saved by the rim', n = parseInt(saved ? k.s.match(/(\d+)-swish/)[1] : k.t, 10), i = ends.filter((x) => x.run === k.run).indexOf(k);
     assert.ok(n >= 5, 'only a nova streak (5+) is named as it ends: ' + k.t + ' ' + info);
     assert.ok(i < 2, 'said twice a run at most ' + info);
-    assert.equal(k.s, i === 0 ? 'A rim ends it. Swish 3 in a row to light it again' : 'A rim ends it', info);
+    assert.equal(k.s, saved ? 'The green ring rattled in · it ends your ' + n + '-swish streak' : i === 0 ? 'A rim ends it. Swish 3 in a row to light it again' : 'A rim ends it', info);
     assert.ok(k.streak < n, `shown once the streak is out (${k.streak} now) ` + info);
   }
-  for (const k of all.filter((x) => x.t === 'Saved by the rim')) assert.equal(k.s, 'The green ring rattled in', info);
+  for (const k of all.filter((x) => x.t === 'Saved by the rim')) assert.match(k.s, /^The green ring rattled in( · it ends your \d+-swish streak)?$/, info);
 });
 
 // 682460e: a replay (Watch it again, or today's Daily Dunk try flown again) shows its own miss's tip and counts toward
