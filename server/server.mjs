@@ -555,7 +555,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!validAddress(address)) throw bad('Invalid wallet address');
     if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
     return tx(async (t) => {
-      if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
+      // No closed-beta check here: answered before the wallet signs, it told anyone which wallets are on the list
+      // (security round 216). The list is checked once the signature proves the wallet is theirs (/api/auth/verify).
       const now = Date.now(), exp = now + 5 * 60_000;
       // A message still good for a while is handed out again instead of replaced: anyone can ask for any address's
       // message, and replacing it would break that wallet's sign-in while its owner is signing.
