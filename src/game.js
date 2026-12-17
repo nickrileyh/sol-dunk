@@ -3397,6 +3397,7 @@
     enterRun(null);
   }
   let recHardOffer = null; // the record course's hardest level, offered on the result card
+  let perfOffer = 0; // the lowest level this run reached that's never been flown perfect (Stats' Perfect levels)
   // a ring drill's best keeps its course the same way (prefs.drillRec, per kind), so it can be sent as a link
   const drillRec = (k) => { const r = (prefs.drillRec || {})[k]; return r && r.v === E.VERSION && r.s && Array.isArray(r.lv) ? r : null; };
   function keepDrillRec() {
@@ -4403,6 +4404,14 @@
     const fRec = prac && !run.watch && run.recOf && run.recOf.friend && friendRec ? friendRec : null;
     $('recBtn').hidden = !rec && !fRec; if (fRec) $('recBtn').textContent = 'Race ' + fRec.name + '’s ' + (fRec.rec.k ? 'drill' : 'course') + ' again'; else if (rec) $('recBtn').textContent = run.recSet ? 'Fly this course again, your record beside you' : 'Race your record course, ' + rec.rings + ' rings';
     const dko = drillOffer(); $('drillBtn').hidden = !dko; if (dko) { $('drillBtn').dataset.k = dko; $('drillBtn').textContent = 'Practice ' + DRILL[dko].short + ' only, free'; } // the kind of ring that keeps ending runs (drillOffer)
+    // a regular run with nothing else to practise offers the lowest level it reached that's never been flown perfect,
+    // once one level on this difficulty has been (level 1 aside: practice starts there anyway). Display only
+    perfOffer = 0;
+    if (run.mode === 'run' && $('pracBtn').hidden && !dko && Array.isArray(prefs.perfLv)) {
+      const m = Math.floor(+prefs.perfLv[run.di] || 0) & ((1 << NL) - 1);
+      let L = 0; if (m) for (let k = 1; k <= run.level; k++) if (!(m & (1 << (k - 1)))) { L = k; break; }
+      if (L >= 2) { perfOffer = L; $('pracBtn').hidden = false; $('pracBtn').textContent = 'Practice level ' + L + ' free, not yet flown perfect'; }
+    }
     $('slowBtn').hidden = !canRetry(); $('slowBtn').textContent = run.slow ? 'Retry at full speed' : 'Retry slowed down';
     $('swPracBtn').hidden = !canRetry(); $('swPracBtn').textContent = run.swPrac ? 'Retry with rims allowed' : 'Retry, swish only';
     $('guideBtn').hidden = !canRetry() || guideOn(); // a practice miss (once the new-player guide is done): fly the level again with a guide ball showing a way through
@@ -6800,7 +6809,7 @@
   const again = () => { if ($('againBtn').hidden) return; show(ui.res, false); // hidden: that special is cleared or the pot is closing, so only Change bet is left
     if (run.mode === 'special') startSpecial(run.slot); else if (run.mode === 'duel') startDuel(); else if (run.mode === 'pot') startPot(); else if (run.mode === 'dunk') startDunk(run.dk.beat, run.dk.from ? (run.dk.from.hard ? 'hard' : run.dk.from.gap ? 'gap' : true) : false, run.dk.pace, run.dk.sw, run.dk.watch ? (run.dk.watch.gold ? 'gold' : true) : false, run.dk.yday); else if (practicing()) { if (canRetry()) retryPractice(); else if (run.drill) startDrill(run.drill, run.drillAt); else if (run.pracAt > 1) startPracticeAt(run.pracAt); else startPractice(); } else startRun(); };
   $('againBtn').addEventListener('click', () => { if (armed(ui.res)) again(); });
-  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else if (recHardOffer) practiceRecLevel(recHardOffer.L); else practiceLost(); });
+  $('pracBtn').addEventListener('click', () => { if (!armed(ui.res)) return; Sound.click(); show(ui.res, false); if (run.mode === 'dunk') startDunk(null, true); else if (recHardOffer) practiceRecLevel(recHardOffer.L); else if (perfOffer) { prefs.di = run.di; startPracticeAt(perfOffer); } else practiceLost(); });
   $('recBtn').addEventListener('click', () => { const fr = run.recOf && run.recOf.friend && friendRec ? friendRec : null; if (!armed(ui.res) || (!fr && !pracRec(run.di))) return; Sound.click(); show(ui.res, false); run.lvlSnap = null; startRecCourse(fr); });
   $('watchBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); watchAgain(); });
   $('slowBtn').addEventListener('click', () => { if (!armed(ui.res) || !canRetry()) return; Sound.click(); show(ui.res, false); run.slow = !run.slow; retryPractice(false); });
