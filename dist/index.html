@@ -11599,7 +11599,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function fairHtml() {
     const h = stats.history[0];
     const canVerify = h && h.serverSeed && h.seedHash;
-    const last = h ? `<h3>Your last run</h3><span class="mono">hash ${h.seedHash}</span><span class="mono">seed ${h.serverSeed || 'revealed when the run ends'}</span><span class="mono">client ${h.clientSeed} · nonce ${h.nonce}</span>
+    // a pot attempt flies the day's one course, the same for everyone: it has a course seed, not a hidden seed and a hash
+    const last = h && !h.seedHash ? `<h3>Your last run</h3><span>${h.kind === 'pot' ? 'A daily pot attempt: the day’s one course, the same for everyone' : 'This run has no seed to check'}</span>${h.serverSeed ? `<span class="mono">course ${h.serverSeed}</span>` : ''}`
+      : h ? `<h3>Your last run</h3><span class="mono">hash ${h.seedHash}</span><span class="mono">seed ${h.serverSeed || 'revealed when the run ends'}</span><span class="mono">client ${h.clientSeed} · nonce ${h.nonce}</span>
       ${canVerify ? '<button class="btn btn-plain verify" id="fairVerify">Verify this run</button><div class="verify-out" id="fairOut"></div>' : ''}` : '';
     return rulesHtml([
       ['mission', 'Every ring comes from a seed locked in before you tap. You see its SHA-256 hash first, and the seed when the run ends.'],
