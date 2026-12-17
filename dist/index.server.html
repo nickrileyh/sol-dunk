@@ -6854,7 +6854,7 @@ $('pauseBtn').style.display = noPause() ? 'none' : '';
 run.lvlSw = 0; run.log.push([]);
 const fresh = run.mode === 'run' && run.level > 1 && profile.lv[run.di][run.level - 1][0] === 0;
 const pracFresh = practicing() && !run.drill && !run.watch && run.level > 1 && run.level > ((prefs.pracReach || [])[run.di] || 1) && profile.lv[run.di][run.level - 1][0] === 0;
-if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
+if (run.mode === 'run') { profile.lv[run.di][run.level - 1][0]++; store.set('profile', profile); }
 else if (practicing() && !run.drill && !run.watch && run.level > ((prefs.pracReach || [])[run.di] || 1)) { const pr = (prefs.pracReach || [1, 1]).slice(); pr[run.di] = run.level; prefs.pracReach = pr; saveAll(); }
 if (dk && run.dk.from) dunkSkip();
 setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
@@ -7061,7 +7061,7 @@ if (run.mode === 'dunk') { dunkFinish('clear'); return; }
 if (run.mode === 'run') {
 const rec = profile.lv[run.di][run.level - 1];
 if (rec[1] === 0 && rec[0] >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared on try ' + rec[0], 'gold');
-rec[1]++;
+rec[1]++; store.set('profile', profile);
 }
 if (practicing() && !run.watch) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); }
 if (practicing() && !run.watch) {
