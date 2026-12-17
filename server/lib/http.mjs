@@ -67,6 +67,15 @@ export function netKey(ip) {
   return full.slice(0, 4).map((h) => parseInt(h, 16).toString(16)).join(':') + '::/64';
 }
 
+// The /48 an IPv6 address is in (round 205), or null for IPv4. A /48 is the most one site is normally given, and a
+// tunnel broker hands one out free to anyone, so counted by /64 alone one person had 65,536 networks. The cover share
+// also counts each /48 as a whole, at a looser share, so honest neighbours on one carrier's /48 aren't held to one /64's.
+export function net48Key(ip) {
+  const k = netKey(ip);
+  if (!k.endsWith('::/64')) return null;
+  return k.split(':').slice(0, 3).join(':') + '::/48';
+}
+
 export function createLimiter(CFG) {
   const buckets = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, b] of buckets) if (b.reset < now) buckets.delete(k); }, 60_000).unref();

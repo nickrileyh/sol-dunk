@@ -246,8 +246,10 @@ export class Tx {
     return run;
   }
   // the cover held by open runs and specials started from one network (run.src, a keyed hash of the address)
-  async openExposureFrom(src) {
-    const r = await this.q(`select coalesce(sum(exposure), 0)::bigint as e from runs where status in ('playing', 'checkpoint') and doc->>'src' = $1`, [src]);
+  // (field 'src48': from one IPv6 /48, round 205)
+  async openExposureFrom(src, field = 'src') {
+    if (field !== 'src' && field !== 'src48') throw new Error('bad field');
+    const r = await this.q(`select coalesce(sum(exposure), 0)::bigint as e from runs where status in ('playing', 'checkpoint') and doc->>'${field}' = $1`, [src]);
     return Number(r.rows[0].e);
   }
   async insertRun(run) {
