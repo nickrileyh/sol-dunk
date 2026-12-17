@@ -9597,7 +9597,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (v.flash > 0) v.flash = Math.max(0, v.flash - dt * 2.2);
       if (v.heat > 0) v.heat = Math.max(0, v.heat - dt * 2.4);
       if (v.pop > 0) v.pop = v.pop < 0.004 ? 0 : v.pop * Math.exp(-dt * 6.5);
-      if (v.wob > 0) { v.wt += dt; v.wob = v.wob < 0.01 ? 0 : v.wob * Math.exp(-dt * 4.2); }
+      if (v.wob > 0) { v.wt += dt; v.wob = v.wob < 0.01 ? 0 : v.wob * Math.exp(-dt * 0.5); }
     };
     if (view.st) view.st.hoops.forEach(springs);
     const lp = run.lastPing;
@@ -10438,7 +10438,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
-    if (h.st === 1 && v.wob > 0) c.rotate(v.wd * 0.09 * v.wob * Math.sin(v.wt * 21)); // a knocked ring rocks once it's through (scoreFx)
+    if (h.st === 1 && v.wob > 0) c.rotate(v.wd * 0.4 * v.wob * Math.sin(v.wt * 4)); // a knocked ring rocks once it's through (scoreFx)
     const rx = wn / 2, ry = rx * RING_RY, pop = v.pop || 0;
     if (back && h.st !== 2) {
       // each ring glows with its own light, so it sits in the dark hall: the one you're heading for breathes
