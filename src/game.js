@@ -3062,7 +3062,7 @@
     syncBadges();
     if (phase === 'lobby') { if (nav.page === 'special') renderPage(true); if (nav.tab === 'challenges') renderChallenges(true); }
   }
-  const oneIn = (p) => (p > 0 ? 'about 1 in ' + Math.max(1, Math.round(1 / p)) : '–');
+  const oneIn = (p) => (p > 0 ? 'about\u00a01\u00a0in\u00a0' + Math.max(1, Math.round(1 / p)) : '–'); // kept whole: on a small phone "about 1 in" left its number alone on the next line
   // Stakes (the owner asked for the challenges to be multipliers of a stake the player picks): the specials' stake and
   // the duel's are kept in prefs. A special's stake has to be open (bet enough in regular runs) and each keeps its own
   // level, so each has its own course; a duel is raced against a mark at the same stake.
