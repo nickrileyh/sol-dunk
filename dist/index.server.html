@@ -318,7 +318,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .kicker { font-size: 13px; font-weight: 600; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .card-title { margin: 0 0 12px; font-family: var(--font-title); font-weight: 700; font-size: 20px; line-height: 1.2; }
 .big { font-family: var(--font-round); font-weight: 700; font-size: 52px; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.big .unit { margin-left: 0.22em; font-size: 0.3em; font-weight: 600; letter-spacing: 0; color: var(--label-3); vertical-align: 0.3em; }
+.big .unit { margin-left: 0.5em; /* about 7px under a 46px figure: at 0.22em of the unit's own small size it nearly touched the last digit */  font-size: 0.3em; font-weight: 600; letter-spacing: 0; color: var(--label-3); vertical-align: 0.3em; }
 .big .sol-ico { vertical-align: 0.08em; }
 .big .sol-ico img { width: 0.5em; height: 0.5em; margin-right: 0.12em; }
 .big.win .unit, .big.loss .unit { color: inherit; opacity: 0.6; }
@@ -4551,6 +4551,32 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     delete p.eq.flame; delete p.eq.rim; delete p.eq.court;
     p.card = Object.assign({ name: '', emblem: 'ball', color: 0, title: 'rookie' }, p.card || {});
     p.mNew = p.mNew | 0; // missions finished since the Missions tab was last opened
+    // an edited save's missions and rakeback records: every amount and count read back as a real number of 0 or more,
+    // and every mission as an object, or the Missions and Profile tabs show NaN and a mission that isn't an object
+    // stops the game from starting (the rules files keep their own checks for the server)
+    const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+    if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
+      const m = p.ms;
+      m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
+      if (typeof m.wdd !== 'string') m.wdd = '';
+      for (const k of ['d', 'w']) if (Array.isArray(m[k])) m[k] = m[k].map((x) => {
+        const o = x && typeof x === 'object' ? x : {}, c = { p: num(o.p), done: !!o.done, paid: !!o.paid };
+        if (o.c === false) c.c = false; else if (o.c != null) c.c = true; // no c: released before claims existed (counts as claimed)
+        if (o.r != null || (c.paid && c.c === false)) c.r = num(o.r); // a released reward always has its amount
+        return c;
+      });
+    } else delete p.ms;
+    if (p.rb && typeof p.rb === 'object' && !Array.isArray(p.rb)) {
+      const r = p.rb;
+      for (const k of ['acc', 'ready', 'paid', 'v']) if (k in r) r[k] = num(r[k]);
+      if (Array.isArray(r.w)) r.w = r.w.map(num);
+      if (!(Number.isFinite(r.k) && r.k >= 0)) delete r.k;
+      if (r.rec && typeof r.rec === 'object' && r.rec.r && typeof r.rec.r === 'object' && !Array.isArray(r.rec.r)) {
+        const out = {};
+        for (const key in r.rec.r) { const v = r.rec.r[key]; if (Array.isArray(v) && v.length === 2) out[key] = [num(v[0]), num(v[1])]; }
+        r.rec = { r: out, n: num(r.rec.n), nb: num(r.rec.nb) };
+      } else delete r.rec;
+    } else delete p.rb;
     return p;
   }
   const profile = fixProfile(Object.assign({ xp: 0 }, store.get('profile', {})));
