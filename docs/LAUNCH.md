@@ -265,6 +265,14 @@ one server at a time). Before you deploy one over a database that holds players'
    bet; they can still cash out a run and withdraw without it.
 4. Afterwards, `admin ledger-check` should answer ok.
 
+Going back to the release before (a rollback) is safest from the backup taken in step 1, with play paused, if the new
+release had been up only a short while. Started again on the migrated database instead, the older release refuses:
+"Refusing to start: this database was set up by a newer release (schema version N; this release knows up to M)". It
+doesn't know the newer tables and columns, so it would carry on without them and pay by its older rules. If you've read
+migrations M+1 to N in the newer release's `server/lib/db.mjs` and they only add things the older release can ignore,
+start it once with `SCHEMA_AHEAD_OK=N` (that exact number; any other still refuses), then take the setting out again.
+Otherwise fix forward: deploy the newer release again with the fix.
+
 A migration that would rewrite a big table (the ledger, runs) needs a quiet hour and play paused; one that only adds an
 index builds it concurrently (see migration 7), so play carries on.
 

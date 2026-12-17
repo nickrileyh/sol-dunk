@@ -77,7 +77,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // one server per database (lib/single.mjs), taken before the migrations: a second one waits for it, then refuses
   const lock = await oneServer(dbUrl, log, { waitMs: CFG.serverLockWaitMs, staleMs: CFG.serverLockStaleMs, onTaken: onLockTaken });
   let db;
-  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs }); }
+  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs, schemaAheadOk: CFG.schemaAheadOk }); }
   catch (e) { await lock.release(); throw e; }
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)

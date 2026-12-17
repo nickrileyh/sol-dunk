@@ -253,6 +253,7 @@ export function loadConfig(env = process.env) {
     dbIdleTxMs: num('DB_IDLE_TX_MS', 60_000),             // a transaction left open and idle this long is ended by the database
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
     shutdownWaitMs: num('SHUTDOWN_WAIT_MS', 10_000),         // on a restart, how long requests and background jobs already running get to finish
+    schemaAheadOk: num('SCHEMA_AHEAD_OK', 0),             // start this (older) release on a database a newer one set up: the newer schema version, checked by hand (lib/db.mjs)
     serverLockWaitMs: num('SERVER_LOCK_WAIT_MS', 30_000),    // at start, how long to wait for another server on the same database to stop (one server per database, lib/single.mjs)
     serverLockStaleMs: num('SERVER_LOCK_STALE_MS', 60_000),  // a server holding the database that hasn't been heard from for this long is taken to have stopped
     dbLostAlert: num('DB_LOST_ALERT', 10),                // alert when the connection to the database is lost on this many requests in 5 minutes
@@ -382,6 +383,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.dbBusyAlert >= 1)) errors.push('DB_BUSY_ALERT must be at least 1');
   if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
   if (!(CFG.shutdownWaitMs >= 1000 && CFG.shutdownWaitMs <= 60_000)) errors.push('SHUTDOWN_WAIT_MS must be from 1000 to 60000');
+  if (!(Number.isInteger(CFG.schemaAheadOk) && CFG.schemaAheadOk >= 0)) errors.push('SCHEMA_AHEAD_OK must be a whole number: the schema version of the newer release whose database this older one may start on (0 for never)');
   if (!(CFG.serverLockWaitMs >= 0 && CFG.serverLockWaitMs <= 600_000)) errors.push('SERVER_LOCK_WAIT_MS must be from 0 to 600000');
   if (!(CFG.serverLockStaleMs >= 10_000 && CFG.serverLockStaleMs <= 3_600_000)) errors.push('SERVER_LOCK_STALE_MS must be from 10000 to 3600000 (a running server is heard from every 3 s)');
   if (!(Number.isInteger(CFG.adminRefusedAlert) && CFG.adminRefusedAlert >= 1)) errors.push('ADMIN_REFUSED_ALERT must be a whole number, at least 1');

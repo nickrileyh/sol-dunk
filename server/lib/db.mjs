@@ -711,6 +711,16 @@ export async function openDb(url, log, limits = {}) {
     await c.query('select pg_advisory_lock(7311000)');
     await c.query('create table if not exists schema_migrations (v int primary key, at timestamptz not null default now())');
     const done = new Set((await c.query('select v from schema_migrations')).rows.map((r) => r.v));
+    // a database a newer release has set up (a rollback after a bad deploy, an old image restarted by mistake): this code
+    // doesn't know the newer tables and columns, so it would carry on without them (a moved wallet, a count of what's
+    // owed, a hold the newer code keeps there) and pay by older rules, with nothing said. Refuse, unless the operator
+    // has checked that release's migrations and names its schema version in SCHEMA_AHEAD_OK (a stale 1 left set
+    // doesn't wave through the next one).
+    const top = Math.max(0, ...done);
+    if (top > MIGRATIONS.length) {
+      if (Number(limits.schemaAheadOk) !== top) throw Object.assign(new Error(`Refusing to start: this database was set up by a newer release (schema version ${top}; this release knows up to ${MIGRATIONS.length}). Running older code on it could skip the newer release's records and checks. Start the newer release again, or, if you have checked that its migrations ${MIGRATIONS.length + 1} to ${top} only added things this release can safely ignore, set SCHEMA_AHEAD_OK=${top} for this start.`), { schemaAhead: top });
+      log.error('starting an older release on a database set up by a newer one (SCHEMA_AHEAD_OK)', { schema: top, knows: MIGRATIONS.length });
+    }
     for (let i = 0; i < MIGRATIONS.length; i++) {
       if (done.has(i + 1)) continue;
       const m = MIGRATIONS[i];
