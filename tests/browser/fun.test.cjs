@@ -1135,6 +1135,26 @@ test('result: a cashed-out run offers the lowest level it reached that was never
   } finally { await ctx.close(); }
 });
 
+test('result: a first perfect level names the try it came on', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { const z = () => [0, 0], row = (a) => [a, z(), z(), z(), z(), z(), z(), z()]; localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [254, 0] })); localStorage.setItem('soldunk.profile', JSON.stringify({ lv: [row([6, 6]), row(z())] })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'checkpoint' || __solDunk.phase() === 'over', null, { timeout: 60000 });
+    await page.waitForTimeout(600);
+    if (await page.evaluate(() => __solDunk.phase() === 'checkpoint')) await page.click('#cashBtn');
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 15000 });
+    assert.match(await page.textContent('#resHl'), /First time perfect on level 1, on try 7 there/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: a kept perfect flight flies beside you on its own course', OPTS, async () => {
   const { ctx, page, errors } = await open({ tour: 1 });
   try {
