@@ -5186,8 +5186,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const DemoSpecial = {
     cur: null, fee: SP.ENTRY,
     tally() {
-      const day = SP.dayKey(Date.now()), t = store.get('special', null);
-      return t && t.day === day && Array.isArray(t.tries) ? t : { day, tries: [0, 0, 0], wins: [0, 0, 0] };
+      // each count read back as a whole number of 0 or more: an edited save with a missing, word or endless count
+      // would otherwise hide today's special levels or show them as cleared without end
+      const day = SP.dayKey(Date.now()), t = store.get('special', null), cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; };
+      const three = (a) => [0, 1, 2].map((i) => cnt(Array.isArray(a) ? a[i] : 0));
+      return t && t.day === day ? { day, tries: three(t.tries), wins: three(t.wins) } : { day, tries: [0, 0, 0], wins: [0, 0, 0] };
     },
     // the stakes on offer (the owner asked to pick how much to play with): each opens at SP.unlockFor of regular runs,
     // and each keeps its own level at each prize
@@ -5250,9 +5253,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const DemoDuel = {
     cur: null,
     tally() {
-      const day = SP.dayKey(Date.now()), t = store.get('duel', null) || {};
+      const day = SP.dayKey(Date.now()), t0 = store.get('duel', null), t = t0 && typeof t0 === 'object' && !Array.isArray(t0) ? t0 : {};
       if (t.day !== day) { t.day = day; t.w = 0; t.l = 0; t.d = 0; }
-      if (typeof t.lv !== 'number') t.lv = 1.2;
+      for (const k of ['w', 'l', 'd']) { const x = +t[k]; t[k] = Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; } // an edited save's counts
+      if (typeof t.lv !== 'number' || !Number.isFinite(t.lv)) t.lv = 1.2;
       if (t.last && !(t.last.you && typeof t.last.you === 'object')) t.last = null; // a damaged last duel: the Duel page reads its rings
       return t;
     },
