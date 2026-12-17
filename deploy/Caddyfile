@@ -6,7 +6,7 @@
 # open ports, or add a Cloudflare Transform Rule that sets the request header x-origin-secret to ORIGIN_SECRET: the
 # app then refuses anything that didn't come through Cloudflare, so nobody can fake the country header.
 {$DOMAIN} {
-	# gzips the API's answers; the app sends the page itself already brotli-packed (smaller), and Caddy leaves that alone
+	# gzips the API's answers; the app sends the page itself already packed (brotli, or gzip for a browser without it), and Caddy leaves that alone
 	encode gzip
 	# The operator's graphs (/metrics) are read by a scraper on the same Docker network (http://app:8787/metrics),
 	# never through here: from the internet it is simply not found, token or not.

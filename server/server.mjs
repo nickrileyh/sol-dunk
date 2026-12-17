@@ -2243,11 +2243,19 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // close to a second sooner on a slow phone connection. Packing takes about 1.5 s, so it runs once, off the main
   // thread, at start; until it's done, and for a browser that doesn't take br, the plain page goes out and Caddy
   // gzips it. Caddy leaves a reply that already has a content-encoding alone.
-  let htmlBr = null;
+  // Each form of the page is made once (launch prep round 105). Sending the page as text made Express turn the 835 KB
+  // into bytes and hash them for its ETag on every request, about 4 ms of the server's one thread each: the page has no
+  // rate limit, so one address asking for it a few hundred times a second, without br, held up every player's levels.
+  // Now the plain bytes, the gzip and (once packed) the brotli are kept, each with its own ETag worked out once, and a
+  // request only picks one. A returning browser still gets a 304 when nothing changed.
+  const page = { raw: null, gzip: null, br: null };
+  const etagOf = (buf, enc) => '"' + crypto.createHash('sha256').update(buf).digest('base64url').slice(0, 27) + '-' + enc + '"';
   if (html) {
     const raw = Buffer.from(html);
+    page.raw = { buf: raw, tag: etagOf(raw, 'id') };
     zlib.brotliCompress(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } },
-      (err, buf) => { if (err) log.error('page brotli failed', { err }); else htmlBr = buf; });
+      (err, buf) => { if (err) log.error('page brotli failed', { err }); else page.br = { buf, tag: etagOf(buf, 'br') }; });
+    zlib.gzip(raw, { level: 9 }, (err, buf) => { if (err) log.error('page gzip failed', { err }); else page.gzip = { buf, tag: etagOf(buf, 'gz') }; });
   }
   app.get('/', (req, res) => {
     if (!html) return res.status(404).send('Build the game first: SERVER_URL=/ node build.cjs');
@@ -2256,8 +2264,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (CFG.csp === 'on') res.set('content-security-policy', policy);
     else if (CFG.csp === 'report-only') res.set('content-security-policy-report-only', policy);
     res.set('cache-control', 'no-cache').vary('accept-encoding').type('html');
-    if (htmlBr && req.acceptsEncodings('br') === 'br') return res.set('content-encoding', 'br').send(htmlBr);
-    res.send(html);
+    const enc = page.br && req.acceptsEncodings('br') === 'br' ? 'br' : page.gzip && req.acceptsEncodings('gzip') === 'gzip' ? 'gzip' : null;
+    const f = enc ? page[enc] : page.raw;
+    if (enc) res.set('content-encoding', enc);
+    res.set('etag', f.tag).send(f.buf); // with the ETag set, Express neither hashes the page nor skips the 304 check
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   // malformed JSON and other errors from the parsers
