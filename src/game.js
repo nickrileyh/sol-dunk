@@ -7167,7 +7167,21 @@
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
       return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
     }).join('');
-    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}` : '';
+    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends"><button class="link perf-share">Share your perfect levels</button></p>` : '';
+  }
+  // the perfect levels as text for a friend: a row of squares a difficulty (🟩 flown perfect, ⬛ not yet), then the
+  // game's address. Only difficulties with one collected. Display only
+  function perfLvText() {
+    const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [];
+    const L = E.DIFFS.map((D, di) => { const m = Math.floor(+pl[di] || 0) & ((1 << NL) - 1); if (!m) return ''; let c = 0; const sq = Array.from({ length: NL }, (_, k) => (m & (1 << k) ? (c++, '🟩') : '⬛')).join(''); return D.name + ' ' + c + '/' + NL + ' ' + sq; }).filter(Boolean);
+    return L.length ? ['SOL DUNK · My perfect levels', ...L, 'Swish every ring of a level: ' + shareBase()].join('\n') : '';
+  }
+  async function sharePerf() {
+    const text = perfLvText();
+    if (!text) return;
+    Sound.click();
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    toast((await copyText(text)) ? 'Copied your perfect levels. Paste them to a friend.' : 'Sharing isn’t available here.');
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
   // the next round number of career rings (RING_MILES; the result card names it when it's passed). Display only
@@ -7377,6 +7391,7 @@
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .perf-share').forEach((b) => b.addEventListener('click', sharePerf));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-watch').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(true); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-end').forEach((b) => b.addEventListener('click', () => { const r = runBest(), L = bestEnd(r); if (!L || run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(false, L); }));
