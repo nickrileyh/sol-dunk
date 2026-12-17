@@ -598,6 +598,18 @@ function runConfig(env) {
       check(tooDeep(JSON.parse(deepArr)) === true && tooDeep({ taps: [1, 2, 3] }) === false, 'the depth check itself never runs out of stack');
       sD.kill();
     }
+    // round 233: a request for a 15 KB made-up address wrote all 15 KB to the log, with no rate limit outside /api, so
+    // about 7,000 such requests pushed every kept log (5 x 20 MB in the deploy kit) out of rotation
+    {
+      const sL = await bootServer({ LOG_LEVEL: 'info', ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) }, { quiet: false });
+      const long = 'a'.repeat(15000), b0 = sL.output().length;
+      for (const p of ['/' + long, '/api/' + long, '/api/admin/' + long, '/api/run/' + long]) for (let i = 0; i < 10; i++) await (await fetch(sL.url + p)).arrayBuffer();
+      await new Promise((ok) => setTimeout(ok, 300));
+      const added = sL.output().slice(b0), longest = Math.max(0, ...added.split('\n').map((l) => l.length));
+      check(added.length < 40 * 600 && longest < 1000, 'requests for 15 KB addresses add little to the log: ' + added.length + ' bytes for 40, longest line ' + longest);
+      check(/"p":"\/api\/a{190,200}…\(15005\)"/.test(added), 'the log still shows the start of a long address and its length');
+      sL.kill();
+    }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);
     check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));
