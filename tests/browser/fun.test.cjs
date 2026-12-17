@@ -1102,6 +1102,29 @@ test('result: a run swishing well above your usual rate says so', OPTS, async ()
 });
 
 // Round 64: Stats' swish rate by level in regular runs, with the hardest level's free practice a tap away
+test('stats: perfect levels, a segment a level, and the next one\'s practice', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'] })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.perf-lv', { timeout: 5000 });
+    const k = await page.evaluate(() => ({ n: document.querySelectorAll('.perf-lv').length, head: document.querySelector('.perf-lv .form-h').textContent, on: [...document.querySelectorAll('.perf-lv .perf-segs i')].map((i) => i.className), line: document.querySelector('.perf-lv .ends-l').textContent }));
+    assert.equal(k.n, 1, 'a broken Hard entry shows nothing');
+    assert.equal(k.head, 'Easy3 of 8');
+    assert.deepEqual(k.on, ['on', 'on', '', 'on', '', '', '', '']);
+    assert.equal(k.line, 'Level 3 hasn’t been flown perfect yet. Practice level 3 free');
+    await page.click('.perf-lv .ends-go');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => __solDunk.run.level), 3);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: swish rate by level, and the hardest level\'s practice', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 9, hoops: 100, swishes: 64, lvsw: [[[40, 30], [30, 24], [20, 8], [6, 1], 'x'], [[5, 5]]] })); } catch { /* storage off */ } });
