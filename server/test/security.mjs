@@ -7,6 +7,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { FLIGHT } from '../lib/botcheck.mjs';
 import { publicIp } from '../lib/http.mjs';
 import { checkNetwork, GENESIS } from '../lib/chain.mjs';
 import http from 'node:http';
@@ -60,6 +61,10 @@ function runConfig(env) {
   const trusting = loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: 'true' });
   check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
   check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
+  // round 227: a password in RPC_URL or RPC_URL_BACKUP is refused, and the refusal doesn't print it
+  const cred = loadConfig({ RPC_URL: 'https://user:RpcPass999@rpc.example.com/', RPC_URL_BACKUP: 'https://rpc.other.example/,https://u:BackPass77@rpc.third.example/' });
+  check(cred.errors.some((e) => /^RPC_URL can't carry a user name or password/.test(e)) && cred.errors.some((e) => /^RPC_URL_BACKUP can't carry a user name or password/.test(e)) && !/RpcPass999|BackPass77/.test(JSON.stringify([cred.errors, cred.warnings])), 'an RPC address with a password is refused without printing it');
+  check(!loadConfig({ RPC_URL: 'https://rpc.example.com/?api-key=abc123' }).errors.some((e) => /RPC_URL/.test(e)), 'an RPC_URL with its key in the query is fine');
   const fullEnv0 = {
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', RPC_URL_BACKUP: 'https://rpc2.example.com,https://rpc3.example.com', BLOCKED_WALLETS: 'So11111111111111111111111111111111111111112', HEARTBEAT_URL: 'https://hc.example.com/ping/abc', BACKUP_STATUS_FILE: '/backups/status.json',
@@ -827,7 +832,10 @@ function runConfig(env) {
     // it keeps the plan with the most swishes (then the best score): picking by score alone handed in a 206 with too few
     // swishes on GitHub once in about 50 runs, and this check is about the swish count (security round 160)
     const sw = (f) => f.outcomes.filter((o) => o === 'S').length;
-    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || sw(f) > sw(plan.f) || (sw(f) === sw(plan.f) && POTS.cmp(f, plan.f) < 0)) plan = { taps, f }; }
+    // and it plans on until one swishes at nearly every ring: best of 8 still fell short (183, held nothing) about one run
+    // in four locally (security round 227). A plan that falls short is the residual flightWhy names, not this check
+    const need = Math.ceil(FLIGHT.SHARE * POTS.RINGS);
+    for (let k = 0; k < 40 && !(k >= 8 && plan && sw(plan.f) >= need); k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || sw(f) > sw(plan.f) || (sw(f) === sw(plan.f) && POTS.cmp(f, plan.f) < 0)) plan = { taps, f }; }
     const s = await P.api('/api/pot/start', {});
     const r = await P.api('/api/pot/finish', { runId: s.runId, taps: plan.taps });
     const pm = await P.api('/api/me'), again = await P.api('/api/pot/start', {});

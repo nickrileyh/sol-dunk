@@ -412,6 +412,12 @@ export function loadConfig(env = process.env) {
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
+  // a user name and password in an RPC address never work (fetch refuses such an address) and the refusal printed the
+  // whole address, password included, in the logs (security round 227). Neither message here repeats the address
+  for (const [k, list] of [['RPC_URL', [CFG.rpc]], ['RPC_URL_BACKUP', CFG.rpcBackup]]) for (const a of list) {
+    let u = null; try { u = new URL(a); } catch { if (k === 'RPC_URL') errors.push('RPC_URL is not a valid web address'); }
+    if (u && (u.username || u.password)) errors.push(`${k} can't carry a user name or password: put the provider's key in its path or query, as the provider shows it`);
+  }
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
   if (CFG.adminToken) CFG.adminKeys.push({ name: 'admin', token: CFG.adminToken, role: 'admin' });
   for (const [k, role] of [['ADMIN_TOKENS', 'admin'], ['SUPPORT_TOKENS', 'support']]) {
