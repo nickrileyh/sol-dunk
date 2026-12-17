@@ -80,7 +80,11 @@ export class RpcChain {
     }
     const { blockhash, lastValidBlockHeight } = await this.bh.p;
     const payer = new PublicKey(from);
+    // With a shared blockhash, two deposits of the same amount by the same player within 5 s were the same transaction
+    // byte for byte: the second was turned down as already processed (security round 198). A compute unit limit with a
+    // random part makes every message its own; it sets no price, so the player's fee stays the base fee.
     const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight })
+      .add(ComputeBudgetProgram.setComputeUnitLimit({ units: 10_000 + crypto.randomInt(1_000_000) }))
       .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: this.house.publicKey, lamports }));
     return bs58.encode(tx.serializeMessage());
   }
