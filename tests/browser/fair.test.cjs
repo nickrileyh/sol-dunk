@@ -36,7 +36,7 @@ async function fairness(page) {
   await page.click('#lobbyBtn');
   await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
   await page.click('#tabbar [data-tab="profile"]');
-  await page.click('button[data-page="odds"]');
+  await page.click('#pBody button[data-page="odds"]');
   await page.waitForSelector('#fairVerify', { timeout: 5000 });
   const t = await page.evaluate(() => document.getElementById('pgBody').innerText);
   await page.click('#fairVerify');
