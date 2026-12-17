@@ -8329,7 +8329,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (r.status !== 'bust') return verifyFail();
       if (practicing()) {
         run.prog = null; run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
-        setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
+        setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', run.drill ? `${DRILL[run.drill].name} drill: out on level ${L}. Nothing was bet.` : `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
       }
       run.serverSeed = r.serverSeed || '';
       run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
@@ -8349,7 +8349,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       hideStreak(); clearNotices();
       winFx(1);
       show(ui.cp, false);
-      if (practicing()) { run.prog = null; showResult('Practice: cashed out', fmtMult(run.total), 'even', `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`); return; }
+      if (practicing()) { run.prog = null; showResult('Practice: cashed out', fmtMult(run.total), 'even', run.drill ? `${DRILL[run.drill].name} drill: ended after level ${run.level}. Nothing was bet.` : `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`); return; }
       record(r.payout, 'cashout', r.missions);
       const profit = r.payout - run.bet; // cashing out at 1.00× gives the bet back: no green +0
       if (profit < 0.00005) showResult('Cashed out', '0', 'even', `Your bet back · ${fmtMult(run.total)} after level ${run.level}`);
@@ -8364,7 +8364,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     keepLvTaps(L, run.taps);
     runBank().level(L, run.taps.slice()).then((r) => {
       if (r.status !== kind || Math.abs(r.total - run.total) > 1e-9) return verifyFail();
-      if (practicing()) { run.prog = null; winFx(1.3); setTimeout(() => showResult(kind === 'maxwin' ? 'Practice: max win' : 'Practice: all ' + NL + ' levels', fmtMult(run.total), 'even', `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`), 700); return; }
+      if (practicing()) { run.prog = null; winFx(1.3); setTimeout(() => showResult(kind === 'maxwin' ? 'Practice: max win' : 'Practice: all ' + NL + ' levels', fmtMult(run.total), 'even', run.drill ? `${DRILL[run.drill].name} drill: all ${NL} levels. Nothing was bet.` : `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`), 700); return; }
       run.serverSeed = r.serverSeed || '';
       winFx(kind === 'maxwin' ? 1.6 : 1.3);
       record(r.payout, kind, r.missions);
@@ -8638,12 +8638,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     phase = 'checkpoint';
     const L = run.level, pot = run.bet * run.total, pr = practicing();
     ui.cp.classList.toggle('practice', pr);
-    $('cpKicker').textContent = (pr ? 'Practice · checkpoint ' : 'Checkpoint ') + L + ' of ' + (NL - 1);
+    $('cpKicker').textContent = (pr ? (run.drill ? 'Drill' : 'Practice') + ' · checkpoint ' : 'Checkpoint ') + L + ' of ' + (NL - 1);
     $('cpTitle').innerHTML = 'Level ' + L + ' cleared' + (run.lvlSw === NH ? '<span class="cp-badge">Perfect</span>' : '');
     const profit = pot - run.bet;
     if (pr) { // practice: the multiplier, and what a real run at your bet would have now
       countUp($('cpPot'), run.lvlStart || 1, run.total, fmtMult, 750);
-      $('cpMult').textContent = 'A ' + fmtBet(run.bet) + ' SOL bet would be ' + fmtAmt(pot) + ' SOL now';
+      // a ring drill's course (one kind of ring) is never a real run's, so there is no bet to say it would be worth
+      $('cpMult').textContent = run.drill ? DRILL[run.drill].name + ' drill: nothing is bet' : 'A ' + fmtBet(run.bet) + ' SOL bet would be ' + fmtAmt(pot) + ' SOL now';
       $('cpMult').classList.add('flat');
     } else {
       countUp($('cpPot'), run.bet * (run.lvlStart || 1), pot, fmtAmt, 750);
