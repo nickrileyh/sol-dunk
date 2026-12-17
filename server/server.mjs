@@ -530,7 +530,29 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   // went unmentioned for the rest of the hour while the only alert named the decoy. The window holds at most four times
   // the setting plus 100, so with the default of 300 that is two more alerts an hour at most.
   const firsts = { at: [], net: new Map(), told: 0, toldN: 0 };
+  // A farm kept just under the hour's line (say 250 an hour against 300) never raised it, and a restart emptied the hour's
+  // count (launch prep round 90). So the database's own count of accounts made in the last 24 hours is read too, at most
+  // once a minute or every twentieth of NEW_ACCOUNTS_DAY_ALERT new ones, and past that line the operator hears it once
+  // a day, again if it doubles. It survives a restart, since the database keeps when each account was made.
+  const daily = { check: 0, since: 0, told: 0, toldN: 0, busy: false };
+  const noteNewDay = async () => {
+    const max = CFG.newAccountsDayAlert;
+    if (!max || daily.busy) return;
+    const now = Date.now(), day = 24 * 60 * 60_000;
+    daily.since++;
+    if (now - daily.check < 60_000 && daily.since < Math.ceil(max / 20)) return;
+    daily.busy = true; daily.check = now; daily.since = 0;
+    try {
+      const n = Number((await db.pool.query(`select count(*)::int as n from users where created_at > now() - interval '24 hours'`)).rows[0].n);
+      if (n < max || (now - daily.told < day && n < daily.toldN * 2)) return;
+      const again = now - daily.told < day;
+      daily.told = now; daily.toldN = n;
+      log.alert('new-accounts-day', `${again ? 'Still rising: ' : ''}${n} wallets signed up in the last 24 hours (the daily alert is set at ${max}${again ? ', and this is twice the count of the last alert' : ''}). A steady farm can stay under the hourly alert; look at where the new accounts come from and what they play, limit sign-ins at the proxy or CDN if it isn't real players, or close sign-ups for a while (ACCESS=allowlist).`, { level: 'warn', everyMs: 0 });
+    } catch (e) { log.warn('the daily new-account count failed', { err: e }); }
+    finally { daily.busy = false; }
+  };
   const noteNewAccount = (ip) => {
+    noteNewDay();
     const max = CFG.newAccountsHourAlert;
     if (!max) return;
     const now = Date.now(), hour = 60 * 60_000, k = netKey(ip || '');

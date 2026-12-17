@@ -4,9 +4,13 @@
 // first sign-ins over the last hour and, past NEW_ACCOUNTS_HOUR_ALERT, alerts once an hour naming the busiest network.
 // A wallet signing in again isn't new, and 0 turns it off. The setting must be a whole number, and 0 is warned about
 // on mainnet.
+// Launch prep round 90: a farm kept just under the hourly line, or split by a restart (which empties the hour's count),
+// raised nothing. NEW_ACCOUNTS_DAY_ALERT counts accounts made in the last 24 hours in the database, alerting once a day
+// and again on each doubling.
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import pg from 'pg';
 import { loadConfig } from '../lib/config.mjs';
 
 const said = (s) => (s.output().match(/wallets signed in for the first time in the last hour/g) || []).length;
@@ -51,6 +55,34 @@ try {
   check(all.length === 5, 'and only on each doubling up to the window cap (5, 10, 20, 40, 80), not one per wallet: ' + all.length);
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
 try {
+  // round 90: the daily count. Four new accounts, a restart, four more: never five in the hour's count, but eight in a day
+  const sql = async (dbUrl, text, args = []) => { const c = new pg.Client({ connectionString: dbUrl }); await c.connect(); try { return (await c.query(text, args)).rows; } finally { await c.end(); } };
+  const exited = (proc) => new Promise((r) => { if (proc.exitCode !== null) return r(); proc.on('exit', () => r()); setTimeout(r, 15_000).unref(); });
+  const env = { LOG_LEVEL: 'warn', NEW_ACCOUNTS_HOUR_ALERT: '5', NEW_ACCOUNTS_DAY_ALERT: '8' };
+  const day = (s) => (s.output().match(/wallets signed up in the last 24 hours/g) || []).length;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const A = await bootServer(env);
+  for (let i = 0; i < 4; i++) { await apiClient(A.url).signIn(); await wait(150); }
+  await wait(300);
+  check(day(A) === 0 && said(A) === 0, 'four new accounts raise neither alert');
+  A.proc.kill('SIGTERM'); await exited(A.proc);
+  const B = await bootServer(env, { dbUrl: A.dbUrl, dataDir: A.dataDir });
+  for (let i = 0; i < 4; i++) { await apiClient(B.url).signIn(); await wait(150); }
+  await wait(300);
+  check(said(B) === 0, 'after a restart the hour\'s count starts again, so the hourly alert stays quiet');
+  check(day(B) === 1 && /8 wallets signed up in the last 24 hours \(the daily alert is set at 8\)/.test(B.output()), 'but the daily count, kept in the database, reaches 8 and alerts: ' + day(B));
+  for (let i = 0; i < 4; i++) { await apiClient(B.url).signIn(); await wait(150); }
+  await wait(300);
+  check(day(B) === 1, 'more the same day do not repeat it until the count doubles: ' + day(B));
+  for (let i = 0; i < 4; i++) { await apiClient(B.url).signIn(); await wait(150); }
+  await wait(300);
+  check(day(B) === 2 && /Still rising: 16 wallets signed up/.test(B.output()), 'at twice the count it alerts again: ' + day(B));
+  // accounts older than a day don't count
+  const n24 = async () => (await sql(B.dbUrl, `select count(*)::int as n from users where created_at > now() - interval '24 hours'`))[0].n;
+  await sql(B.dbUrl, `update users set created_at = now() - interval '25 hours'`);
+  check(await n24() === 0, 'with every account made over a day ago, the day\'s count is 0');
+} catch (e) { check(false, 'error: ' + (e.stack || e)); }
+try {
   // off
   const s = await bootServer({ LOG_LEVEL: 'warn', NEW_ACCOUNTS_HOUR_ALERT: '0' });
   for (let i = 0; i < 3; i++) { const c = apiClient(s.url); await c.signIn(); }
@@ -65,6 +97,11 @@ check(/NEW_ACCOUNTS_HOUR_ALERT must be a whole number/.test(err({ NEW_ACCOUNTS_H
 check(/NEW_ACCOUNTS_HOUR_ALERT must be a whole number/.test(err({ NEW_ACCOUNTS_HOUR_ALERT: '2.5' })), 'a fraction is refused');
 check(!/NEW_ACCOUNTS_HOUR_ALERT/.test(warn({})), 'the default raises no mainnet warning');
 check(/NEW_ACCOUNTS_HOUR_ALERT is 0/.test(warn({ NEW_ACCOUNTS_HOUR_ALERT: '0' })), 'turning it off on mainnet is warned about');
+check(loadConfig({}).CFG.newAccountsDayAlert === 2000, 'the daily default is 2000');
+check(/NEW_ACCOUNTS_DAY_ALERT must be a whole number/.test(err({ NEW_ACCOUNTS_DAY_ALERT: '-5' })), 'a daily line below 0 is refused');
+check(/NEW_ACCOUNTS_DAY_ALERT is not above NEW_ACCOUNTS_HOUR_ALERT/.test(loadConfig({ NEW_ACCOUNTS_DAY_ALERT: '200' }).warnings.join(' ')), 'a daily line at or under the hourly one is warned about');
+check(!/NEW_ACCOUNTS_DAY_ALERT/.test(warn({})), 'the daily default raises no mainnet warning');
+check(/NEW_ACCOUNTS_DAY_ALERT is 0/.test(warn({ NEW_ACCOUNTS_DAY_ALERT: '0' })), 'turning the daily alert off on mainnet is warned about');
 stopAll();
 console.log(failed() ? 'new-account flood alert: FAILED' : 'new-account flood alert: all checks passed');
 process.exit(failed() ? 1 : 0);
