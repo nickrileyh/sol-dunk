@@ -191,7 +191,14 @@ export async function createServer(CFG, log) {
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
   const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + netKey(req.ip); };
-  app.use('/api', limit('ip', 600, 60_000));
+  // One limit for everything a player sends: 600 a minute, counted by the signed-in wallet, or by address for requests
+  // with no sign-in. Counted by address for everyone, players behind one public address (a phone carrier's, a campus's,
+  // a café's) shared it with strangers: one with no account sent 600 quick requests a minute and every signed-in player
+  // there got "too many requests" on level hand-ins until the level ran out of time, losing the bet (security round
+  // 165), and on their balance and withdrawals for as long as the stranger kept going (round 166). A stranger can't
+  // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
+  // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
+  app.use('/api', limit('ip', 600, 60_000, who));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     const status = e.status || 500;
