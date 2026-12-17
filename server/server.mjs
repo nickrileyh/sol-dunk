@@ -20,7 +20,7 @@ import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
 import { sharpAdd, sharpPvp, sharpWhy, sharpResults } from './lib/sharp.mjs';
-import { createLog } from './lib/log.mjs';
+import { createLog, alertParts } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { oneServer } from './lib/single.mjs';
 import { streamExport } from './lib/export.mjs';
@@ -65,7 +65,7 @@ const RULES = crypto.createHash('sha256').update(['engine', 'paytable', 'special
 const UPDATED_TEXT = 'The game was updated. Reload the page to play the new version. Nothing was changed.';
 const STALE_TEXT = (what, then) => `The game was updated while this ${what} was in progress, so it wasn’t judged on rules it wasn’t played on. ${then} Reload the page to play the new version.`;
 
-export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
+export async function createServer(CFG, log, { onLockTaken = () => {}, configWarnings = [] } = {}) {
   // ---------------------------------------------------------------- storage
   let dbUrl = CFG.databaseUrl, devPg = null;
   if (!dbUrl) {
@@ -2066,7 +2066,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups });
+  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
@@ -2222,6 +2222,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {} } = {}) {
     // one line on the alert channel at every start (on by default on mainnet), so a webhook that doesn't work shows at the
     // deploy, not at the first withdrawal hold, and a restart nobody planned is seen
     if (CFG.alertOnStart && CFG.alertWebhook) log.alert('started', `Server started (engine v${E.VERSION}, house ${chain.address}). Alerts reach this channel.`, { level: 'info', everyMs: 0 });
+    // The config check's warnings (a protection off, a check set far past its default, a backup or alert not set up) were
+    // only log lines at the start, and the start's lines scroll away: nobody had to see them before real SOL moved.
+    // Now every start with warnings says so on the alert channel, each one listed, and the overview keeps them
+    // (launch prep round 91). On mainnet it's an error, so it isn't filtered out with the info lines.
+    if (configWarnings.length) {
+      const n = configWarnings.length;
+      // in parts, so no part passes what a Discord webhook takes (ALERT_MAX)
+      const head = (i, of) => `The server started with ${n} setting${n === 1 ? '' : 's'} to look at before real SOL moves${of > 1 ? ` (part ${i} of ${of})` : ''}; the admin overview lists them too (configWarnings): `;
+      alertParts(head, configWarnings.map((w, i) => `${i + 1}. ${w}`)).forEach((t, i) => log.alert(`config-warnings-${i + 1}`, t, { level: CFG.mainnet ? 'error' : 'warn', everyMs: 0 }));
+    }
   }
   // the heartbeat: tell the uptime monitor all is well, only when it is. Holding the ping back is the alarm: the monitor
   // raises it when pings stop, which also covers a server that crashed or froze and so can't send an alert of its own.
@@ -2269,13 +2279,13 @@ if (isMain) {
   if (errors.length) { for (const e of errors) log.error('config: ' + e); log.error('refusing to start: fix the settings above'); process.exit(1); }
   if (!CFG.mock) { // the RPC node must be on the network NETWORK names, or the real-money checks may be off for real SOL
     const n = await checkNetwork(CFG);
-    if (n.warning) log.warn('network: ' + n.warning);
+    if (n.warning) { log.warn('network: ' + n.warning); warnings.push('network: ' + n.warning); }
     if (n.error) { log.error('config: ' + n.error); log.error('refusing to start: fix the settings above'); process.exit(1); }
   }
   await log.initSentry();
   let shutdown = () => process.exit(1);
   let s;
-  try { s = await createServer(CFG, log, { onLockTaken: () => shutdown('another server took the database') }); }
+  try { s = await createServer(CFG, log, { onLockTaken: () => shutdown('another server took the database'), configWarnings: warnings }); }
   catch (e) {
     if (!e.serverLock) throw e;
     log.error(e.message);

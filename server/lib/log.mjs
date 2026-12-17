@@ -1,5 +1,18 @@
 // Structured logs (one JSON object per line), operator alerts (a Slack- or Discord-style webhook) and optional Sentry.
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
+// the longest alert a Discord webhook takes (it refuses a longer one outright)
+export const ALERT_MAX = 2000;
+// A list too long for one alert, in as few alerts as fit under ALERT_MAX (with room for the network's prefix): each
+// opens with the head (and which part it is), and no line is split between two. head(part, of) gives the opening.
+export function alertParts(head, lines) {
+  const room = ALERT_MAX - 60;
+  const parts = [[]];
+  for (const l of lines) {
+    const cur = parts[parts.length - 1];
+    if (cur.length && head(99, 99).length + cur.join(' ').length + 1 + l.length > room) parts.push([l]); else cur.push(l);
+  }
+  return parts.map((p, i) => head(i + 1, parts.length) + p.join(' '));
+}
 
 export function createLog(CFG) {
   const min = LEVELS[CFG.logLevel] || 20;
@@ -34,7 +47,10 @@ export function createLog(CFG) {
     // docs ask; Discord is told to ping nobody. An alert can carry text a player or a chain node wrote, and that
     // mustn't ping the channel or turn into a link (launch prep round 75)
     const full = `SOL DUNK (${CFG.network}): ${text}`;
-    const body = JSON.stringify({ text: full.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), content: full, allowed_mentions: { parse: [] } });
+    // Discord refuses a message over 2000 characters (a 400, so the whole alert was lost); cut it there with a mark, and
+    // keep long alerts in parts under that (launch prep round 91)
+    const content = full.length > ALERT_MAX ? full.slice(0, ALERT_MAX - 1) + '…' : full;
+    const body = JSON.stringify({ text: full.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), content, allowed_mentions: { parse: [] } });
     try {
       const r = await fetch(CFG.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(5000) });
       if (r.body) await r.arrayBuffer().catch(() => {});
