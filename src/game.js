@@ -7171,17 +7171,17 @@
   // the levels ever flown perfect on each difficulty (prefs.perfLv, a bit a level): a segment a level, lit green once
   // flown perfect, and the lowest level not yet perfect a free practice away. Shown once one is collected. Display only
   function perfLvHtml() {
-    const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [];
+    const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [], flys = [];
     const out = E.DIFFS.map((D, di) => {
       const v = +pl[di], m = Number.isFinite(v) && v > 0 ? Math.floor(v) & ((1 << NL) - 1) : 0; if (!m) return '';
       const got = Array.from({ length: NL }, (_, k) => !!(m & (1 << k))), c = got.filter(Boolean).length, next = got.indexOf(false) + 1;
       const segs = got.map((g, k) => `<i${g ? ' class="on"' : ''} title="Level ${k + 1}"></i>`).join('');
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
       let fl = 0; for (let k = NL; k >= 1; k--) if (got[k - 1] && perfFlight(di, k)) { fl = k; break; } // the hardest level with a kept perfect flight
-      const fly = fl ? `<button class="link perf-fly" data-di="${di}" data-l="${fl}">Fly level ${fl} beside your perfect flight</button>` : '';
-      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p>${fly ? `<p class="ends-l">${fly}</p>` : ''}</div>`;
+      if (fl) flys.push([di, fl, D.name]);
+      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
     }).join('');
-    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends"><button class="link perf-share">Share your perfect levels</button></p>` : '';
+    return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends">${flys.map(([di, L, nm]) => `<button class="link perf-fly" data-di="${di}" data-l="${L}">Fly level ${L}${flys.length > 1 ? ' on ' + nm : ''} beside your perfect flight</button>`).join('')}<button class="link perf-share">Share your perfect levels</button></p>` : '';
   }
   // a level's perfect flight, kept on the device to fly beside in free practice: its course (the level's seed: a
   // regular run's is spent once the run ends, a practice seed is the device's own) and its taps, with the engine
