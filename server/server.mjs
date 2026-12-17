@@ -2030,7 +2030,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     };
   })));
 
-  // Replay a run, special attempt, pot attempt or duel flight from its kept taps (migration 8), for the operator
+  // Replay a run, special attempt, pot attempt or duel flight from its kept taps (migration 9), for the operator
   // (admin /runs/:id): what each level does on this code against what was recorded and paid. A complaint ("my run was
   // voided", "it paid less than it showed") is checked from the seeds and the taps alone, as a player could.
   async function verifyRun(t, run) {

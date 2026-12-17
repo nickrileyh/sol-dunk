@@ -14,14 +14,30 @@ export function alertParts(head, lines) {
   return parts.map((p, i) => head(i + 1, parts.length) + p.join(' '));
 }
 
+// An RPC provider's key lives in its address (a password, a path part or ?api-key=). Errors from fetch and web3.js name
+// the whole address ("Request cannot be constructed from a URL that includes credentials: https://user:KEY@..."), and
+// they go into the log and, through alerts, to the webhook channel; so the configured RPC addresses are cut to their
+// host in every log line and alert, and a password in any address is dropped (security round 178)
+export function redactor(CFG) {
+  const urls = [CFG.rpc, ...(CFG.rpcBackup || [])].filter((u) => typeof u === 'string' && u.length > 8);
+  const pairs = urls.map((u) => { let h; try { const x = new URL(u); h = x.protocol + '//' + x.host; } catch { h = 'the RPC address'; } return [u, h]; })
+    .sort((a, b) => b[0].length - a[0].length);
+  return (t) => {
+    let s = String(t);
+    for (const [u, h] of pairs) if (s.includes(u)) s = s.split(u).join(h);
+    return s.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/@"'<>]+@/gi, '$1');
+  };
+}
+
 export function createLog(CFG) {
   const min = LEVELS[CFG.logLevel] || 20;
+  const redact = redactor(CFG);
   let sentry = null;
   const line = (level, msg, extra) => {
     if (LEVELS[level] < min) return;
     const o = { t: new Date().toISOString(), level, msg, ...(extra || {}) };
     if (o.err instanceof Error) o.err = { message: o.err.message, stack: o.err.stack, code: o.err.code };
-    const s = JSON.stringify(o);
+    const s = redact(JSON.stringify(o));
     (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(s + '\n');
   };
   const log = {
@@ -46,7 +62,7 @@ export function createLog(CFG) {
     // Slack reads <...> as links and mentions (<!channel> pings everyone), so its text has &, < and > escaped as its
     // docs ask; Discord is told to ping nobody. An alert can carry text a player or a chain node wrote, and that
     // mustn't ping the channel or turn into a link (launch prep round 75)
-    const full = `SOL DUNK (${CFG.network}): ${text}`;
+    const full = redact(`SOL DUNK (${CFG.network}): ${text}`);
     // Discord refuses a message over 2000 characters (a 400, so the whole alert was lost); cut it there with a mark, and
     // keep long alerts in parts under that (launch prep round 91)
     const content = full.length > ALERT_MAX ? full.slice(0, ALERT_MAX - 1) + '…' : full;

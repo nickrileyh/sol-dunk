@@ -642,13 +642,23 @@ export class RpcChain {
 // NETWORK decides which real-money checks apply (mainnet-beta refuses dev endpoints, a made-up house key, plain http
 // and more), so a server whose RPC_URL is a mainnet node must say so. (GENESIS, above, has each cluster's hash; every
 // provider, the backup too, is also checked before its first use.)
+// An error's words with any address in them cut to its host: fetch names the whole RPC_URL when it can't use it ("Failed
+// to parse URL from ...", "... a URL that includes credentials: ..."), and a provider's key sits in that address (a
+// password, a path or ?api-key=). The warning goes to the alert channel and the overview, so the key must not
+// (security round 178).
+export function noKeys(text, ...urls) {
+  const host = (u) => { try { const x = new URL(u); return x.protocol + '//' + x.host; } catch { return 'the RPC address'; } };
+  let t = String(text);
+  for (const u of urls) if (u) t = t.split(u).join(host(u));
+  return t.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)'"]+/gi, (m) => host(m));
+}
 // asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell
 export async function checkNetwork(CFG, fetchImpl = fetch) {
   let hash;
   try {
     const r = await fetchImpl(CFG.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), signal: AbortSignal.timeout(5000) });
     hash = (await r.json()).result;
-  } catch (e) { return { warning: `couldn't ask the RPC node which network it is on (${e.message || e})` }; }
+  } catch (e) { return { warning: `couldn't ask the RPC node which network it is on (${noKeys(e.message || e, CFG.rpc)})` }; }
   if (typeof hash !== 'string') return { warning: 'the RPC node didn\'t say which network it is on' };
   const actual = Object.keys(GENESIS).find((k) => GENESIS[k] === hash);
   if (actual === CFG.network) return {};
