@@ -136,6 +136,14 @@
     // and every mission as an object, or the Missions and Profile tabs show NaN and a mission that isn't an object
     // stops the game from starting (the rules files keep their own checks for the server)
     const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+    // the same for the player card's name, the lifetime totals and the trophy SOL claimed: an edited save showed
+    // [object Object] or ∞ on Profile, Stats and Trophies
+    if (typeof p.card.name !== 'string') p.card.name = '';
+    for (const k of ['swish', 'perfect', 'streak', 'rbest']) if (p.tot[k] != null) p.tot[k] = Math.floor(num(p.tot[k]));
+    if (p.troc && typeof p.troc === 'object' && !Array.isArray(p.troc)) for (const k in p.troc) {
+      const v = p.troc[k]; // a trophy marked claimed stays claimed, at its own reward when the amount can't be read
+      p.troc[k] = num(v) || (v && Object.prototype.hasOwnProperty.call(TR.BY, k) ? TR.reward(TR.BY[k], TR.UNIT) : 0);
+    }
     if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
       const m = p.ms;
       m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
@@ -3743,6 +3751,7 @@
     // past the third fire (or second nova) of a run the callout steps aside: the ring's label names it instead, and the
     // flash, cheer and buzz still play, so a good player's run isn't a stream of the same popup
     run.quietCall = o === 'S' && ((run.streak === 3 && run.fires > 3) || (run.streak === 5 && run.novas > 2));
+    run.ends = o !== 'S' && was >= 5 ? was : 0; // a nova streak this rim puts out: scoreFx can fold it into "Saved by the rim"
     scoreFx(o, h, st, m, run.streak, pts);
     view.pulse = 1;
     setPot(true); setPips(st); setHeat(run.streak); bumpScore(o === 'S' && run.streak >= 3);
@@ -3769,7 +3778,8 @@
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
       // flame reads and the next fire has a target (regular runs and practice; display only)
       // twice a run at most: by the third a player knows how it works, and the hiss and the HUD still mark it
-      if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
+      if (run.endFold) run.endFold = 0; // already said on the green ring's "Saved by the rim"
+      else if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
     }
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
@@ -4799,7 +4809,13 @@
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
     // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
-    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
+    // when that rattle also puts out a nova streak (5+), the one callout says both: a sad "9-swish streak, a rim ends it"
+    // and a glad "Saved by the rim" a moment apart for the same ring read as the game changing its mind
+    if (rat && h.cp && (run.mode === 'run' || practicing())) {
+      const ends = run.ends && (run.endSaid || 0) < 2;
+      if (ends) { run.endSaid = (run.endSaid || 0) + 1; run.endFold = 1; }
+      callout('Saved by the rim', ends ? 'The green ring rattled in · it ends your ' + run.ends + '-swish streak' : 'The green ring rattled in');
+    }
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
