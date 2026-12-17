@@ -8,6 +8,8 @@ test.before(launch);
 test.after(close);
 
 const seen = `localStorage.setItem('soldunk.prefs', '{"tour":1}');`;
+// a hidden card only fades (opacity 0, no pointer), so Playwright's "visible" can't tell: read the card's own state
+const tourUp = (page) => page.evaluate(() => !document.getElementById('tour').classList.contains('hide'));
 async function howPage(page) {
   await page.click('#tabbar [data-tab="profile"]');
   await page.click('#pBody button[data-page="how"]');
@@ -19,7 +21,7 @@ test('Take the quick tour opens the tour from the lobby', { skip, timeout: 60000
   try {
     await howPage(page);
     await page.click('#howTour');
-    await page.waitForSelector('#tour', { state: 'visible', timeout: 3000 });
+    await page.waitForFunction(() => !document.getElementById('tour').classList.contains('hide'), null, { timeout: 3000 });
     assert.equal(await page.evaluate(() => __solDunk.phase()), 'lobby');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
@@ -38,11 +40,12 @@ test('a run started right after Take the quick tour keeps the screen: no tour op
     });
     await page.waitForFunction(() => __solDunk.phase() !== 'lobby', null, { timeout: 5000 });
     await page.waitForTimeout(900); // well past the tour's 280 ms wait
-    const r = await page.evaluate(() => ({ phase: __solDunk.phase(), tour: !document.getElementById('tour').classList.contains('hide') && getComputedStyle(document.getElementById('tour')).display !== 'none' }));
+    const r = { phase: await page.evaluate(() => __solDunk.phase()), tour: await tourUp(page) };
     assert.equal(r.tour, false, 'no tour over the run ' + JSON.stringify(r));
     assert.notEqual(r.phase, 'lobby', 'the run started');
     assert.ok(await page.evaluate((b) => __solDunk.bal() < b, b0), 'the bet was taken, so a run is under way');
-    assert.equal(await page.isVisible('#tour'), false);
+    await page.waitForTimeout(600);
+    assert.equal(await tourUp(page), false, 'and it stays away');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
