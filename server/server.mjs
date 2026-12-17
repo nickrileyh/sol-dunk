@@ -2465,6 +2465,12 @@ if (isMain) {
   // checked every few seconds (Node checks every 30 s by default, which would let a drip last 30 s past the limit)
   const tm = CFG.requestTimeoutMs;
   const srv = http.createServer({ requestTimeout: tm, headersTimeout: Math.min(60_000, Math.ceil(tm / 2)), connectionsCheckingInterval: Math.max(500, Math.min(5_000, Math.ceil(tm / 4))) }, s.app);
+  // slow readers (launch prep round 104): once a response has been handed over, a client that stops reading it holds the
+  // connection, its socket and whatever of the answer the network hasn't taken (an 835 KB page without brotli is a fresh
+  // copy each time) for as long as it likes: Node never times out a write. From the moment the answer is complete, the
+  // connection is closed after REQUEST_TIMEOUT_MS with nothing read; a slow phone still reading isn't idle, and once the
+  // answer is out the keep-alive wait below takes over as before.
+  srv.prependListener('request', (req, res) => res.once('prefinish', () => { if (res.socket && !res.writableFinished) res.socket.setTimeout(tm); }));
   srv.listen(CFG.port, () => {
     log.info(`SOL DUNK server on :${CFG.port}`, { network: CFG.mock ? 'mock' : CFG.network, rpc: CFG.mock ? null : new URL(CFG.rpc).host, house: s.chain.address, cold: CFG.coldAddress || null, access: CFG.access });
   });
