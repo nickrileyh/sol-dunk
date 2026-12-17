@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { bootServer, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, check, failed, SERVER } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { publicIp } from '../lib/http.mjs';
 import { checkNetwork, GENESIS } from '../lib/chain.mjs';
@@ -426,7 +426,7 @@ function runConfig(env) {
     // only a public address names a network: a private one means an untrusted proxy, and carrier NAT is many people
     const pub = ['127.0.0.1', '::1', '10.1.2.3', '::ffff:192.168.1.9', '100.70.1.1', 'fe80::1', '198.51.100.7', '2001:db8::1'].map(publicIp);
     check(JSON.stringify(pub) === JSON.stringify([false, false, false, false, false, false, true, true]), 'only public addresses link pot places: ' + JSON.stringify(pub));
-    const s10 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' });
+    const s10 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' }); await clearOfMidnight(s10.url);
     const A10 = adminClient(s10.url, ADMIN);
     const ONE = { 'x-forwarded-for': '198.51.100.7' }, OTHER = { 'x-forwarded-for': '203.0.113.9' };
     const enter = async (hdr, taps) => {
@@ -573,7 +573,7 @@ function runConfig(env) {
   // ---- money checks before a duel or pot entry: no stake beyond the balance, and no pot entry in its last minutes,
   // when a flight might not land before the pot closes and pays out
   {
-    const sB = await bootServer({});
+    const sB = await bootServer({}); await clearOfMidnight(sB.url);
     const poor = apiClient(sB.url); await poor.signIn(); await poor.api('/api/dev/faucet', { lamports: 0.005 * SOL });
     const pd = await poor.api('/api/duel/start', { clientSeed: 'poorduel1' });
     check(pd.status === 400 && /Not enough balance for that stake/.test(pd.error || ''), 'a duel stake beyond the balance is refused: ' + JSON.stringify([pd.status, pd.error]));
@@ -655,7 +655,7 @@ function runConfig(env) {
   // ---- a big pot win waits for a person, as a big run or duel win does: the day's course is public, so a bot can plan
   {
     const POTS = require('../../src/pots.cjs');
-    const s9 = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: '50000000', BIG_WIN_LAMPORTS: '60000000' });
+    const s9 = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: '50000000', BIG_WIN_LAMPORTS: '60000000' }); await clearOfMidnight(s9.url);
     const cs = [apiClient(s9.url), apiClient(s9.url), apiClient(s9.url)];
     for (const c of cs) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL }); }
     const seed = (await cs[0].api('/api/pot')).seed;
@@ -676,7 +676,7 @@ function runConfig(env) {
   // ---- a flight handed in right at the end of the day still counts: the pot closes a short grace after midnight, so
   // a hand-in that was on time reaches the standings before they're read
   {
-    const s10 = await bootServer({ POT_THEME: 'doors' });
+    const s10 = await bootServer({ POT_THEME: 'doors' }); await clearOfMidnight(s10.url);
     const A = apiClient(s10.url);
     await A.signIn(); await A.api('/api/dev/faucet', { lamports: 1 * SOL });
     const p0 = await A.api('/api/pot'), a = await A.api('/api/pot/start', {});
@@ -691,7 +691,7 @@ function runConfig(env) {
   // ---- the abandoned-run sweep waits for a flight's own on-time deadline: a pot course runs up to 140 s, so on the
   // widest timing settings a valid hand-in can come later than PLAYING_TIMEOUT_MS
   {
-    const s11 = await bootServer({ POT_THEME: 'doors', PLAYING_TIMEOUT_MS: '1000', LATE_RATIO: '0.5', MAX_LATE_MS: '30000' });
+    const s11 = await bootServer({ POT_THEME: 'doors', PLAYING_TIMEOUT_MS: '1000', LATE_RATIO: '0.5', MAX_LATE_MS: '30000' }); await clearOfMidnight(s11.url);
     const A = apiClient(s11.url);
     await A.signIn(); await A.api('/api/dev/faucet', { lamports: 1 * SOL });
     const a = await A.api('/api/pot/start', {});
@@ -758,7 +758,10 @@ function runConfig(env) {
     check(!hm.hold, 'R130: a pro player\'s pot flights hold nothing: ' + JSON.stringify([honest, hm.hold]));
     // it plans offline as often as it likes and hands in the best plan (the course is the same all day)
     let plan = null;
-    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || POTS.cmp(f, plan.f) < 0) plan = { taps, f }; }
+    // it keeps the plan with the most swishes (then the best score): picking by score alone handed in a 206 with too few
+    // swishes on GitHub once in about 50 runs, and this check is about the swish count (security round 160)
+    const sw = (f) => f.outcomes.filter((o) => o === 'S').length;
+    for (let k = 0; k < 8; k++) { const taps = planPot(def, 'plan' + k), f = DU.fly(def, taps); if (!plan || sw(f) > sw(plan.f) || (sw(f) === sw(plan.f) && POTS.cmp(f, plan.f) < 0)) plan = { taps, f }; }
     const s = await P.api('/api/pot/start', {});
     const r = await P.api('/api/pot/finish', { runId: s.runId, taps: plan.taps });
     const pm = await P.api('/api/me'), again = await P.api('/api/pot/start', {});

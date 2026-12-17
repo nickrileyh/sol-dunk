@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -23,7 +23,7 @@ const flyPot = (seed, skill, salt) => {
 (async () => {
   // ---- the daily pot: nobody gets another player's taps while the pot is open, so a flight can't be copied
   const fee = 50_000_000;
-  const srv = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: String(fee) });
+  const srv = await bootServer({ POT_THEME: 'doors', POT_ENTRY_LAMPORTS: String(fee) }); await clearOfMidnight(srv.url);
   const A = apiClient(srv.url), X = apiClient(srv.url), Y = apiClient(srv.url), anon = apiClient(srv.url);
   for (const c of [A, X, Y]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1e9 }); }
   const p0 = await anon.api('/api/pot');

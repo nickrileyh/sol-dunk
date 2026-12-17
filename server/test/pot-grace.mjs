@@ -1,12 +1,12 @@
 // The daily pot closes 30 seconds after its day ends (0975c01). These checks hold the other side of that grace: a
 // try started in the grace goes into the new day's pot, yesterday's pot isn't settled before the grace is over, and
 // a try handed in after the pot has settled counts for nothing and isn't in its results.
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 
 const SOL = 1e9;
 
 (async () => {
-  const s = await bootServer({ POT_THEME: 'doors' });
+  const s = await bootServer({ POT_THEME: 'doors' }); await clearOfMidnight(s.url);
   const A = apiClient(s.url), B = apiClient(s.url);
   await A.signIn(); await B.signIn();
   await A.api('/api/dev/faucet', { lamports: 1 * SOL }); await B.api('/api/dev/faucet', { lamports: 1 * SOL });

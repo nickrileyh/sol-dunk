@@ -156,6 +156,22 @@ export function loadConfig(env = process.env) {
 
   // ---- checks
   const errors = [], warnings = [];
+  // money amounts below 0 pay players instead of charging them (security round 159, the launch branch's rounds 84 and
+  // 157 brought here): POT_ENTRY_LAMPORTS at -0.05 SOL paid 0.05 SOL on each pot entry, and a duel entry below 0 put a
+  // stake below 0 on offer; a results count below 0 ends the new-account review at once
+  for (const [k, v] of [['POT_ENTRY_LAMPORTS', CFG.potEntry], ['DUEL_ENTRY_LAMPORTS', CFG.duelEntry], ['SPECIAL_ENTRY_LAMPORTS', CFG.specialEntry], ['MAX_PAYOUT_LAMPORTS', CFG.maxPayout], ['MIN_DEPOSIT_LAMPORTS', CFG.minDeposit]])
+    if (!(Number.isSafeInteger(v) && v > 0)) errors.push(`${k} must be a whole number above 0 (it is ${v})`);
+  if (!CFG.duelStakes.every((x) => Number.isSafeInteger(x) && x > 0) || !CFG.specialStakes.every((x) => Number.isSafeInteger(x) && x > 0)) errors.push('Every duel and special stake must be a whole number above 0 (see DUEL_ENTRY_LAMPORTS, SPECIAL_ENTRY_LAMPORTS and their MAX_STAKE settings)');
+  if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
+  if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
+  // the winner check (lib/sharp.mjs): a slip that turns it off or flags everyone (security round 161). A regular run counts
+  // at most SHARP_RUN_CAP x its bet toward the line, so at or below SHARP_RTP no run, however good, can push an account
+  // over the line: a steady 114% player (1.9x on 6 runs in 10) was flagged at about 150 runs at the default cap of 2 and
+  // never in 600 runs at a cap of 1 (the launch branch's bound) or below, unless the second test caught it
+  if (!(CFG.sharpRtp > 1)) errors.push(`SHARP_RTP must be above 1 (it is ${CFG.sharpRtp}: at 1 or below every account that is ahead at all is limited; 1.08 was measured)`);
+  if (!(CFG.sharpRunCap > CFG.sharpRtp)) errors.push(`SHARP_RUN_CAP must be above SHARP_RTP (it is ${CFG.sharpRunCap}: a regular run counts at most this x its bet toward the line, so at or below SHARP_RTP regular runs can never cross it; 2 was measured)`);
+  if (!(CFG.sharpZ > 0)) errors.push('SHARP_Z must be above 0 (at 0 or below every account that is ahead at all is limited; 4.5 was measured)');
+  if (!(Number.isInteger(CFG.sharpMinRuns) && CFG.sharpMinRuns >= 1) || !(Number.isInteger(CFG.sharpZMinRuns) && CFG.sharpZMinRuns >= 1)) errors.push('SHARP_MIN_RUNS and SHARP_Z_MIN_RUNS must be whole numbers of at least 1');
   if (!NETWORKS.includes(network)) errors.push(`NETWORK must be one of ${NETWORKS.join(', ')}`);
   if (!['open', 'allowlist'].includes(CFG.access)) errors.push('ACCESS must be open or allowlist');
   if (!['on', 'report-only', 'off'].includes(CFG.csp)) errors.push('CSP must be on, report-only or off');

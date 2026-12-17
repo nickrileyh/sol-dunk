@@ -168,7 +168,7 @@ async def main():
         await page.click('#tabProfile'); await page.wait_for_timeout(400)
         await page.click('#pBody [data-page="stats"]'); await page.wait_for_timeout(450)
         recs = await page.evaluate("[...document.querySelectorAll('#pgBody .rec b')].map((b) => b.textContent)")
-        check(len(recs) == 4 and recs[0] == str(rec[1]['streak']) and recs[3] == (str(rec[1]['perfect']) if rec[1]['perfect'] else '–'), f'Stats shows four records, the longest streak first {recs}')
+        check(len(recs) == 6 and recs[0] == str(rec[1]['streak']) and recs[3] == (str(rec[1]['perfect']) if rec[1]['perfect'] else '–'), f'Stats shows six records, the longest streak first {recs}')
         await page.click('#pgBack'); await page.wait_for_timeout(400)
         # a trophy not won yet that can be counted toward shows how far along it is; the profile card says what's next
         await page.click('#pBody [data-page="trophies"]'); await page.wait_for_timeout(450)
