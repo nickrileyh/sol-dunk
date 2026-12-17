@@ -4696,6 +4696,10 @@
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
+    // a ring the ball knocked on its way in rocks for a moment once it's through, tipping toward the side that was
+    // hit and settling (harder after a rattle). Drawn only, and only once the ring is passed, so the rings in play
+    // keep their exact collision shape. None with reduced motion.
+    if (o !== 'S' && !REDUCED) { const sx = (st.ball.x - h.x) * h.c + (st.ball.y - hy) * h.s; v.wob = rat ? 1 : 0.6; v.wt = 0; v.wd = sx < 0 ? -1 : 1; }
     // dead center: the ball's middle went through within CENTER_EDGE px of the ring's middle (about 1 swish in 10).
     // Read only for what the player is shown, like the rattle; the engine and the payouts never see it.
     const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
@@ -5187,6 +5191,7 @@
       if (v.flash > 0) v.flash = Math.max(0, v.flash - dt * 2.2);
       if (v.heat > 0) v.heat = Math.max(0, v.heat - dt * 2.4);
       if (v.pop > 0) v.pop = v.pop < 0.004 ? 0 : v.pop * Math.exp(-dt * 6.5);
+      if (v.wob > 0) { v.wt += dt; v.wob = v.wob < 0.01 ? 0 : v.wob * Math.exp(-dt * 4.2); }
     };
     if (view.st) view.st.hoops.forEach(springs);
     const lp = run.lastPing;
@@ -6027,6 +6032,7 @@
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
+    if (h.st === 1 && v.wob > 0) c.rotate(v.wd * 0.09 * v.wob * Math.sin(v.wt * 21)); // a knocked ring rocks once it's through (scoreFx)
     const rx = wn / 2, ry = rx * RING_RY, pop = v.pop || 0;
     if (back && h.st !== 2) {
       // each ring glows with its own light, so it sits in the dark hall: the one you're heading for breathes
