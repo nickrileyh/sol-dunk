@@ -164,6 +164,11 @@ const MIGRATIONS = [
   `
   alter table pot_entries add column has_best boolean generated always as (jsonb_typeof(doc->'best') = 'object') stored;
   create index pot_entries_best on pot_entries(day) where has_best;
+  `,
+  // marks waiting for a rival, by stake: the duel page counts them and a new entry finds the oldest at its stake from the
+  // bet column instead of each mark's saved flight (speed round 50)
+  `
+  create index runs_duel_stakes on runs(bet, created_at) where kind = 'duel' and status = 'waiting';
   `
 ];
 

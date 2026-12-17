@@ -1082,7 +1082,8 @@ export async function createServer(CFG, log) {
   async function duelView(t, u) {
     const fee = CFG.duelEntry, out = { feeLamports: fee, prizeLamports: DU.pot(fee), rake: DU.RAKE, rings: DU.RINGS, today: { w: 0, l: 0, d: 0 }, last: null, waiting: [] };
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
-    const m = await t.q(`select (doc->>'bet')::bigint as bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 group by 1`, [u ? u.address : '']);
+    // the bet column is the mark's stake (doc.bet, set when the mark is made and never changed)
+    const m = await t.q(`select bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 group by 1`, [u ? u.address : '']);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1140,7 +1141,7 @@ export async function createServer(CFG, log) {
       if (u.balance < stake) throw bad('Not enough balance for that stake');
       await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and (doc->>'bet')::bigint = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
+      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
