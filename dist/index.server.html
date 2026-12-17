@@ -1315,15 +1315,23 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 .res-hl span { font-size: 12.5px; line-height: 1; padding: 6px 10px; border-radius: 999px; color: var(--label); background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); }
 .res-rings { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 10px auto 0; }
 .res-rings:empty { display: none; }
-.res-rings i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--label-3); }
-.res-rings i.s { background: var(--accent); border-color: var(--accent); }
-.res-rings i.f { background: var(--accent-hi); border-color: var(--accent-hi); box-shadow: 0 0 7px rgba(153, 69, 255, 0.8); } /* on fire: the flame's purple, lit */
-.res-rings i.n { background: var(--green); border-color: var(--green); }
-.res-rings i.r { background: var(--label-2); border-color: transparent; }
-.res-rings i.x { border-color: var(--label); background: radial-gradient(circle, var(--label) 0 30%, transparent 32%); } /* the miss: a loss reads in grey, never red (red is for errors) */
+.res-rings i, .best-strip i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--label-3); }
+.res-rings i.s, .best-strip i.s { background: var(--accent); border-color: var(--accent); }
+.res-rings i.f, .best-strip i.f { background: var(--accent-hi); border-color: var(--accent-hi); box-shadow: 0 0 7px rgba(153, 69, 255, 0.8); } /* on fire: the flame's purple, lit */
+.res-rings i.n, .best-strip i.n { background: var(--green); border-color: var(--green); }
+.res-rings i.r, .best-strip i.r { background: var(--label-2); border-color: transparent; }
+.res-rings i.x, .best-strip i.x { border-color: var(--label); background: radial-gradient(circle, var(--label) 0 30%, transparent 32%); } /* the miss: a loss reads in grey, never red (red is for errors) */
 .res-rings i.cp:not(.s):not(.r):not(.x) { border-color: var(--green-edge); }
 .res-rings span { flex-basis: 100%; text-align: center; font-size: 13px; font-weight: 600; color: var(--label-2); margin-top: 2px; }
 @media (max-height: 560px) { .res-rings span { display: none; } }
+/* Stats: the best run, ring by ring */
+.best-strip { display: grid; gap: 7px; margin-top: 14px; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--hair); }
+.best-strip .bs-h { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--label); }
+.best-strip div { display: flex; align-items: center; gap: 10px; }
+.best-strip b { flex: none; width: 54px; font-size: 12px; font-weight: 600; color: var(--label-2); }
+.best-strip div span { display: flex; flex-wrap: wrap; gap: 5px; }
+.best-strip i { width: 11px; height: 11px; }
+.best-strip .bs-k { margin: 2px 0 0; font-size: 12px; color: var(--label-2); }
 .res-prac { display: block; margin: 6px auto 0; padding: 4px 8px; font-size: 14px; font-weight: 650; color: var(--accent-hi); background: none; border: 0; cursor: pointer; }
 .res-prac[hidden] { display: none; }
 .res-pracs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
@@ -8526,7 +8534,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function keepRunBest() {
     if (run.mode !== 'run' || !run.lvTaps || !/^[0-9a-f]{64}$/.test(run.serverSeed || '') || !/^[0-9a-f]{16}$/.test(run.clientSeed || '') || !Number.isInteger(run.nonce)) return;
     const lv = []; for (let L = 1; L <= run.level; L++) { if (!run.lvTaps[L]) return; lv.push(run.lvTaps[L].slice()); }
-    prefs.runBest = { v: E.VERSION, d: run.di, s: run.serverSeed, c: run.clientSeed, n: run.nonce, lv, rings: run.hoops };
+    prefs.runBest = { v: E.VERSION, d: run.di, s: run.serverSeed, c: run.clientSeed, n: run.nonce, lv, rings: run.hoops, o: (run.log || []).map((l) => l.join('')) }; // o: each level's rings as it went (S F N swishes, R rims, X the miss)
   }
   // startBestRun(true): the best run flies by itself from its own taps, level by level, as practice's Watch it again
   // does (run.bestOf.watch); it goes exactly as it did and slows near its end. Nothing is counted or kept
@@ -11391,6 +11399,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     toast((await copyText(text)) ? 'Copied your records. Paste them to a friend.' : 'Sharing isn’t available here.');
   }
   const recShareLink = () => (recShareText() ? '<p class="rec-sends"><button class="link rec-share">Share your records</button></p>' : '');
+  // the best run, ring by ring: a row a level of the result card's ring dots (swishes lit, rims grey, the miss marked)
+  function bestRunStrip() {
+    const r = runBest(); if (!r || !Array.isArray(r.o) || !r.o.length || r.o.length > NL || !r.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l))) return '';
+    const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' }, all = r.o.join('');
+    const sw = (all.match(/[SFN]/g) || []).length, rim = (all.match(/R/g) || []).length, words = (sw === 1 ? '1 swish' : sw + ' swishes') + ' and ' + (rim === 1 ? '1 rim' : rim + ' rims');
+    const rows = r.o.map((l, i) => `<div><b>Level ${i + 1}</b><span>${[...l].map((o) => `<i class="${cls[o] || 'r'}"></i>`).join('')}</span></div>`).join('');
+    return `<div class="best-strip" role="img" aria-label="Your best run, ring by ring: ${words}"><p class="bs-h">Your best run, ring by ring</p>${rows}<p class="bs-k">${words[0].toUpperCase() + words.slice(1)}</p></div>`;
+  }
   const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run again, free (${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</button><button class="link best-watch">Watch your best run</button></p>` : ''; };
   // how many of the dated records (streak, cash-out, rings in a run, deepest level) were last set in the past 7 UTC
   // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
@@ -11405,7 +11421,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now());
     const when = (k) => { const d = at[k]; if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today || ddDay(Date.parse(d + 'T12:00:00Z') || 0) !== d) return ''; return '<small class="rec-at">' + (d === today ? 'Set today' : 'Set ' + new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</small>'; };
     const tile = (ic, v, label, k) => `<div class="rec"><span class="rl-ic" aria-hidden="true"><svg viewBox="0 0 24 24">${HOW_ICON[ic]}</svg></span><span class="rec-t"><b class="num${v === '–' ? ' nil' : ''}">${v}</b><span>${label}</span>${v === '–' || !k ? '' : when(k)}</span></div>`;
-    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${bestRunLink()}${mileLine()}${recShareLink()}`;
+    return `<div class="recs six">${tile('fire', n(t.streak), 'Longest streak', 's')}${tile('stake', stats.best ? fmtMult(stats.best) : '–', 'Best cash-out', 'm')}${tile('swish', n(t.swish), 'Swishes in all')}${tile('star', n(t.perfect), 'Perfect levels')}${tile('rim', n(stats.ringRun), 'Most rings in a run', 'r')}${tile('level', stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level', 'd')}</div>${bestRunStrip()}${bestRunLink()}${mileLine()}${recShareLink()}`;
   }
   // free practice's own records, per difficulty: the most rings in one practice run from level 1 (prefs.pracBest) and
   // the most swishes in a row in one swish-only go (prefs.pracSw). Shown once either is set; nothing rides on them
