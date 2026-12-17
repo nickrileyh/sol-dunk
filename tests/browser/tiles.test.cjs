@@ -8,7 +8,7 @@ test.before(launch);
 test.after(close);
 
 const SMALL = { viewport: { width: 320, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-const seed = (returned) => `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.stats', '{"runs":3,"wagered":1,"returned":${returned},"best":2,"history":[]}');`;
+const seed = (wagered, returned) => `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.stats', '{"runs":3,"wagered":${wagered},"returned":${returned},"best":2,"history":[]}');`;
 
 async function tiles(page, row) {
   await page.click('#tabbar [data-tab="profile"]');
@@ -22,9 +22,10 @@ async function tiles(page, row) {
 }
 
 test('Net SOL tiles: two decimals from 10 SOL, none from 1,000, and they fit at 320', { skip, timeout: 180000 }, async () => {
-  for (const [returned, want] of [[1.5, '+0.50'], [13.3885, '+12.39'], [1235.4, '+1234']]) {
+  // wagered, returned, the net shown; the last is one 89x win on the smallest Easy bet, the highest return a player sees
+  for (const [wagered, returned, want] of [[1, 1.5, '+0.50'], [20, 32.3885, '+12.39'], [1000, 2234.4, '+1234'], [0.1, 8.9, '+8.80']]) {
     for (const row of ['Wallet', 'Stats']) {
-      const { ctx, page, errors } = await open(SMALL, seed(returned));
+      const { ctx, page, errors } = await open(SMALL, seed(wagered, returned));
       try {
         const t = await tiles(page, row), all = t.flat();
         assert.ok(all.some((x) => x.text === want), `${row} shows the net as ${want}: ` + JSON.stringify(t));
