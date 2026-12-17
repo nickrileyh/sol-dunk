@@ -7349,7 +7349,7 @@
     const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
     // today's regular runs (UTC) and the most rings in one of them (stats.dayRun, kept by record())
-    const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) ? stats.dayRun : null;
+    const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) && Number.isFinite(+stats.dayRun[2]) ? stats.dayRun : null; // a damaged count is left out
     const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
