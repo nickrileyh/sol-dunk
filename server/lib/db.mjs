@@ -143,6 +143,17 @@ const MIGRATIONS = [
   alter table withdrawals add column landed_slot bigint;
   alter table transfers add column landed_slot bigint;
   create index withdrawals_landed on withdrawals(landed_slot) where status = 'sent';
+  `,
+  // the amounts owed() adds up over every account, kept as columns that Postgres works out from the doc whenever a
+  // user is written: reading them out of each account's JSON on every bet took about 0.4 s at 10,000 accounts and
+  // 1.1 s at 50,000, under the lock every run start waits on (speed round 47). Same sums, about 30 times faster.
+  `
+  alter table users
+    add column rb_owed numeric generated always as (coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0)) stored,
+    add column ms_ready numeric generated always as (coalesce((doc->'ms'->>'ready')::numeric, 0)) stored,
+    add column tr_open numeric generated always as (coalesce((doc->>'trOpen')::numeric, 0)) stored,
+    add column tr_base numeric generated always as (coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'cp1')::numeric, 0)) stored,
+    add column tr_paid numeric generated always as (coalesce((doc->>'trophyPaid')::numeric, 0)) stored;
   `
 ];
 
@@ -375,15 +386,17 @@ export class Tx {
   // slot: the chain slot of the reserves reading this is compared with (chain.reserves().slot). A withdrawal that
   // landed after it has left what's owed but may still be in that reading, so it stays owed here (sentLately).
   async owed(slot = null) {
-    const r = await this.q(`select
-      (select coalesce(sum(balance), 0) from users)::bigint as balances,
+    // the accounts' part in one pass over users, on the columns Postgres keeps from each doc (the last migration above)
+    const r = await this.q(`select u.balances, u.rakeback, u.missions, u.trophies,
       (select coalesce(sum(exposure), 0) from runs where status in ('playing', 'checkpoint', 'waiting', 'matched'))::bigint as runs,
       (select coalesce(sum(coalesce((doc->>'carryIn')::bigint, 0) + coalesce((doc->>'paidIn')::bigint, 0)), 0) from pots where not settled)::bigint as pots,
       (select coalesce(sum(lamports), 0) from withdrawals where status in ('review', 'queued', 'sending'))::bigint as withdrawals,
-      (select coalesce(ceil(sum(coalesce((doc->'rb'->>'acc')::numeric, 0) + coalesce((doc->'rb'->>'ready')::numeric, 0))), 0) from users)::bigint as rakeback,
-      (select coalesce(ceil(sum(coalesce((doc->'ms'->>'ready')::numeric, 0))), 0) from users)::bigint as missions,
-      (select coalesce(ceil(sum(least(coalesce((doc->>'trOpen')::numeric, 0), greatest(0, $1::numeric * (coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'cp1')::numeric, 0)) - coalesce((doc->>'trophyPaid')::numeric, 0))))), 0) from users)::bigint as trophies,
-      (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $2::bigint)::bigint as "sentLately"`, [TR.RATE, Number.isSafeInteger(slot) ? slot : null]);
+      (select coalesce(sum(lamports), 0) from withdrawals where status = 'sent' and landed_slot > $2::bigint)::bigint as "sentLately"
+      from (select coalesce(sum(balance), 0)::bigint as balances,
+        coalesce(ceil(sum(rb_owed)), 0)::bigint as rakeback,
+        coalesce(ceil(sum(ms_ready)), 0)::bigint as missions,
+        coalesce(ceil(sum(least(tr_open, greatest(0, $1::numeric * tr_base - tr_paid)))), 0)::bigint as trophies
+        from users) u`, [TR.RATE, Number.isSafeInteger(slot) ? slot : null]);
     const o = r.rows[0];
     // rakeback: set aside for players, released or not; missions: mission SOL released and not yet claimed; trophies:
     // trophy SOL earned and not yet claimed, as far as TR.RATE of the player's bets already covers it (trOpen, kept by

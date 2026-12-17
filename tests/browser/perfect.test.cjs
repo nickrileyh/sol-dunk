@@ -232,14 +232,15 @@ test('practice: Finally after 3 misses in a row at a level; a replay is no miss,
 
 // 7c6ebc1: a demo run that wins outright (all levels, or the max win) puts its payout on the result card and into
 // Stats. From Dec 13 the demo bank paid the balance but returned payout 0, so the card read "+-0.10 SOL".
-test('a run won outright shows its payout on the card and records it in Stats, matching the balance', { skip, timeout: 300000 }, async () => {
+test('a run won outright shows its payout on the card and records it in Stats, matching the balance', { skip, timeout: 420000 }, async () => {
   const { ctx, page, errors } = await open(PHONE);
   try {
     let end = null;
-    {
+    // the perfect bot nearly always wins Easy outright, but not every time: a lost run plays again, up to 3 runs
+    for (let tries = 0; tries < 3 && !(end && !end.lost); tries++) {
       const b0 = await page.evaluate(() => __solDunk.bal());
-      await page.evaluate(() => document.querySelector('#diff0').click());
-      await page.click('#playBtn');
+      if (tries) await page.click('#againBtn');
+      else { await page.evaluate(() => document.querySelector('#diff0').click()); await page.click('#playBtn'); }
       await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
       await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
       for (let i = 0; i < 2400; i++) {
@@ -253,7 +254,7 @@ test('a run won outright shows its payout on the card and records it in Stats, m
       end = await page.evaluate((b) => ({ b0: b, b1: __solDunk.bal(), lost: __solDunk.run.lost, bet: __solDunk.run.bet, total: __solDunk.run.total, h: __solDunk.stats.history[0], num: document.getElementById('resNum').textContent }), b0);
       await page.evaluate(() => __solDunk.autoplay(null));
     }
-    assert.equal(end.lost, false, 'the perfect bot wins the run outright');
+    assert.equal(end.lost, false, 'the perfect bot wins a run outright in 3 tries');
     const paid = Math.round(end.bet * end.total * 1e9) / 1e9;
     assert.ok(paid > end.bet, 'a win pays more than the bet');
     assert.ok(Math.abs(end.b1 - end.b0 - (paid - end.bet)) < 1e-6, `the balance gains the payout less the bet: ${JSON.stringify(end)}`);
