@@ -82,6 +82,8 @@ export function loadConfig(env = process.env) {
   const CFG = {
     port: num('PORT', 8787),
     network, mainnet, mock,
+    // the Chain ID in the sign-in message: one the Sign In With Solana standard names (round 202: "mainnet-beta" isn't one)
+    signinChain: mainnet ? 'mainnet' : network,
     rpc: env.RPC_URL || (network === 'localnet' ? 'http://127.0.0.1:8899' : `https://api.${network}.solana.com`),
     tokenAlertMints: list('TOKEN_ALERT_MINTS'),            // token mints (besides USDC and USDT) whose every arrival gets its own review and alert, from anyone
     rpcBackup: list('RPC_URL_BACKUP'),                     // other providers to fall back on when RPC_URL stops answering
