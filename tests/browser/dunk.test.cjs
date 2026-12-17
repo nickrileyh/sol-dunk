@@ -781,3 +781,28 @@ test('daily dunk: the week\'s best day can be flown again, free, against its sco
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Security round 158 (f422068): a name from someone else's link loses control characters, < >, and characters that
+// reorder or hide text (a right-to-left override could make "evE" read the other way round inside the line around it),
+// keeps at most 16 characters, and is "A friend" when nothing is left. Checked on the page itself, not only the helper.
+test('daily dunk: a challenge link\'s name can\'t reorder, hide or mark up the text around it', T, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    const base = page.url().split('#')[0], BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/; // the page's own line breaks and tabs aside
+    const names = { '\u202eevE': 'evE', 'A\u200bn\u200dn\u2066a': 'Anna', '\u0007Bob\u0000': 'Bob', '  \u202a\u202c  ': 'A friend', '<img src=x id=pwned>': 'img src=x id=pwn', 'Zoë 🏀': 'Zoë 🏀' };
+    for (const [n, want] of Object.entries(names)) {
+      const p = await ctx.newPage();
+      p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+      await p.goto(base + '#beat=' + code({ v: 1, s: 'dailydunk|' + today(), n, t: '' }));
+      await p.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+      await p.waitForFunction(() => !!__solDunk.dunk().beat, null, { timeout: 5000 }).catch(() => {});
+      const r = await p.evaluate(() => ({ name: __solDunk.dunk().beat && __solDunk.dunk().beat.name, text: document.body.innerText, injected: document.querySelectorAll('#pwned').length }));
+      assert.equal(r.name, want, JSON.stringify(n));
+      const at = r.text.search(BAD);
+      assert.equal(at, -1, JSON.stringify(n) + ': nothing on the page reorders or hides text: ' + JSON.stringify(r.text.slice(Math.max(0, at - 30), at + 30)));
+      assert.equal(r.injected, 0);
+      await p.close();
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
