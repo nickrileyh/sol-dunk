@@ -7006,6 +7006,8 @@
     if (stats.ringRun) L.push('Most rings in a run: ' + stats.ringRun);
     if (stats.deepest) L.push('Deepest level: ' + stats.deepest);
     if (t.swish) L.push('Swishes in all: ' + t.swish.toLocaleString('en-US'));
+    const rb = runBest(), o = rb && Array.isArray(rb.o) && rb.o.length <= NL && rb.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l)) ? rb.o : null;
+    if (L.length && o) L.push('My best run, ring by ring (' + E.DIFFS[rb.d].name + '):', ...o.map((l) => [...l].map((x) => SHARE_EM[x]).join(''))); // the best run's rings, as a result shares them
     return L.length ? ['SOL DUNK · My records', ...L, 'Beat them: ' + shareBase()].join('\n') : '';
   }
   async function shareRecords() {
