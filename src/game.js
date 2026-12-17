@@ -909,7 +909,7 @@
       DemoRake.rings(c.di, L, a.capped ? a.capIndex + 1 : r.outcomes.length, !a.capped && r.result !== 'clear', c.bet); // and for rakeback, by the bet
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
       let payout = 0, missions = null;
-      if (status !== 'checkpoint') missions = this._over(status === 'maxwin' || status === 'final', false); // the run is over
+      if (status !== 'checkpoint') { missions = this._over(status === 'maxwin' || status === 'final', false); payout = this._paid; } // the run is over; a win's payout goes on the result card and into Stats
       c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
@@ -6612,10 +6612,11 @@
       }
       e.preventDefault();
       if (!e.repeat) flapInput();
-    } else if (phase === 'checkpoint' && tag !== 'BUTTON' && armed(ui.cp) && (e.code === 'KeyC' || e.code === 'Enter')) {
+    } else if (phase === 'checkpoint' && tag !== 'BUTTON' && armed(ui.cp) && (e.code === 'KeyC' || e.code === 'Enter') && !e.metaKey && !e.ctrlKey && !e.altKey) { // Ctrl/Cmd+C is a copy, not a cash out
       e.preventDefault();
       if (e.code === 'KeyC') cashOut(); else keepGoing();
     } else if (e.code === 'KeyM' && tag !== 'INPUT' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.repeat) return; // a held M flips the sound once, not on every repeat of the key
       toggleSetting('sound');
     } else if (e.code === 'KeyF' && tag !== 'INPUT' && !e.metaKey && !e.ctrlKey && !e.altKey && FS_OK && !e.repeat) {
       toggleFullscreen();
