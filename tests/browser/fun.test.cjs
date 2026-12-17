@@ -988,3 +988,24 @@ test('daily dunk: racing a friend shows both flights ring by ring', OPTS, async 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 59: a practice retry that misses shows this try and the try it raced, ring by ring
+test('practice: a missed retry shows this try beside the last one', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1, runs: 9, pracClears: 9 });
+  try {
+    await page.click('#practiceBtn');
+    await fly(page, 'novice');
+    let s = null;
+    for (let t = 0; t < 8 && !s; t++) {
+      await page.click('#againBtn'); // Retry level N
+      await fly(page, 'novice');
+      s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return e && { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => [...r.querySelectorAll('i')].map((i) => i.className.split(' ')[0])), key: e.querySelector('.bs-k').textContent }; });
+    }
+    assert.ok(s, 'a retry missed on the level it raced');
+    assert.deepEqual(s.names, ['This try', 'Last try']);
+    assert.equal(s.rows[0].length, s.rows[1].length, 'both rows show the level\'s rings');
+    assert.ok(s.rows.every((r) => r.includes('x')), 'each row marks its miss');
+    assert.match(s.key, /^(\d+ rings? further than your last try|Your last try got \d+ rings? further|Out at the same ring as your last try)$/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

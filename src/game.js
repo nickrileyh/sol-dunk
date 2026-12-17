@@ -1552,8 +1552,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -3507,7 +3507,7 @@
     run.showGuide = false;
     ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
-    run.retryOf = null;
+    run.raced = re || null; run.retryOf = null; // the try it raced stays for the result card's strip
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
     if (autoBot) autoBot = BOT.createBot(autoBot.p, E.makeRng('auto' + Math.random()));
     settleOffset();
@@ -3936,7 +3936,7 @@
     runBank().level(L, taps).then((r) => {
       if (r.status !== 'bust') return verifyFail();
       if (practicing()) {
-        run.prog = null; run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
+        run.prog = null; run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac, o: logRow() };
         setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
       }
       run.serverSeed = r.serverSeed || '';
@@ -4403,6 +4403,7 @@
     if (a === b) return 'Swish for swish with your best run: ' + a + ' each';
     return a > b ? a + ' swishes to your best run’s ' + b + ' on the same rings' : 'Your best run swished ' + (b - a) + ' more of the same rings';
   }
+  function logRow() { const x = run.log && run.log[run.log.length - 1]; return Array.isArray(x) ? x.join('') : String(x || ''); }
   function ringStrip() {
     const el = $('resRings'), lv = run.log && run.log[run.log.length - 1], n = run.st ? run.st.hoops.length : 0;
     if (!el) return;
@@ -4415,6 +4416,14 @@
     const k = lv.length; // the ring missed, counted from 1
     const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' };
     const H = run.st.hoops, last = H[n - 1] && H[n - 1].cp; // a level ends on its green checkpoint ring
+    const re = practicing() && run.raced && typeof run.raced.o === 'string' && /X$/.test(run.raced.o) ? run.raced.o : ''; // a practice retry that missed: this try beside the one it raced
+    if (re) {
+      const row = (who, o) => `<div><b>${who}</b><span>${H.map((h, i) => `<i class="${i < o.length ? cls[o[i]] || 'r' : 'o'}${h.cp ? ' cp' : ''}"></i>`).join('')}</span></div>`;
+      const a = k - 1, b = re.length - 1, d = a - b; // rings passed: this try, the last
+      const words = d > 0 ? ringsText(d) + ' further than your last try' : d < 0 ? 'Your last try got ' + ringsText(-d) + ' further' : 'Out at the same ring as your last try';
+      el.innerHTML = `<div class="best-strip race">${row('This try', lv.join ? lv.join('') : String(lv))}${row('Last try', re)}<p class="bs-k">${words}</p></div>`;
+      el.setAttribute('aria-label', 'Missed ring ' + k + ' of ' + n + ' on level ' + run.level + '. ' + words); return;
+    }
     el.innerHTML = H.map((h, i) => `<i class="${i < k ? cls[lv[i]] || 'r' : 'o'}${h.cp ? ' cp' : ''}"></i>`).join('') +
       `<span>${last && k === n ? 'Missed the checkpoint ring' : last && k === n - 1 ? 'One ring from the checkpoint' : 'Ring ' + k + ' of ' + n}</span>`;
     el.setAttribute('aria-label', 'Missed ring ' + k + ' of ' + n + ' on level ' + run.level);
