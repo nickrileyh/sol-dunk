@@ -4868,6 +4868,10 @@
     const big = clamp(Math.log(Math.max(1, run.total)) / Math.log(20), 0, 1); // 1× murmur, 20×+ a roar
     Sound.applause(Math.max(0.25, big, (k || 1) - 1)); if (big > 0.3 || k > 1) Sound.cheer(Math.max(big, 0.5));
     cheer(Math.max(0.45, big, (k || 1) - 1), Math.round(4 + 10 * big));
+    // the LED board says how big it was: a bar of light runs along it once for a win, twice from 5×, three times
+    // from 20× (the Daily Dunk's medal language; none for the bet back, none with reduced motion)
+    const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
+    if (bars) sweep(bars);
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
