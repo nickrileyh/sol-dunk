@@ -198,7 +198,9 @@ function runConfig(env) {
   const ri = await ci.signIn(inKp), ro = await co.signIn(outKp);
   check(ri.r.token && !ro.r.token && ro.r.status === 403, 'closed beta: a listed wallet signs in, another is refused');
   await A2('/allowlist', { remove: [bs58.encode(inKp.publicKey)] });
-  check((await ci.api('/api/me')).status === 403, 'closed beta: removing a wallet locks it out');
+  const rs = await ci.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'offlist1' });
+  check(rs.status === 403 && /closed beta/.test(rs.error || ''), 'closed beta: removing a wallet stops its play');
+  check((await ci.api('/api/me')).status === 200, 'closed beta: but it can still see its balance to withdraw it (launch prep round 100)');
   s2.kill();
 
   // ---- the origin secret: only the proxy (which adds it) may reach the server

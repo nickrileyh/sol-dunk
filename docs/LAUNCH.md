@@ -178,7 +178,7 @@ Set `NETWORK=mainnet-beta` and the closed-beta values from `.env.example`:
 
 | Setting | Closed beta | Why |
 |---|---|---|
-| `ACCESS` | `allowlist` | only wallets you add can sign in (`npm run admin -- allow <address>`) |
+| `ACCESS` | `allowlist` | only wallets you add can sign in (`npm run admin -- allow <address>`). Taking a wallet off the list (`disallow`) stops its play and deposits, but it can still sign in and withdraw what it has; to stop its money leaving, hold the account |
 | `BALANCE_MAX_LAMPORTS` | 5 SOL | the most a deposit may take one balance to (winnings can go past it) |
 | `PLAYER_FUNDS_MAX_LAMPORTS` | 100 SOL | deposits are turned away while everything owed to players is at this: a bug nobody has found yet can't put more of other people's SOL at risk than you planned for. Raise both as the beta proves itself |
 | `MAX_BET_LAMPORTS` | 0.05 SOL | |

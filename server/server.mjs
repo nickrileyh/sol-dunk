@@ -267,7 +267,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       throw new HttpError(401, 'Sign in with your wallet again');
     }
     if (screen.has(u.address)) throw new HttpError(403, BLOCKED_TEXT);
-    if (CFG.access === 'allowlist' && !(await t.allowed(u.address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
+    // No closed-beta check here (launch prep round 100): an account taken off the list kept its SOL on the books but
+    // couldn't reach /api/withdraw. It is treated like a closed account instead: needTerms stops new play and deposits.
     return u;
   }
   const maybeAuth = async (t, req) => { try { return await auth(t, req, { lock: false }); } catch { return null; } };
@@ -306,7 +307,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const r = await t.q(`select count(*)::int as n from runs where address = $1 and kind = 'duel' and status = 'waiting'`, [u.address]);
     if (r.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a hold failed', { err: e, address: u.address })));
   };
-  const needTerms = (u) => {
+  const BETA_OFF_TEXT = 'SOL DUNK is in a closed beta and this wallet isn’t on the list any more. You can still withdraw your balance.';
+  const needTerms = async (u, t) => {
+    if (CFG.access === 'allowlist' && !(await t.allowed(u.address))) throw Object.assign(new HttpError(403, BETA_OFF_TEXT), { code: 'beta' });
     const c = closedView(u);
     if (c) throw Object.assign(new HttpError(403, c.until == null ? 'Your account is closed to play. You can still withdraw your balance.' : `Your account is closed to play until ${new Date(c.until).toISOString().slice(0, 10)}. You can still withdraw your balance.`), { code: 'closed' });
     const v = termsView(u);
@@ -646,7 +649,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       if (!ok) throw new HttpError(401, 'Signature check failed'); // the message stays for its owner to sign
       if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
-      if (CFG.access === 'allowlist' && !(await t.allowed(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
+      // An account the list no longer names still signs in, to take its SOL out (launch prep round 100); a wallet with no
+      // account is refused. Checked only after the signature, so it tells nobody but the wallet's owner (security round 216).
+      if (CFG.access === 'allowlist' && !(await t.allowed(address)) && !(await t.peekUser(address))) throw new HttpError(403, 'SOL DUNK is in a closed beta. This wallet isn’t on the list.');
       const isNew = !(await t.peekUser(address));
       const u = await t.user(address);
       if (isNew) t.afterCommit(() => noteNewAccount(req.ip));
@@ -767,7 +772,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!Number.isSafeInteger(lamports)) throw bad('Invalid amount');
     const u = await tx(async (t) => {
       const u = await auth(t, req, { lock: false });
-      needTerms(u);
+      await needTerms(u, t);
       if (CFG.depositDayLimit) {
         // the last 24 hours, not the UTC day: by the calendar a player could deposit the whole limit at 23:59 and all of it
         // again at 00:00, twice the limit in two minutes
@@ -1180,7 +1185,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     await settlePots();
     return tx(async (t) => {
       const u = await auth(t, req);
-      needTerms(u);
+      await needTerms(u, t);
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (u.flagged) throw bad('The pot isn’t available on this account');
       if (u.hold) throw bad('The pot isn’t available while your account is waiting for a quick review');
@@ -1606,7 +1611,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const reserves = await chain.reserves();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
-      needTerms(u);
+      await needTerms(u, t);
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (bet > u.balance) throw bad('Not enough balance for that bet');
       // A bet over the caps that don't depend on the bankroll (MAX_BET, Easy's top bet, a flagged account's) is turned
@@ -1798,7 +1803,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const reserves = await chain.reserves(), now = await freeNow();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
-      needTerms(u);
+      await needTerms(u, t);
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (u.flagged) throw bad('The special levels aren’t available on this account');
       const played = await runPlayed(t, u);
@@ -1997,7 +2002,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     await pausedPlay();
     return tx(async (t) => {
       const u = await auth(t, req);
-      needTerms(u);
+      await needTerms(u, t);
       if (await t.openRun(u.address)) throw bad(OPEN_TEXT);
       if (u.flagged) throw bad('Duels aren’t available on this account');
       // a hold keeps money in the account until a person has looked: losing a duel or a pot entry on purpose would
