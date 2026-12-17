@@ -132,14 +132,21 @@ export function clientIp(CFG) {
   };
 }
 
+// a request's address as the logs keep it: at most 200 characters, then its full length
+export const fullPath = (req) => String(req.originalUrl || req.url || '').split('?')[0];
+export const logPath = (req) => { const p = fullPath(req); return p.length > 200 ? p.slice(0, 200) + '…(' + p.length + ')' : p; };
+
 export function requestLog(log) {
   return (req, res, next) => {
     const t0 = process.hrtime.bigint(), id = crypto.randomBytes(6).toString('hex');
     res.set('x-request-id', id);
     res.on('finish', () => {
       const ms = Number(process.hrtime.bigint() - t0) / 1e6, s = res.statusCode;
-      const lvl = s >= 500 ? 'warn' : s >= 400 && s !== 401 ? 'info' : 'debug';
-      log[lvl]('http', { id, m: req.method, p: req.path, s, ms: Math.round(ms), ip: req.ip, who: res.locals.who });
+      // a made-up page address is noise (debug), and an address is cut to 200 characters: a request for a 15 KB address
+      // wrote 15 KB to the log with no rate limit outside /api, so about 7,000 of them pushed every kept log (5 x 20 MB in
+      // the deploy kit) out of rotation, the record of whatever came before (security round 233)
+      const lvl = s >= 500 ? 'warn' : s >= 400 && s !== 401 && fullPath(req).startsWith('/api/') ? 'info' : 'debug';
+      log[lvl]('http', { id, m: String(req.method).slice(0, 16), p: logPath(req), s, ms: Math.round(ms), ip: req.ip, who: res.locals.who });
     });
     next();
   };

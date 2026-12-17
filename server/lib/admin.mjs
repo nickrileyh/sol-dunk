@@ -2,7 +2,7 @@
 // exist. Every change is written to the audit table. scripts/admin.mjs is a command-line client for it.
 import express from 'express';
 import crypto from 'node:crypto';
-import { safeEqual, createLimiter } from './http.mjs';
+import { safeEqual, createLimiter, logPath } from './http.mjs';
 import { validAddress } from './chain.mjs';
 import { botScore, swishReset, swishWhy } from './botcheck.mjs';
 import { sharpReset, sharpWhy } from './sharp.mjs';
@@ -55,13 +55,13 @@ export function mountAdmin(app, ctx) {
     let key = null;
     if (h.startsWith('Bearer ')) for (const k of keys) if (safeEqual(h.slice(7), k.token) && !key) key = k;
     if (!key) {
-      log.warn('admin sign-in refused', { ip: req.ip, p: req.path });
+      log.warn('admin sign-in refused', { ip: req.ip, p: logPath(req) });
       refusedHit(req.ip);
       return res.status(401).json({ error: 'Unauthorized' });
     }
     res.locals.who = key.name; res.locals.role = key.role;
     if (key.role !== 'admin' && req.method !== 'GET') {
-      log.warn('admin change refused for a support token', { who: key.name, ip: req.ip, p: req.path });
+      log.warn('admin change refused for a support token', { who: key.name, ip: req.ip, p: logPath(req) });
       return res.status(403).json({ error: 'This is a support token: it can look, not change anything.' });
     }
     // a busy database here mustn't lock the operator out: the alert waits for the next request

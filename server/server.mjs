@@ -32,7 +32,7 @@ import { createPayments } from './lib/payments.mjs';
 import { pinCold, pinReserves } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, proxyCheck, bodyDepth } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, proxyCheck, bodyDepth, logPath } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
@@ -380,7 +380,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // prep round 94; a body that does arrive within the grace is answered as usual)
     const bodyless = setTimeout(() => {
       for (const res of live) if (res.req && !res.req.complete && !res.headersSent) {
-        log.warn('restart: request still waiting for its body closed', { path: res.req.path, ms: BODY_GRACE_MS });
+        log.warn('restart: request still waiting for its body closed', { path: logPath(res.req), ms: BODY_GRACE_MS });
         res.req.socket.destroy();
       }
     }, Math.min(BODY_GRACE_MS, Math.max(0, ms - 500))).unref();
@@ -449,14 +449,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // not "Server error"; the operator already has the rpc-down alert, so it isn't logged as the server's own fault
     if (e && e.rpcDown) {
       metrics.count('rpc_down');
-      log.warn('request waited on the Solana network, which is not answering', { p: req.path });
+      log.warn('request waited on the Solana network, which is not answering', { p: logPath(req) });
       if (!res.headersSent) res.status(503).set('retry-after', '10').json({ error: CHAIN_DOWN_TEXT, code: 'chain-down' });
       return;
     }
     const status = e.status || 500;
     // a 503 the server meant (play or deposits paused) says so: the player is told why, and it isn't logged as a fault
     const meant = status === 503 && e instanceof HttpError;
-    if (status >= 500 && !meant) log.error('request failed', { err: e, p: req.path });
+    if (status >= 500 && !meant) log.error('request failed', { err: e, p: logPath(req) });
     if (!res.headersSent) res.status(status).json({ error: status >= 500 && !meant ? 'Server error' : e.message, ...(e.code && (status < 500 || meant) ? { code: e.code } : {}) });
   });
   const pausedPlay = async () => { if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Your balance is safe; try again soon.', 'paused'); };
@@ -2267,7 +2267,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // lost connection, so anyone could hang up on ten half-sent bodies and set off the database alert (security round 188)
     if (!err.type && dbAnswer(req, res, err)) return;
     const status = err.status || err.statusCode || 500;
-    if (status >= 500) log.error('unhandled', { err, p: req.path });
+    if (status >= 500) log.error('unhandled', { err, p: logPath(req) });
     res.status(status).json({ error: status >= 500 ? 'Server error' : 'Bad request' });
   });
 
