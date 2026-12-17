@@ -876,3 +876,48 @@ test('best run race: the result compares swishes with the best run, ring for rin
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 54: "Share your records" adds the best run, ring by ring, as a result shares its rings
+test('stats: shared records end with the best run ring by ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 1, s: 'a'.repeat(64), c: 'b'.repeat(16), n: 0, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSRSFN', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 8 })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.rec-share');
+    await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
+    const lines = (await page.evaluate(() => window.__shared)).split('\n');
+    assert.deepEqual(lines.slice(0, 5), ['SOL DUNK · My records', 'Most rings in a run: 8', 'My best run, ring by ring (Hard):', '🏀🏀⚪🏀🔥💥', '🏀⚪❌']);
+    assert.ok(lines[5].startsWith('Beat them: http'), lines[5]);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 55: Stats offers free practice on the level the best run went out on, the best run's flight there beside you
+test('stats: practice the level your best run went out on', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 0, s: 'a'.repeat(64), c: 'b'.repeat(16), n: 3, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSRSFN', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 8 })); } catch { /* storage off */ } }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    assert.equal(await page.textContent('.best-end'), 'Practice level 2, where it went out');
+    await page.click('.best-end');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    const p = await page.evaluate(() => { const r = __solDunk.run; return { mode: r.mode, level: r.level, at: r.bestOf.at, ringsAt: r.bestOf.ringsAt, pracAt: r.pracAt, prompt: document.getElementById('prompt').textContent }; });
+    assert.deepEqual({ mode: p.mode, level: p.level, at: p.at, ringsAt: p.ringsAt, pracAt: p.pracAt }, { mode: 'practice', level: 2, at: 2, ringsAt: 2, pracAt: 0 });
+    assert.ok(p.prompt.includes('Level 2 of your best run’s course. It went out at ring 3 here'), p.prompt);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
