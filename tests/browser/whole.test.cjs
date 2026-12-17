@@ -1,0 +1,59 @@
+// Small-phone wording kept whole (no number or word left alone on the next line): the mode's "· Best 169" in the
+// lobby (87fe19c), the player card's "Best streak 12 · Most rings 34" (3738be3), a special's "about 1 in 2"
+// (0fd6c19) and the pot's theme line, which ends "N rings long" after a full stop (9e8f73b). Demo only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { skip, launch, close, open } = require('./lib.cjs');
+
+test.before(launch);
+test.after(close);
+
+const SMALL = { viewport: { width: 320, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const SEED = `localStorage.setItem('soldunk.prefs', '{"tour":1,"di":0}'); localStorage.setItem('soldunk.profile', '{"best":[169,0],"tot":{"swish":40,"perfect":0,"streak":12}}'); localStorage.setItem('soldunk.stats', '{"runs":5,"wagered":0.5,"returned":0.4,"ringRun":34,"history":[]}');`;
+// how many lines an element's text takes
+const lines = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.offsetParent).map((e) => {
+  const r = document.createRange(); r.selectNodeContents(e);
+  return { text: e.textContent, lines: new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size };
+}), sel);
+async function lobby(page) { await page.reload(); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 15000 }); }
+
+test('small phones: records, chances and the pot\'s course line stay whole at 320', { skip, timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open(SMALL, SEED);
+  try {
+    // the lobby: the mode's best, tied to the line before it
+    const info = await page.evaluate(() => document.getElementById('diffInfo').textContent);
+    assert.ok(info.includes('\u00a0·\u00a0Best\u00a0169'), 'the best kept whole: ' + JSON.stringify(info));
+    for (const l of await lines(page, '#diffInfo .dim')) assert.equal(l.lines, 1, l.text);
+
+    // the player card's records, each on one line
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.waitForSelector('.pbest', { timeout: 5000 });
+    const recs = await lines(page, '.pbest .nw');
+    assert.deepEqual(recs.map((r) => r.text.replace(/\s+/g, ' ')), ['Best streak 12', 'Most rings 34']);
+    for (const l of recs) assert.equal(l.lines, 1, l.text);
+
+    // a special's page: every "about 1 in N" kept whole
+    await lobby(page);
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.waitForSelector('.spr-open', { timeout: 15000 });
+    await page.click('.spr-open');
+    await page.waitForFunction(() => /about/.test(document.getElementById('vPage').textContent), null, { timeout: 10000 });
+    const sp = await page.evaluate(() => document.getElementById('vPage').textContent);
+    assert.ok(/about\u00a01\u00a0in\u00a0\d/.test(sp), 'a chance is shown on the special page');
+    assert.ok(!/about 1 in \d|about 1 in\u00a0\d|about\u00a01 in/.test(sp), 'no chance split by a plain space: ' + (sp.match(/about.{0,12}/g) || []).join(' | '));
+
+    // the pot's course line: "<blurb>. N rings long", never a dangling " · "
+    const now = new Date();
+    if (!(now.getUTCHours() === 23 && now.getUTCMinutes() >= 30)) {
+      await lobby(page);
+      await page.click('#tabbar [data-tab="challenges"]');
+      await page.waitForSelector('.cc-open[data-page="pot"]', { timeout: 15000 });
+      await page.click('.cc-open[data-page="pot"]');
+      await page.waitForSelector('.pot-goal span:not(.pot-ic)', { timeout: 10000 });
+      const goal = await page.evaluate(() => document.querySelector('.pot-goal div span').textContent);
+      assert.ok(/(^|\. )\d+\u00a0rings long$/.test(goal), 'the course line ends "N rings long": ' + JSON.stringify(goal));
+      assert.ok(!/ · /.test(goal), 'no dangling dot: ' + JSON.stringify(goal));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
