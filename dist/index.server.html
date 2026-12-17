@@ -6662,7 +6662,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if ('swRec' in o) o.swRec = obj(o.swRec) && day(o.swRec.day) && n(o.swRec.best) > 0 ? { day: o.swRec.day, best: n(o.swRec.best) } : null;
     if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('prev' in o) o.prev = obj(o.prev) && day(o.prev.day) && Array.isArray(o.prev.taps) && o.prev.taps.length <= 4000 && o.prev.taps.every((t, i) => Number.isInteger(t) && t >= 0 && (!i || t > o.prev.taps[i - 1])) ? { day: o.prev.day, score: n(o.prev.score), rings: n(o.prev.rings), taps: o.prev.taps.slice() } : null;
-    if ('bo' in o) o.bo = obj(o.bo) && day(o.bo.day) && n(o.bo.score) > 0 && typeof o.bo.o === 'string' && /^[SFNRX]{1,200}$/.test(o.bo.o) ? { day: o.bo.day, score: n(o.bo.score), o: o.bo.o } : null;
+    // the best day's strip names its day, so it has to be a real day up to today (an edited Feb 30 read "Mar 2", a month 13 "Invalid Date")
+    if ('bo' in o) o.bo = obj(o.bo) && day(o.bo.day) && ddDay(Date.parse(o.bo.day + 'T12:00:00Z') || 0) === o.bo.day && o.bo.day <= ddDay() && n(o.bo.score) > 0 && typeof o.bo.o === 'string' && /^[SFNRX]{1,200}$/.test(o.bo.o) ? { day: o.bo.day, score: n(o.bo.score), o: o.bo.o } : null;
     if ('ends' in o) o.ends = obj(o.ends) && day(o.ends.day) && n(o.ends.t) > 0 && obj(o.ends.r) ? { day: o.ends.day, t: n(o.ends.t), r: Object.fromEntries(Object.entries(o.ends.r).filter(([k, v]) => /^\d{1,3}$/.test(k) && n(v) > 0).map(([k, v]) => [k, n(v)])) } : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
@@ -8364,7 +8365,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (r.status !== 'bust') return verifyFail();
       if (practicing()) {
         run.prog = null; run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac, o: logRow() };
-        setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
+        setTimeout(() => showResult('Practice: ' + (BUST_TITLES[kind] || 'Missed').toLowerCase(), 'Out', 'loss', run.drill ? `${DRILL[run.drill].name} drill: out on level ${L}. Nothing was bet.` : `A real run would have lost its ${fmtBet(run.bet)} SOL bet on level ${L}`), bustWait()); return;
       }
       run.serverSeed = r.serverSeed || '';
       run.lastTry = { taps, rings: tryRings(), of: run.st ? run.st.hoops.length : 0, sw: !!run.swPrac };
@@ -8384,7 +8385,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       hideStreak(); clearNotices();
       winFx(1);
       show(ui.cp, false);
-      if (practicing()) { run.prog = null; showResult('Practice: cashed out', fmtMult(run.total), 'even', `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`); return; }
+      if (practicing()) { run.prog = null; showResult('Practice: cashed out', fmtMult(run.total), 'even', run.drill ? `${DRILL[run.drill].name} drill: ended after level ${run.level}. Nothing was bet.` : `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`); return; }
       record(r.payout, 'cashout', r.missions);
       const profit = r.payout - run.bet; // cashing out at 1.00× gives the bet back: no green +0
       if (profit < 0.00005) showResult('Cashed out', '0', 'even', `Your bet back · ${fmtMult(run.total)} after level ${run.level}`);
@@ -8399,7 +8400,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     keepLvTaps(L, run.taps);
     runBank().level(L, run.taps.slice()).then((r) => {
       if (r.status !== kind || Math.abs(r.total - run.total) > 1e-9) return verifyFail();
-      if (practicing()) { run.prog = null; winFx(1.3); setTimeout(() => showResult(kind === 'maxwin' ? 'Practice: max win' : 'Practice: all ' + NL + ' levels', fmtMult(run.total), 'even', `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`), 700); return; }
+      if (practicing()) { run.prog = null; winFx(1.3); setTimeout(() => showResult(kind === 'maxwin' ? 'Practice: max win' : 'Practice: all ' + NL + ' levels', fmtMult(run.total), 'even', run.drill ? `${DRILL[run.drill].name} drill: all ${NL} levels. Nothing was bet.` : `A ${fmtBet(run.bet)} SOL bet would have paid ${fmtAmt(run.bet * run.total)} SOL`), 700); return; }
       run.serverSeed = r.serverSeed || '';
       winFx(kind === 'maxwin' ? 1.6 : 1.3);
       record(r.payout, kind, r.missions);
@@ -8673,12 +8674,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     phase = 'checkpoint';
     const L = run.level, pot = run.bet * run.total, pr = practicing();
     ui.cp.classList.toggle('practice', pr);
-    $('cpKicker').textContent = (pr ? 'Practice · checkpoint ' : 'Checkpoint ') + L + ' of ' + (NL - 1);
+    $('cpKicker').textContent = (pr ? (run.drill ? 'Drill' : 'Practice') + ' · checkpoint ' : 'Checkpoint ') + L + ' of ' + (NL - 1);
     $('cpTitle').innerHTML = 'Level ' + L + ' cleared' + (run.lvlSw === NH ? '<span class="cp-badge">Perfect</span>' : '');
     const profit = pot - run.bet;
     if (pr) { // practice: the multiplier, and what a real run at your bet would have now
       countUp($('cpPot'), run.lvlStart || 1, run.total, fmtMult, 750);
-      $('cpMult').textContent = 'A ' + fmtBet(run.bet) + ' SOL bet would be ' + fmtAmt(pot) + ' SOL now';
+      // a ring drill's course (one kind of ring) is never a real run's, so there is no bet to say it would be worth
+      $('cpMult').textContent = run.drill ? DRILL[run.drill].name + ' drill: nothing is bet' : 'A ' + fmtBet(run.bet) + ' SOL bet would be ' + fmtAmt(pot) + ' SOL now';
       $('cpMult').classList.add('flat');
     } else {
       countUp($('cpPot'), run.bet * (run.lvlStart || 1), pot, fmtAmt, 750);
@@ -9310,6 +9312,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const big = clamp(Math.log(Math.max(1, run.total)) / Math.log(20), 0, 1); // 1× murmur, 20×+ a roar
     Sound.applause(Math.max(0.25, big, (k || 1) - 1)); if (big > 0.3 || k > 1) Sound.cheer(Math.max(big, 0.5));
     cheer(Math.max(0.45, big, (k || 1) - 1), Math.round(4 + 10 * big));
+    // the LED board says how big it was: a bar of light runs along it once for a win, twice from 5×, three times
+    // from 20× (the Daily Dunk's medal language; none for the bet back, none with reduced motion)
+    const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
+    if (bars) sweep(bars);
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
