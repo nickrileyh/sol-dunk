@@ -3882,7 +3882,11 @@
         keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
-      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
+      // the Perfect level trophy earned on this very level rides on the callout, as a streak's trophy does on its own:
+      // "Perfect level" as a callout and again as a trophy notice a moment later read as the game saying it twice
+      const ptro = run.mode === 'run' && run.told && !profile.ach.perfect && !run.told.perfect;
+      if (ptro) run.told.perfect = 1;
+      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
       addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();

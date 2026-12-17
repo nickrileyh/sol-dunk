@@ -86,7 +86,7 @@ test('a newly perfect level counts the levels flown perfect on its callout', { s
     assert.equal(pl[0], 16 | (1 << (perf - 1)), 'the level is saved as flown perfect');
     const c = calls.find((x) => x.lvl === perf && /^(Perfect level|\d+ perfect in a row)$/.test(x.t));
     assert.ok(c, 'its callout came up ' + info);
-    assert.equal(c.s, '2 of 8 levels now flown perfect · +10', info);
+    assert.match(c.s, /^2 of 8 levels now flown perfect · \+10( · new trophy \+50 XP)?$/, info); // fun round 59: the Perfect level trophy earned there rides along
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
