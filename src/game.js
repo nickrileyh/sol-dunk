@@ -5618,17 +5618,18 @@
   // ball), behind the result card, while
   // the rest of the hall is down (missLights). Nothing is in play by then. Still with reduced motion (it only fades).
   const LAST = { a: 0 };
-  function drawLastLight(c) {
+  function drawLastLight(c, pool) {
     const a = LAST.a, tx = view.drawX;
     if (!(a > 0.003) || tx == null || ball.hidden) return;
-    const sy = VIEW_TOP - 30, len = W.FLOOR - sy;
     c.save();
     c.globalCompositeOperation = 'lighter';
-    c.globalAlpha = 0.11 * a;
-    c.drawImage(beamSprite(true), tx - len * 0.07, sy, len * 0.14, len);
-    c.restore();
-    c.save(); c.globalCompositeOperation = 'lighter';
-    softGlow(c, tx, W.FLOOR + 2, 74, 13, '180,138,255', 0.2 * a, 0.2); // the pool on the boards
+    if (pool) { // the pool on the boards, laid over the ball's shadow so the lamp reads as lighting the floor round it
+      softGlow(c, tx, W.FLOOR + 3, 96, 15, '180,138,255', 0.34 * a, 0.3);
+    } else {
+      const sy = VIEW_TOP - 30, len = W.FLOOR - sy;
+      c.globalAlpha = 0.15 * a;
+      c.drawImage(beamSprite(true), tx - len * 0.07, sy, len * 0.14, len);
+    }
     c.restore();
   }
   // A new level: a bar of light runs along the LED board from the left edge of the view to the right, lighting the
@@ -5846,6 +5847,7 @@
         c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
       }
     }
+    drawLastLight(c, true);
     const fl = c.createLinearGradient(left, 0, left + width, 0);
     fl.addColorStop(0, 'rgba(255,255,255,0)'); fl.addColorStop(0.5, A.edge); fl.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = fl; c.fillRect(x0, F, w, 1 / S);
