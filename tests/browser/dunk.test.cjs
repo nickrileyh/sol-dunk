@@ -8,7 +8,7 @@ const { skip, PHONE, launch, close, open, bal } = require('./lib.cjs');
 test.before(launch);
 test.after(close);
 
-const T = { skip, timeout: 180000 };
+const T = { skip, timeout: 240000 }; // room for a few warm-ups before a counted try
 
 async function toChallenges(page) {
   await page.evaluate(() => { const t = [...document.querySelectorAll('[role=tab]')].find((e) => /Challenges/.test(e.textContent)); t.click(); });
@@ -30,6 +30,17 @@ async function fly(page, skill) {
   await page.waitForSelector('#result:not(.hide)', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(300);
   return page.evaluate(() => { const d = __solDunk.dunk(); return { mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best }; });
+}
+// today's counted try: the autopilot's seed is random, so any flight can fall before ring 1 (a warm-up, not counted);
+// fly again, up to 6 goes, and name what each go did if none counts
+async function flyCounted(page, first, then) {
+  const seen = [];
+  for (let i = 0; i < 6; i++) {
+    const r = await fly(page, i ? then || first : first);
+    if (r.mine) return r;
+    seen.push(await page.evaluate(() => ({ title: document.getElementById('resTitle').textContent, warm: !!(__solDunk.run.dk && __solDunk.run.dk.warm) })));
+  }
+  throw new Error('no counted try ' + JSON.stringify(seen));
 }
 const money = (page) => page.evaluate(() => ({ bal: __solDunk.bal(), runs: __solDunk.stats.runs, wagered: __solDunk.stats.wagered, returned: __solDunk.stats.returned, xp: __solDunk.profile.xp }));
 const code = (o) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -354,8 +365,7 @@ test('daily dunk: after today\'s try, a free race against the gold pace changes 
   const { ctx, page, errors } = await open(PHONE);
   try {
     await toChallenges(page);
-    const r = await fly(page, 'average');
-    if (!r.mine) { await fly(page, 'good'); } // a warm-up: fly once more for the counted try
+    const r = await flyCounted(page, 'average', 'good'); // a warm-up (out before ring 1) doesn't count: fly again
     const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist, medals: d.store.medals }); });
     const m0 = await money(page);
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
@@ -409,8 +419,7 @@ test('daily dunk: "Practice today\'s hardest ring" starts just before that ring 
   const { ctx, page, errors } = await open(PHONE);
   try {
     await toChallenges(page);
-    const r = await fly(page, 'casual');
-    if (!r.mine) await fly(page, 'good'); // a warm-up: fly once more for the counted try
+    const r = await flyCounted(page, 'casual', 'good'); // a warm-up (out before ring 1) doesn't count: fly again
     await page.waitForFunction(() => __solDunk.dunkOuts(), null, { timeout: 30000 });
     const fo = await page.evaluate(() => __solDunk.dunkOuts());
     const mine = await page.evaluate(() => __solDunk.dunk().today.mine);
@@ -448,8 +457,7 @@ test('daily dunk: "Watch today\'s try again" replays the try to the same score a
   const { ctx, page, errors } = await open(PHONE);
   try {
     await toChallenges(page);
-    const r = await fly(page, 'good');
-    if (!r.mine) await fly(page, 'good');
+    const r = await flyCounted(page, 'good', 'good'); // a warm-up (out before ring 1) doesn't count: fly again
     const mine = await page.evaluate(() => __solDunk.dunk().today.mine);
     const before = await page.evaluate(() => JSON.stringify(__solDunk.dunk().store));
     const m0 = await money(page);
@@ -505,8 +513,7 @@ test('daily dunk: practising the ring where the gold pace pulled ahead starts th
   const { ctx, page, errors } = await open(PHONE);
   try {
     await toChallenges(page);
-    const r = await fly(page, 'casual');
-    if (!r.mine) await fly(page, 'casual');
+    const r = await flyCounted(page, 'casual', 'casual'); // a warm-up (out before ring 1) doesn't count: fly again
     const before = await page.evaluate(() => { const d = __solDunk.dunk(); return JSON.stringify({ mine: d.today.mine, streak: d.store.streak, days: d.store.days, best: d.store.best, hist: d.store.hist }); });
     const m0 = await money(page);
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
@@ -559,8 +566,7 @@ test('daily dunk: the record keeps 35 days, and Stats shows them', T, async () =
   const { ctx, page, errors } = await open(PHONE, seed({ day: y, mine: null, streak: 1, last: y, best: 40, days: 3, top: 2, saved: '', hist: { [y]: 40, [d30]: 22, [d40]: 18 }, mh: { [d30]: 'silver', [d40]: 'bronze' } }));
   try {
     await toChallenges(page);
-    const r = await fly(page, 'good');
-    if (!r.mine) await fly(page, 'pro');
+    const r = await flyCounted(page, 'good', 'pro'); // a warm-up (out before ring 1) doesn't count: fly again
     const h = await page.evaluate(() => ({ hist: Object.keys(__solDunk.dunk().store.hist), mh: Object.keys(__solDunk.dunk().store.mh || {}) }));
     assert.ok(h.hist.includes(d30) && h.mh.includes(d30), '30 days back is kept');
     assert.ok(!h.hist.includes(d40) && !h.mh.includes(d40), '40 days back is dropped');
@@ -650,8 +656,7 @@ test('daily dunk: Swish only, after today\'s try, keeps today\'s best swish run 
   try {
     await toChallenges(page);
     assert.equal(await page.$('#chDunkSwish'), null, 'no Swish only before today\'s try');
-    const r = await fly(page, 'good');
-    if (!r.mine) await fly(page, 'good');
+    const r = await flyCounted(page, 'good', 'good'); // a warm-up (out before ring 1) doesn't count: fly again
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
     await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
     const before = await record(page), m0 = await money(page);
@@ -724,8 +729,7 @@ test('daily dunk: fly yesterday\'s course again, free, against yesterday\'s try'
   try {
     await toChallenges(page);
     assert.equal(await page.$('#chDunkYday'), null, 'not before today\'s try');
-    const r = await fly(page, 'good');
-    if (!r.mine) await fly(page, 'good');
+    const r = await flyCounted(page, 'good', 'good'); // a warm-up (out before ring 1) doesn't count: fly again
     const prev = await page.evaluate(() => __solDunk.dunk().store.prev);
     assert.deepEqual(prev, { day: y, score: 12, rings: 6, taps }, 'yesterday\'s try is kept once today\'s counts');
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
@@ -759,8 +763,7 @@ test('daily dunk: the week\'s best day can be flown again, free, against its sco
   try {
     await toChallenges(page);
     assert.equal(await page.$('#chDunkBestDay'), null, 'not before today\'s try');
-    const r = await fly(page, 'casual');
-    if (!r.mine) await fly(page, 'casual');
+    const r = await flyCounted(page, 'casual', 'casual'); // a warm-up (out before ring 1) doesn't count: fly again
     await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
     await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
     await toChallenges(page);
