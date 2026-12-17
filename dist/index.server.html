@@ -5962,8 +5962,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, vsUsual: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -8815,6 +8815,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     else if (practicing() && run.tiedPrac && !run.watch) out.push('Tied your practice best: ' + pracBest() + ' rings'); // a tie the next ring didn't beat
     else if (practicing() && sessionLine()) out.push(sessionLine());
     if (run.perfect) out.push(n(run.perfect, 'perfect level', 'perfect levels'));
+    if (run.vsUsual && !practicing()) out.push(run.vsUsual);
     if (run.novas) out.push(run.novas === 1 ? 'Hit a nova streak' : run.novas + ' nova streaks');
     else if (run.fires) out.push(run.fires === 1 ? 'Caught fire' : 'Caught fire ' + run.fires + ' times');
     if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
@@ -11641,6 +11642,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     run.mile = RING_MILES.filter((m) => was < m && stats.hoops >= m).pop() || 0;
     const sw = stats.swishes - (run.swishes || 0); // and of career swishes
     run.smile = SWISH_MILES.filter((m) => sw < m && stats.swishes >= m).pop() || 0;
+    // this play's swish rate against the player's usual from every earlier play Stats counted: said when it's well up
+    const me = run.hoops >= 8 ? Math.round((100 * (run.swishes || 0)) / run.hoops) : 0, us = was >= 50 ? Math.round((100 * Math.max(0, sw)) / was) : 0;
+    run.vsUsual = me && us && me - us >= 8 ? 'Swished ' + me + '% of rings, up from your usual ' + us + '%' : null;
   }
   const SWISH_MILES = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
   const RING_MILES = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];

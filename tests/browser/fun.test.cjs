@@ -1080,3 +1080,23 @@ test('stats: swish rate by kind of ring, and the weakest kind\'s drill', OPTS, a
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 63: a regular run that swishes well above the player's usual rate says so among the result's highlights
+test('result: a run swishing well above your usual rate says so', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 30, ringRun: 1 })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await fly(page, 'pro');
+    const r = await page.evaluate(() => ({ h: __solDunk.run.hoops, s: __solDunk.run.swishes, hl: document.getElementById('resHl').textContent }));
+    if (r.h < 8) return; // too short to compare
+    const me = Math.round((100 * r.s) / r.h);
+    if (me < 18) return; // not well above the usual 10%
+    assert.ok(r.hl.includes('Swished ' + me + '% of rings, up from your usual 10%'), r.hl);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
