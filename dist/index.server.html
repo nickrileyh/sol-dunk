@@ -6051,7 +6051,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ui.potCap.classList.toggle('prize', course() && run.mode !== 'pot' && run.mode !== 'dunk');
     ui.potCap.classList.toggle('rank', run.mode === 'pot' || run.mode === 'dunk'); // a pot attempt shows where it would place, not an amount
     ui.potCap.classList.toggle('practice', practicing());
-    if (practicing()) { setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = (run.drill ? 'Drill' : 'Practice') + (run.slow ? ' · 3/4 speed' : ''); potShown = 0; return; } // a slowed retry says so all the way through, not only on its prompt
+    if (practicing()) { const bt = !run.slow && run.bestOf && !run.watch && run.bestOf.o ? swishTally() : null; setMult(run.total, fmtMult, animate); ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = bt && bt.n ? 'Best run: ' + (bt.a > bt.b ? '+' + (bt.a - bt.b) : bt.a < bt.b ? '−' + (bt.b - bt.a) : 'even') + (bt.a === bt.b ? '' : Math.abs(bt.a - bt.b) === 1 ? ' swish' : ' swishes') : (run.drill ? 'Drill' : 'Practice') + (run.slow ? ' · 3/4 speed' : ''); potShown = 0; return; } // flying the best run's course: swishes against its, ring for ring // a slowed retry says so all the way through, not only on its prompt
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
@@ -6639,6 +6639,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if ('swRec' in o) o.swRec = obj(o.swRec) && day(o.swRec.day) && n(o.swRec.best) > 0 ? { day: o.swRec.day, best: n(o.swRec.best) } : null;
     if ('sw' in o) o.sw = obj(o.sw) && day(o.sw.day) ? Object.assign({ day: o.sw.day, best: n(o.sw.best) }, Array.isArray(o.sw.taps) && o.sw.taps.length <= 4000 && o.sw.taps.every((x) => Number.isInteger(x) && x >= 0) ? { taps: o.sw.taps.slice() } : {}) : null;
     if ('prev' in o) o.prev = obj(o.prev) && day(o.prev.day) && Array.isArray(o.prev.taps) && o.prev.taps.length <= 4000 && o.prev.taps.every((t, i) => Number.isInteger(t) && t >= 0 && (!i || t > o.prev.taps[i - 1])) ? { day: o.prev.day, score: n(o.prev.score), rings: n(o.prev.rings), taps: o.prev.taps.slice() } : null;
+    if ('bo' in o) o.bo = obj(o.bo) && day(o.bo.day) && n(o.bo.score) > 0 && typeof o.bo.o === 'string' && /^[SFNRX]{1,200}$/.test(o.bo.o) ? { day: o.bo.day, score: n(o.bo.score), o: o.bo.o } : null;
     if ('medal' in o && !(obj(o.medal) && day(o.medal.day) && typeof o.medal.m === 'string')) o.medal = null;
     if ('rivals' in o) o.rivals = obj(o.rivals) && day(o.rivals.day) && Array.isArray(o.rivals.list)
       ? { day: o.rivals.day, list: o.rivals.list.filter((r) => obj(r) && typeof r.name === 'string').map((r) => Object.assign({ name: r.name.slice(0, 40), score: n(r.score), mine: n(r.mine) }, Number.isInteger(r.rings) && r.rings >= 0 ? { rings: r.rings } : {})).slice(-8) } : null;
@@ -6848,6 +6849,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (const d of Object.keys(dunk.mh)) if (ddNum(k.day) - ddNum(d) > 34) delete dunk.mh[d];
     for (const d of Object.keys(dunk.hist)) if (ddNum(k.day) - ddNum(d) > 34) delete dunk.hist[d];
     dunk.mine = { score: you.score, rings: you.rings, swishes: f.swishes || 0, best: f.best || 0, taps: f.taps, log: f.log || '' };
+    if (you.score > 0 && you.score >= dunk.best && /^[SFNRX]{1,200}$/.test(f.log || '')) dunk.bo = { day: k.day, score: you.score, o: f.log }; // the best day's rings as they went, for Stats' strip (a tie keeps the newer)
     dunkSave();
     const got = grantUnlocks();
     if (got.length) { saveAll(); setTimeout(() => toast('New in the Locker: ' + got.map(itemName).join(', ')), 1400); }
@@ -8780,10 +8782,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // After a miss on a run or in practice: the level's rings in a row, how each went and where it ended, so a near
   // thing reads as near ("one ring from the checkpoint").
   // flying the best run's course: swishes against the best run's on the rings both passed (display only)
-  function swishVsBest() {
+  // your swishes (a) and the best run's (b) on the n rings both passed so far; the HUD keeps the difference as you fly
+  function swishTally() {
     const o = run.bestOf.o, me = run.log || [], sw = (x) => x === 'S' || x === 'F' || x === 'N', off = (run.bestOf.at || 1) - 1;
     let a = 0, b = 0, n = 0;
     me.forEach((l, i) => { const t = o[i + off] || ''; l.forEach((x, j) => { if (j >= t.length || x === 'X' || t[j] === 'X') return; n++; if (sw(x)) a++; if (sw(t[j])) b++; }); });
+    return { a, b, n };
+  }
+  function swishVsBest() {
+    const { a, b, n } = swishTally();
     if (n < 3) return null;
     if (a === b) return 'Swish for swish with your best run: ' + a + ' each';
     return a > b ? a + ' swishes to your best run’s ' + b + ' on the same rings' : 'Your best run swished ' + (b - a) + ' more of the same rings';
@@ -11475,6 +11482,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // once a drill best has reached level 3 or further, that level a tap away (a fresh course from there; no best kept)
   const drillFromLinks = (ks) => { const xs = ks.map((k) => [k, drillBest(k) ? Math.min(NL, Math.floor(drillBest(k) / NH) + 1) : 0]).filter(([, lv]) => lv >= 3);
     return xs.length ? `<p class="rec-sends">${xs.map(([k, lv]) => `<button class="link drill-from" data-k="${k}" data-l="${lv}">Drill ${DRILL[k].short} from level ${lv}</button>`).join('')}</p>` : ''; };
+  // the best Daily Dunk day, ring by ring: the best-run strip's dots for that day's counted try (kept since it was set)
+  function dunkBestStrip() {
+    const b = dunk.bo; if (!b || b.score !== dunk.best || !/^[SFNRX]{1,200}$/.test(b.o)) return '';
+    const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' }, sw = (b.o.match(/[SFN]/g) || []).length, rim = (b.o.match(/R/g) || []).length;
+    const words = pointsText(b.score) + ': ' + (sw === 1 ? '1 swish' : sw + ' swishes') + ' and ' + (rim === 1 ? '1 rim' : rim + ' rims'), dn = new Date(b.day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return `<div class="best-strip" role="img" aria-label="Your best Daily Dunk, ${dn}, ring by ring: ${words.replace(':', ',')}"><p class="bs-h">Your best Daily Dunk, ring by ring</p><div><b>${dn}</b><span>${[...b.o].map((o) => `<i class="${cls[o]}"></i>`).join('')}</span></div><p class="bs-k">${words}</p></div>`;
+  }
   // the Daily Dunk's own records (kept on this device): days flown, the longest streak, the best score and the medals
   function dunkRecordsHtml() {
     if (!dunk.days) return '';
@@ -11484,7 +11498,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const n = days.filter((x) => x in (dunk.hist || {})).length, mh = dunk.mh || {};
     const strip = `<div class="form dd-month"><div class="form-h"><span>Last 35 days${Object.keys(mh).length ? ' · the brighter days earned a medal' : ''}</span><b>${n} flown</b></div><span class="form-seg" aria-hidden="true">${days.map((x) => `<i${x in (dunk.hist || {}) ? ` class="on${mh[x] ? ' md' : ''}"` : ''}></i>`).join('')}</span></div>`;
     const sr = dunkSwRec(), swl = sr ? `<p class="dd-wbest">Swish only best: <b>${sr.best} in a row</b>, ${sr.day === today ? 'today' : new Date(sr.day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</p>` : '';
-    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${swl}`;
+    return `<div class="sec-h"><h3>Daily Dunk</h3></div>${strip}<div class="recs">${tile('dunk', dunk.days.toLocaleString('en-US'), dunk.days === 1 ? 'Day flown' : 'Days flown')}${tile('fire', dunk.top || dunk.streak || 1, 'Longest streak')}${tile('star', dunk.best, 'Best score')}${tile('medal', ms ? Object.values(md).reduce((a, b) => a + b, 0) : '–', ms ? 'Medals: ' + ms : 'Medals')}</div>${dunkBestStrip()}${swl}`;
   }
   // the last runs at a glance: one segment each, oldest first, lit green for a run that came out ahead
   // the last 14 days' play, a tally a UTC day (stats.wk[day] = [runs, rings, swishes]: every play Stats counts, not
