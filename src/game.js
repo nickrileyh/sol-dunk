@@ -1993,7 +1993,7 @@
   async function shareRun() {
     if (!run.share || !armed(ui.res)) return;
     Sound.click();
-    if (navigator.share && run.mode === 'dunk' && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
+    if (navigator.share && (run.mode === 'dunk' || run.mode === 'run') && run.pic && navigator.canShare && navigator.canShare({ files: [run.pic] })) {
       try { await navigator.share({ text: run.share, files: [run.pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
     if (navigator.share) { try { await navigator.share({ text: run.share }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
@@ -2804,6 +2804,31 @@
   }
   // A picture of a flight for sharing: the course squeezed into a card, each ring marked by how it went, the
   // ball's path through them and the score. Drawn once, off screen, when the result card opens.
+  // a regular run's share picture: its headline and score over its rings, a row of dots a level (green a swish, purple
+  // a rim, a hollow grey ring the miss), like the share text's emoji rows. Drawn once the card has settled; display only
+  function runPicture(head) {
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif', log = run.log.slice(0, NL);
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const L = 70, R = W - 70;
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F; c.fillText(E.DIFFS[run.di].name, L, 92);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92); c.textAlign = 'left';
+    let hs = 64; c.font = '700 ' + hs + 'px ' + F; while (hs > 34 && c.measureText(head).width > R - L) { hs -= 4; c.font = '700 ' + hs + 'px ' + F; }
+    c.fillStyle = '#ffffff'; c.fillText(head, L, 172);
+    c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 30px ' + F; c.fillText(`Score ${run.score} · best streak ${run.best}`, L, 222);
+    const top = 262, gap = Math.min(44, (H - 40 - top) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
+    log.forEach((lv, i) => {
+      const y = top + gap * i + gap / 2;
+      c.fillStyle = 'rgba(231,226,248,0.45)'; c.font = '600 ' + Math.round(r * 1.6) + 'px ' + F; c.textBaseline = 'middle'; c.fillText(String(i + 1), L, y);
+      lv.forEach((o, k) => {
+        const x = L + 56 + k * (r * 3.2) + r;
+        c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
+        if (o === 'X') { c.strokeStyle = 'rgba(231,226,248,0.45)'; c.lineWidth = 3; c.stroke(); } else { c.fillStyle = o === 'R' ? '#9945ff' : '#14f195'; c.fill(); }
+      });
+    });
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'sol-dunk-run.png', { type: 'image/png' }) : null), 'image/png'));
+  }
   function dunkPicture() {
     const k = run.dk, def = DU.generate(run.levelSeed), st = E.createState(def), taps = run.taps, pts = [];
     let ti = 0;
@@ -3893,7 +3918,7 @@
       if ((run.mode === 'run' || practicing()) && !run.watch && !run.drill) {
         const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv.slice(0, E.DIFFS.length) : [], b = 1 << (run.level - 1);
         while (pl.length < E.DIFFS.length) pl.push(0);
-        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); if (run.mode === 'run') { const lr = profile.lv[run.di] && profile.lv[run.di][run.level - 1]; run.perfTry = lr ? lr[0] | 0 : 0; } saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
+        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); if (run.mode === 'run') { const lr = profile.lv[run.di] && profile.lv[run.di][run.level - 1]; run.perfTry = lr ? lr[0] | 0 : 0; } notePerfNew(run.di, run.level, run.mode === 'run' ? run.perfTry : 0); saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
         keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
@@ -4433,12 +4458,14 @@
     ringStrip();
     const sp = run.mode === 'special', du = run.mode === 'duel', dk = run.mode === 'dunk', pt = run.mode === 'pot' || dk, prac = practicing();
     ui.res.classList.toggle('practice', prac);
-    run.share = prac ? '' : dk && run.dk.sw ? dunkSwShareText(+amount) : dk ? dunkShareText(+amount) : shareText(pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level);
+    const head = pt ? pointsText(+amount) + (sub ? ' · ' + sub : '') : du ? title + (sub ? ' · ' + sub : '') : sp ? (cls === 'win' ? 'Cleared it' : title + ' at ring ' + Math.min(run.st ? run.st.hoops.length : 0, run.hoops + 1)) : cls !== 'loss' ? title + ' at ' + fmtMult(run.total) : title + ' on level ' + run.level;
+    run.share = prac ? '' : dk && run.dk.sw ? dunkSwShareText(+amount) : dk ? dunkShareText(+amount) : shareText(head);
     const nosh = !!(dk && (run.dk.warm || run.dk.from || run.dk.watch || run.dk.yday || (run.dk.sw && !(+amount > 0)))); // Swish only shares its count as text, once it has one // a warm-up, or a try that started part way: nothing to challenge anyone with
     ui.res.classList.toggle('noshare', nosh); if (nosh) run.share = '';
     // the share picture replays the whole flight and draws a 1200x630 image (70 to 90 ms): build it once the card has
     // settled and its buttons are live (armCard below), not in the middle of the card's fade-in, where it showed as a hitch
     run.pic = null; clearTimeout(run.picT);
+    if (run.mode === 'run' && run.share && !run.watch && Array.isArray(run.log) && run.log.length) { const want = run.log; run.picT = setTimeout(() => { const go = () => { if (run.log !== want || run.mode !== 'run' || run.pic) return; Promise.resolve().then(() => runPicture(head)).then((f) => { if (run.log === want && run.mode === 'run') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     if (dk && run.share && !run.dk.sw) { const want = run.taps; run.picT = setTimeout(() => { const go = () => { if (run.taps !== want || run.mode !== 'dunk' || run.pic) return; Promise.resolve().then(dunkPicture).then((f) => { if (run.taps === want && run.mode === 'dunk') run.pic = f; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650); }
     $('shareBtn').lastChild.textContent = dk && run.dk.beat && run.ghostOf && !run.ghostOf.mine ? 'Send it back' : 'Share';
     $('resStats').innerHTML = (pt ? [[run.hoops, 'Rings'], [run.swishes, 'Swishes'], [run.best, 'Best streak']] : [[run.score, nb ? 'New best' : 'Score', nb], [run.hoops, 'Rings'], [run.best, 'Best streak']])
@@ -7244,9 +7271,22 @@
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
       let fl = 0; for (let k = NL; k >= 1; k--) if (got[k - 1] && perfFlight(di, k)) { fl = k; break; } // the hardest level with a kept perfect flight
       if (fl) flys.push([di, fl, D.name]);
-      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
+      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p>${perfNewLine(di) ? `<p class="ends-l perf-new">${perfNewLine(di)}</p>` : ''}</div>`;
     }).join('');
     return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends">${flys.map(([di, L, nm]) => `<button class="link perf-fly" data-di="${di}" data-l="${L}">Fly level ${L}${flys.length > 1 ? ' on ' + nm : ''} beside your perfect flight</button>`).join('')}<button class="link perf-share">Share your perfect levels</button></p>` : '';
+  }
+  // the newest level flown perfect for the first time, per difficulty: its level, UTC day and, in a regular run, the
+  // try it came on there (profile.lv's tries begun). Stats' Perfect levels card names it. Display only
+  function notePerfNew(di, L, t) {
+    const a = Array.isArray(prefs.perfNew) ? prefs.perfNew.slice(0, E.DIFFS.length) : [];
+    while (a.length < E.DIFFS.length) a.push(null);
+    a[di] = { l: L, d: ddDay(Date.now()), t: t | 0 }; prefs.perfNew = a;
+  }
+  function perfNewLine(di) {
+    const x = Array.isArray(prefs.perfNew) ? prefs.perfNew[di] : null, today = ddDay(Date.now());
+    if (!x || typeof x !== 'object' || !Number.isInteger(x.l) || x.l < 1 || x.l > NL || typeof x.d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x.d) || x.d > today || ddDay(Date.parse(x.d + 'T12:00:00Z') || 0) !== x.d) return '';
+    const day = x.d === today ? 'today' : new Date(x.d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return `Newest: level ${x.l}, flown perfect ${day}${Number.isInteger(x.t) && x.t >= 2 && x.t < 1e6 ? ', on try ' + x.t + ' there' : ''}.`;
   }
   // a level's perfect flight, kept on the device to fly beside in free practice: its course (the level's seed: a
   // regular run's is spent once the run ends, a practice seed is the device's own) and its taps, with the engine

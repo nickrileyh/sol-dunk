@@ -1150,6 +1150,35 @@ test('result: a cashed-out run offers the lowest level it reached that was never
   } finally { await ctx.close(); }
 });
 
+test('share: a regular run shares a picture of its rings, a row of dots a level', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('casual'); __solDunk.tap(); });
+    for (let i = 0; i < 1600; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(600); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => __solDunk.run.pic, null, { timeout: 10000 });
+    const p = await page.evaluate(async () => {
+      const f = __solDunk.run.pic, b = await createImageBitmap(f), c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const x = c.getContext('2d'); x.drawImage(b, 0, 0);
+      const log = __solDunk.run.log, gap = Math.min(44, (630 - 40 - 262) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
+      const d = x.getImageData(Math.round(70 + 56 + r), Math.round(262 + gap / 2), 1, 1).data;
+      return { name: f.name, w: b.width, h: b.height, first: log[0][0], px: [d[0], d[1], d[2]] };
+    });
+    assert.equal(p.name, 'sol-dunk-run.png'); assert.equal(p.w, 1200); assert.equal(p.h, 630);
+    if (p.first === 'R') assert.ok(p.px[2] > 200 && p.px[1] < 120, 'a rim is a purple dot ' + p.px);
+    else if (p.first !== 'X') assert.ok(p.px[1] > 200 && p.px[0] < 80, 'a swish is a green dot ' + p.px);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('result: a first perfect level names the try it came on', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   await ctx.addInitScript(() => { try { const z = () => [0, 0], row = (a) => [a, z(), z(), z(), z(), z(), z(), z()]; localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [254, 0] })); localStorage.setItem('soldunk.profile', JSON.stringify({ lv: [row([6, 6]), row(z())] })); } catch { /* storage off */ } });
@@ -1198,7 +1227,7 @@ test('stats: a kept perfect flight flies beside you on its own course', OPTS, as
 
 test('stats: perfect levels, a segment a level, and the next one\'s practice', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
-  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'] })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); });
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'], perfNew: [{ l: 4, d: '2026-12-17', t: 9 }, { l: 2, d: '2999-01-01', t: 1 }] })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   try {
@@ -1212,6 +1241,7 @@ test('stats: perfect levels, a segment a level, and the next one\'s practice', O
     assert.equal(k.head, 'Easy3 of 8');
     assert.deepEqual(k.on, ['on', 'on', '', 'on', '', '', '', '']);
     assert.equal(k.line, 'Level 3 hasn’t been flown perfect yet. Practice level 3 free');
+    assert.match(await page.textContent('.perf-lv .perf-new'), /^Newest: level 4, flown perfect (today|[A-Z][a-z]{2} \d{1,2}), on try 9 there\.$/);
     await page.click('.perf-share');
     await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
     const sh = (await page.evaluate(() => window.__shared)).split('\n');
