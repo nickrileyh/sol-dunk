@@ -6053,7 +6053,8 @@ c.textBaseline = 'alphabetic'; c.fillStyle = '#b98aff'; c.font = '700 34px ' + F
 c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92); c.textAlign = 'left';
 let hs = 64; c.font = '700 ' + hs + 'px ' + F; while (hs > 34 && c.measureText(head).width > R - L) { hs -= 4; c.font = '700 ' + hs + 'px ' + F; }
 c.fillStyle = '#ffffff'; c.fillText(head, L, 172);
-c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 30px ' + F; c.fillText(`Score ${run.score} · best streak ${run.best}`, L, 222);
+const perf = (lv) => lv.length === NH && lv.every((o) => o === 'S' || o === 'F' || o === 'N'), nP = log.filter(perf).length;
+c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 30px ' + F; c.fillText(`Score ${run.score} · best streak ${run.best}` + (nP ? ` · ${nP} perfect ${nP === 1 ? 'level' : 'levels'}` : ''), L, 222);
 const top = 262, gap = Math.min(44, (H - 40 - top) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
 log.forEach((lv, i) => {
 const y = top + gap * i + gap / 2;
@@ -6063,6 +6064,7 @@ const x = L + 56 + k * (r * 3.2) + r;
 c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
 if (o === 'X') { c.strokeStyle = 'rgba(231,226,248,0.45)'; c.lineWidth = 3; c.stroke(); } else { c.fillStyle = o === 'R' ? '#9945ff' : '#14f195'; c.fill(); }
 });
+if (perf(lv)) { c.fillStyle = '#14f195'; c.font = '700 ' + Math.round(r * 1.6) + 'px ' + F; c.fillText('Perfect', L + 56 + NH * (r * 3.2) + r * 1.4, y); }
 });
 return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'sol-dunk-run.png', { type: 'image/png' }) : null), 'image/png'));
 }

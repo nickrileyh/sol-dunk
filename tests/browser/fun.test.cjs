@@ -1179,6 +1179,38 @@ test('share: a regular run shares a picture of its rings, a row of dots a level'
   } finally { await ctx.close(); }
 });
 
+test('share: a level flown perfect says so after its dots on the run picture', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    for (let i = 0; i < 1600; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(600); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => __solDunk.run.pic, null, { timeout: 15000 });
+    const p = await page.evaluate(async () => {
+      const f = __solDunk.run.pic, b = await createImageBitmap(f), c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const x = c.getContext('2d'); x.drawImage(b, 0, 0);
+      const log = __solDunk.run.log, gap = Math.min(44, (630 - 40 - 262) / Math.max(1, log.length)), r = Math.min(14, gap * 0.34);
+      const rows = log.map((lv, i) => {
+        const perf = lv.length === 6 && lv.every((o) => o === 'S' || o === 'F' || o === 'N'), y = Math.round(262 + gap * i + gap / 2), x0 = Math.round(70 + 56 + 6 * r * 3.2 + r * 1.4);
+        const d = x.getImageData(x0, y - Math.round(r), Math.round(r * 9), Math.round(r * 2)).data;
+        let green = 0; for (let k = 0; k < d.length; k += 4) if (d[k + 1] > 180 && d[k] < 90) green++;
+        return { perf, green };
+      });
+      return rows;
+    });
+    assert.ok(p.length >= 1);
+    for (const r of p) { if (r.perf) assert.ok(r.green > 10, 'a perfect level is labelled ' + JSON.stringify(p)); else assert.equal(r.green, 0, 'only a perfect level is labelled ' + JSON.stringify(p)); }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('result: a first perfect level names the try it came on', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   await ctx.addInitScript(() => { try { const z = () => [0, 0], row = (a) => [a, z(), z(), z(), z(), z(), z(), z()]; localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [254, 0] })); localStorage.setItem('soldunk.profile', JSON.stringify({ lv: [row([6, 6]), row(z())] })); } catch { /* storage off */ } });
