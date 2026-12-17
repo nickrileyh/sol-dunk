@@ -132,6 +132,32 @@
     delete p.eq.flame; delete p.eq.rim; delete p.eq.court;
     p.card = Object.assign({ name: '', emblem: 'ball', color: 0, title: 'rookie' }, p.card || {});
     p.mNew = p.mNew | 0; // missions finished since the Missions tab was last opened
+    // an edited save's missions and rakeback records: every amount and count read back as a real number of 0 or more,
+    // and every mission as an object, or the Missions and Profile tabs show NaN and a mission that isn't an object
+    // stops the game from starting (the rules files keep their own checks for the server)
+    const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+    if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
+      const m = p.ms;
+      m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
+      if (typeof m.wdd !== 'string') m.wdd = '';
+      for (const k of ['d', 'w']) if (Array.isArray(m[k])) m[k] = m[k].map((x) => {
+        const o = x && typeof x === 'object' ? x : {}, c = { p: num(o.p), done: !!o.done, paid: !!o.paid };
+        if (o.c === false) c.c = false; else if (o.c != null) c.c = true; // no c: released before claims existed (counts as claimed)
+        if (o.r != null || (c.paid && c.c === false)) c.r = num(o.r); // a released reward always has its amount
+        return c;
+      });
+    } else delete p.ms;
+    if (p.rb && typeof p.rb === 'object' && !Array.isArray(p.rb)) {
+      const r = p.rb;
+      for (const k of ['acc', 'ready', 'paid', 'v']) if (k in r) r[k] = num(r[k]);
+      if (Array.isArray(r.w)) r.w = r.w.map(num);
+      if (!(Number.isFinite(r.k) && r.k >= 0)) delete r.k;
+      if (r.rec && typeof r.rec === 'object' && r.rec.r && typeof r.rec.r === 'object' && !Array.isArray(r.rec.r)) {
+        const out = {};
+        for (const key in r.rec.r) { const v = r.rec.r[key]; if (Array.isArray(v) && v.length === 2) out[key] = [num(v[0]), num(v[1])]; }
+        r.rec = { r: out, n: num(r.rec.n), nb: num(r.rec.nb) };
+      } else delete r.rec;
+    } else delete p.rb;
     return p;
   }
   const profile = fixProfile(Object.assign({ xp: 0 }, store.get('profile', {})));
@@ -767,8 +793,11 @@
   const DemoSpecial = {
     cur: null, fee: SP.ENTRY,
     tally() {
-      const day = SP.dayKey(Date.now()), t = store.get('special', null);
-      return t && t.day === day && Array.isArray(t.tries) ? t : { day, tries: [0, 0, 0], wins: [0, 0, 0] };
+      // each count read back as a whole number of 0 or more: an edited save with a missing, word or endless count
+      // would otherwise hide today's special levels or show them as cleared without end
+      const day = SP.dayKey(Date.now()), t = store.get('special', null), cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; };
+      const three = (a) => [0, 1, 2].map((i) => cnt(Array.isArray(a) ? a[i] : 0));
+      return t && t.day === day ? { day, tries: three(t.tries), wins: three(t.wins) } : { day, tries: [0, 0, 0], wins: [0, 0, 0] };
     },
     // the stakes on offer (the owner asked to pick how much to play with): each opens at SP.unlockFor of regular runs,
     // and each keeps its own level at each prize
@@ -831,9 +860,10 @@
   const DemoDuel = {
     cur: null,
     tally() {
-      const day = SP.dayKey(Date.now()), t = store.get('duel', null) || {};
+      const day = SP.dayKey(Date.now()), t0 = store.get('duel', null), t = t0 && typeof t0 === 'object' && !Array.isArray(t0) ? t0 : {};
       if (t.day !== day) { t.day = day; t.w = 0; t.l = 0; t.d = 0; }
-      if (typeof t.lv !== 'number') t.lv = 1.2;
+      for (const k of ['w', 'l', 'd']) { const x = +t[k]; t[k] = Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; } // an edited save's counts
+      if (typeof t.lv !== 'number' || !Number.isFinite(t.lv)) t.lv = 1.2;
       if (t.last && !(t.last.you && typeof t.last.you === 'object')) t.last = null; // a damaged last duel: the Duel page reads its rings
       return t;
     },
