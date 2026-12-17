@@ -2196,11 +2196,20 @@
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
       const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
-      const sub = r.late ? 'The pot had closed before this flight came in' : !r.place ? (r.improved ? 'Your best so far · ' + ringsText(you.rings) + ' · places show at midnight UTC' : best ? 'Your best: ' + pointsText(best.score) + ' · places show at midnight UTC' : '') : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
+      const sub = r.late ? 'The pot had closed before this flight came in' : !r.place ? potSealedSub(r, you, best) : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
       const title = r.improved ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
-      if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); }
-      setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top ? 700 : wait);
+      const beat = !r.place && r.improved && run.myBest && you.score > run.myBest.score; // a sealed board has no place to cheer, so beating your own best gets a smaller cheer
+      if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); } else if (beat) { confetti(ball.x, ball.y - 30, 18); winFx(0.4); }
+      setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top || beat ? 700 : wait);
     }).catch(netFail);
+  }
+  // the result line while the board is sealed: how this flight compares with the player's own best
+  function potSealedSub(r, you, best) {
+    const tail = ' · places show at midnight UTC', prev = run.myBest;
+    if (r.improved) return (prev && you.score > prev.score ? 'Up ' + pointsText(you.score - prev.score) + ' on your best' : 'Your best so far') + ' · ' + ringsText(you.rings) + tail;
+    if (!best) return '';
+    const d = best.score - you.score;
+    return (d === 0 ? 'Tied your best of ' + pointsText(best.score) : d <= 5 ? pointsText(d) + ' short of your best of ' + best.score : 'Your best: ' + pointsText(best.score)) + tail;
   }
   function recordPot(r) {
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
