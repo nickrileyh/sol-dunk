@@ -165,6 +165,7 @@ export function loadConfig(env = process.env) {
     withdrawDayTotal: num('WITHDRAW_DAY_TOTAL_LAMPORTS', 0),   // everyone's automatic withdrawals in any 24 hours: a circuit breaker (0 = none)
     withdrawWaitMs: num('WITHDRAW_WAIT_MS', 15_000),
     withdrawCommitment: env.WITHDRAW_COMMITMENT || (mainnet ? 'finalized' : 'confirmed'), // when a withdrawal counts as sent
+    sendTriesReview: num('SEND_TRIES_REVIEW', 8),                // a withdrawal that fails to go out this many times waits for a person (round 87)
     resendGapMs: num('RESEND_GAP_MS', 8000),                   // two looks this far apart must both find an expired transfer gone before it is signed again
     unseenMs: num('SECOND_LOOK_UNSEEN_MS', 120_000),              // a send one RPC provider says landed and the other still hasn't seen this long after is reported
     kycWithdraw: num('KYC_WITHDRAW_LAMPORTS', 0),              // lifetime withdrawals above this need a verified identity (0 = off)
@@ -320,6 +321,7 @@ export function loadConfig(env = process.env) {
     if (!(Number.isSafeInteger(v) && v > 0)) errors.push(`${k} must be a whole number above 0 (it is ${v})`);
   if (!CFG.duelStakes.every((x) => Number.isSafeInteger(x) && x > 0) || !CFG.specialStakes.every((x) => Number.isSafeInteger(x) && x > 0)) errors.push('Every duel and special stake must be a whole number above 0 (see DUEL_ENTRY_LAMPORTS, SPECIAL_ENTRY_LAMPORTS and their MAX_STAKE settings)');
   // a count of results below 0 ends the new-account review at once, with no warning (security round 157)
+  if (!(Number.isInteger(CFG.sendTriesReview) && CFG.sendTriesReview >= 2)) errors.push('SEND_TRIES_REVIEW must be a whole number, 2 or more: a withdrawal that fails to go out this many times is held for a person (an expiry in a busy minute is normal, so one failure is too few)');
   if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
   if (!(CFG.specialUnlock >= 0)) errors.push('SPECIAL_UNLOCK_LAMPORTS can\'t be below 0');
   // the winner check: a value no one measured that turns it off (or limits everyone) without a word (launch prep round 84)

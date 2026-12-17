@@ -141,11 +141,26 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
 
   // slot: where it landed, so the cover check knows whether a reserves reading already shows it (db owed())
   const markSent = (table, r, slot) => db.tx((t) => t.q(`update ${table} set status = 'sent', sent_at = now(), landed_slot = $3, updated_at = now(), error = null where id = $1 and status = 'sending' and signature = $2`, [r.id, r.signature, Number.isSafeInteger(slot) ? slot : null]));
+  // A withdrawal that keeps failing goes to a person after SEND_TRIES_REVIEW tries since one last looked at it (launch
+  // prep round 87): it was signed again forever, every failure on chain costing the hot wallet a fee, and the player
+  // left waiting on 'sending' with only an alert every half hour. Approving it gives it that many tries again (the
+  // approval leaves a 'reviewed' mark in its history); rejecting it returns it to the balance. Sweeps keep trying.
+  const tries = (h) => { let n = 0; for (let i = (h || []).length - 1; i >= 0 && !(h[i] && h[i].reviewed); i--) n++; return n; };
   const requeue = (table, r, why) => db.tx(async (t) => {
     const u = await t.q(`update ${table} set status = 'queued', signature = null, last_valid = null, error = $3,
       history = history || jsonb_build_array(jsonb_build_object('signature', signature::text, 'error', $3::text, 'at', now())), updated_at = now()
-      where id = $1 and status = 'sending' and signature = $2 returning attempts, lamports`, [r.id, r.signature, why]);
-    if (u.rowCount && u.rows[0].attempts >= 3) t.afterCommit(() => log.alert('send-retries-' + r.id, `A ${table === 'withdrawals' ? 'withdrawal' : 'sweep'} of ${(u.rows[0].lamports / 1e9).toFixed(3)} SOL has failed ${u.rows[0].attempts} times (${why}). Check the RPC and the hot wallet.`));
+      where id = $1 and status = 'sending' and signature = $2 returning attempts, lamports, history${table === 'withdrawals' ? ', address, reason' : ''}`, [r.id, r.signature, why]);
+    if (!u.rowCount) return;
+    const w = u.rows[0], n = tries(w.history);
+    if (table === 'withdrawals' && n >= CFG.sendTriesReview) {
+      const what = `failed to go out ${n} times (last: ${why})`.slice(0, 200);
+      await t.q(`update withdrawals set status = 'review', error = $2, reason = $3, updated_at = now() where id = $1 and status = 'queued'`, [r.id, what, ((w.reason ? w.reason + '; ' : '') + what).slice(0, 300)]);
+      await t.addReview('withdrawal', w.address, r.id, { reasons: [what], lamports: Number(w.lamports), afterQueued: true });
+      t.afterCommit(() => log.alert('send-gave-up-' + r.id, `A withdrawal of ${(w.lamports / 1e9).toFixed(4)} SOL to ${w.address} ${what}. It was held for review instead of signed again. Check the RPC providers and the hot wallet, then approve it to try again (npm run admin -- approve ${r.id}) or reject it to return it to the player's balance.`, { level: 'error', everyMs: 0 }));
+      log.warn(`${table}: held for review after repeated failures`, { id: r.id, signature: r.signature, why, tries: n });
+      return;
+    }
+    if (w.attempts >= 3) t.afterCommit(() => log.alert('send-retries-' + r.id, `A ${table === 'withdrawals' ? 'withdrawal' : 'sweep'} of ${(w.lamports / 1e9).toFixed(3)} SOL has failed ${w.attempts} times (${why}). Check the RPC and the hot wallet.`));
     log.warn(`${table}: re-queued`, { id: r.id, signature: r.signature, why });
   });
 

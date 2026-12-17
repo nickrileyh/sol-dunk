@@ -283,6 +283,8 @@ export function mountAdmin(app, ctx) {
       if (pend && guarded) pend = { ...pend, aheadLamports: ahead, text: `${w.address} is ${ahead / 1e9} SOL ahead of what it put in and was held (${String(w.reason || '').slice(0, 80)}). ` + pend.text };
       if (pend) return;
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
+      // a fresh SEND_TRIES_REVIEW tries from here, for one held after failing again and again (payments.mjs requeue)
+      await t.q(`update withdrawals set history = history || jsonb_build_array(jsonb_build_object('reviewed', $2::text, 'at', now())) where id = $1`, [id, actor(req)]);
       // a person has seen how far ahead this player is: the WIN_REVIEW_LAMPORTS review counts on from here (server.mjs).
       // Only withdrawals approved or sent count: another one still waiting may yet be rejected and refunded (round 126)
       if (u) u.winSeen = Math.max(u.winSeen || 0, Number(await t.sentTotal(w.address)) - Number(await t.paidInTotal(w.address)));
