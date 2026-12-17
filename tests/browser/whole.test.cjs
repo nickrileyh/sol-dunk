@@ -13,7 +13,9 @@ const SEED = `localStorage.setItem('soldunk.prefs', '{"tour":1,"di":0}'); localS
 // how many lines an element's text takes
 const lines = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.offsetParent).map((e) => {
   const r = document.createRange(); r.selectNodeContents(e);
-  return { text: e.textContent, lines: new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size };
+  // a bold number sits a pixel or two off the words beside it, so rects count as one line unless 6px or more apart
+  const tops = [...r.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b);
+  return { text: e.textContent, lines: tops.reduce((n, t, i) => n + (i && t - tops[i - 1] >= 6 ? 1 : 0), tops.length ? 1 : 0), tops };
 }), sel);
 async function lobby(page) { await page.reload(); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 15000 }); }
 
@@ -30,7 +32,7 @@ test('small phones: records, chances and the pot\'s course line stay whole at 32
     await page.waitForSelector('.pbest', { timeout: 5000 });
     const recs = await lines(page, '.pbest .nw');
     assert.deepEqual(recs.map((r) => r.text.replace(/\s+/g, ' ')), ['Best streak 12', 'Most rings 34']);
-    for (const l of recs) assert.equal(l.lines, 1, l.text);
+    for (const l of recs) assert.equal(l.lines, 1, l.text + ' ' + JSON.stringify(l.tops));
 
     // a special's page: every "about 1 in N" kept whole
     await lobby(page);
