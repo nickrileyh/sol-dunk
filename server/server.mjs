@@ -191,7 +191,14 @@ export async function createServer(CFG, log) {
   const limit = createLimiter(CFG);
   // per-player limits count by the signed-in wallet (a wallet can hold several tokens), or by address without one
   const who = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 'w:' + tk.address : 'ip:' + netKey(req.ip); };
-  app.use('/api', limit('ip', 600, 60_000));
+  // Every request from one address shares one limit, but a run's hand-ins don't (security round 165): behind one public
+  // address (a phone carrier's, a campus's, a café's) a stranger with no account could send 600 quick requests a minute
+  // and every player there got "too many requests" on their level hand-in until the level ran out of time, losing the
+  // bet. A signed-in wallet's hand-ins count only against that wallet's own limits ('runs' below), which a stranger
+  // can't fill; everything else (sign-in, the balance, starting runs) keeps the shared limit.
+  const HANDINS = new Set(['/api/run/level', '/api/run/continue', '/api/run/cashout', '/api/pot/finish', '/api/duel/finish', '/api/special/finish']);
+  const ipLimit = limit('ip', 600, 60_000);
+  app.use('/api', (req, res, next) => (req.method === 'POST' && HANDINS.has(req.baseUrl + req.path) && who(req).startsWith('w:') ? next() : ipLimit(req, res, next)));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     const status = e.status || 500;
