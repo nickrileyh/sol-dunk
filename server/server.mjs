@@ -306,6 +306,19 @@ export async function createServer(CFG, log) {
   // deposit at a time, the server on at most DEPOSIT_WAITERS at once, and the same signature is looked up once however
   // many ask; anyone past that gets a single look (the deposit watcher still credits a real deposit that lands later).
   const depWaits = new Map(), depWallets = new Set();
+  // Lookups one network may ask of the Solana node a minute (security round 183). Each wallet is limited, but wallets are
+  // free: 60 new ones on one address sent made-up signatures at their own limits and made 2,412 lookups in 2 minutes,
+  // and every new wallet added more, spending the house's RPC quota that real deposits and withdrawals need. Past the
+  // budget the answer is the usual "seen, it'll be credited" with no lookup: the deposit watcher still credits a real one.
+  const depNets = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, b] of depNets) if (b.reset < now) depNets.delete(k); }, 60_000).unref();
+  function depNetSpend(req) {
+    if (!CFG.depositNetLookups) return true;
+    const k = netKey(req.ip), now = Date.now();
+    let b = depNets.get(k);
+    if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; depNets.set(k, b); }
+    return ++b.n <= CFG.depositNetLookups;
+  }
   async function depositLookup(signature, address) {
     if (depWaits.has(signature)) return depWaits.get(signature);
     if (depWallets.has(address) || depWaits.size >= CFG.depositWaiters) return chain.readTransfers(signature, CFG.depositCommitment);
@@ -324,7 +337,7 @@ export async function createServer(CFG, log) {
     const signature = String((req.body || {}).signature || '');
     if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(signature)) throw bad('Invalid transaction signature');
     const u = await tx((t) => auth(t, req, { lock: false }));
-    const tr = await depositLookup(signature, u.address);
+    const tr = depWaits.has(signature) || depNetSpend(req) ? await depositLookup(signature, u.address) : { found: false };
     if (!tr.found) { res.status(202); return { status: 'pending', message: 'Deposit seen. It will be credited as soon as the network finalizes it.' }; }
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     const r = (await payments.creditTransfers(signature, tr.transfers, tr.slot, 'client', u.address))[0];
