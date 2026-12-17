@@ -1,4 +1,4 @@
-// Browser smoke tests: load the built demo (dist/index.html) in headless Chromium and play scripted runs with the
+// Browser smoke tests: load the page GitHub Pages serves (the root index.html) in headless Chromium and play scripted runs with the
 // game's own autopilot, checking the money moves the right way and nothing logs an error.
 //   npm run test:browser          (needs `npx playwright install chromium` once)
 //   HEADED=1 npm run test:browser (watch it play)

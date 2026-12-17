@@ -998,8 +998,23 @@ test('daily dunk: a try short of gold shows the gold pace ring by ring', OPTS, a
     await page.click('#tabbar [data-tab="challenges"]');
     await page.waitForFunction(() => !!__solDunk.dunkPace(), null, { timeout: 30000 }); // the day's field, and its gold pace, are in
     await page.click('#chDunk');
-    await fly(page, 'novice');
-    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
+    // a try that ends before the first ring is a warm-up: it isn't counted and has no strip, and today's try is still to
+    // fly. The novice bot does that now and then, which made this test fail at random on main (ace4e41, b2d9d53)
+    let warm = 0;
+    for (;;) {
+      await fly(page, 'novice');
+      if ((await page.textContent('#resTitle')) !== 'Warm-up' || warm >= 5) break;
+      warm++; // back to the lobby and the Daily Dunk card for today's try, as a player would
+      await page.click('#lobbyBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+      await page.click('#tabbar [data-tab="challenges"]');
+      await page.click('#chDunk');
+    }
+    // a try that itself gets gold has no gold pace to show beside it (k.medal 'gold'), so the strip is left off
+    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 }).catch(() => {});
+    const got = await page.evaluate((w) => ({ warm: w, title: document.getElementById('resTitle').textContent, medal: __solDunk.run.dk && __solDunk.run.dk.medal, strip: !!document.querySelector('#resRings .best-strip.race'), score: __solDunk.run.score, pace: __solDunk.dunkPace() && __solDunk.dunkPace().score }), warm);
+    if (got.medal === 'gold') { assert.equal(got.strip, false, 'a gold try has no gold pace strip ' + JSON.stringify(got)); assert.deepEqual(errors, []); return; }
+    assert.ok(got.strip, 'a try short of gold shows the race strip ' + JSON.stringify(got));
     const s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), gap: e.querySelectorAll('i.gap').length, key: e.querySelector('.bs-k').textContent }; });
     assert.deepEqual(s.names, ['You', 'Gold pace']);
     assert.ok(s.rows.every((n) => n >= 1), 'each flight has its dots');

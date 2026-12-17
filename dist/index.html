@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<!-- no icon file: stops every visit asking the server for /favicon.ico, which is not there -->
+<link rel="icon" href="data:,">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>SOL DUNK</title>
@@ -1292,8 +1294,8 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
 }
 @container (max-width: 379px) { .rd span i { display: none; } }
 @container (max-width: 359px) { /* the desktop's missions columns at 1280 wide are a small phone's width: the same room in each box */
-  .rounds { gap: 3px; padding: 12px 6px 0; }
-  .rd b { letter-spacing: -0.02em; }
+  .rounds { gap: 2px; padding: 12px 4px 0; }
+  .rd b { letter-spacing: -0.04em; }
 }
 .mfoot { display: flex; align-items: center; gap: 7px; padding: 11px 16px 12px; font-size: 13px; color: var(--label-2); box-shadow: inset 0 1px 0 var(--sep); }
 .mfoot svg { width: 13px; height: 13px; flex: none; color: var(--label-3); }
@@ -1491,10 +1493,10 @@ body.desk .ms-panels .msp { display: block; }
   .ms-seg { grid-auto-columns: auto; } /* columns sized to their words, so "This week" and its count keep room */
   .ms-seg button { gap: 4px; padding: 0 6px; font-size: 12.5px; }
   .ms-seg button i { font-size: 12px; }
-  .rounds { gap: 3px; padding: 12px 6px 0; } /* a little more room in each box, so "0.025" doesn't touch its edges */
+  .rounds { gap: 2px; padding: 12px 4px 0; } /* a little more room in each box, so a week's "0.045" and "0.075" don't touch its edges */
   .rd { padding: 8px 1px 9px; }
   .rd span i { display: none; }
-  .rd b { font-size: 12px; letter-spacing: -0.02em; }
+  .rd b { font-size: 12px; letter-spacing: -0.04em; }
   .mxp small i { display: block; } /* "0.0016 SOL" over "waiting", so a done mission's name keeps the row's width and doesn't break after one word */
 }
 
@@ -8327,7 +8329,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
-      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
+      // the Perfect level trophy earned on this very level rides on the callout, as a streak's trophy does on its own:
+      // "Perfect level" as a callout and again as a trophy notice a moment later read as the game saying it twice
+      const ptro = run.mode === 'run' && run.told && !profile.ach.perfect && !run.told.perfect;
+      if (ptro) run.told.perfect = 1;
+      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
       addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();
