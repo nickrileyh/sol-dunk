@@ -965,3 +965,26 @@ test('stats: the best Daily Dunk day shows ring by ring', OPTS, async () => {
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 58: after racing a friend's Daily Dunk link, the result card shows both flights ring by ring
+test('daily dunk: racing a friend shows both flights ring by ring', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.click('#chDunk');
+    await fly(page, 'pro');
+    const link = await page.evaluate(() => __solDunk.dunkLink(__solDunk.run.levelSeed, __solDunk.run.taps.slice(), 'Sam'));
+    await page.goto(PAGE.split('#')[0] + '#beat=' + link.split('#beat=')[1]);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby' && !!__solDunk.dunk().beat, null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.click('#chBeat');
+    await fly(page, 'average');
+    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
+    const s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), key: e.querySelector('.bs-k').textContent }; });
+    assert.deepEqual(s.names, ['You', 'Sam']);
+    assert.equal(s.rows.length, 2);
+    assert.ok(s.rows.every((n) => n >= 1), 'each flight has its dots');
+    assert.match(s.key, /^You swished \d+ of \d+ rings?, Sam \d+ of \d+$/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

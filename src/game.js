@@ -2523,6 +2523,7 @@
     let title = how === 'clear' ? 'Course cleared' : k.counted ? 'Daily Dunk #' + k.n : BUST_TITLES[kind] || 'Missed', cls = '', sub = k.counted ? 'Today’s try' : 'A free try';
     if (g && !g.mine) {
       if (k.beat) dunkRival(g.name, g.score, you.score, k.day, g.rings);
+      if (k.beat && Array.isArray(g.taps)) { const th = DU.fly(DU.generate(run.levelSeed), g.taps); k.race = { name: g.name, me: you.outcomes.join(''), them: th.outcomes.join(''), meOut: !you.cleared, themOut: !th.cleared }; } // both flights ring by ring, for the result card
       const d = you.score - g.score;
       title = d > 0 ? 'You beat ' + g.name : d === 0 ? 'Level with ' + g.name : g.name + ' wins this one';
       cls = d > 0 ? 'win' : ''; sub = 'You ' + pointsText(you.score) + ' · ' + g.name + ' ' + pointsText(g.score);
@@ -4405,6 +4406,11 @@
   function ringStrip() {
     const el = $('resRings'), lv = run.log && run.log[run.log.length - 1], n = run.st ? run.st.hoops.length : 0;
     if (!el) return;
+    if (run.mode === 'dunk' && run.dk && run.dk.race) { const R = run.dk.race, sw = (o) => (o.match(/S/g) || []).length; // racing a friend's flight: yours and theirs, ring by ring
+      const row = (who, o, out) => `<div><b>${esc(who)}</b><span>${[...o].map((x) => `<i class="${x === 'S' ? 's' : 'r'}"></i>`).join('')}${out ? '<i class="x"></i>' : ''}</span></div>`;
+      const words = 'You swished ' + sw(R.me) + ' of ' + ringsText(R.me.length) + ', ' + R.name + ' ' + sw(R.them) + ' of ' + R.them.length;
+      el.innerHTML = `<div class="best-strip race">${row('You', R.me, R.meOut)}${row(R.name, R.them, R.themOut)}<p class="bs-k">${esc(words)}</p></div>`;
+      el.setAttribute('aria-label', 'Ring by ring: ' + words); return; }
     if (!run.lost || course() || !lv || !n || lv[lv.length - 1] !== 'X') { el.innerHTML = ''; el.removeAttribute('aria-label'); return; }
     const k = lv.length; // the ring missed, counted from 1
     const cls = { S: 's', F: 's f', N: 's n', R: 'r', X: 'x' };
