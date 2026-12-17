@@ -229,3 +229,37 @@ test('practice: Finally after 3 misses in a row at a level; a replay is no miss,
     } finally { await ctx.close(); }
   }
 });
+
+// 7c6ebc1: a demo run that wins outright (all levels, or the max win) puts its payout on the result card and into
+// Stats. From Dec 13 the demo bank paid the balance but returned payout 0, so the card read "+-0.10 SOL".
+test('a run won outright shows its payout on the card and records it in Stats, matching the balance', { skip, timeout: 300000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE);
+  try {
+    let end = null;
+    {
+      const b0 = await page.evaluate(() => __solDunk.bal());
+      await page.evaluate(() => document.querySelector('#diff0').click());
+      await page.click('#playBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+      for (let i = 0; i < 2400; i++) {
+        const ph = await page.evaluate(() => __solDunk.phase());
+        if (ph === 'over') break;
+        if (ph === 'checkpoint') { await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+        await page.waitForTimeout(100);
+      }
+      await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 30000 });
+      await page.waitForTimeout(1500); // the amount counts up
+      end = await page.evaluate((b) => ({ b0: b, b1: __solDunk.bal(), lost: __solDunk.run.lost, bet: __solDunk.run.bet, total: __solDunk.run.total, h: __solDunk.stats.history[0], num: document.getElementById('resNum').textContent }), b0);
+      await page.evaluate(() => __solDunk.autoplay(null));
+    }
+    assert.equal(end.lost, false, 'the perfect bot wins the run outright');
+    const paid = Math.round(end.bet * end.total * 1e9) / 1e9;
+    assert.ok(paid > end.bet, 'a win pays more than the bet');
+    assert.ok(Math.abs(end.b1 - end.b0 - (paid - end.bet)) < 1e-6, `the balance gains the payout less the bet: ${JSON.stringify(end)}`);
+    assert.ok(Math.abs(end.h.payout - paid) < 1e-6, 'Stats records what came back');
+    assert.doesNotMatch(end.num, /-/, 'the card shows a gain, not "+-"');
+    assert.ok(Math.abs(parseFloat(end.num.replace(/[^\d.]/g, '')) - (paid - end.bet)) < 1e-3, `the card's amount is the profit: ${end.num}`);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

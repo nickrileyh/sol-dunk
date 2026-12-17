@@ -3792,7 +3792,7 @@
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best', 'Beat your best of ' + b, 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
+      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); // says it's points: a rings record ("New record", "past your 11") can come up seconds before Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
@@ -4605,9 +4605,10 @@
     // the mission to go for next, with where it stands and what it pays: there's always a goal for the next run
     const nm = run.mode === 'run' && !(vh < 720 && tix > 0) ? nearestMission(runFacts0()) : null, nx = $('resNext'); // a short screen shows the claim instead
     nx.innerHTML = nm ? `<div class="rn-h">${ICON.target}<span>${nm.text}</span><b>${nm.p}/${nm.n}${nm.sol ? ' · ' + fmtBet(nm.sol) + ' SOL' : ' · ' + nm.xp + ' XP'}</b></div><div class="rn-bar"><i style="width:${(nm.p / nm.n * 100).toFixed(1)}%"></i></div>` : '';
-    const room = Math.max(1, (vh < 720 ? 3 : 4) - (pr.unlocks.length ? 1 : 0) - (nm && vh < 720 ? 1 : 0) - tix), more = g.length > room ? g.length - (room - 1) : 0;
-    $('resGains').innerHTML = (rbReady > 0 ? rakeChip(rbReady) : '') + (msReady > 0 ? missionChip(msReady) : '') + g.slice(0, more ? room - 1 : room).map((x, i) => (x[3] ? unlockChip(x[3], i) : gainChip(x[0], x[1], x[2], i))).join('') +
-      (more ? gainChip('more', '', '+' + more + ' more', room - 1) : '');
+    // at least one gain always shows: with room for one, "+12 more" alone hid even a new item the run unlocked
+    const room = Math.max(1, (vh < 720 ? 3 : 4) - (pr.unlocks.length ? 1 : 0) - (nm && vh < 720 ? 1 : 0) - tix), shown = g.length > room ? Math.max(1, room - 1) : g.length, more = g.length - shown;
+    $('resGains').innerHTML = (rbReady > 0 ? rakeChip(rbReady) : '') + (msReady > 0 ? missionChip(msReady) : '') + g.slice(0, shown).map((x, i) => (x[3] ? unlockChip(x[3], i) : gainChip(x[0], x[1], x[2], i))).join('') +
+      (more ? gainChip('more', '', '+' + more + ' more', shown) : '');
     wireUnlockChips();
     const rc = $('rbChip');
     if (rc) rc.addEventListener('click', () => { if (armed(ui.res)) claimRakeback(rc); });
@@ -7146,7 +7147,7 @@
   function levelsHtml() {
     const all = Array.isArray(stats.lvsw) ? stats.lvsw : [], pc = (p) => Math.round(p * 100) + '%';
     const out = E.DIFFS.map((D, di) => {
-      const L = Array.from({ length: NL }, (_, k) => { const a = Array.isArray(all[di]) && Array.isArray(all[di][k]) ? all[di][k] : [], nn = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(nn, Math.max(0, Math.floor(+a[1] || 0))); return { l: k + 1, n: nn, p: nn ? sw / nn : 0 }; });
+      const L = Array.from({ length: NL }, (_, k) => { const a = Array.isArray(all[di]) && Array.isArray(all[di][k]) ? all[di][k] : [], cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, nn = cnt(a[0]), sw = Math.min(nn, cnt(a[1])); return { l: k + 1, n: nn, p: nn ? sw / nn : 0 }; });
       const ok = L.filter((r) => r.n >= 10);
       if (ok.length < 3) return '';
       const lo = ok.reduce((a, r) => (r.p < a.p ? r : a)), hi = ok.reduce((a, r) => (r.p > a.p ? r : a)), gap = Math.round((hi.p - lo.p) * 100);
@@ -7161,7 +7162,7 @@
   function perfLvHtml() {
     const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv : [];
     const out = E.DIFFS.map((D, di) => {
-      const m = Math.floor(+pl[di] || 0) & ((1 << NL) - 1); if (!m) return '';
+      const v = +pl[di], m = Number.isFinite(v) && v > 0 ? Math.floor(v) & ((1 << NL) - 1) : 0; if (!m) return '';
       const got = Array.from({ length: NL }, (_, k) => !!(m & (1 << k))), c = got.filter(Boolean).length, next = got.indexOf(false) + 1;
       const segs = got.map((g, k) => `<i${g ? ' class="on"' : ''} title="Level ${k + 1}"></i>`).join('');
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
