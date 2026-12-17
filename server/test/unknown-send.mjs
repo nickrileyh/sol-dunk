@@ -71,7 +71,7 @@ try {
   await sleep(200);
   await A('/watch-deposits', {});
   const al = await (async () => { for (let i = 0; i < 30; i++) { const m = got.find((t) => /didn't make/.test(t)); if (m) return m; await sleep(200); } return null; })();
-  check(!!al && al.includes('1.5000 SOL to ' + thief.toBase58()) && al.includes(sig) && /Withdrawals are paused/.test(al) && /being moved to the cold wallet now/.test(al), 'the operator hears at once, with how much went where: ' + JSON.stringify(al));
+  check(!!al && al.includes('1.5000 SOL to ' + thief.toBase58()) && al.includes(sig) && /Deposits and withdrawals are paused/.test(al) && /being moved to the cold wallet now/.test(al), 'the operator hears at once, with how much went where: ' + JSON.stringify(al));
   // and the server doesn't wait for a person: everything left goes to the cold wallet in one transaction
   const coldBefore = rpc.balance(cold.publicKey.toBase58());
   for (let i = 0; i < 40 && rpc.balance(house.publicKey.toBase58()) > 2_000_000; i++) { await A('/reconcile', {}); await sleep(150); }
@@ -83,6 +83,7 @@ try {
   check(rpc.balance(cold.publicKey.toBase58()) > coldBefore || coldBefore > 0, 'to the cold wallet');
   const ov = await A('/overview');
   check(ov.pause.withdrawals === true, 'withdrawals are paused');
+  check(ov.pause.deposits === true, 'and deposits, so players\' new SOL doesn\'t go to a key someone else may hold (launch round 98)');
   check((await A('/reviews')).reviews.some((r) => r.kind === 'unknown_send' && r.ref === sig), 'and it waits in the reviews');
   const w3 = await c.api('/api/withdraw', { lamports: 0.1 * SOL });
   await A('/reconcile', {});

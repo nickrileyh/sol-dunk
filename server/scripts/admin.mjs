@@ -22,6 +22,8 @@
 //                                                        move a player's balance to a new wallet: two admins, then MOVE_WAIT_HOURS
 //   node scripts/admin.mjs moves [all]  /  moves finish|cancel <id> [note]   waiting moves; finish once the wait is over
 //   node scripts/admin.mjs pause play|deposits|withdrawals ...    and   resume ...
+//                                                        (resume deposits/withdrawals on a hot wallet key that was
+//                                                        evacuated is refused; --force resumes anyway)
 //   node scripts/admin.mjs allow|disallow <address> ...  /  allowlist
 //   node scripts/admin.mjs blocked-wallets [reload|accept] how many wallets are screened out; reload re-reads BLOCKED_WALLETS_FILE now;
 //                                                        accept takes on a file that drops more than BLOCKED_WALLETS_MAX_DROP addresses
@@ -162,7 +164,7 @@ const cmds = {
     for (const m of r.moves) console.log(`${m.id}  ${m.status}  ${m.mode}  ${m.from} -> ${m.to}  ${m.status === 'waiting' ? (m.notBefore > Date.now() ? 'finish from ' + new Date(m.notBefore).toISOString() : 'ready to finish') : m.lamports != null ? sol(m.lamports) : m.reason || ''}  by ${m.requestedBy}: ${m.note}`);
   },
   pause: async () => show(await call('/pause', Object.fromEntries(a.map((k) => [k, true])))),
-  resume: async () => show(await call('/pause', Object.fromEntries(a.map((k) => [k, false])))),
+  resume: async () => show(await call('/pause', { ...Object.fromEntries(a.filter((k) => k !== '--force').map((k) => [k, false])), ...(a.includes('--force') ? { force: true } : {}) })),
   allow: async () => show(await call('/allowlist', { add: a })),
   disallow: async () => show(await call('/allowlist', { remove: a })),
   allowlist: async () => show(await call('/allowlist')),

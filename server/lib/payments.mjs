@@ -588,13 +588,14 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       await t.audit('system', 'unknown-send', signature, { lamports, to });
       if (!CFG.pauseOnUnknownSend) return false;
       const cur = await t.setting('pause', {});
-      if (cur.withdrawals) return false;
-      await t.putSetting('pause', { ...cur, withdrawals: true });
-      await t.audit('system', 'pause', null, { ...cur, withdrawals: true, why: 'unknown send ' + signature });
+      if (cur.withdrawals && cur.deposits) return false;
+      // deposits too: until someone has looked, players' new SOL would go to an address someone else may hold the key to
+      await t.putSetting('pause', { ...cur, withdrawals: true, deposits: true });
+      await t.audit('system', 'pause', null, { ...cur, withdrawals: true, deposits: true, why: 'unknown send ' + signature });
       return true;
     });
     const evac = CFG.evacuateOnUnknownSend && !!coldTo();
-    log.alert('unknown-send-' + signature, `The hot wallet signed a transaction the server didn't make: ${what}${tr.failed ? ' (it failed on chain)' : ''} (${signature}). If nobody on your team sent it, the hot wallet's key is in someone else's hands: ${evac ? 'what\'s left is being moved to the cold wallet now; ' : 'move what\'s left to the cold wallet (admin evacuate), '}make a new hot wallet key and look at how it got out.${paused ? ' Withdrawals are paused until you resume them.' : ''}`, { level: 'error', everyMs: 0 });
+    log.alert('unknown-send-' + signature, `The hot wallet signed a transaction the server didn't make: ${what}${tr.failed ? ' (it failed on chain)' : ''} (${signature}). If nobody on your team sent it, the hot wallet's key is in someone else's hands: ${evac ? 'what\'s left is being moved to the cold wallet now; ' : 'move what\'s left to the cold wallet (admin evacuate), '}make a new hot wallet key and look at how it got out.${paused ? ' Deposits and withdrawals are paused until you resume them.' : ''}`, { level: 'error', everyMs: 0 });
     // whoever else holds the key can take the rest at any moment: move it first, without waiting for a person
     if (evac) await evacuate('system', 'the hot wallet signed a transaction the server didn\'t make (' + signature + ')').catch((e) => log.error('evacuate failed', { err: String(e.message || e) }));
     return true;
@@ -641,12 +642,16 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       const id = crypto.randomUUID();
       await t.insertTransfer({ id, kind: 'evacuate', to: coldTo(), lamports: EVAC_MIN, status: 'queued' }); // the amount is set when it is signed
       await t.audit(by, 'evacuate', coldTo(), { why: why || null });
-      // withdrawals would only wait for a top-up and alert about it: pause them until the operator has a new key in
+      // withdrawals would only wait for a top-up and alert about it, and deposits would send players' new SOL to the
+      // address whose key someone else holds: pause both until the operator has a new key in (security launch round 98).
+      // The key is remembered, so neither resumes on it without being forced (admin /pause)
       const cur = await t.setting('pause', {});
-      if (!cur.withdrawals) { await t.putSetting('pause', { ...cur, withdrawals: true }); await t.audit(by, 'pause', null, { ...cur, withdrawals: true, why: 'evacuation' }); }
+      if (!cur.withdrawals || !cur.deposits) { await t.putSetting('pause', { ...cur, withdrawals: true, deposits: true }); await t.audit(by, 'pause', null, { ...cur, withdrawals: true, deposits: true, why: 'evacuation' }); }
+      const gone = await t.setting('evacuatedHot', []);
+      if (!gone.includes(house)) await t.putSetting('evacuatedHot', [...gone, house].slice(-50));
       return { id, again: false };
     });
-    if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${coldTo()}) now${why ? ': ' + why : ''}. Withdrawals will wait until the hot wallet is topped up.`, { level: 'error', everyMs: 0 });
+    if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${coldTo()}) now${why ? ': ' + why : ''}. Deposits and withdrawals are paused, and won't resume on this key: make a new hot wallet key, restart with it and top it up from the cold wallet.`, { level: 'error', everyMs: 0 });
     await send('transfers', r.id);
     const row = (await db.pool.query(`select id, status, lamports, signature, error from transfers where id = $1`, [r.id])).rows[0];
     return { transfer: row.id, status: row.status, lamports: Number(row.lamports), signature: row.signature, error: row.error, ...(toks ? { tokens: toks } : {}) };

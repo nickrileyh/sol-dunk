@@ -666,11 +666,20 @@ export function mountAdmin(app, ctx) {
   r.post('/pause', wrap(async (req) => tx(async (t) => {
     const cur = await t.setting('pause', {}), b = req.body || {}, next = { ...cur };
     for (const k of ['play', 'deposits', 'withdrawals']) if (typeof b[k] === 'boolean') next[k] = b[k];
+    // an evacuated hot wallet's key is in someone else's hands: deposits would go to it and withdrawals would be paid
+    // from what's topped up into it. Neither resumes on that key unless forced (security launch round 98)
+    const onGone = (await t.setting('evacuatedHot', [])).includes(chain.address);
+    const resuming = ['deposits', 'withdrawals'].filter((k) => cur[k] && next[k] === false);
+    let forced = null;
+    if (onGone && resuming.length) {
+      if (b.force !== true) throw Object.assign(new HttpError(409, `The hot wallet ${chain.address} was evacuated, so its key may be in someone else's hands: ${resuming.join(' and ')} stay paused until the server runs on a new hot wallet key (keygen, put the old address in RETIRED_HOUSE_ADDRESSES, restart, top it up from the cold wallet). To resume on this key anyway, add --force`), { code: 'evacuated' });
+      forced = chain.address;
+    }
     await t.putSetting('pause', next);
     // play back on: what the house lost before now has been looked at, so the loss breaker counts from here
     if (cur.play && next.play === false) await t.putSetting('houseLossFrom', { at: Date.now(), by: actor(req) });
-    await t.audit(actor(req), 'pause', null, next);
-    t.afterCommit(() => { resetPauses(); log.alert('pause-' + JSON.stringify(next), `Pause switches set: ${JSON.stringify(next)}`, { everyMs: 0 }); });
+    await t.audit(actor(req), 'pause', null, forced ? { ...next, forced } : next);
+    t.afterCommit(() => { resetPauses(); log.alert('pause-' + JSON.stringify(next) + (forced ? '-forced' : ''), `Pause switches set: ${JSON.stringify(next)}${forced ? `. ${resuming.join(' and ')} resumed by ${nameOf(req)} on the hot wallet ${forced}, which was evacuated: its key may be in someone else's hands` : ''}`, { level: forced ? 'error' : undefined, everyMs: 0 }); });
     return { pause: next };
   })));
   // the blocked wallets list: how many, and re-read the file now (after updating it) instead of waiting for the timer
