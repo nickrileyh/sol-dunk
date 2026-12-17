@@ -703,6 +703,25 @@ test('stats: "Watch your best run" replays the best run by itself, ring for ring
     assert.ok(p.prompt.includes('Your best run, flown again by itself: ' + rings + ' rings.'), p.prompt);
     await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 180000, polling: 250 });
     assert.deepEqual(await page.evaluate(() => [__solDunk.run.hoops, __solDunk.run.level]), [rings, level]);
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    assert.equal(await page.textContent('#resTitle'), 'Your best run, flown again'); // round 51: named as the best run, not a practice result
+    assert.equal(await page.textContent('#resSub'), rings + ' rings on Easy, level ' + level + ', exactly as it flew');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 51: the player card names the longest swish streak and the most rings in one run, once set
+test('profile: the player card shows the best streak and the most rings in a run', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 23 })); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 9 } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.waitForSelector('.pcard .pbest', { timeout: 5000 });
+    assert.equal((await page.textContent('.pcard .pbest')).trim(), 'Best streak 9 · Most rings 23');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
