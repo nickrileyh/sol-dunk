@@ -31,7 +31,7 @@ import { createPayments } from './lib/payments.mjs';
 import { pinCold, pinReserves } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, publicIp } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
@@ -1482,11 +1482,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // proxy on mainnet with no TRUST_PROXY, every player shares the proxy's address, so the limit stays off there.
   const netOf = (req) => hmacHex(TOKEN_SECRET, 'net:' + netKey(req.ip)).slice(0, 24); // a whole IPv6 /64 is one network
   const netLimitOn = () => CFG.netCoverShare > 0 && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta');
+  // An IPv6 /48 as a whole may hold at most NET48_COVER_SHARE (round 205: one free tunnel /48 is 65,536 /64s, and 20
+  // wallets on 20 of them, each with a minimum Hard bet open, stopped every Hard bet on the site). Returns the keys to
+  // keep on the run (src, and src48 for IPv6).
   async function netCover(t, req, free, exposure) {
     if (!netLimitOn()) return null;
     const src = netOf(req), held = await t.openExposureFrom(src);
     if (held + exposure > CFG.netCoverShare * Math.max(0, free + held)) throw bad('Too many open bets from your network right now. Finish one first, or try again shortly.');
-    return src;
+    const k48 = net48Key(req.ip);
+    if (!k48) return { src };
+    const src48 = hmacHex(TOKEN_SECRET, 'net48:' + k48).slice(0, 24), held48 = CFG.net48CoverShare > 0 ? await t.openExposureFrom(src48, 'src48') : 0;
+    if (CFG.net48CoverShare > 0 && held48 + exposure > CFG.net48CoverShare * Math.max(0, free + held48)) throw bad('Too many open bets from your network right now. Finish one first, or try again shortly.');
+    return { src, src48 };
   }
 
   // ---------------------------------------------------------------- runs
@@ -1622,7 +1629,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
         createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
-      if (src) run.src = src;
+      if (src) Object.assign(run, src);
       await t.insertRun(stamp(run));
       return { runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, level: 1, levelSeed: levelSeed(run, 1), missions: { ready, view: missionView(u) }, ...publicMe(u) };
     });
@@ -1710,7 +1717,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
         if (free - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
         const src = await netCover(t, req, free, need - held);
-        if (src) run.src = src;
+        if (src) Object.assign(run, src);
         run.exposure = need;
       }
       run.level++; run.status = 'playing'; run.levelStartedAt = Date.now(); run.levelMono = clock.mark(); run.updatedAt = Date.now();
@@ -1818,7 +1825,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         serverSeed: crypto.randomBytes(32).toString('hex'), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
-      if (src) run.src = src;
+      if (src) Object.assign(run, src);
       await t.insertRun(stamp(run));
       return {
         runId: run.id, serverSeedHash: sha256Hex(run.serverSeed), nonce: run.nonce, seed: levelSeed(run, 'special'),
