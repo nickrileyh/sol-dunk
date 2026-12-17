@@ -2,7 +2,7 @@
 // message. Players behind one public address (a phone carrier's, a campus's, a café's) share it with strangers, so one
 // stranger handing in junk signatures left nobody there able to sign in, and each honest sign-in cost two of the 30.
 // A hand-in now counts by its address and the wallet it is for; asking for messages still counts by address, which
-// also bounds hand-ins, since each needs a message.
+// also bounds hand-ins, since each needs a message. New wallets per address stay at about 15 a minute.
 import nacl from 'tweetnacl'; import bs58 from 'bs58';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 const post = (url, p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -16,10 +16,16 @@ try {
   check(refused >= 5, 'junk hand-ins for one wallet are still limited: ' + refused + ' of 40 refused');
   const p = apiClient(srv.url), r = await p.signIn();
   check(!!r.r.token, 'a player on that address can still sign in: ' + JSON.stringify([r.r.status, r.r.error]));
-  // and an honest sign-in costs one of the address's 30 asks, not two: 25 more wallets sign in from it in the minute
+  // and an honest sign-in costs one of the address's 30 asks, not two. New wallets stay at 15 a minute per address, as
+  // before (test/ip-share.mjs); players who already have an account sign in again from it freely
+  const kps = [p.kp];
+  for (let i = 0; i < 14; i++) { const c = apiClient(srv.url); if ((await c.signIn()).r.token) kps.push(c.kp); }
+  check(kps.length === 15, '15 new wallets sign in from one address in the minute: ' + kps.length);
+  const extra = await apiClient(srv.url).signIn();
+  check(extra.r.status === 429, 'a 16th new wallet waits: ' + extra.r.status);
   let ok = 0;
-  for (let i = 0; i < 25; i++) if ((await apiClient(srv.url).signIn()).r.token) ok++;
-  check(ok === 25, 'sign-ins from one address count once each: ' + ok + ' of 25 signed in');
+  for (const kp of kps.slice(0, 10)) if ((await apiClient(srv.url).signIn(kp)).r.token) ok++;
+  check(ok === 10, 'players with accounts sign in again, each costing one ask: ' + ok + ' of 10 signed in');
   let more = 0;
   for (let i = 0; i < 10; i++) if ((await post(srv.url, '/api/auth/nonce', { address: bs58.encode(nacl.sign.keyPair().publicKey) })).status === 429) more++;
   check(more >= 5, 'asking for sign-in messages is still limited by address: ' + more + ' of 10 refused');

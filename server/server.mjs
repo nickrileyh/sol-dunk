@@ -605,6 +605,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     } catch (e) { log.warn('the daily new-account count failed', { err: e }); }
     finally { daily.busy = false; }
   };
+  // New wallets per address, about 15 a minute as before (launch prep round 102): hand-ins now count by address and
+  // wallet, so this keeps one address from making accounts twice as fast. Counted only after a good signature, so a
+  // stranger's junk hand-ins can't use it up.
+  const newWallets = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, b] of newWallets) if (b.reset < now) newWallets.delete(k); }, 60_000).unref();
+  const newWalletOk = (ip) => {
+    if (!CFG.rateLimit) return true;
+    const k = netKey(ip), now = Date.now();
+    let b = newWallets.get(k);
+    if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; newWallets.set(k, b); }
+    return ++b.n <= 15;
+  };
   const noteNewAccount = (ip) => {
     noteNewDay();
     const max = CFG.newAccountsHourAlert;
@@ -624,7 +636,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   };
   // Counted by address and the wallet it's for, apart from asking for messages (launch prep round 102): in one count, a
   // stranger on a carrier's or café's address handing in junk signatures left nobody there able to sign in. Each hand-in
-  // needs a message, and asking for those stays counted by address, so this adds no sign-ins an address can make.
+  // needs a message, and asking for those stays counted by address; new wallets stay at 15 a minute (newWalletOk).
   app.post('/api/auth/verify', limit('signin', 30, 60_000, (req) => netKey(req.ip) + '|' + String((req.body || {}).address || '').slice(0, 64)), wrap(async (req) => {
     const { address, signature, signedTx, signedMessage } = req.body || {};
     if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000) ||
@@ -654,6 +666,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       } else n = live.find((x) => { try { return nacl.sign.detached.verify(Buffer.from(x.message, 'utf8'), bs58.decode(signature), new PublicKey(address).toBytes()); } catch { return false; } }) || null;
       if (!n) throw new HttpError(401, 'Signature check failed'); // the messages stay for their owner to sign
       if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);
+      if (!(await t.peekUser(address)) && !newWalletOk(req.ip)) throw new HttpError(429, 'Too many new sign-ins from your network. Wait a minute and try again.');
       if (!(await t.takeNonce(address, n.message))) throw bad('Sign-in expired. Try again.'); // one use only
       // An account the list no longer names still signs in, to take its SOL out (launch prep round 100); a wallet with no
       // account is refused. Checked only after the signature, so it tells nobody but the wallet's owner (security round 216).
