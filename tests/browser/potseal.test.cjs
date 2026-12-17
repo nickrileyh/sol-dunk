@@ -85,8 +85,8 @@ test('daily pot: while it is open nobody\'s score or place shows, you race your 
   } finally { await ctx.close(); }
 });
 
-// Fun round 53 (a9f5b57): while the board is sealed, the result line compares the flight with your own best: "Your best
-// so far" on a first flight, "Up N points on your best" past it, "N points short" within 5, "Tied", or your best.
+// Fun rounds 53-54 (a9f5b57, 6964b75): while the board is sealed, the result line compares the flight with your own best:
+// "Your first flight today" on a first flight, "Up N points on your best" past it, "N points short" within 5, "Tied", or your best.
 test('daily pot: a sealed result line compares the flight with your own best', { skip, timeout: 420000 }, async () => {
   const now = new Date();
   if (now.getUTCHours() === 23 && now.getUTCMinutes() >= 20) return; // the pot stops taking attempts just before midnight UTC
@@ -102,7 +102,7 @@ test('daily pot: a sealed result line compares the flight with your own best', {
     return page.evaluate((p) => ({ prev: p, score: __solDunk.run.score, rings: __solDunk.run.hoops, sub: document.getElementById('resSub').textContent }), prev);
   };
   const want = (f, best) => {
-    if (f.prev == null || f.score > f.prev) return (f.prev != null ? 'Up ' + pts(f.score - f.prev) + ' on your best' : 'Your best so far') + ' · ' + rings(f.rings) + T;
+    if (f.prev == null || f.score > f.prev) return (f.prev != null ? 'Up ' + pts(f.score - f.prev) + ' on your best' : 'Your first flight today') + ' · ' + rings(f.rings) + T;
     const d = best - f.score;
     return (d === 0 ? 'Tied your best of ' + pts(best) : d <= 5 ? pts(d) + ' short of your best of ' + best : 'Your best: ' + pts(best)) + T;
   };
