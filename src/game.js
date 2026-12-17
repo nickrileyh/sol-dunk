@@ -168,6 +168,21 @@
     } else delete p.rb;
     return p;
   }
+  // an edited save's play preferences: each read back in the shape the game uses, or left out for the game's own
+  // default (a word or number where a list or record belongs crashed practice and the first-ring callouts, and a word
+  // for the bet showed NaN in the lobby and blocked play)
+  (function fixPrefs(p) {
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x), pos = (x) => typeof x === 'number' && Number.isFinite(x) && x > 0;
+    if (!(Number.isInteger(p.di) && p.di >= 0 && p.di < E.DIFFS.length)) p.di = 0;
+    if (!pos(p.bet)) p.bet = 0.1;
+    const perTier = (k, ok) => { if (p[k] == null) return; if (!Array.isArray(p[k])) { delete p[k]; return; } const a = p[k]; p[k] = E.DIFFS.map((_, i) => ok(a[i])); };
+    perTier('pracReach', (x) => (Number.isInteger(x) && x >= 1 ? Math.min(x, NL) : 1));
+    perTier('pracBest', (x) => (pos(x) ? x : 0));
+    perTier('pracSw', (x) => (pos(x) ? Math.floor(x) : 0));
+    perTier('pracRec', (x) => (isObj(x) ? x : null));
+    for (const k of ['got', 'met', 'drill', 'drillRec']) if (p[k] != null && !isObj(p[k])) delete p[k];
+    if (p.pracClears != null && !pos(p.pracClears)) p.pracClears = 0;
+  })(prefs);
   const profile = fixProfile(Object.assign({ xp: 0 }, store.get('profile', {})));
   if (!prefs.met) { // a player who has already flown levels with moving or tilted rings (in a run or in practice) needs no first-meeting line (see NEW_KINDS)
     const tried = (di, L) => !!(profile.lv[di] && profile.lv[di][L - 1] && profile.lv[di][L - 1][0] > 0);
