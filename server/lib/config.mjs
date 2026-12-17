@@ -156,6 +156,14 @@ export function loadConfig(env = process.env) {
 
   // ---- checks
   const errors = [], warnings = [];
+  // money amounts below 0 pay players instead of charging them (security round 159, the launch branch's rounds 84 and
+  // 157 brought here): POT_ENTRY_LAMPORTS at -0.05 SOL paid 0.05 SOL on each pot entry, and a duel entry below 0 put a
+  // stake below 0 on offer; a results count below 0 ends the new-account review at once
+  for (const [k, v] of [['POT_ENTRY_LAMPORTS', CFG.potEntry], ['DUEL_ENTRY_LAMPORTS', CFG.duelEntry], ['SPECIAL_ENTRY_LAMPORTS', CFG.specialEntry], ['MAX_PAYOUT_LAMPORTS', CFG.maxPayout], ['MIN_DEPOSIT_LAMPORTS', CFG.minDeposit]])
+    if (!(Number.isSafeInteger(v) && v > 0)) errors.push(`${k} must be a whole number above 0 (it is ${v})`);
+  if (!CFG.duelStakes.every((x) => Number.isSafeInteger(x) && x > 0) || !CFG.specialStakes.every((x) => Number.isSafeInteger(x) && x > 0)) errors.push('Every duel and special stake must be a whole number above 0 (see DUEL_ENTRY_LAMPORTS, SPECIAL_ENTRY_LAMPORTS and their MAX_STAKE settings)');
+  if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
+  if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
   if (!NETWORKS.includes(network)) errors.push(`NETWORK must be one of ${NETWORKS.join(', ')}`);
   if (!['open', 'allowlist'].includes(CFG.access)) errors.push('ACCESS must be open or allowlist');
   if (!['on', 'report-only', 'off'].includes(CFG.csp)) errors.push('CSP must be on, report-only or off');
