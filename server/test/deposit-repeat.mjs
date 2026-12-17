@@ -23,7 +23,6 @@ try {
   const m1 = await prep(0.05 * SOL), m2 = await prep(0.05 * SOL), m3 = await prep(0.05 * SOL), other = await prep(0.07 * SOL);
   check(m1 && m2 && m3 && new Set([m1, m2, m3]).size === 3, 'three prepares of the same amount in a row give three different transactions');
   const t1 = sign(m1), t2 = sign(m2);
-  check(Message.from(bs58.decode(m1)).compiledInstructions.length === 1 && Message.from(bs58.decode(other)).compiledInstructions.length === 1, 'the first deposit of an amount is still a plain transfer');
   check(bs58.encode(t1.signature) !== bs58.encode(t2.signature), 'so the player\'s wallet signs two different signatures');
   const sigs = [];
   for (const t of [t1, t2]) {

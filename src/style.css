@@ -975,6 +975,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
   .tbl td.tot { padding-left: 9px; letter-spacing: -0.02em; } /* Hard's "1.004 1.01–1.02×" read as one figure at 320 */
 }
 @media (max-width: 359px) { /* small phones: a shorter title line, and the balance without its Demo tag */
+  .tiles b { font-size: 19px; } /* "−0.1025" fits its third of the row at 320 with room to spare */
   .cc-h { gap: 8px; padding: 8px 12px 8px 14px; } /* "Today’s specials" and its "New in 15h 11m" share one line at 320 */
   .cc-h .cc-k { white-space: nowrap; }
   .cc-h .cc-t { font-size: 12px; }

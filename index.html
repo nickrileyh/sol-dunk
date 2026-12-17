@@ -865,6 +865,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .tbl td.tot { padding-left: 9px; letter-spacing: -0.02em; }
 }
 @media (max-width: 359px) {
+.tiles b { font-size: 19px; }
 .cc-h { gap: 8px; padding: 8px 12px 8px 14px; }
 .cc-h .cc-k { white-space: nowrap; }
 .cc-h .cc-t { font-size: 12px; }
@@ -3908,6 +3909,7 @@ if (stats.runPlayed == null) stats.runPlayed = stats.wagered || 0;
 if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered;
 const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
 const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
+if (!(Number.isSafeInteger(wallet.nonce) && wallet.nonce >= 0)) wallet.nonce = Number.isFinite(wallet.nonce) && wallet.nonce > 0 && wallet.nonce < Number.MAX_SAFE_INTEGER ? Math.floor(wallet.nonce) : 0;
 function saveAll() {
 store.set('settings', settings); store.set('stats', stats); store.set('prefs', prefs);
 store.set('balance', wallet.balance); store.set('nonce', wallet.nonce);
@@ -4710,6 +4712,21 @@ const L = store.get('live', null);
 store.set('live', null);
 const c = L && L.cur;
 if (!c || typeof c !== 'object') return null;
+const fin = (x) => typeof x === 'number' && Number.isFinite(x), cnt = (x) => Number.isInteger(x) && x >= 0;
+if (L.kind === 'special' && !(typeof c.seed === 'string' && Object.prototype.hasOwnProperty.call(SP.BY, c.recipe) && Number.isInteger(c.g) && c.g >= 0 && c.g < SP.GRADES.length
+&& Number.isInteger(c.n) && c.n >= SP.N_MIN && c.n <= SP.N_MAX && Number.isInteger(c.slot) && c.slot >= 0 && c.slot < SP.SLOTS.length
+&& fin(c.fee) && c.fee > 0 && c.fee <= SP.MAX_STAKE + 1e-9 && fin(c.prize) && c.prize >= 0)) return null;
+if (L.kind === 'duel') {
+if (!(typeof c.seed === 'string' && fin(c.fee) && c.fee > 0 && c.fee <= DU.MAX_STAKE + 1e-9)) return null;
+const rv = c.rival;
+if (!(rv && typeof rv === 'object' && cnt(rv.rings) && rv.rings <= DU.RINGS && fin(rv.score) && rv.score >= 0)) {
+DemoDuel.cur = null;
+const t = DemoDuel.tally(); t.l++; t.lv = Math.max(0, t.lv - 0.3);
+t.last = { status: 'lost', you: { rings: 0, score: 0 }, rival: { rings: 0, score: 0 }, payout: 0, t: Date.now() };
+store.set('duel', t); saveAll();
+return { kind: 'duel', c: { serverSeed: typeof c.serverSeed === 'string' ? c.serverSeed : '', clientSeed: typeof c.clientSeed === 'string' ? c.clientSeed : '', nonce: fin(c.nonce) ? c.nonce : 0, fee: c.fee }, payout: 0, status: 'lost' };
+}
+}
 try {
 if (L.kind === 'special' && c.seed && c.recipe != null) { DemoSpecial.cur = c; const r = DemoSpecial.finish([]); return { kind: 'special', c, payout: r.payout, status: r.status }; }
 if (L.kind === 'duel' && c.seed && c.rival) { DemoDuel.cur = c; const r = DemoDuel.finish([], 0); return { kind: 'duel', c, payout: r.payout, status: r.status }; }
@@ -5782,7 +5799,7 @@ if (ServerBank.pendingOut && (phase === 'lobby' || phase === 'over')) { ServerBa
 sheetTopC = -1;
 const di = prefs.di, D = E.DIFFS[di];
 document.querySelectorAll('#diffs button').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.di === di)));
-$('diffInfo').innerHTML = D.blurb + (profile.best[di] ? ` <span class="dim">· Best ${profile.best[di]}</span>` : '');
+$('diffInfo').innerHTML = D.blurb + (profile.best[di] ? `\u00a0<span class="dim">·\u00a0Best\u00a0${profile.best[di]}</span>` : '');
 const wl = $('winLine'); wl.innerHTML = `Win up to <b>${fmtBet(prefs.bet * TOP[di])} SOL</b>`;
 refreshProfileHud();
 if (!keepInput) $('betInput').value = fmtBet(prefs.bet);
@@ -10183,7 +10200,7 @@ function walletHtml() {
 if (!CFG.serverUrl) {
 const net = stats.returned - stats.wagered, flat = Math.abs(net) < 0.00005;
 return `<div class="sp-prize wl-bal"><span class="k">Demo balance</span><div class="big"><span class="num">${fmtBal(wallet.balance)}</span><span class="unit">SOL</span></div></div>
-        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
+        <div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.best ? '' : ' class="nil"'}>${stats.best ? fmtMult(stats.best) : '–'}</b><span>Best</span></div><div><b class="${flat ? '' : net > 0 ? 'pos' : 'neg'}">${flat ? '0' : (net > 0 ? '+' : '−') + fmtAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
         ${rulesHtml([
 ['practice', 'You’re playing with demo SOL. Nothing won or lost here is real.'],
 ['next', 'Real SOL play runs through the SOL DUNK server, with Phantom or Solflare.'],
@@ -10331,7 +10348,7 @@ return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric
 
 function statsHtml() {
 const rtp = stats.wagered > 0 ? (stats.returned / stats.wagered * 100).toFixed(1) + '%' : '–', net = stats.returned - stats.wagered;
-return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtSol(Math.abs(net))}</b><span>Net SOL</span></div></div>
+return `<div class="tiles"><div><b>${stats.runs}</b><span>Runs</span></div><div><b${stats.wagered > 0 ? '' : ' class="nil"'}>${rtp}</b><span>Return</span></div><div><b class="${Math.abs(net) < 0.00005 ? '' : net > 0 ? 'pos' : 'neg'}">${Math.abs(net) < 0.00005 ? '0' : (net > 0 ? '+' : '−') + fmtAmt(Math.abs(net))}</b><span>Net SOL</span></div></div>
       ${formHtml()}
       ${lastWeekHtml()}
       <div class="sec-h"><h3>Best scores</h3></div>
