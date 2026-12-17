@@ -10,7 +10,7 @@ const load = (f) => import(pathToFileURL(path.join(ROOT, 'server/lib', f)).href)
 
 const MAINNET_OK = {
   NETWORK: 'mainnet-beta',
-  DATABASE_URL: 'postgres://u:p@db.example/sol',
+  DATABASE_URL: 'postgres://u:9f86d081884c7d65@db.example/sol',
   TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef',
   ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210',
   HOUSE_KEY_FILE: '/keys/house.json',
