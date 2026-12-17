@@ -3126,7 +3126,7 @@
         ['swish', `Pick your stake and win ${c.x}× it for clearing every ring. Miss one and the stake is gone.`],
         ['stake', 'Each stake keeps its own level, so a big stake’s course is set by how you play at that stake.'],
         SP.BY[c.recipe.id] && SP.BY[c.recipe.id].ob ? ['wall', 'Touch a wall and the attempt ends.'] : null,
-        ['next', `Clear it and a new special takes its place${c.next ? ` (next: ${c.next.name})` : ''}: ${c.of || SP.PER_SLOT} a day for each prize.`],
+        ['next', `Clear it and a new special takes its place${c.next ? ` (next: <span class="nw">${c.next.name}</span>)` : ''}: ${c.of || SP.PER_SLOT} a day for each prize.`],
         ['level', `Your level settles where you clear it ${oneIn(SP.TARGET / c.x)}, so over time you get back about ${pct}% of your stakes.`],
         ['clock', 'New specials every day at midnight UTC.'],
         ['mission', `They open once you’ve bet ${nwSol(fmtBet((s.unlock && s.unlock.need) || SP.UNLOCK * s.fee))} in regular runs, and bigger stakes as you bet more. Their rings don’t count toward missions.`]])}`;

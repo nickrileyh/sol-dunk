@@ -519,7 +519,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .sp-lock p { margin: 0; padding: 0 16px 13px; font-size: 13px; line-height: 1.4; color: var(--label-2); }
 /* every special at this prize is cleared for today */
 .sp-done b { display: block; padding: 14px 16px 4px; font-family: var(--font-round); font-weight: 700; font-size: 17px; color: var(--green); }
-.tiles b i { font-style: normal; font-size: 0.62em; color: var(--label-2); }
+.tiles b i { font-style: normal; font-size: 0.62em; line-height: 1; color: var(--label-2); } /* line-height 1: the small units don't lower their line, or the label under "2 h 59 min" sat 2px below its neighbours */
 .sp-card { border-radius: 22px; background: var(--surface); overflow: hidden; }
 .sp-head { padding: 14px 16px 4px; }
 .sp-k { font-size: 13px; color: var(--label-2); }
@@ -560,7 +560,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .pot-goal b { display: block; font-family: var(--font-title); font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--label); text-wrap: balance; } /* a two-line title (the duel's on a small phone) set close and even */
 .pot-goal span { font-size: 13px; color: var(--label-2); }
 .tiles b.sm { font-size: 17px; line-height: 25.2px; white-space: nowrap; } /* a time left, in words; its units small (leftTile); the line of a 21px tile number, so "Left" sits level with the labels beside it */
-@media (max-width: 359px) { .tiles b.sm { font-size: 15px; } }
+@media (max-width: 359px) { .tiles b.sm { font-size: 15px; line-height: 22.8px; } } /* there the tile numbers are 19px, so the line is theirs */
 .pot-me { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 18px; background: var(--surface); }
 .pot-me svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-hi); }
 .pot-me.done svg { color: var(--green); }
