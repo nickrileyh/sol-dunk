@@ -5540,7 +5540,10 @@
   // meet on the ball, and the haze over the crowd turns green, then all of it fades as the card comes up. Play has
   // stopped by then (the ball floats up out of the level), so nothing here is on top of a ring in play.
   // Reduced motion keeps the beams still (they only fade in on the ball).
-  const CPSHOW = { t: -1 }, CP_SHOW_T = 1.9;
+  // While the checkpoint card is up, the hall keeps a little of that green: the haze over the crowd holds a faint
+  // green afterglow that breathes slowly (CPSHOW.h eases in behind the card and out as play goes on). It sits low
+  // over the crowd, below every ring, under the card's dim. Reduced motion keeps it still.
+  const CPSHOW = { t: -1, h: 0 }, CP_SHOW_T = 1.9;
   let beamEl = null;
   function beamSprite() { // a long beam of light, narrow at the lamp and wide where it lands, with soft edges
     if (beamEl) return beamEl;
@@ -5566,6 +5569,11 @@
   }
   function drawCpShow(c) {
     const t = CPSHOW.t;
+    if (CPSHOW.h > 0.003) {
+      const L = view.wl != null ? view.wl : view.camX, R = view.wr != null ? view.wr : view.camX + VIEW_W;
+      const br = REDUCED ? 1 : 1 + 0.28 * Math.sin(WISP.t * 1.3);
+      softBand(c, L - 40, R - L + 80, W.FLOOR - BOARD_H - 60, 130, '20,241,149', 0.16 * CPSHOW.h * br);
+    }
     if (t < 0) return;
     const env = Math.min(1, t / 0.12) * (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / (CP_SHOW_T - 0.8)));
     if (env <= 0.002) return;
@@ -5617,6 +5625,7 @@
   }
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
+    { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
@@ -7005,7 +7014,8 @@
   function mileLine() {
     const h = stats.hoops || 0, m = RING_MILES.find((x) => x > h), w = stats.swishes || 0, ms = SWISH_MILES.find((x) => x > w), f = (v) => v.toLocaleString('en-US');
     const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swishes'} to your ${f(ms)}th swish.` : '';
-    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 ? stats.bday : null;
+    // a damaged save's day (not a real YYYY-MM-DD) is left out rather than shown as "Invalid Date"
+    const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
