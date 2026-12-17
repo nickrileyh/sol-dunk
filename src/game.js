@@ -7004,7 +7004,8 @@
   // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
   function recWeekHtml() {
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now()), from = ddDay(Date.now() - 6 * 864e5);
-    const k = ['s', 'm', 'r', 'd'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today).length;
+    // a day that doesn't exist (Dec 32) can sort inside the week; its tile shows no date, so it isn't counted either
+    const k = ['s', 'm', 'r', 'd'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today && ddDay(Date.parse(at[x] + 'T12:00:00Z') || 0) === at[x]).length;
     return k ? `<span class="rec-wk">${k} set this week</span>` : '';
   }
   function recordsHtml() {
