@@ -1135,6 +1135,32 @@ test('result: a cashed-out run offers the lowest level it reached that was never
   } finally { await ctx.close(); }
 });
 
+test('stats: a kept perfect flight flies beside you on its own course', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    await page.waitForFunction(() => __solDunk.phase() === 'checkpoint' || __solDunk.phase() === 'over', null, { timeout: 60000 });
+    await page.waitForTimeout(600);
+    if (await page.evaluate(() => __solDunk.phase() === 'checkpoint')) await page.click('#cashBtn');
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    const kept = await page.evaluate(() => { const f = __solDunk.prefs.perfFly; return f && f.f[0] && f.f[0][1] ? [f.f[0][1].s.length, f.f[0][1].t.length > 0] : null; });
+    assert.deepEqual(kept, [64, true], 'level 1 flown perfect keeps its course and taps');
+    await page.click('#lobbyBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.perf-fly', { timeout: 5000 });
+    assert.equal(await page.textContent('.perf-fly'), 'Fly level 1 beside your perfect flight');
+    await page.click('.perf-fly');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.deepEqual(await page.evaluate(() => [__solDunk.run.mode, __solDunk.run.level, __solDunk.run.raced && __solDunk.run.raced.name]), ['practice', 1, 'Your perfect flight']);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: perfect levels, a segment a level, and the next one\'s practice', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'] })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); });

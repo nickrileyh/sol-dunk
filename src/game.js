@@ -3545,7 +3545,7 @@
     const gdSay = gd && !(run.told && run.told.guide); // its line is said on the first level it flies, not again on every level after
     if (gdSay && run.told) run.told.guide = 1;
     run.showGuide = false;
-    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, re.name || 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.raced = re || null; run.retryOf = null; // the try it raced stays for the result card's strip
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -3838,6 +3838,7 @@
         const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv.slice(0, E.DIFFS.length) : [], b = 1 << (run.level - 1);
         while (pl.length < E.DIFFS.length) pl.push(0);
         if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
+        keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
@@ -7175,9 +7176,37 @@
       const got = Array.from({ length: NL }, (_, k) => !!(m & (1 << k))), c = got.filter(Boolean).length, next = got.indexOf(false) + 1;
       const segs = got.map((g, k) => `<i${g ? ' class="on"' : ''} title="Level ${k + 1}"></i>`).join('');
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
-      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
+      let fl = 0; for (let k = NL; k >= 1; k--) if (got[k - 1] && perfFlight(di, k)) { fl = k; break; } // the hardest level with a kept perfect flight
+      const fly = fl ? `<button class="link perf-fly" data-di="${di}" data-l="${fl}">Fly level ${fl} beside your perfect flight</button>` : '';
+      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p>${fly ? `<p class="ends-l">${fly}</p>` : ''}</div>`;
     }).join('');
     return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends"><button class="link perf-share">Share your perfect levels</button></p>` : '';
+  }
+  // a level's perfect flight, kept on the device to fly beside in free practice: its course (the level's seed: a
+  // regular run's is spent once the run ends, a practice seed is the device's own) and its taps, with the engine
+  // VERSION so an older course isn't offered. The first perfect flight of each level is kept. Display only
+  function perfFlights() { const f = prefs.perfFly; return f && typeof f === 'object' && f.v === E.VERSION && Array.isArray(f.f) ? f : null; }
+  function perfFlight(di, L) {
+    const f = perfFlights(), x = f && f.f[di] && typeof f.f[di] === 'object' ? f.f[di][L] : null;
+    return x && typeof x.s === 'string' && /^[0-9a-f]{64}$/.test(x.s) && Array.isArray(x.t) && x.t.length && x.t.length <= 2000 && x.t.every((n) => Number.isInteger(n) && n >= 0) ? x : null;
+  }
+  function keepPerfFlight(di, L, seed, taps) {
+    if (typeof seed !== 'string' || !/^[0-9a-f]{64}$/.test(seed) || !Array.isArray(taps) || !taps.length || perfFlight(di, L)) return;
+    const f = perfFlights() || { v: E.VERSION, f: [] };
+    while (f.f.length < E.DIFFS.length) f.f.push({});
+    if (!f.f[di] || typeof f.f[di] !== 'object' || Array.isArray(f.f[di])) f.f[di] = {};
+    f.f[di][L] = { s: seed, t: taps.slice() }; prefs.perfFly = f; saveAll();
+  }
+  // free practice of level L on the course of its kept perfect flight, with that flight beside you as a ghost
+  function startPerfFly(di, L) {
+    const f = perfFlight(di, L);
+    if (!f || run.busy || (phase !== 'lobby' && phase !== 'over')) return;
+    Sound.unlock();
+    const r = PracticeBank.startAt(di, L, f.s);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: { taps: f.t.slice(), rings: NH, of: NH, sw: false, name: 'Your perfect flight' }, pracAt: L });
+    run.log = []; run.told = {}; run.share = '';
+    $('lobbyErr').textContent = '';
+    enterRun(null);
   }
   // the perfect levels as text for a friend: a row of squares a difficulty (🟩 flown perfect, ⬛ not yet), then the
   // game's address. Only difficulties with one collected. Display only
@@ -7402,6 +7431,7 @@
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
     if (kind === 'stats') document.querySelectorAll('#pgBody .perf-share').forEach((b) => b.addEventListener('click', sharePerf));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .perf-fly').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; closePage(true); setTab('play', true); refreshLobby(); startPerfFly(+b.dataset.di, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-watch').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(true); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-end').forEach((b) => b.addEventListener('click', () => { const r = runBest(), L = bestEnd(r); if (!L || run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(false, L); }));
