@@ -6924,7 +6924,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const b = profile.best[run.di];
     if (run.mode === 'run' && !run.newBest && b > 0 && run.score > b) {
       run.newBest = true;
-      callout('New best score', 'Past your best of ' + pointsText(b), 'gold');
+      callout('New best score', 'Past your best of ' + pointsText(b), 'gold'); Sound.best(); Sound.cheer(0.4); cheer(0.55); buzz([8, 30, 8]);
     }
   }
 
