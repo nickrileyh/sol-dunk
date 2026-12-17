@@ -107,6 +107,42 @@ test('best run: a regular run keeps its course only when it beats the most rings
     assert.equal(k.b.d, 0); assert.equal(k.b.rings, k.hoops); assert.equal(k.b.lv.length, k.level);
     const flown = await page.evaluate(({ b, seeds }) => b.lv.map((t, i) => __solDunk.E.replay(__solDunk.E.generateLevel(seeds[i], b.d, i + 1), t).outcomes.length), { b: k.b, seeds: k.b.lv.map((_, i) => seedOf(k.b.s, k.b.c, k.b.n, i + 1)) });
     assert.equal(flown.reduce((a, x) => a + x, 0), k.hoops, 'each level\'s kept taps fly the same rings on that level: ' + flown);
+    // ideas round 52: o keeps each level's rings as they went (S F N swishes, R rims, X the miss) for Stats' strip
+    const said = await page.evaluate(({ b, seeds }) => b.lv.map((t, i) => __solDunk.E.replay(__solDunk.E.generateLevel(seeds[i], b.d, i + 1), t).outcomes.join('')), { b: k.b, seeds: k.b.lv.map((_, i) => seedOf(k.b.s, k.b.c, k.b.n, i + 1)) });
+    const lost = await page.evaluate(() => !!__solDunk.run.lost);
+    assert.ok(Array.isArray(k.b.o) && k.b.o.length === k.b.lv.length, 'a row a level: ' + JSON.stringify(k.b.o));
+    assert.deepEqual(k.b.o.map((l) => l.replace(/X$/, '').replace(/[FN]/g, 'S')), said, 'each row is that level\'s own rings, swish for swish');
+    assert.equal(k.b.o.join('').split('X').length - 1, lost ? 1 : 0, 'the miss is marked once, at the end, only on a lost run: ' + JSON.stringify(k.b.o));
+    if (lost) assert.ok(k.b.o[k.b.o.length - 1].endsWith('X'));
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('arming'); }, null, { timeout: 10000 });
+    await page.click('#lobbyBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+    await stats(page);
+    const strip = await page.evaluate(() => { const s = document.querySelector('.best-strip'); return s ? { rows: s.querySelectorAll('div').length, dots: s.querySelectorAll('i').length, x: s.querySelectorAll('i.x').length } : null; });
+    assert.deepEqual(strip, { rows: k.b.lv.length, dots: k.hoops + (lost ? 1 : 0), x: lost ? 1 : 0 }, 'Stats draws the kept run ring by ring');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// ideas round 52 (0e11be5): Stats draws the best run ring by ring from prefs.runBest.o. An edited o draws nothing and
+// injects nothing (the course itself is still offered); a sound one draws a row a level and says the count in words.
+test('best run strip: an edited ring list draws nothing; a sound one draws each ring and says the count', { skip, timeout: 180000 }, async () => {
+  const strip = () => { const s = document.querySelector('.best-strip'); return s ? { label: s.getAttribute('aria-label'), rows: s.querySelectorAll('div').length, cls: [...s.querySelectorAll('i')].map((i) => i.className), key: s.querySelector('.bs-k').textContent } : null; };
+  const bad = { 'unknown letter': ['SSQ'], 'markup': ['<img src=x id=pwned>'], 'nine rows': new Array(9).fill('S'), 'a 41-ring row': ['S'.repeat(41)], 'number row': [7], 'empty row': [''], 'empty list': [], 'text not a list': 'SSR', 'lower case': ['ssr'] };
+  for (const [why, o] of Object.entries(bad)) {
+    const { ctx, page, errors } = await open(PHONE, store({ runBest: good({ o }) }, { runs: 3, hoops: 20, ringRun: 7 }));
+    try {
+      const s = await stats(page);
+      assert.equal(s.link, 'Fly your best run again, free (7 rings on Hard)', why + ': the course is still offered');
+      assert.equal(await page.evaluate(strip), null, why + ': no strip');
+      assert.equal(s.injected, 0, why);
+      assert.deepEqual(errors, [], why);
+    } finally { await ctx.close(); }
+  }
+  const { ctx, page, errors } = await open(PHONE, store({ runBest: good({ o: ['SFNRSS', 'RX'] }) }, { runs: 3, hoops: 20, ringRun: 7 }));
+  try {
+    await stats(page);
+    assert.deepEqual(await page.evaluate(strip), { label: 'Your best run, ring by ring: 5 swishes and 2 rims', rows: 2, cls: ['s', 's f', 's n', 'r', 's', 's', 'r', 'x'], key: '5 swishes and 2 rims' });
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });

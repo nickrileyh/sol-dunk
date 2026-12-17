@@ -60,3 +60,25 @@ test('records: a run moves a record\'s day only when it beats the record', { ski
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// The player card's best moments (ideas round 51, b391514): "Best streak N" from 2 in a row, "Most rings N" from 1.
+// An edited save (markup, text, a list, a negative) shows neither and puts nothing on the page.
+test('player card: best streak and most rings show only real counts, and an edited save adds nothing', { skip, timeout: 90000 }, async () => {
+  const card = async (stats, tot) => {
+    const { ctx, page, errors } = await open(PHONE, seed(Object.assign({ runs: 5 }, stats), { tot }));
+    try {
+      await page.click('#tabbar [data-tab="profile"]');
+      await page.waitForSelector('.pcard .pname', { timeout: 5000 });
+      const r = await page.evaluate(() => { const b = document.querySelector('.pcard .pbest'); return { best: b ? b.textContent.trim() : null, injected: document.querySelectorAll('#pwned, .pcard img').length }; });
+      assert.deepEqual(errors, []);
+      return r;
+    } finally { await ctx.close(); }
+  };
+  const M = '<img src=x id=pwned>';
+  assert.deepEqual(await card({ ringRun: M }, { streak: M }), { best: null, injected: 0 }, 'markup');
+  assert.deepEqual(await card({ ringRun: [M] }, { streak: { n: 9 } }), { best: null, injected: 0 }, 'a list and an object');
+  assert.deepEqual(await card({ ringRun: -4 }, { streak: -9 }), { best: null, injected: 0 }, 'negatives');
+  assert.deepEqual(await card({ ringRun: 0 }, { streak: 1 }), { best: null, injected: 0 }, 'one swish is no streak, no rings is no record');
+  assert.deepEqual(await card({ ringRun: 4 }, { streak: 1 }), { best: 'Most rings 4', injected: 0 });
+  assert.deepEqual(await card({ ringRun: 0 }, { streak: 2 }), { best: 'Best streak 2', injected: 0 });
+});
