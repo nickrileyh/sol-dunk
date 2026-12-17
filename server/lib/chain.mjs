@@ -82,9 +82,12 @@ export class RpcChain {
     const payer = new PublicKey(from);
     // With a shared blockhash, two deposits of the same amount by the same player within 5 s were the same transaction
     // byte for byte: the second was turned down as already processed (security round 198). A compute unit limit with a
-    // random part makes every message its own; it sets no price, so the player's fee stays the base fee.
+    // random part makes every message its own; it sets no price, so the player's fee stays the base fee. The limit stays
+    // between 200,000 and 400,000, where a transfer with no limit set would be (round 201): a wallet that adds a priority
+    // price charges price x limit, so up to 1,010,000 could cost the player five times its priority fee, and as low as
+    // 10,000 could fail a deposit a wallet had added its own safety checks to.
     const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight })
-      .add(ComputeBudgetProgram.setComputeUnitLimit({ units: 10_000 + crypto.randomInt(1_000_000) }))
+      .add(ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 + crypto.randomInt(200_000) }))
       .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: this.house.publicKey, lamports }));
     return bs58.encode(tx.serializeMessage());
   }

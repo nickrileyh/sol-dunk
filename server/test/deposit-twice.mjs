@@ -33,6 +33,12 @@ try {
       'the message is one transfer of 0.05 SOL from the player to the hot wallet');
     check(other.every((x) => x.program === 'ComputeBudget111111111111111111111111111111'), 'anything else in it is a compute budget instruction: ' + other.map((x) => x.program).join());
     check(msg.header.numRequiredSignatures === 1, 'and only the player signs it');
+    // no price is set (the player pays the base fee), and the limit is where a transfer with none would be: a wallet that
+    // adds a priority price pays price x limit, and one that adds its own checks needs room for them (round 201)
+    const cb = other.map((x) => Buffer.from(x.data));
+    check(cb.every((d) => d[0] === 2), 'the only compute budget instruction sets a limit, never a price: ' + cb.map((d) => d[0]).join());
+    const units = cb.filter((d) => d[0] === 2).map((d) => d.readUInt32LE(1));
+    check(units.length === 1 && units[0] >= 200_000 && units[0] < 400_000, 'the limit is between 200,000 and 400,000 compute units: ' + units.join());
   }
   let s1, s2;
   try { s1 = await conn.sendRawTransaction(sign(m1).serialize()); s2 = await conn.sendRawTransaction(sign(m2).serialize()); }
