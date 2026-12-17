@@ -154,6 +154,11 @@ const MIGRATIONS = [
     add column tr_open numeric generated always as (coalesce((doc->>'trOpen')::numeric, 0)) stored,
     add column tr_base numeric generated always as (coalesce((doc->>'wagered')::numeric, 0) - coalesce((doc->>'cp1')::numeric, 0)) stored,
     add column tr_paid numeric generated always as (coalesce((doc->>'trophyPaid')::numeric, 0)) stored;
+  `,
+  // what each player paid in (deposits, faucet, operator credits) without reading their bets and wins: the withdrawal
+  // checks add this up, and a heavy player's ledger is nearly all bets (speed round 48)
+  `
+  create index ledger_paid_in on ledger(address) include (delta, kind) where kind in ('deposit', 'faucet', 'adjust');
   `
 ];
 
@@ -357,10 +362,12 @@ export class Tx {
   // edge. New = made since `since`, or less than `wagered` lamports bet against the house (duel and pot stakes, and runs cashed out at checkpoint 1, left
   // out), so a wallet that stops before the winner flag and waits out the days still counts.
   async youngProfitTaken(since, wagered, except) {
+    // what was paid in is read only for the accounts that pass the other tests, from ledger_paid_in (speed round 48:
+    // grouping the whole ledger took about 0.3 s at 2 million lines, under the lock every new account's withdrawal waits on)
     const r = await this.q(`select coalesce(sum(greatest(w.s - coalesce(p.s, 0), 0)), 0)::bigint as s
       from users u
       join (select address, sum(lamports) as s, max(created_at) as last from withdrawals where status in ('queued', 'sending', 'sent') group by address) w on w.address = u.address
-      left join (select address, ${PAID_IN} as s from ledger where kind in ('deposit', 'faucet', 'adjust') group by address) p on p.address = u.address
+      left join lateral (select ${PAID_IN} as s from ledger where address = u.address and kind in ('deposit', 'faucet', 'adjust')) p on true
       where w.last >= $1 and u.address <> $3
         and (u.created_at >= $1 or coalesce((u.doc->>'wagered')::numeric, 0) - coalesce((u.doc->'sharp'->>'pb')::numeric, 0) - coalesce((u.doc->>'cp1')::numeric, 0) < $2)`, [new Date(since), wagered, except]);
     return r.rows[0].s;
