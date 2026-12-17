@@ -39,7 +39,8 @@ jobs:
     # 7.5 min together), the fun file (about 15 min by Dec 16) and every other file. A new file joins "rest" by itself.
     name: Browser smoke (Playwright, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # the fun part ran 22 of 25 minutes on Dec 17 and grows each round, so it has room to 35
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
