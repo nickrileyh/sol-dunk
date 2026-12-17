@@ -4603,9 +4603,10 @@
     // the mission to go for next, with where it stands and what it pays: there's always a goal for the next run
     const nm = run.mode === 'run' && !(vh < 720 && tix > 0) ? nearestMission(runFacts0()) : null, nx = $('resNext'); // a short screen shows the claim instead
     nx.innerHTML = nm ? `<div class="rn-h">${ICON.target}<span>${nm.text}</span><b>${nm.p}/${nm.n}${nm.sol ? ' · ' + fmtBet(nm.sol) + ' SOL' : ' · ' + nm.xp + ' XP'}</b></div><div class="rn-bar"><i style="width:${(nm.p / nm.n * 100).toFixed(1)}%"></i></div>` : '';
-    const room = Math.max(1, (vh < 720 ? 3 : 4) - (pr.unlocks.length ? 1 : 0) - (nm && vh < 720 ? 1 : 0) - tix), more = g.length > room ? g.length - (room - 1) : 0;
-    $('resGains').innerHTML = (rbReady > 0 ? rakeChip(rbReady) : '') + (msReady > 0 ? missionChip(msReady) : '') + g.slice(0, more ? room - 1 : room).map((x, i) => (x[3] ? unlockChip(x[3], i) : gainChip(x[0], x[1], x[2], i))).join('') +
-      (more ? gainChip('more', '', '+' + more + ' more', room - 1) : '');
+    // at least one gain always shows: with room for one, "+12 more" alone hid even a new item the run unlocked
+    const room = Math.max(1, (vh < 720 ? 3 : 4) - (pr.unlocks.length ? 1 : 0) - (nm && vh < 720 ? 1 : 0) - tix), shown = g.length > room ? Math.max(1, room - 1) : g.length, more = g.length - shown;
+    $('resGains').innerHTML = (rbReady > 0 ? rakeChip(rbReady) : '') + (msReady > 0 ? missionChip(msReady) : '') + g.slice(0, shown).map((x, i) => (x[3] ? unlockChip(x[3], i) : gainChip(x[0], x[1], x[2], i))).join('') +
+      (more ? gainChip('more', '', '+' + more + ' more', shown) : '');
     wireUnlockChips();
     const rc = $('rbChip');
     if (rc) rc.addEventListener('click', () => { if (armed(ui.res)) claimRakeback(rc); });
