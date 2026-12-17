@@ -61,6 +61,12 @@ function runConfig(env) {
   const trusting = loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: 'true' });
   check(trusting.errors.some((e) => /TRUST_PROXY=true can't be used on mainnet/.test(e)), 'mainnet refuses TRUST_PROXY=true (it would believe a faked X-Forwarded-For)');
   check(!loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).errors.some((e) => /TRUST_PROXY/.test(e)), 'mainnet takes a proxy count');
+  // round 228: mainnet refuses the deploy kit's example database password, without printing it
+  for (const db of ['postgres://soldunk:change-me@db:5432/soldunk', 'postgres://u:postgres@h/x', 'postgres://u:aaaabbbb@h/x'])
+    check(loadConfig({ NETWORK: 'mainnet-beta', DATABASE_URL: db }).errors.some((e) => /database password in DATABASE_URL .* is the example's or guessable/.test(e)), 'mainnet refuses a stock database password: ' + db.replace(/:[^:@]*@/, ':***@'));
+  check(!JSON.stringify(loadConfig({ NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://u:change-me@h/x' }).errors).includes('change-me'), 'and the refusal doesn\'t print it');
+  check(!loadConfig({ NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://u:9f86d081884c7d659a2feaa0@h/x' }).errors.some((e) => /database password/.test(e)), 'a random database password is fine');
+  check(!loadConfig({ DATABASE_URL: 'postgres://u:change-me@h/x' }).errors.some((e) => /database password/.test(e)), 'devnet keeps the example password (the test kit uses it)');
   // round 227: a password in RPC_URL is refused, and the refusal doesn't print it
   const cred = loadConfig({ RPC_URL: 'https://user:RpcPass999@rpc.example.com/' });
   check(cred.errors.some((e) => /RPC_URL can't carry a user name or password/.test(e)) && !JSON.stringify(cred.errors).includes('RpcPass999'), 'an RPC_URL with a password is refused without printing it');
