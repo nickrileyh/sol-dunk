@@ -83,6 +83,18 @@ try {
   check(await n24() === 0, 'with every account made over a day ago, the day\'s count is 0');
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
 try {
+  // security round 175: a farm that stops just past the daily line. With the line at 40 the count is read every second
+  // new account; the 40th comes in right after a read, inside the minute, and then nobody else signs up. Before, it went
+  // untold until the next stranger's sign-up; now the minute job reads it.
+  const s = await bootServer({ LOG_LEVEL: 'warn', NEW_ACCOUNTS_HOUR_ALERT: '0', NEW_ACCOUNTS_DAY_ALERT: '40' });
+  const day = () => (s.output().match(/wallets signed up in the last 24 hours/g) || []).length;
+  for (let i = 0; i < 40; i++) await apiClient(s.url).signIn();
+  await new Promise((r) => setTimeout(r, 1000));
+  check(day() === 0, 'the 40th account, inside the minute after a read, isn\'t counted at once: ' + day());
+  for (let t0 = Date.now(); day() === 0 && Date.now() - t0 < 75_000;) await new Promise((r) => setTimeout(r, 1000));
+  check(day() === 1 && /40 wallets signed up in the last 24 hours/.test(s.output()), 'but within a minute, with no more sign-ups, the daily alert speaks: ' + day());
+} catch (e) { check(false, 'error: ' + (e.stack || e)); }
+try {
   // off
   const s = await bootServer({ LOG_LEVEL: 'warn', NEW_ACCOUNTS_HOUR_ALERT: '0' });
   for (let i = 0; i < 3; i++) { const c = apiClient(s.url); await c.signIn(); }

@@ -229,6 +229,10 @@ export function loadConfig(env = process.env) {
     alertRetryMs: num('ALERT_RETRY_MS', 15_000),          // an alert the webhook didn't take is sent once more after this long
     alertFailHold: num('ALERT_FAIL_HOLD', 3),             // after this many alerts in a row fail to arrive, the heartbeat is held back
     alertOnStart: env.ALERT_ON_START ? env.ALERT_ON_START === '1' : mainnet, // say "started" on the alert channel, so a broken webhook shows at deploy
+    // a server that crashes at start (a bad setting, a broken release, a full disk) is started again by Docker every few
+    // seconds, and each start looks like any other: alert when it has started this many times in RESTART_LOOP_MS (0: never)
+    restartLoopAlert: num('RESTART_LOOP_ALERT', 3),
+    restartLoopMs: num('RESTART_LOOP_MS', 10 * 60_000),
     // an uptime monitor's ping address (healthchecks.io, Better Stack, Cronitor...): pinged every HEARTBEAT_MS while every
     // background job is finishing, so a server that crashes, freezes or loses its database goes quiet and the monitor tells you
     heartbeatUrl: (env.HEARTBEAT_URL || '').trim(),
@@ -418,9 +422,12 @@ export function loadConfig(env = process.env) {
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (CFG.metricsToken && CFG.metricsToken.length < 32) errors.push('METRICS_TOKEN must be at least 32 characters');
   if (CFG.metricsToken && (CFG.adminKeys.some((k) => k.token === CFG.metricsToken) || CFG.metricsToken === CFG.tokenSecret)) errors.push('METRICS_TOKEN must be its own token, not an operator token or TOKEN_SECRET: the scraper keeps it, and it should open nothing but the graphs');
+  if (!(Number.isInteger(CFG.restartLoopAlert) && (CFG.restartLoopAlert === 0 || CFG.restartLoopAlert >= 2))) errors.push('RESTART_LOOP_ALERT must be 0 (never) or a whole number from 2: how many starts within RESTART_LOOP_MS raise an alert that the server may be crashing and restarting');
+  if (!(Number.isInteger(CFG.restartLoopMs) && CFG.restartLoopMs >= 60_000 && CFG.restartLoopMs <= 24 * 60 * 60_000)) errors.push('RESTART_LOOP_MS must be from 60000 (a minute) to 86400000 (a day): the window in which RESTART_LOOP_ALERT starts raise an alert');
   if (mainnet) {
     // a real-money server: refuse anything that would be unsafe with real SOL
     if (mock) errors.push('MOCK_CHAIN can\'t be used on mainnet');
+    if (CFG.restartLoopAlert === 0) warnings.push('RESTART_LOOP_ALERT is 0: a server that keeps crashing and being started again says nothing beyond each start, and with ALERT_ON_START off not even that');
     if (CFG.newAccountsDayAlert === 0) warnings.push('NEW_ACCOUNTS_DAY_ALERT is 0: a farm of accounts kept just under the hourly alert goes unnoticed all day');
     if (CFG.newAccountsHourAlert === 0) warnings.push('NEW_ACCOUNTS_HOUR_ALERT is 0: nobody is told when a flood of new wallets starts signing in (a farm of accounts, or a stranger filling the database)');
     if (env.DEV_ENDPOINTS === '1') errors.push('DEV_ENDPOINTS can\'t be used on mainnet');
@@ -526,6 +533,7 @@ export function loadConfig(env = process.env) {
       ['SEND_TRIES_REVIEW', CFG.sendTriesReview, 80, 'how often a failing withdrawal is signed again before a person looks'],
       ['NEW_ACCOUNTS_HOUR_ALERT', CFG.newAccountsHourAlert, 3000, 'how many new wallets in an hour raise an alert'],
       ['NEW_ACCOUNTS_DAY_ALERT', CFG.newAccountsDayAlert, 20000, 'how many new wallets in a day raise an alert'],
+      ['RESTART_LOOP_ALERT', CFG.restartLoopAlert, 30, 'how many starts in a short time raise an alert that the server keeps crashing'],
       ['HIDDEN_ALERT_MS', CFG.hiddenAlertMs, 20 * 60_000, 'how long a deposit one provider hides goes unreported'],
       ['SECOND_LOOK_UNSEEN_MS', CFG.unseenMs, 20 * 60_000, 'how long a send the second provider hasn\'t seen goes unreported'],
       ['BACKUP_MAX_AGE_HOURS', CFG.backupMaxAgeHours, 260, 'how old the last backup may get before anyone hears'],

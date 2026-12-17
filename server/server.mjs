@@ -108,6 +108,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   const bootAt = Date.now(), lastAlive = Number(await tx((t) => t.setting('alive', 0))) || 0;
   const downMs = lastAlive && lastAlive < bootAt ? Math.min(bootAt - lastAlive, CFG.restartGraceMs) : 0;
   if (downMs) log.info('back after a restart', { downMs });
+  // Each start is noted in the database (the last day's, at most 200), so a crash loop can be told from one restart: Docker
+  // starts a server that dies at start again every few seconds, and every start looked like a planned one (launch prep
+  // round 92). startBackground alerts when RESTART_LOOP_ALERT starts fall within RESTART_LOOP_MS.
+  const starts = await tx(async (t) => {
+    const was = await t.setting('starts', []);
+    const s = (Array.isArray(was) ? was : []).filter((x) => Number.isFinite(x) && x <= bootAt && bootAt - x < 24 * 60 * 60_000).slice(-199).concat(bootAt);
+    await t.putSetting('starts', s);
+    return s;
+  });
+  const recentStarts = starts.filter((x) => bootAt - x < CFG.restartLoopMs).length;
   let potClock = CFG.devEndpoints ? Number(await tx((t) => t.setting('potClock', 0))) || 0 : 0;
   const potNow = () => Date.now() + potClock;
 
@@ -535,12 +545,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // once a minute or every twentieth of NEW_ACCOUNTS_DAY_ALERT new ones, and past that line the operator hears it once
   // a day, again if it doubles. It survives a restart, since the database keeps when each account was made.
   const daily = { check: 0, since: 0, told: 0, toldN: 0, busy: false };
-  const noteNewDay = async () => {
+  // A sign-up inside the minute after a read waits for a later one to be counted, so a farm that stopped just past the
+  // line went untold until the next stranger signed up (security round 175): the background job below reads the count a
+  // minute on whenever new accounts came in since the last read.
+  const noteNewDay = async ({ late = false } = {}) => {
     const max = CFG.newAccountsDayAlert;
-    if (!max || daily.busy) return;
+    if (!max) return;
+    if (!late) daily.since++;
+    if (daily.busy) return;
     const now = Date.now(), day = 24 * 60 * 60_000;
-    daily.since++;
-    if (now - daily.check < 60_000 && daily.since < Math.ceil(max / 20)) return;
+    if (late ? !daily.since : now - daily.check < 60_000 && daily.since < Math.ceil(max / 20)) return;
     daily.busy = true; daily.check = now; daily.since = 0;
     try {
       const n = Number((await db.pool.query(`select count(*)::int as n from users where created_at > now() - interval '24 hours'`)).rows[0].n);
@@ -2066,7 +2080,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings });
+  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings, restarts: { count: recentStarts, windowMs: CFG.restartLoopMs } });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s
@@ -2214,6 +2228,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     every(60_000, 'duel sweep', sweepDuels);
     every(10_000, 'owed total', () => tx((t) => t.compactOwed()));
     every(60_000, 'pot settlement', settlePots);
+    every(60_000, 'new accounts day', () => noteNewDay({ late: true }));
     clock.watch();
     if (!CFG.mock) every(10 * 60_000, 'clock check', checkClock);
     payments.start();
@@ -2221,12 +2236,22 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     every(CFG.backupCheckMs, 'backups and disk', backups.check);
     // one line on the alert channel at every start (on by default on mainnet), so a webhook that doesn't work shows at the
     // deploy, not at the first withdrawal hold, and a restart nobody planned is seen
-    if (CFG.alertOnStart && CFG.alertWebhook) log.alert('started', `Server started (engine v${E.VERSION}, house ${chain.address}). Alerts reach this channel.`, { level: 'info', everyMs: 0 });
+    // A crash loop: said when the count first reaches RESTART_LOOP_ALERT and again each time it doubles, whatever
+    // ALERT_ON_START says. While it lasts the started line and the config warnings stay off the channel (the first starts
+    // already posted them), so the loop doesn't bury it in its own noise.
+    const looping = CFG.restartLoopAlert > 0 && recentStarts >= CFG.restartLoopAlert;
+    if (looping) {
+      let at = CFG.restartLoopAlert;
+      while (at < recentStarts) at *= 2;
+      const mins = Math.round(CFG.restartLoopMs / 60_000);
+      if (at === recentStarts) log.alert('restart-loop', `The server has started ${recentStarts} times in the last ${mins} minute${mins === 1 ? '' : 's'}: it may be crashing and being started again. Read the error before each stop in the server's log (docker compose logs app), and pause play and withdrawals until it stays up.`, { level: 'error', everyMs: 0 });
+    }
+    if (!looping && CFG.alertOnStart && CFG.alertWebhook) log.alert('started', `Server started (engine v${E.VERSION}, house ${chain.address}). Alerts reach this channel.`, { level: 'info', everyMs: 0 });
     // The config check's warnings (a protection off, a check set far past its default, a backup or alert not set up) were
     // only log lines at the start, and the start's lines scroll away: nobody had to see them before real SOL moved.
     // Now every start with warnings says so on the alert channel, each one listed, and the overview keeps them
     // (launch prep round 91). On mainnet it's an error, so it isn't filtered out with the info lines.
-    if (configWarnings.length) {
+    if (configWarnings.length && !looping) {
       const n = configWarnings.length;
       // in parts, so no part passes what a Discord webhook takes (ALERT_MAX)
       const head = (i, of) => `The server started with ${n} setting${n === 1 ? '' : 's'} to look at before real SOL moves${of > 1 ? ` (part ${i} of ${of})` : ''}; the admin overview lists them too (configWarnings): `;
