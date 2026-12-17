@@ -4528,6 +4528,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
   const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
+  // a damaged counter (a hand-edited save) would show as NaN or Infinity in every run's fairness details from then on
+  if (!(Number.isSafeInteger(wallet.nonce) && wallet.nonce >= 0)) wallet.nonce = Number.isFinite(wallet.nonce) && wallet.nonce > 0 && wallet.nonce < Number.MAX_SAFE_INTEGER ? Math.floor(wallet.nonce) : 0;
   function saveAll() {
     store.set('settings', settings); store.set('stats', stats); store.set('prefs', prefs);
     store.set('balance', wallet.balance); store.set('nonce', wallet.nonce);
