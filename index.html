@@ -8106,6 +8106,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // past the third fire (or second nova) of a run the callout steps aside: the ring's label names it instead, and the
     // flash, cheer and buzz still play, so a good player's run isn't a stream of the same popup
     run.quietCall = o === 'S' && ((run.streak === 3 && run.fires > 3) || (run.streak === 5 && run.novas > 2));
+    run.ends = o !== 'S' && was >= 5 ? was : 0; // a nova streak this rim puts out: scoreFx can fold it into "Saved by the rim"
     scoreFx(o, h, st, m, run.streak, pts);
     view.pulse = 1;
     setPot(true); setPips(st); setHeat(run.streak); bumpScore(o === 'S' && run.streak >= 3);
@@ -8132,7 +8133,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
       // flame reads and the next fire has a target (regular runs and practice; display only)
       // twice a run at most: by the third a player knows how it works, and the hiss and the HUD still mark it
-      if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
+      if (run.endFold) run.endFold = 0; // already said on the green ring's "Saved by the rim"
+      else if (was >= 5 && (run.mode === 'run' || practicing()) && (run.endSaid = (run.endSaid || 0) + 1) <= 2) callout(was + '-swish streak', run.endSaid > 1 ? 'A rim ends it' : 'A rim ends it. Swish 3 in a row to light it again');
     }
     addPoints(pts);
     if (capped) { endWin('maxwin'); return true; }
@@ -9151,7 +9153,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const v = hoopVis(h), rat = o !== 'S' && rattled(h, st);
     if (rat) run.rattles = (run.rattles || 0) + 1;
     // the green ring rattling in is the level saved at the last moment: said once as a callout, not only on the label
-    if (rat && h.cp && (run.mode === 'run' || practicing())) callout('Saved by the rim', 'The green ring rattled in');
+    // when that rattle also puts out a nova streak (5+), the one callout says both: a sad "9-swish streak, a rim ends it"
+    // and a glad "Saved by the rim" a moment apart for the same ring read as the game changing its mind
+    if (rat && h.cp && (run.mode === 'run' || practicing())) {
+      const ends = run.ends && (run.endSaid || 0) < 2;
+      if (ends) { run.endSaid = (run.endSaid || 0) + 1; run.endFold = 1; }
+      callout('Saved by the rim', ends ? 'The green ring rattled in · it ends your ' + run.ends + '-swish streak' : 'The green ring rattled in');
+    }
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
