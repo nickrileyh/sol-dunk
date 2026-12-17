@@ -70,7 +70,7 @@ function runConfig(env) {
   check(!loadConfig({ NETWORK: 'mainnet-beta', WITHDRAW_DAY_USER_LAMPORTS: '5000000000' }).warnings.some((w) => /WITHDRAW_DAY_USER/.test(w)), 'and not once it is set');
   // with Cloudflare in front of the bundled Caddy, TRUST_PROXY=2 alone gives every player a Cloudflare address
   check(loadConfig({ NETWORK: 'mainnet-beta', TRUST_PROXY: '2' }).warnings.some((w) => /IP_HEADER is not set/.test(w)), 'mainnet warns about TRUST_PROXY=2 with no IP_HEADER');
-  check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).warnings.some((w) => /IP_HEADER is set without ORIGIN_SECRET/.test(w)), 'mainnet warns about IP_HEADER with no ORIGIN_SECRET');
+  check(loadConfig({ NETWORK: 'mainnet-beta', IP_HEADER: 'cf-connecting-ip' }).errors.some((e) => /IP_HEADER is set without ORIGIN_SECRET/.test(e)), 'mainnet refuses IP_HEADER with no ORIGIN_SECRET (security round 154)');;
   {
     // a long but guessable secret, or one secret used in two places, is refused on mainnet
     const base = { NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', HOUSE_KEY_FILE: '/run/secrets/house_key', COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com', TRUST_PROXY: '2' };
