@@ -1038,3 +1038,26 @@ test('daily dunk: the result names a ring that keeps ending today\'s tries', OPT
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 61: Stats shows the swish rate on each kind of ring, with the weakest kind's drill a tap away
+test('stats: swish rate by kind of ring, and the weakest kind\'s drill', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 9, hoops: 160, swishes: 100, kinds: { still: [100, 76], amp: [50, 25], tilt: [8, 2], v: 'x' } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.kinds', { timeout: 5000 });
+    const k = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.kinds .kd-r')].map((r) => r.querySelector('span').textContent + ' ' + r.querySelector('b').textContent), lo: [...document.querySelectorAll('.kinds .kd-m i.lo')].length, line: document.querySelector('.kinds .ends-l').textContent }));
+    assert.deepEqual(k.rows, ['Still rings 76%', 'Moving rings 50%'], 'tilted rims (8 rings) and a broken tally are left out');
+    assert.equal(k.lo, 1);
+    assert.equal(k.line, 'Moving rings are your hardest to swish: 50%, against 76% on still rings. Drill moving rings free');
+    await page.click('.kinds-go');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => __solDunk.run.drill), 'amp');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

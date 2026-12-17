@@ -1552,8 +1552,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -3644,6 +3644,7 @@
     const was = run.streak;
     run.streak = o === 'S' ? run.streak + 1 : 0;
     if (o === 'S') { run.swishes++; run.lvlSw++; if (h.amp) run.mov++; if (h.tilt) run.tilt++; } else run.rims++;
+    if (!practicing() && !run.watch) { const kt = run.kt || (run.kt = {}), kk = h.v ? 'v' : h.amp > 0 ? 'amp' : h.tilt ? 'tilt' : 'still', t = kt[kk] || (kt[kk] = [0, 0]); t[0]++; if (o === 'S') t[1]++; } // rings passed and swished, by kind (Stats' swish rate by ring; display only)
     run.best = Math.max(run.best, run.streak);
     if (run.streak === 3) run.fires++; else if (run.streak === 5) run.novas++;
     const sp = course();
@@ -7009,6 +7010,7 @@
       <div class="sec-h"><h3>Best scores</h3></div>
       <div class="bests">${E.DIFFS.map((D, i) => `<div><b${profile.best[i] ? '' : ' class="nil"'}>${profile.best[i] || '–'}</b><span>${D.name}</span><span class="deep" aria-hidden="true">${Array.from({ length: NL }, (_, k) => `<i${k < (profile.deep[i] || 0) ? ' class="on"' : ''}></i>`).join('')}</span><em>${profile.deep[i] ? 'Reached level ' + profile.deep[i] : 'Not played yet'}</em></div>`).join('')}</div>
       ${endsHtml()}
+      ${kindsHtml()}
       <div class="sec-h"><h3>Records</h3>${recWeekHtml()}</div>
       ${recordsHtml()}
       ${pracRecordsHtml()}
@@ -7031,6 +7033,18 @@
       return `<div class="form ends"><div class="form-h"><span>${D.name} · where runs end</span><b>Most at level ${w + 1}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${miss.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${top} of ${tries} ${tries === 1 ? 'try' : 'tries'} at level ${w + 1} ended there. <button class="link ends-go" data-di="${di}" data-l="${w + 1}">Practice level ${w + 1} free</button></p></div>`;
     }).join('');
     return out ? `<div class="sec-h"><h3>Where runs end</h3></div>${out}` : '';
+  }
+  // Swish rate by kind of ring (still, moving, tilted, doors) from every play Stats counts: a meter a kind, and the
+  // weakest kind's drill a tap away. Shown once 30 rings are counted and two kinds have 10 each. Display only
+  const KIND_KEYS = ['still', 'amp', 'tilt', 'v'], RING_KIND = { still: 'Still rings', amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' };
+  function kindsHtml() {
+    const ks = stats.kinds && typeof stats.kinds === 'object' && !Array.isArray(stats.kinds) ? stats.kinds : {};
+    const rows = KIND_KEYS.map((k) => { const a = Array.isArray(ks[k]) ? ks[k] : [0, 0], nn = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(nn, Math.max(0, Math.floor(+a[1] || 0))); return { k, n: nn, p: nn ? sw / nn : 0 }; }).filter((r) => r.n >= 10);
+    if (rows.length < 2 || rows.reduce((a, r) => a + r.n, 0) < 30) return '';
+    const pc = (p) => Math.round(p * 100) + '%', lo = rows.reduce((a, r) => (r.p < a.p ? r : a)), st = rows.find((r) => r.k === 'still'), hi = st && st !== lo ? st : rows.reduce((a, r) => (r.p > a.p ? r : a)); // measured against still rings, the plainest
+    const gap = Math.round((hi.p - lo.p) * 100), drill = lo.k !== 'still' && DRILL[lo.k];
+    const line = gap >= 10 && lo !== hi ? RING_KIND[lo.k] + ' are your hardest to swish: ' + pc(lo.p) + ', against ' + pc(hi.p) + ' on ' + RING_KIND[hi.k].toLowerCase() + '.' + (drill ? ` <button class="link kinds-go" data-k="${lo.k}">Drill ${DRILL[lo.k].short} free</button>` : '') : 'You swish every kind of ring about as often.';
+    return `<div class="sec-h"><h3>Swish rate by ring</h3></div><div class="form kinds">${rows.map((r) => `<div class="kd-r"><span>${RING_KIND[r.k]}</span><span class="kd-m" aria-hidden="true"><i style="--w:${r.p.toFixed(3)}"${r === lo && lo !== hi && gap >= 10 ? ' class="lo"' : ''}></i></span><b class="num">${pc(r.p)}</b><em>of ${r.n.toLocaleString('en-US')}</em></div>`).join('')}<p class="ends-l">${line}</p></div>`;
   }
   // the player's records across every run: a tile each, with a glyph on a graphite key like the rule rows
   // the next round number of career rings (RING_MILES; the result card names it when it's passed). Display only
@@ -7151,6 +7165,11 @@
     const n = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; };
     const o = wk[d] || [], t = wk[d] = [n(o[0]), n(o[1]), n(o[2])];
     t[0] += 1; t[1] += run.hoops || 0; t[2] += run.swishes || 0;
+    if (run.kt) { // swishes by kind of ring, for Stats (a saved tally may be edited: keep only the four kinds, each as two counts)
+      const ks = stats.kinds && typeof stats.kinds === 'object' && !Array.isArray(stats.kinds) ? stats.kinds : {}, out = {};
+      for (const k of KIND_KEYS) { const a = Array.isArray(ks[k]) ? ks[k] : [], b = run.kt[k] || [0, 0], c = [n(a[0]) + b[0], n(a[1]) + b[1]]; if (c[0]) out[k] = [c[0], Math.min(c[0], c[1])]; }
+      stats.kinds = out; run.kt = null;
+    }
     // the most rings in one UTC day (kept apart from wk, which forgets after 14 days); seeded from wk the first time
     const bd = Array.isArray(stats.bday) ? stats.bday : (stats.bday = Object.keys(wk).filter((k) => k !== d).reduce((b, k) => (wk[k][1] > b[1] ? [k, wk[k][1]] : b), ['', 0]));
     run.bday = 0;
@@ -7219,6 +7238,7 @@
       on('potClose', async () => { if (!bank.pot.closeNow) return; const last = potState && potState.last; potState = await bank.pot.closeNow(); setBalance(); renderPotRow(); refreshPot(); });
     }
     if (kind === 'trophies') document.querySelectorAll('#pgBody [data-claim]').forEach((b) => b.addEventListener('click', () => claimTrophy(b.dataset.claim, b)));
+    if (kind === 'stats') document.querySelectorAll('#pgBody .kinds-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
