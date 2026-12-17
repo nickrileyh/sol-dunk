@@ -40,6 +40,8 @@ export function loadConfig(env = process.env) {
   const CFG = {
     port: num('PORT', 8787),
     network, mainnet, mock,
+    // the Chain ID in the sign-in message: one the Sign In With Solana standard names (round 202: "mainnet-beta" isn't one)
+    signinChain: mainnet ? 'mainnet' : network,
     rpc: env.RPC_URL || (network === 'localnet' ? 'http://127.0.0.1:8899' : `https://api.${network}.solana.com`),
     databaseUrl: env.DATABASE_URL || '',
     dataDir: env.DATA_DIR || path.join(here, '..', 'data'),
