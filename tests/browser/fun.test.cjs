@@ -974,13 +974,15 @@ test('daily dunk: racing a friend shows both flights ring by ring', OPTS, async 
     await page.click('#chDunk');
     await fly(page, 'pro');
     const link = await page.evaluate(() => __solDunk.dunkLink(__solDunk.run.levelSeed, __solDunk.run.taps.slice(), 'Sam'));
-    await page.goto(PAGE.split('#')[0] + '#beat=' + link.split('#beat=')[1]);
-    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby' && !!__solDunk.dunk().beat, null, { timeout: 15000 });
-    await page.click('#tabbar [data-tab="challenges"]');
-    await page.click('#chBeat');
-    await fly(page, 'average');
-    await page.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
-    const s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), key: e.querySelector('.bs-k').textContent }; });
+    const p2 = await ctx.newPage(); // a fresh page opens the link, as a friend's tap would (same device storage)
+    p2.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    await p2.goto(PAGE.split('#')[0] + '#beat=' + link.split('#beat=')[1]);
+    await p2.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby' && !!__solDunk.dunk().beat, null, { timeout: 15000 });
+    await p2.click('#tabbar [data-tab="challenges"]');
+    await p2.click('#chBeat');
+    await fly(p2, 'average');
+    await p2.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
+    const s = await p2.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), key: e.querySelector('.bs-k').textContent }; });
     assert.deepEqual(s.names, ['You', 'Sam']);
     assert.equal(s.rows.length, 2);
     assert.ok(s.rows.every((n) => n >= 1), 'each flight has its dots');
