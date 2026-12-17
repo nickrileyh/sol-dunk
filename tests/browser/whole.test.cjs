@@ -1,6 +1,7 @@
 // Small-phone wording kept whole (no number or word left alone on the next line): the mode's "· Best 169" in the
 // lobby (87fe19c), the player card's "Best streak 12 · Most rings 34" (3738be3), a special's "about 1 in 2"
-// (0fd6c19) and the pot's theme line, which ends "N rings long" after a full stop (9e8f73b). Demo only.
+// (0fd6c19) and the pot's theme line, which ends "N rings long" after a full stop (9e8f73b); the next special's
+// name and tile labels level beside a time left (009f61e). Demo only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { skip, launch, close, open } = require('./lib.cjs');
@@ -17,6 +18,11 @@ const lines = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(
   const tops = [...r.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b);
   return { text: e.textContent, lines: tops.reduce((n, t, i) => n + (i && t - tops[i - 1] >= 6 ? 1 : 0), tops.length ? 1 : 0), tops };
 }), sel);
+// 009f61e: in each row of tiles the labels sit level, also beside a time left like "2 h 59 min" with its small units
+const level = (page) => page.evaluate(() => [...document.querySelectorAll('#vPage .tiles')].filter((t) => t.offsetParent).map((t) => {
+  const tops = [...t.children].map((d) => d.querySelector('span')).filter(Boolean).map((x) => x.getBoundingClientRect().top);
+  return { labels: [...t.children].map((d) => d.textContent), spread: tops.length ? Math.max(...tops) - Math.min(...tops) : 0 };
+}));
 async function lobby(page) { await page.reload(); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 15000 }); }
 
 test('small phones: records, chances and the pot\'s course line stay whole at 320', { skip, timeout: 180000 }, async () => {
@@ -43,6 +49,8 @@ test('small phones: records, chances and the pot\'s course line stay whole at 32
     const sp = await page.evaluate(() => document.getElementById('vPage').textContent);
     assert.ok(/about\u00a01\u00a0in\u00a0\d/.test(sp), 'a chance is shown on the special page');
     assert.ok(!/about 1 in \d|about 1 in\u00a0\d|about\u00a01 in/.test(sp), 'no chance split by a plain space: ' + (sp.match(/about.{0,12}/g) || []).join(' | '));
+    for (const l of await lines(page, '#vPage .nw')) assert.equal(l.lines, 1, 'the next special\'s name stays whole: ' + l.text + ' ' + JSON.stringify(l.tops));
+    for (const t of await level(page)) assert.ok(t.spread <= 1, 'tile labels sit level on the special page: ' + JSON.stringify(t));
 
     // the pot's course line: "<blurb>. N rings long", never a dangling " · "
     const now = new Date();
@@ -55,6 +63,8 @@ test('small phones: records, chances and the pot\'s course line stay whole at 32
       const goal = await page.evaluate(() => document.querySelector('.pot-goal div span').textContent);
       assert.ok(/(^|\. )\d+\u00a0rings long$/.test(goal), 'the course line ends "N rings long": ' + JSON.stringify(goal));
       assert.ok(!/ · /.test(goal), 'no dangling dot: ' + JSON.stringify(goal));
+      const tl = await level(page);
+      for (const t of tl) assert.ok(t.spread <= 1, 'tile labels sit level on the pot page: ' + JSON.stringify(t));
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
