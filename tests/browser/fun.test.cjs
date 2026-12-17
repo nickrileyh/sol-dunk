@@ -946,3 +946,22 @@ test('practice: the HUD counts swishes against the best run as you fly its cours
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 57: Stats' Daily Dunk card draws the best day's counted try ring by ring
+test('stats: the best Daily Dunk day shows ring by ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const dk = { day: '2026-12-14', last: '2026-12-14', streak: 1, best: 9, days: 2, top: 1, hist: { '2026-12-14': 9 }, bo: { day: '2026-12-14', score: 9, o: 'SSRFRX' } };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.dunk', JSON.stringify(v)); } catch { /* storage off */ } }, dk);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.best-strip', { timeout: 5000 });
+    const s = await page.evaluate(() => { const e = document.querySelector('.best-strip'); return { label: e.getAttribute('aria-label'), cls: [...e.querySelectorAll('i')].map((i) => i.className), key: e.querySelector('.bs-k').textContent }; });
+    assert.deepEqual(s, { label: 'Your best Daily Dunk, Dec 14, ring by ring: 9 points, 3 swishes and 2 rims', cls: ['s', 's', 'r', 's f', 'r', 'x'], key: '9 points: 3 swishes and 2 rims' });
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
