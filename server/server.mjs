@@ -677,7 +677,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }));
   // Sign out: the page drops its token, and the server stops taking it too, so a copy of it (a shared computer, a
   // browser extension, a proxy's log) can't be used for the rest of its days. everywhere: every sign-in of this wallet.
-  app.post('/api/auth/signout', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
+  // counted by the wallet signing out, like the terms (launch prep round 101), so a stranger on a shared address can't
+  // stop a player ending a sign-in on a shared computer; a request with no sign-in falls back to its address
+  app.post('/api/auth/signout', limit('account', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
     const h = req.get('authorization') || '';
     const tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null;
     if (!tk) return { ok: true }; // nothing to end
@@ -754,7 +756,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }));
 
   // the player ticks both boxes themselves; the server records which version, when, and the age they confirmed
-  app.post('/api/terms/accept', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
+  // counted by the signed-in wallet, apart from signing in (launch prep round 101): a stranger on the player's public
+  // address asking for sign-in messages used up the same 30 a minute, and the player couldn't accept the terms, so couldn't play
+  app.post('/api/terms/accept', limit('account', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req), b = req.body || {};
     if (!CFG.termsVersion) return { terms: null };
     if (b.version !== CFG.termsVersion) throw Object.assign(bad('The terms have changed. Read them again.'), { code: 'terms' });
