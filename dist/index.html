@@ -4557,6 +4557,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // and every mission as an object, or the Missions and Profile tabs show NaN and a mission that isn't an object
     // stops the game from starting (the rules files keep their own checks for the server)
     const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+    // the same for the player card's name, the lifetime totals and the trophy SOL claimed: an edited save showed
+    // [object Object] or ∞ on Profile, Stats and Trophies
+    if (typeof p.card.name !== 'string') p.card.name = '';
+    for (const k of ['swish', 'perfect', 'streak', 'rbest']) if (p.tot[k] != null) p.tot[k] = Math.floor(num(p.tot[k]));
+    if (p.troc && typeof p.troc === 'object' && !Array.isArray(p.troc)) for (const k in p.troc) {
+      const v = p.troc[k]; // a trophy marked claimed stays claimed, at its own reward when the amount can't be read
+      p.troc[k] = num(v) || (v && Object.prototype.hasOwnProperty.call(TR.BY, k) ? TR.reward(TR.BY[k], TR.UNIT) : 0);
+    }
     if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
       const m = p.ms;
       m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
@@ -8295,7 +8303,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
-      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
+      // the Perfect level trophy earned on this very level rides on the callout, as a streak's trophy does on its own:
+      // "Perfect level" as a callout and again as a trophy notice a moment later read as the game saying it twice
+      const ptro = run.mode === 'run' && run.told && !profile.ach.perfect && !run.told.perfect;
+      if (ptro) run.told.perfect = 1;
+      callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
       addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
       pipWave();

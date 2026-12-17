@@ -3712,6 +3712,12 @@ delete p.eq.flame; delete p.eq.rim; delete p.eq.court;
 p.card = Object.assign({ name: '', emblem: 'ball', color: 0, title: 'rookie' }, p.card || {});
 p.mNew = p.mNew | 0;
 const num = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? x : 0; };
+if (typeof p.card.name !== 'string') p.card.name = '';
+for (const k of ['swish', 'perfect', 'streak', 'rbest']) if (p.tot[k] != null) p.tot[k] = Math.floor(num(p.tot[k]));
+if (p.troc && typeof p.troc === 'object' && !Array.isArray(p.troc)) for (const k in p.troc) {
+const v = p.troc[k];
+p.troc[k] = num(v) || (v && Object.prototype.hasOwnProperty.call(TR.BY, k) ? TR.reward(TR.BY[k], TR.UNIT) : 0);
+}
 if (p.ms && typeof p.ms === 'object' && !Array.isArray(p.ms)) {
 const m = p.ms;
 m.dp = num(m.dp); m.wp = num(m.wp); m.ready = num(m.ready); m.wd = Math.floor(num(m.wd));
@@ -6992,7 +6998,9 @@ while (pl.length < E.DIFFS.length) pl.push(0);
 if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); if (run.mode === 'run') { const lr = profile.lv[run.di] && profile.lv[run.di][run.level - 1]; run.perfTry = lr ? lr[0] | 0 : 0; } saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
 keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
 }
-callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`, 'gold');
+const ptro = run.mode === 'run' && run.told && !profile.ach.perfect && !run.told.perfect;
+if (ptro) run.told.perfect = 1;
+callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
 flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
 addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
 pipWave();
