@@ -575,6 +575,29 @@ function runConfig(env) {
       const r = run(u);
       check(r.status === 2 && /must be https/.test(r.stderr), 'the admin tool refuses ' + u + ': ' + r.status);
     }
+    // and the time limit can't be switched off or set so short it drops players (launch prep round 104)
+    for (const v of ['0', '200']) check(loadConfig({ REQUEST_TIMEOUT_MS: v }).errors.some((e) => /REQUEST_TIMEOUT_MS must be between/.test(e)), 'REQUEST_TIMEOUT_MS=' + v + ' is refused');
+    check(!loadConfig({}).errors.some((e) => /REQUEST_TIMEOUT_MS/.test(e)), 'the default request time limit is accepted');
+    // round 230: a sender dripping a request one byte at a time used to hold its connection for Node's default
+    // 5 minutes; now it is dropped at REQUEST_TIMEOUT_MS (30 s; 3 s here), headers at half that
+    {
+      const sT = await bootServer({ REQUEST_TIMEOUT_MS: '3000' });
+      const port = +new URL(sT.url).port, net = await import('node:net');
+      const drip = (first, more) => new Promise((res) => {
+        const c = net.connect(port, '127.0.0.1'); const t0 = Date.now(); let got = '';
+        c.on('connect', () => c.write(first)); c.on('data', (d) => { got += d; }); c.on('error', () => {});
+        const iv = setInterval(() => { if (!c.destroyed) c.write(more); }, 300);
+        const stop = setTimeout(() => { clearInterval(iv); c.destroy(); res({ ms: null, got }); }, 15000);
+        c.on('close', () => { clearInterval(iv); clearTimeout(stop); res({ ms: Date.now() - t0, got }); });
+      });
+      const [body, head] = await Promise.all([
+        drip('POST /api/auth/nonce HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n{', ' '),
+        drip('GET /api/config HTTP/1.1\r\nHost: x\r\n', 'X-a: b\r\n')]);
+      check(body.ms != null && body.ms < 9000, 'a request body dripped a byte at a time is dropped at the time limit: ' + body.ms + ' ms');
+      check(head.ms != null && head.ms < 6000, 'headers dripped a line at a time are dropped sooner: ' + head.ms + ' ms');
+      const ok = await fetch(sT.url + '/api/config'); check(ok.status === 200, 'an ordinary request still works');
+      sT.kill();
+    }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);
     check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));

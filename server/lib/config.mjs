@@ -109,6 +109,9 @@ export function loadConfig(env = process.env) {
     // wallets: the hot wallet signs withdrawals; the cold (ideally multisig) address only ever receives sweeps
     houseSecret: env.HOUSE_SECRET || '',
     houseKeyFile: env.HOUSE_KEY_FILE || '',
+    // how long a request may take to arrive in full (Node's default is 5 minutes): every body here is under 64 KB, so a
+    // sender dripping one byte at a time to hold the connection open is dropped after this (security round 230)
+    requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 30_000),
     coldAddress: env.COLD_ADDRESS || '',
     retiredLookbackDays: num('RETIRED_LOOKBACK_DAYS', 30),  // how far back the first look at a retired hot wallet goes
     retiredHouse: list('RETIRED_HOUSE_ADDRESSES'), // hot wallets the server used before a key change: SOL still sent there is set aside for review
@@ -409,6 +412,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.backupMaxAgeHours > 0)) errors.push('BACKUP_MAX_AGE_HOURS must be above 0');
   if (!(CFG.backupCheckMs >= 1000)) errors.push('BACKUP_CHECK_MS must be at least 1000');
   if (!(CFG.diskMinFreePct >= 0 && CFG.diskMinFreePct <= 100)) errors.push('DISK_MIN_FREE_PCT must be from 0 to 100');
+  // 0 would switch the limit off (Node's 5 minutes, or none); under a second would drop players on slow phones
+  if (!(CFG.requestTimeoutMs >= 1_000 && CFG.requestTimeoutMs <= 600_000)) errors.push('REQUEST_TIMEOUT_MS must be between 1000 and 600000 (30000 is the default)');
   if (!(CFG.priorityFee >= 0) || !(CFG.priorityFeeMax >= 0)) errors.push('PRIORITY_FEE_MICROLAMPORTS and PRIORITY_FEE_MAX_MICROLAMPORTS must be 0 or more');
   if (CFG.priorityFeeMax > 0 && CFG.priorityFeeMax < CFG.priorityFee) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be below PRIORITY_FEE_MICROLAMPORTS');
   if (CFG.priorityFeeMax > 100_000_000) errors.push('PRIORITY_FEE_MAX_MICROLAMPORTS can\'t be above 100000000 (0.0001 SOL a transfer)');
