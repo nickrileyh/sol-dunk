@@ -933,7 +933,7 @@ export async function createServer(CFG, log) {
   }));
 
   app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => {
-    const reserves = await chain.reserves();
+    const reserves = await chain.reserves(), now = await freeNow();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       const run = await getRun(t, u, (req.body || {}).runId);
@@ -941,6 +941,8 @@ export async function createServer(CFG, log) {
       // going on takes back the run's whole cover (its biggest possible win), under the same checks as a new bet
       const need = run.bet * E.DIFFS[run.di].maxWin, held = Number(run.exposure) || 0;
       if (need > held) {
+        // turned down before the lock when the shared bankroll reading already can't cover it (security round 182)
+        if (now != null && now - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
         await t.bankrollLock();
         const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
         if (free - (need - held) < 0) throw bad('The house can’t cover more levels right now. Cash out, or try again shortly.');
@@ -1012,7 +1014,7 @@ export async function createServer(CFG, log) {
     if (!(slot >= 0 && slot < SP.SLOTS.length && slot === Math.floor(slot))) throw bad('Unknown special level');
     if (!CFG.specialStakes.includes(stake)) throw bad('Pick one of the stakes on offer');
     await pausedPlay();
-    const reserves = await chain.reserves();
+    const reserves = await chain.reserves(), now = await freeNow();
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       if (await t.openRun(u.address)) throw bad('Finish your current run first');
@@ -1024,6 +1026,8 @@ export async function createServer(CFG, log) {
       if (s.done) throw bad(`You’ve cleared all ${s.of} of today’s ${s.x}× specials. New ones come at midnight UTC.`);
       if (u.balance < fee) throw bad('Not enough balance for that stake');
       if (s.prize > CFG.maxPayout) throw bad('That stake is too big for the house right now. Try a smaller one.'); // before the lock (security round 179)
+      // and over what the house can cover right now, from the shared bankroll reading (security round 182)
+      if (now != null && s.prize > Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, now)))) throw bad('That stake is too big for the house right now. Try a smaller one.');
       await t.bankrollLock();
       const owed = await t.owed(reserves.slot), free = reserves.total - owed.total;
       // the prize is a bet's biggest win: within MAX_PAYOUT and RISK_FRACTION of the free bankroll, like a run's
