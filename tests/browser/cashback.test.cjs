@@ -59,14 +59,24 @@ test('practice result: an endless swish-by-level tally shows no NaN', { skip, ti
   const lv = Array.from({ length: 8 }, () => '[1e999,1e999]').join(',');
   const { ctx, page, errors } = await open(PHONE, PREFS + ` localStorage.setItem('soldunk.stats', '{"lvsw":[[${lv}],[${lv}]]}');`);
   try {
-    await page.click('#practiceBtn');
-    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
-    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
-    // fly level 1's rings and more, then let go so the ball falls
-    await page.waitForFunction(() => __solDunk.run.level >= 2 || __solDunk.phase() === 'over', null, { timeout: 60000 });
-    await page.waitForTimeout(1500);
-    await page.evaluate(() => __solDunk.autoplay(null));
-    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 90000 });
+    // a practice run with the pro bot, through its checkpoints until it misses; the bug needed a level of 5 rings or more
+    let five = false;
+    for (let i = 0; i < 3 && !five; i++) {
+      if (i) { await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }); }
+      await page.click('#practiceBtn');
+      await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+      await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+      for (let k = 0; k < 2400; k++) {
+        const ph = await page.evaluate(() => __solDunk.phase());
+        if (ph === 'checkpoint') { await page.waitForTimeout(700); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
+        else if (ph === 'over') break;
+        await page.waitForTimeout(100);
+      }
+      await page.evaluate(() => __solDunk.autoplay(null));
+      await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide') && !r.classList.contains('arming'); }, null, { timeout: 30000 });
+      five = await page.evaluate(() => Object.values(__solDunk.run.plt || {}).some((q) => q[0] >= 5));
+    }
+    assert.ok(five, 'a practised level of 5 rings or more');
     const text = await page.evaluate(() => document.getElementById('result').innerText);
     assert.ok(!/NaN|Infinity|∞/.test(text), 'the practice card shows nothing broken: ' + text.replace(/\s+/g, ' ').slice(0, 300));
     assert.deepEqual(errors, []);
