@@ -13,6 +13,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import nacl from 'tweetnacl';
@@ -1290,13 +1291,25 @@ export async function createServer(CFG, log) {
     return 'window.SOL_DUNK_CONFIG = ' + JSON.stringify(c) + ';';
   }) : null;
   const policy = html ? pagePolicy(html) : null;
+  // Brotli at its best setting packs the page about 17% smaller than Caddy's gzip (about 204 KB against 247 KB),
+  // close to a second sooner on a slow phone connection. Packing takes about 1.5 s, so it runs once, off the main
+  // thread, at start; until it's done, and for a browser that doesn't take br, the plain page goes out and Caddy
+  // gzips it. Caddy leaves a reply that already has a content-encoding alone.
+  let htmlBr = null;
+  if (html) {
+    const raw = Buffer.from(html);
+    zlib.brotliCompress(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } },
+      (err, buf) => { if (err) log.error('page brotli failed', { err }); else htmlBr = buf; });
+  }
   app.get('/', (req, res) => {
     if (!html) return res.status(404).send('Build the game first: SERVER_URL=/ node build.cjs');
     const c = countryOf(CFG, req);
     if ((c && CFG.blockedCountries.includes(c)) || (!c && CFG.geoRequired)) return res.status(451).type('text/plain').send('SOL DUNK isn’t available where you are.');
     if (CFG.csp === 'on') res.set('content-security-policy', policy);
     else if (CFG.csp === 'report-only') res.set('content-security-policy-report-only', policy);
-    res.set('cache-control', 'no-cache').type('html').send(html);
+    res.set('cache-control', 'no-cache').vary('accept-encoding').type('html');
+    if (htmlBr && req.acceptsEncodings('br') === 'br') return res.set('content-encoding', 'br').send(htmlBr);
+    res.send(html);
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   // malformed JSON and other errors from the parsers
