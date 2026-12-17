@@ -6683,6 +6683,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const j = JSON.stringify({ v: 1, s: seed, n: String(name || '').slice(0, 16), t });
     return btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  // a name from someone else's link: no control characters, no < or >, and no characters that reorder or hide text
+  // (right-to-left overrides and the like), which could make a name read as part of the line around it (security round 158)
+  const friendName = (n) => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').trim().slice(0, 16) || 'A friend';
   function dunkUnpack(code) {
     try {
       if (code.length > 8000) return null;
@@ -6699,7 +6702,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         p += d; if (p > def.maxTicks) return null;
         taps.push(p);
       }
-      const name = String(j.n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16) || 'A friend';
+      const name = friendName(j.n);
       return { seed: j.s, day: m[1], name, taps, flight: DU.fly(def, taps) };
     } catch (e) { return null; }
   }
@@ -7807,7 +7810,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         if (r.result !== 'clear') break; // the level the record ended on
       }
       if (rings < 1) return null;
-      const name = String(j.n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16) || 'A friend';
+      const name = friendName(j.n);
       return { di: j.d, name, rec: Object.assign({ v: E.VERSION, s: j.s, c: j.c, lv, rings }, k ? { k } : {}) };
     } catch (e) { return null; }
   }
@@ -8714,7 +8717,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const recSh = !drSh && prac && !run.watch && !run.drill && (run.recSet || (run.recOf && !run.recOf.friend)) ? pracRec(run.di) : null; // a practice record's course to send a friend
     ui.res.classList.toggle('recshare', !!(recSh || drSh || back)); if (back) { run.share = drillBackShareText(back, run.drill, run.recOf); $('shareBtn').lastChild.textContent = 'Send it back'; } else if (drSh) { run.share = drillRecShareText(drSh, run.drill); $('shareBtn').lastChild.textContent = 'Share drill'; } else if (recSh) { run.share = pracRecShareText(recSh, run.di); $('shareBtn').lastChild.textContent = 'Share course'; }
     if (prac && run.lost && run.pracAt === 1 && !run.watch) noteSession(); // a replay is no try
-    $('resHl').innerHTML = highlights().map((x) => `<span>${x}</span>`).join(''); // the run's best moments, win or lose
+    $('resHl').innerHTML = highlights().map((x) => `<span>${esc(x)}</span>`).join(''); // the run's best moments, win or lose (escaped: some name a friend from a link)
     const spNow = sp && specState && specState.specials ? specState.specials[run.slot] : null;
     $('againT').textContent = prac ? (canRetry() ? 'Retry level ' + run.level : 'Practice again') : dk ? (run.dk.watch ? 'Watch again' : run.dk.beat && !run.dk.counted ? 'Race again' : 'Fly again') : pt ? 'Fly again' : du ? 'Duel again' : sp ? (cls === 'win' ? 'Play next' : 'Try again') : 'Play again';
     $('againBtn').hidden = !!(spNow && spNow.done) || !!(pt && !dk && potState && potState.closesAt - Date.now() < (potState.cutoffMs || POTS.CUTOFF_MS)); // every special at that prize is cleared, or the pot's about to close
@@ -11409,7 +11412,8 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
   function recWeekHtml() {
     const at = stats.recAt && typeof stats.recAt === 'object' ? stats.recAt : {}, today = ddDay(Date.now()), from = ddDay(Date.now() - 6 * 864e5);
-    const k = ['s', 'm', 'r', 'd'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today).length;
+    // a day that doesn't exist (Dec 32) can sort inside the week; its tile shows no date, so it isn't counted either
+    const k = ['s', 'm', 'r', 'd'].filter((x) => typeof at[x] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at[x]) && at[x] >= from && at[x] <= today && ddDay(Date.parse(at[x] + 'T12:00:00Z') || 0) === at[x]).length;
     return k ? `<span class="rec-wk">${k} set this week</span>` : '';
   }
   function recordsHtml() {
