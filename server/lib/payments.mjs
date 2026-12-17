@@ -244,6 +244,17 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   // ---- deposits
   // credit the transfers in a transaction that went to the hot wallet, one credit per sender. onlyFrom: the player
   // who reported it (other senders in the same transaction are left to the watcher).
+  // dust from a wallet reported stolen (moved, or a move waiting): still kept aside with its note, so nothing is lost,
+  // but no review of its own and one shared alert per wallet, or whoever holds the stolen key could bury the operator's
+  // queue and alert channel for a network fee apiece (security round 196)
+  async function movedDust(t, u, d, note) {
+    if (await t.insertUnmatched(d)) {
+      await t.q(`update unmatched_deposits set note = $3 where signature = $1 and from_address = $2`, [d.signature, d.from, note + ' (below the minimum deposit, not listed for review)']);
+      t.afterCommit(() => log.alert('moved-dust-' + d.from, `Transfers below the minimum deposit are arriving from ${d.from}, a wallet reported stolen (latest ${d.signature}). They are kept aside, not credited, and not listed for review one by one: npm run admin -- unmatched lists them. Someone still holds that key.`, { level: 'error' }));
+    }
+    return { from: d.from, lamports: d.lamports, credited: false, unmatched: true, dust: true };
+  }
+
   async function creditTransfers(signature, transfers, slot, source, onlyFrom) {
     const bySender = new Map();
     for (const x of transfers) if (x.to === house && !notDeposits.has(x.from)) bySender.set(x.from, (bySender.get(x.from) || 0) + x.lamports);
@@ -279,6 +290,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         if (u.moved) {
           // its balance was moved to a new wallet (a lost or stolen one): don't credit an account nobody should use.
           // Kept aside for the operator: credit the new wallet by hand (adjust) or send it back, then mark it done.
+          if (lamports < CFG.minDeposit) return await movedDust(t, u, { signature, from, lamports, slot }, `from a wallet whose balance was moved to ${u.moved.to} (${u.moved.mode})`);
           if (await t.insertUnmatched({ signature, from, lamports, slot })) {
             await t.q(`update unmatched_deposits set note = $3 where signature = $1 and from_address = $2`, [signature, from, `from a wallet whose balance was moved to ${u.moved.to} (${u.moved.mode})`]);
             await t.addReview('moved_wallet_deposit', from, signature, { lamports, to: u.moved.to, mode: u.moved.mode });
@@ -299,6 +311,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
           t.afterCommit(() => log.alert('move-cancel-' + m.id, `The move of ${from}'s balance to ${m.to} was cancelled: the "lost" wallet sent a deposit (${signature}), so someone still holds it. If the request didn't come from the player, someone tried to take this balance.`, { level: 'error', everyMs: 0 }));
         } else if (u.moving) {
           const m = u.moving;
+          if (lamports < CFG.minDeposit) return await movedDust(t, u, { signature, from, lamports, slot }, `from a wallet reported stolen, whose balance is being moved to ${m.to}`);
           if (await t.insertUnmatched({ signature, from, lamports, slot })) {
             await t.q(`update unmatched_deposits set note = $3 where signature = $1 and from_address = $2`, [signature, from, `from a wallet reported stolen, whose balance is being moved to ${m.to}`]);
             await t.addReview('moved_wallet_deposit', from, signature, { lamports, to: m.to, mode: m.mode, waiting: true });
@@ -478,8 +491,16 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       const [from, to] = k.split(' ');
       out.push(await db.tx(async (t) => {
         if (await t.q(`select 1 from deposits where signature = $1 and address = $2`, [signature, from]).then((r) => r.rowCount)) return { from, lamports, duplicate: true };
-        if (!(await t.insertUnmatched({ signature, from, lamports, slot: tr.slot }))) return { from, lamports, retired: true };
         const frozen = screen.has(from);
+        // dust from a wallet that never signed in: no review and no alert each, as at the current hot wallet. Each one
+        // had both, so anyone could bury the operator's queue and alert channel for a network fee apiece (security round
+        // 194: 30 transfers of 1,000 lamports, 30 reviews and 30 alerts). A player who signs in and confirms it on the
+        // page still has it set aside (onlyFrom: they have an account by then)
+        if (!frozen && lamports < CFG.minDeposit && !(await t.user(from, { create: false }))) {
+          t.afterCommit(() => log.alert('retired-dust', `Transfers below the minimum deposit are arriving at ${to}, a hot wallet the server no longer uses, from wallets that have never signed in (latest ${signature}). They aren't listed for review; a flood of them is someone spamming that address.`));
+          return { from, lamports, dust: true };
+        }
+        if (!(await t.insertUnmatched({ signature, from, lamports, slot: tr.slot }))) return { from, lamports, retired: true };
         await t.q(`update unmatched_deposits set status = $3, note = $4 where signature = $1 and from_address = $2`,
           [signature, from, frozen ? 'frozen' : 'open', frozen ? 'blocked wallet, sent to a retired hot wallet ' + to : 'sent to the retired hot wallet ' + to]);
         await t.addReview(frozen ? 'blocked_wallet_deposit' : 'retired_house_deposit', from, signature, { lamports, to });
@@ -497,21 +518,50 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       union all select 1 from token_deposits where signature = $1 or return_signature = $1 or $1 = any(return_history) limit 1`, [signature]);
     return r.rowCount > 0;
   }
+  // One look reads at most DEPOSIT_SCAN_PAGES x DEPOSIT_SCAN_PAGE of an old address's newest transactions; more than that
+  // since the last look is kept as a gap and read in later looks, as the deposit watcher does. They used to be skipped
+  // for good (security round 194)
   async function watchRetired() {
     for (const addr of retired) {
-      const key = 'retiredCursor:' + addr;
+      const key = 'retiredCursor:' + addr, gkey = 'retiredGaps:' + addr;
+      const readOne = async (x) => {
+        if (x.err || (await knownSignature(x.signature))) return true;
+        const tr = await chain.readTransfers(x.signature, CFG.depositCommitment);
+        if (!tr.found) return false; // not at the deposit commitment yet: look again next time
+        if (!tr.failed) await setAsideRetired(x.signature, tr);
+        return true;
+      };
       const cursor = await db.tx((t) => t.setting(key, null));
-      let sigs = (await chain.signaturesSince(cursor, 'confirmed', { address: addr })).sigs;
+      let { sigs, complete } = await chain.signaturesSince(cursor, 'confirmed', { ...CFG.depositScan, address: addr });
       // the first look goes back RETIRED_LOOKBACK_DAYS, not through the wallet's whole history
       if (!cursor) { const from = Date.now() / 1000 - CFG.retiredLookbackDays * 86400; sigs = sigs.filter((x) => x.blockTime == null || x.blockTime >= from); }
+      if (!complete && cursor && sigs.length) {
+        await db.tx(async (t) => {
+          const gaps = await t.setting(gkey, []);
+          gaps.push({ until: cursor, before: sigs[0].signature });
+          await t.putSetting(gkey, gaps);
+        });
+        log.alert('retired-gap-' + addr, `More transactions reached ${addr}, a hot wallet the server no longer uses, since the last look than one look reads. The older ones are being read in later looks. A flood of tiny transfers means someone is spamming that address.`);
+      }
       for (const x of sigs) {
-        if (!x.err && !(await knownSignature(x.signature))) {
-          const tr = await chain.readTransfers(x.signature, CFG.depositCommitment);
-          if (!tr.found) break; // not at the deposit commitment yet: look again next time
-          if (!tr.failed) await setAsideRetired(x.signature, tr);
-        }
+        if (!(await readOne(x))) break;
         await db.tx((t) => t.putSetting(key, x.signature));
       }
+      // one look's worth of the oldest gap (newest part first); the gap closes once it has all been read
+      const gaps = await db.tx((t) => t.setting(gkey, []));
+      if (!gaps.length) continue;
+      const g = gaps[0];
+      const r = await chain.signaturesSince(g.until, 'confirmed', { ...CFG.depositScan, address: addr, before: g.before });
+      let read = true;
+      for (let i = r.sigs.length - 1; i >= 0 && read; i--) read = await readOne(r.sigs[i]);
+      if (!read) continue;
+      await db.tx(async (t) => {
+        const now = await t.setting(gkey, []);
+        const k = now.findIndex((x) => x.until === g.until && x.before === g.before);
+        if (k < 0) return;
+        if (r.complete || !r.sigs.length) now.splice(k, 1); else now[k] = { until: g.until, before: r.sigs[0].signature };
+        await t.putSetting(gkey, now);
+      });
     }
   }
 
@@ -685,8 +735,12 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   // an alert, until the operator sends it back to the token account it came from (returnToken) or marks it handled.
   // tokens with real value: an arrival from anyone gets its own review and alert (it may be a player's, sent from an
   // exchange). USDC and USDT on mainnet, and TOKEN_ALERT_MINTS
-  const VALUABLE_MINTS = new Set(['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
-    ...(CFG.tokenAlertMints || [])]);
+  const STABLE_MINTS = new Set(['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB']);
+  const VALUABLE_MINTS = new Set([...STABLE_MINTS, ...(CFG.tokenAlertMints || [])]);
+  // under 1 USDC or USDT is dust: a stranger sent 0.000001 USDC 30 times and got 30 reviews and 30 alerts, burying the
+  // real ones as round 149's spam tokens did (security round 195). Mints in TOKEN_ALERT_MINTS keep every arrival: what
+  // one unit of them is worth isn't known here
+  const valuable = (x) => VALUABLE_MINTS.has(x.mint) && !(STABLE_MINTS.has(x.mint) && BigInt(x.delta) < 10n ** BigInt(x.decimals || 0));
   async function recordTokens(signature, tr, programOf) {
     const out = [];
     for (const x of tr.tokens || []) {
@@ -705,7 +759,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         // a token from a wallet that never signed in, and not one with real value: most are spam airdrops, and anyone can
         // send one for a network fee, so each one's own review and alert let a stranger bury the real ones (security
         // round 149). It's on record for support to find (admin tokens), and the operator hears of them together
-        if (!frozen && !VALUABLE_MINTS.has(x.mint) && !(from && await t.user(from, { create: false }))) {
+        if (!frozen && !valuable(x) && !(from && await t.user(from, { create: false }))) {
           const n = Number((await t.q(`select count(*)::int as n from token_deposits where status = 'open' and (from_address is null or from_address not in (select address from users))`)).rows[0].n);
           t.afterCommit(() => log.alert('token-strangers', `${n} token arrival(s) from wallets that have never signed in are on record (latest: ${amt} of mint ${x.mint}, ${signature}). Most are spam airdrops and are safe to leave; a player who says they sent one can be found with \`npm run admin -- tokens\`. The game only takes SOL, so none is credited.`, { level: 'info', everyMs: 3_600_000 }));
           return { account: x.account, mint: x.mint, amount: x.delta, from, stranger: true };

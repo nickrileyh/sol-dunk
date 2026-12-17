@@ -72,6 +72,8 @@ try {
   check(ok.status === 200 && ok.body.message, 'all well: a deposit is prepared: ' + JSON.stringify([ok.status, ok.body.error]));
 
   mode = 'down';
+  // a prepare may hand out the shared blockhash reading for 5 s (security round 184): past that it has to ask the chain
+  await sleep(5300);
   const outBefore = srv.output().length;
   const d = await raw('/api/deposit/prepare', { lamports: 0.2 * SOL });
   check(d.status === 503 && d.body.code === 'chain-down' && /Solana network isn.t answering/.test(d.body.error || '') && Number(d.retry) > 0,

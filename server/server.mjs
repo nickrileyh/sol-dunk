@@ -207,7 +207,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // bets just over the moment's top bet kept every other player's run start, and with the database's connections all
   // waiting, every other request too, in line (security round 181: 150 wallets with 0.075 SOL each made run starts take
   // 1.8 s and the balance 1.6 s). The check under the lock still decides what goes through.
-  const freeNow = async () => { try { return (await bankroll()).free; } catch { return null; } };
+  // a database that is down or busy answers here as it would in the request's own transaction, at once: reading on
+  // without the shared figure only made the request wait out the same lost database twice (dblost)
+  const freeNow = async () => { try { return (await bankroll()).free; } catch (e) { if (busyError(e) || lostError(e) || unsureError(e)) throw e; return null; } };
   function maxBetFor(u, di, free) {
     const payoutCap = Math.min(CFG.maxPayout, Math.floor(CFG.riskFraction * Math.max(0, free)));
     let m = Math.min(CFG.maxBet, Math.floor(payoutCap / E.DIFFS[di].maxWin));
