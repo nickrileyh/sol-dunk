@@ -3177,7 +3177,7 @@
     syncBadges();
     if (phase === 'lobby') { if (nav.page === 'special') renderPage(true); if (nav.tab === 'challenges') renderChallenges(true); }
   }
-  const oneIn = (p) => (p > 0 ? 'about 1 in ' + Math.max(1, Math.round(1 / p)) : '–');
+  const oneIn = (p) => (p > 0 ? 'about\u00a01\u00a0in\u00a0' + Math.max(1, Math.round(1 / p)) : '–'); // kept whole: on a small phone "about 1 in" left its number alone on the next line
   // Stakes (the owner asked for the challenges to be multipliers of a stake the player picks): the specials' stake and
   // the duel's are kept in prefs. A special's stake has to be open (bet enough in regular runs) and each keeps its own
   // level, so each has its own course; a duel is raced against a mark at the same stake.
@@ -3802,7 +3802,8 @@
     const fresh = run.mode === 'run' && run.level > 1 && profile.lv[run.di][run.level - 1][0] === 0;
     // practice gets its own: a level past both the furthest practice reach and anything a real run has reached
     const pracFresh = practicing() && !run.drill && !run.watch && run.level > 1 && run.level > ((prefs.pracReach || [])[run.di] || 1) && profile.lv[run.di][run.level - 1][0] === 0;
-    if (run.mode === 'run') profile.lv[run.di][run.level - 1][0]++;
+    // saved at once: a tab closed mid-level settles the run on the next visit (recover), and its try has to be there too
+    if (run.mode === 'run') { profile.lv[run.di][run.level - 1][0]++; store.set('profile', profile); }
     else if (practicing() && !run.drill && !run.watch && run.level > ((prefs.pracReach || [])[run.di] || 1)) { const pr = (prefs.pracReach || [1, 1]).slice(); pr[run.di] = run.level; prefs.pracReach = pr; saveAll(); }
     if (dk && run.dk.from) dunkSkip();
     setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
@@ -4054,7 +4055,7 @@
       // a level that had beaten every earlier try (3 or more) is finally cleared: the checkpoint's record has been
       // saying "You haven't cleared level N yet in M tries", so the moment it falls gets said. Display only.
       if (rec[1] === 0 && rec[0] >= 3 && run.level < NL) callout('Finally', 'Level ' + run.level + ' cleared on try ' + rec[0], 'gold');
-      rec[1]++;
+      rec[1]++; store.set('profile', profile); // kept even if the tab closes before the checkpoint is answered
     }
     if (practicing() && !run.watch) { prefs.pracClears = (prefs.pracClears || 0) + 1; saveAll(); } // counts toward a new player's guide (guideOn)
     if (practicing() && !run.watch) {

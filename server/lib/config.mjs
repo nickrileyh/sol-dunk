@@ -158,6 +158,7 @@ export function loadConfig(env = process.env) {
     depositScan: { pages: num('DEPOSIT_SCAN_PAGES', 20), limit: num('DEPOSIT_SCAN_PAGE', 1000) }, // what one look of the deposit watcher reads
     depositWaiters: num('DEPOSIT_WAITERS', 20), // deposit confirmations allowed to wait for the chain at once
     depositNetLookups: num('DEPOSIT_NET_LOOKUPS', 30), // deposit confirmations one network may have looked up on chain a minute (0: no limit)
+    depositNet48Lookups: num('DEPOSIT_NET48_LOOKUPS', 120), // and all of one IPv6 /48 together (round 206; 0: no /48 limit)
     watchDeposits: env.WATCH_DEPOSITS !== '0',
     pauseOnUnknownSend: env.PAUSE_ON_UNKNOWN_SEND !== '0', // the hot wallet signed something the server didn't send: pause withdrawals
     evacuateOnUnknownSend: env.EVACUATE_ON_UNKNOWN_SEND !== '0', // ...and move everything left in it to COLD_ADDRESS at once
