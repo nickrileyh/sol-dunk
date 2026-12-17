@@ -6,9 +6,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# a branch's newer push cancels its older run; main's runs queue instead (one running, the newest waiting), so every
+# burst of merges still ends with a full run on main's latest commit (Dec 17: back-to-back merges cancelled each other's
+# runs for half an hour, so nothing on main had finished its checks)
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   unit:
     name: Unit (engine, scoring, payouts, challenges, rewards, builds)

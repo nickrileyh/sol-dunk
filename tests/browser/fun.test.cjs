@@ -965,3 +965,99 @@ test('stats: the best Daily Dunk day shows ring by ring', OPTS, async () => {
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Round 58: after racing a friend's Daily Dunk link, the result card shows both flights ring by ring
+test('daily dunk: racing a friend shows both flights ring by ring', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1 });
+  try {
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.click('#chDunk');
+    await fly(page, 'pro');
+    const link = await page.evaluate(() => __solDunk.dunkLink(__solDunk.run.levelSeed, __solDunk.run.taps.slice(), 'Sam'));
+    const p2 = await ctx.newPage(); // a fresh page opens the link, as a friend's tap would (same device storage)
+    p2.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    await p2.goto(PAGE.split('#')[0] + '#beat=' + link.split('#beat=')[1]);
+    await p2.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby' && !!__solDunk.dunk().beat, null, { timeout: 15000 });
+    await p2.click('#tabbar [data-tab="challenges"]');
+    await p2.click('#chBeat');
+    await fly(p2, 'average');
+    await p2.waitForSelector('#resRings .best-strip.race', { timeout: 5000 });
+    const s = await p2.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => r.querySelectorAll('i').length), key: e.querySelector('.bs-k').textContent }; });
+    assert.deepEqual(s.names, ['You', 'Sam']);
+    assert.equal(s.rows.length, 2);
+    assert.ok(s.rows.every((n) => n >= 1), 'each flight has its dots');
+    assert.match(s.key, /^You swished \d+ of \d+ rings?, Sam \d+ of \d+$/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 59: a practice retry that misses shows this try and the try it raced, ring by ring
+test('practice: a missed retry shows this try beside the last one', OPTS, async () => {
+  const { ctx, page, errors } = await open({ tour: 1, runs: 9, pracClears: 9 });
+  try {
+    await page.click('#practiceBtn');
+    await fly(page, 'novice');
+    let s = null;
+    for (let t = 0; t < 8 && !s; t++) {
+      await page.click('#againBtn'); // Retry level N
+      await fly(page, 'novice');
+      s = await page.evaluate(() => { const e = document.querySelector('#resRings .best-strip.race'); return e && { names: [...e.querySelectorAll('b')].map((b) => b.textContent), rows: [...e.querySelectorAll('div span')].map((r) => [...r.querySelectorAll('i')].map((i) => i.className.split(' ')[0])), key: e.querySelector('.bs-k').textContent }; });
+    }
+    assert.ok(s, 'a retry missed on the level it raced');
+    assert.deepEqual(s.names, ['This try', 'Last try']);
+    assert.equal(s.rows[0].length, s.rows[1].length, 'both rows show the level\'s rings');
+    assert.ok(s.rows.every((r) => r.includes('x')), 'each row marks its miss');
+    assert.match(s.key, /^(\d+ rings? further than your last try|Your last try got \d+ rings? further|Out at the same ring as your last try)$/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 60: once three of today's Daily Dunk tries have gone out at one ring, the result says so
+test('daily dunk: the result names a ring that keeps ending today\'s tries', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE), day = new Date().toISOString().slice(0, 10), r = {};
+  for (let i = 1; i <= 80; i++) r[i] = 2; // every ring has ended two tries already, so the next miss is the third
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.dunk', JSON.stringify(v)); } catch { /* storage off */ } }, { ends: { day, t: 160, r } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="challenges"]');
+    await page.click('#chDunk');
+    let tip = '';
+    for (let t = 0; t < 5 && !tip; t++) {
+      if (t) await page.click('#againBtn');
+      await fly(page, 'casual');
+      await page.waitForTimeout(900);
+      tip = await page.evaluate(() => (__solDunk.run.hoops > 0 && __solDunk.phase() === 'over' ? document.getElementById('resTip').textContent : ''));
+    }
+    assert.match(tip, /^Ring \d+ has ended 3 of your 16\d tries today\./);
+    const ends = await page.evaluate(() => JSON.parse(localStorage.getItem('soldunk.dunk')).ends);
+    assert.equal(ends.day, day);
+    assert.ok(ends.t >= 161);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 61: Stats shows the swish rate on each kind of ring, with the weakest kind's drill a tap away
+test('stats: swish rate by kind of ring, and the weakest kind\'s drill', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 9, hoops: 160, swishes: 100, kinds: { still: [100, 76], amp: [50, 25], tilt: [8, 2], v: 'x' } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.kinds', { timeout: 5000 });
+    const k = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.kinds .kd-r')].map((r) => r.querySelector('span').textContent + ' ' + r.querySelector('b').textContent), lo: [...document.querySelectorAll('.kinds .kd-m i.lo')].length, line: document.querySelector('.kinds .ends-l').textContent }));
+    assert.deepEqual(k.rows, ['Still rings 76%', 'Moving rings 50%'], 'tilted rims (8 rings) and a broken tally are left out');
+    assert.equal(k.lo, 1);
+    assert.equal(k.line, 'Moving rings are your hardest to swish: 50%, against 76% on still rings. Drill moving rings free');
+    await page.click('.kinds-go');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => __solDunk.run.drill), 'amp');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
