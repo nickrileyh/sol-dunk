@@ -2,7 +2,7 @@
 // request limit. A stranger with no account sent 650 quick requests and a signed-in player's level hand-in was refused
 // for 20 seconds straight, long enough for the level to run out of time and the bet to be lost; their balance and
 // withdrawals were refused too, for as long as the stranger kept going (round 166). A signed-in wallet's requests now
-// count against that wallet's own limit; signing in stays counted by address.
+// count against that wallet's own limit (a cancelled sign-in apart, round 168); signing in stays counted by address.
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 import E from '../../src/engine.cjs';
 import B from '../../src/bot.cjs';
@@ -36,6 +36,21 @@ try {
   for (let i = 0; i < 32; i++) { const C = apiClient(s2.url); if ((await C.signIn()).r.token) signed++; }
   check(signed === 15, 'one address signs in 15 new wallets a minute (' + signed + ' of 32)');
   s2.kill();
+  // a stolen sign-in the operator cancelled (revoke) counts apart from the player's new sign-ins (round 168): the thief
+  // kept sending the dead token and the real player, signed in again, got "too many requests" everywhere
+  const ADM = 'ipshare-admin-' + 'z'.repeat(40);
+  const s3 = await bootServer({ RATE_LIMIT: '1', ADMIN_TOKEN: ADM });
+  const P = apiClient(s3.url), pk = (await P.signIn()) && P.kp, dead = P.token, pa = (await P.api('/api/me')).address;
+  await P.api('/api/dev/faucet', { lamports: 1e9 });
+  check((await fetch(s3.url + '/api/admin/users/' + pa + '/revoke', { method: 'POST', headers: { authorization: 'Bearer ' + ADM, 'content-type': 'application/json' }, body: '{}' })).status === 200, 'the operator cancels a stolen sign-in');
+  const T = apiClient(s3.url); T.setToken(dead);
+  let r429 = 0;
+  await Promise.all(Array.from({ length: 650 }, () => T.api('/api/me').then((x) => { if (x.status === 429) r429++; })));
+  check(r429 > 0, 'the thief\'s dead sign-in meets the limit (' + r429 + ' of 650 refused)');
+  P.setToken(null); await P.signIn(pk);
+  const me2 = await P.api('/api/me'), w2 = await P.api('/api/withdraw', { lamports: 10_000_000 }), rs = await P.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'ipshare3' });
+  check(me2.status === 200 && w2.status !== 429 && rs.status !== 429, 'the real player, signed in again, plays and withdraws: ' + JSON.stringify([me2.status, w2.status, w2.error, rs.status, rs.error]));
+  s3.kill();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
 if (failed()) { console.log(`ip share: ${failed()} check(s) failed`); process.exitCode = 1; } else console.log('ip share: all checks passed');

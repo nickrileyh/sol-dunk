@@ -909,7 +909,7 @@
       DemoRake.rings(c.di, L, a.capped ? a.capIndex + 1 : r.outcomes.length, !a.capped && r.result !== 'clear', c.bet); // and for rakeback, by the bet
       const status = a.capped ? 'maxwin' : r.result === 'clear' ? (L >= NL ? 'final' : 'checkpoint') : 'bust';
       let payout = 0, missions = null;
-      if (status !== 'checkpoint') missions = this._over(status === 'maxwin' || status === 'final', false); // the run is over
+      if (status !== 'checkpoint') { missions = this._over(status === 'maxwin' || status === 'final', false); payout = this._paid; } // the run is over; a win's payout goes on the result card and into Stats
       c.at = 'cp'; this.keep(status === 'checkpoint');
       return { status, total: c.total, payout, serverSeed: status === 'checkpoint' ? null : c.serverSeed, missions };
     },
@@ -4705,6 +4705,10 @@
     v.flash = 1; v.pop = o === 'S' ? 1 : 0.45;
     if (ball.fire > 0.3) v.heat = 1;
     const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
+    // a ring the ball knocked on its way in rocks for a moment once it's through, tipping toward the side that was
+    // hit and settling (harder after a rattle). Drawn only, and only once the ring is passed, so the rings in play
+    // keep their exact collision shape. None with reduced motion.
+    if (o !== 'S' && !REDUCED) { const sx = (st.ball.x - h.x) * h.c + (st.ball.y - hy) * h.s; v.wob = rat ? 1 : 0.6; v.wt = 0; v.wd = sx < 0 ? -1 : 1; }
     // dead center: the ball's middle went through within CENTER_EDGE px of the ring's middle (about 1 swish in 10).
     // Read only for what the player is shown, like the rattle; the engine and the payouts never see it.
     const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
@@ -5196,6 +5200,7 @@
       if (v.flash > 0) v.flash = Math.max(0, v.flash - dt * 2.2);
       if (v.heat > 0) v.heat = Math.max(0, v.heat - dt * 2.4);
       if (v.pop > 0) v.pop = v.pop < 0.004 ? 0 : v.pop * Math.exp(-dt * 6.5);
+      if (v.wob > 0) { v.wt += dt; v.wob = v.wob < 0.01 ? 0 : v.wob * Math.exp(-dt * 4.2); }
     };
     if (view.st) view.st.hoops.forEach(springs);
     const lp = run.lastPing;
@@ -6036,6 +6041,7 @@
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
+    if (h.st === 1 && v.wob > 0) c.rotate(v.wd * 0.09 * v.wob * Math.sin(v.wt * 21)); // a knocked ring rocks once it's through (scoreFx)
     const rx = wn / 2, ry = rx * RING_RY, pop = v.pop || 0;
     if (back && h.st !== 2) {
       // each ring glows with its own light, so it sits in the dark hall: the one you're heading for breathes
@@ -6677,10 +6683,11 @@
       }
       e.preventDefault();
       if (!e.repeat) flapInput();
-    } else if (phase === 'checkpoint' && tag !== 'BUTTON' && armed(ui.cp) && (e.code === 'KeyC' || e.code === 'Enter')) {
+    } else if (phase === 'checkpoint' && tag !== 'BUTTON' && armed(ui.cp) && (e.code === 'KeyC' || e.code === 'Enter') && !e.metaKey && !e.ctrlKey && !e.altKey) { // Ctrl/Cmd+C is a copy, not a cash out
       e.preventDefault();
       if (e.code === 'KeyC') cashOut(); else keepGoing();
     } else if (e.code === 'KeyM' && tag !== 'INPUT' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.repeat) return; // a held M flips the sound once, not on every repeat of the key
       toggleSetting('sound');
     } else if (e.code === 'KeyF' && tag !== 'INPUT' && !e.metaKey && !e.ctrlKey && !e.altKey && FS_OK && !e.repeat) {
       toggleFullscreen();
@@ -7095,7 +7102,7 @@
   const KIND_KEYS = ['still', 'amp', 'tilt', 'v'], RING_KIND = { still: 'Still rings', amp: 'Moving rings', tilt: 'Tilted rims', v: 'Doors' };
   function kindsHtml() {
     const ks = stats.kinds && typeof stats.kinds === 'object' && !Array.isArray(stats.kinds) ? stats.kinds : {};
-    const rows = KIND_KEYS.map((k) => { const a = Array.isArray(ks[k]) ? ks[k] : [0, 0], nn = Math.max(0, Math.floor(+a[0] || 0)), sw = Math.min(nn, Math.max(0, Math.floor(+a[1] || 0))); return { k, n: nn, p: nn ? sw / nn : 0 }; }).filter((r) => r.n >= 10);
+    const rows = KIND_KEYS.map((k) => { const a = Array.isArray(ks[k]) ? ks[k] : [0, 0], cnt = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, nn = cnt(a[0]), sw = Math.min(nn, cnt(a[1])); return { k, n: nn, p: nn ? sw / nn : 0 }; }).filter((r) => r.n >= 10);
     if (rows.length < 2 || rows.reduce((a, r) => a + r.n, 0) < 30) return '';
     const pc = (p) => Math.round(p * 100) + '%', lo = rows.reduce((a, r) => (r.p < a.p ? r : a)), st = rows.find((r) => r.k === 'still'), hi = st && st !== lo ? st : rows.reduce((a, r) => (r.p > a.p ? r : a)); // measured against still rings, the plainest
     const gap = Math.round((hi.p - lo.p) * 100), drill = lo.k !== 'still' && DRILL[lo.k];
