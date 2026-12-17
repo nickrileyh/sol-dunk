@@ -12,10 +12,11 @@ const sound = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sol
 test('checkpoint keys: copying keeps the run, a plain C cashes it out', { skip, timeout: 120000 }, async () => {
   const { ctx, page, errors } = await open(DESKTOP);
   try {
+    const b0 = await page.evaluate(() => __solDunk.bal()); // before the bet is taken
     await page.evaluate(() => document.querySelector('#diff0').click());
     await page.click('#playBtn');
     await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
-    const b0 = await page.evaluate(() => __solDunk.bal());
+    const b1 = await page.evaluate(() => __solDunk.bal());
     await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
     await page.waitForFunction(() => __solDunk.phase() === 'checkpoint' || __solDunk.phase() === 'over', null, { timeout: 60000 });
     await page.evaluate(() => __solDunk.autoplay(null));
@@ -28,7 +29,7 @@ test('checkpoint keys: copying keeps the run, a plain C cashes it out', { skip, 
       await page.waitForTimeout(250);
       assert.equal(await page.evaluate(() => __solDunk.phase()), 'checkpoint', k + ' keeps the run at the checkpoint');
     }
-    assert.equal(await page.evaluate(() => __solDunk.bal()), b0, 'nothing paid out');
+    assert.equal(await page.evaluate(() => __solDunk.bal()), b1, 'nothing paid out');
     await page.keyboard.press('KeyC');
     await page.waitForFunction(() => __solDunk.phase() === 'over' && document.getElementById('resTitle').textContent === 'Cashed out', null, { timeout: 10000 });
     const r = await page.evaluate(() => ({ bal: __solDunk.bal(), bet: __solDunk.run.bet, total: __solDunk.run.total, title: document.getElementById('resTitle').textContent }));
