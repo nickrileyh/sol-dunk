@@ -697,6 +697,34 @@ test('stats: "Share your records" sends a picture of the records where the phone
   } finally { await ctx.close(); }
 });
 
+// Round 77: a regular run that beats today's best run (after two runs today) says so among its highlights
+test('result: a run that beats today\'s best run says so', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { const day = new Date().toISOString().slice(0, 10); localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 100, ringRun: 50, dayRun: [day, 3, 2] })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    const r = await page.evaluate(() => ({ hl: [...document.querySelectorAll('#resHl > *')].map((e) => e.textContent), rings: __solDunk.run.hoops, day: __solDunk.stats.dayRun }));
+    assert.ok(r.rings >= 5, 'the run passed rings ' + r.rings);
+    assert.equal(r.hl[0], 'Best of today’s 3 runs: ' + r.rings + ' rings, up from 3');
+    assert.deepEqual(r.day.slice(1), [r.rings, 3]);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 50: "Watch your best run" flies the best run by itself from its own taps and ends where it did
 test('stats: "Watch your best run" replays the best run by itself, ring for ring', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);

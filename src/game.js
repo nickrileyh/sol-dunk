@@ -1593,8 +1593,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, vsUsual: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, vsUsual: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -4299,6 +4299,11 @@
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
     if (run.level > stats.deepest) { stats.deepest = run.level; recDay('d'); }
     if ((run.hoops || 0) > was.rings) { stats.ringRun = run.hoops; recDay('r'); keepRunBest(); } else stats.ringRun = was.rings; // the most rings in one regular run
+    // the most rings in a regular run today (UTC): a run that beats today's earlier best, with two runs or more before
+    // it, says so among its highlights; a new rings record says it on its ticket instead. Display only
+    const nn = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() ? stats.dayRun : [ddDay(), 0, 0], hh = run.hoops || 0;
+    run.dayBest = run.mode === 'run' && nn(dr[2]) >= 2 && hh > nn(dr[1]) && hh >= 5 && hh <= was.rings ? [hh, nn(dr[1]), nn(dr[2]) + 1] : null;
+    stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1];
     if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
     if ((run.perfect || 0) > was.perf) { stats.perfRun = run.perfect; recDay('p'); } // the most perfect levels in one regular run
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
@@ -4522,6 +4527,7 @@
     if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
     if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
     if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
+    if (run.dayBest && !run.near && !practicing() && run.mode === 'run') out.unshift('Best of today’s ' + run.dayBest[2] + ' runs: ' + ringsText(run.dayBest[0]) + ', up from ' + run.dayBest[1]);
     if (run.near && !practicing() && run.mode === 'run') out.unshift(run.near);
     if (run.bday && !practicing()) out.unshift('Best day yet: ' + ringsText(run.bday) + ' today');
     if (run.smile && !practicing()) out.unshift('Your ' + run.smile.toLocaleString('en-US') + 'th swish');
