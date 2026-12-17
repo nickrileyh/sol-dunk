@@ -98,6 +98,8 @@
   if (!Number.isFinite(stats.runPlayed)) stats.runPlayed = stats.wagered; // bets on regular runs (the specials open at SP.UNLOCK entries)
   const prefs = Object.assign({ di: 0, bet: 0.1 }, store.get('prefs', {}));
   const wallet = { balance: store.get('balance', CFG.demoStart), nonce: store.get('nonce', 0) };
+  // a damaged counter (a hand-edited save) would show as NaN or Infinity in every run's fairness details from then on
+  if (!(Number.isSafeInteger(wallet.nonce) && wallet.nonce >= 0)) wallet.nonce = Number.isFinite(wallet.nonce) && wallet.nonce > 0 && wallet.nonce < Number.MAX_SAFE_INTEGER ? Math.floor(wallet.nonce) : 0;
   function saveAll() {
     store.set('settings', settings); store.set('stats', stats); store.set('prefs', prefs);
     store.set('balance', wallet.balance); store.set('nonce', wallet.nonce);
@@ -7167,7 +7169,9 @@
   function fairHtml() {
     const h = stats.history[0];
     const canVerify = h && h.serverSeed && h.seedHash;
-    const last = h ? `<h3>Your last run</h3><span class="mono">hash ${h.seedHash}</span><span class="mono">seed ${h.serverSeed || 'revealed when the run ends'}</span><span class="mono">client ${h.clientSeed} · nonce ${h.nonce}</span>
+    // a pot attempt flies the day's one course, the same for everyone: it has a course seed, not a hidden seed and a hash
+    const last = h && !h.seedHash ? `<h3>Your last run</h3><span>${h.kind === 'pot' ? 'A daily pot attempt: the day’s one course, the same for everyone' : 'This run has no seed to check'}</span>${h.serverSeed ? `<span class="mono">course ${h.serverSeed}</span>` : ''}`
+      : h ? `<h3>Your last run</h3><span class="mono">hash ${h.seedHash}</span><span class="mono">seed ${h.serverSeed || 'revealed when the run ends'}</span><span class="mono">client ${h.clientSeed} · nonce ${h.nonce}</span>
       ${canVerify ? '<button class="btn btn-plain verify" id="fairVerify">Verify this run</button><div class="verify-out" id="fairOut"></div>' : ''}` : '';
     return rulesHtml([
       ['mission', 'Every ring comes from a seed locked in before you tap. You see its SHA-256 hash first, and the seed when the run ends.'],
