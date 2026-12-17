@@ -21,15 +21,25 @@ export function validAddress(a) {
 // the hot wallet: from HOUSE_SECRET (base58 or a JSON byte array) or HOUSE_KEY_FILE. Off mainnet a key is made and
 // kept in DATA_DIR/house-<network>.json if neither is set; on mainnet the config check refuses to start without one.
 export function loadHouseKey(CFG, log) {
-  const parse = (s) => {
-    s = s.trim();
-    return Keypair.fromSecretKey(s.startsWith('[') ? Uint8Array.from(JSON.parse(s)) : bs58.decode(s));
+  // a key with a typo must never reach the logs: JSON.parse's error quotes the text around the mistake, and when
+  // nothing catches it Node prints the whole line it was parsing, which here is the hot wallet's secret key
+  // (round 229). So every failure is replaced by one that names only where the key came from.
+  const parse = (s, from) => {
+    let bytes;
+    try { s = String(s).trim(); bytes = s.startsWith('[') ? Uint8Array.from(JSON.parse(s)) : bs58.decode(s); }
+    catch { throw new Error(`The house key in ${from} can't be read: it must be base58 or a JSON list of 64 numbers, as keygen.mjs writes it (the key itself isn't shown)`); }
+    try { return Keypair.fromSecretKey(bytes); }
+    catch { throw new Error(`The house key in ${from} isn't a whole Solana secret key: it needs 64 bytes, as keygen.mjs writes it (the key itself isn't shown)`); }
   };
-  if (CFG.houseSecret) return parse(CFG.houseSecret);
-  if (CFG.houseKeyFile) return parse(fs.readFileSync(CFG.houseKeyFile, 'utf8'));
+  if (CFG.houseSecret) return parse(CFG.houseSecret, 'HOUSE_SECRET');
+  if (CFG.houseKeyFile) {
+    let text;
+    try { text = fs.readFileSync(CFG.houseKeyFile, 'utf8'); } catch (e) { throw new Error(`HOUSE_KEY_FILE ${CFG.houseKeyFile} can't be read (${e.code || 'error'})`); }
+    return parse(text, 'HOUSE_KEY_FILE');
+  }
   if (CFG.mainnet) throw new Error('No house key on mainnet');
   const f = path.join(CFG.dataDir, `house-${CFG.network}.json`);
-  if (fs.existsSync(f)) return parse(fs.readFileSync(f, 'utf8'));
+  if (fs.existsSync(f)) return parse(fs.readFileSync(f, 'utf8'), f);
   fs.mkdirSync(CFG.dataDir, { recursive: true });
   const kp = Keypair.generate();
   fs.writeFileSync(f, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });

@@ -9,7 +9,11 @@ import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, 
 import { loadConfig } from '../lib/config.mjs';
 import { FLIGHT } from '../lib/botcheck.mjs';
 import { publicIp } from '../lib/http.mjs';
-import { checkNetwork, GENESIS } from '../lib/chain.mjs';
+import { checkNetwork, GENESIS, loadHouseKey } from '../lib/chain.mjs';
+import { Keypair } from '@solana/web3.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 import http from 'node:http';
 import zlib from 'node:zlib';
 
@@ -72,6 +76,32 @@ function runConfig(env) {
   check(cred.errors.some((e) => /RPC_URL can't carry a user name or password/.test(e)) && !JSON.stringify(cred.errors).includes('RpcPass999'), 'an RPC_URL with a password is refused without printing it');
   check(!loadConfig({ RPC_URL: 'https://rpc.example.com/?api-key=abc123' }).errors.some((e) => /RPC_URL/.test(e)), 'an RPC_URL with its key in the query is fine');
   check(loadConfig({ RPC_URL: 'not a url' }).errors.some((e) => /RPC_URL is not a valid web address/.test(e)), 'an RPC_URL that is not an address is refused');
+  // round 229: a house key with a typo used to print the secret key into the logs (JSON.parse's error quotes the
+  // text, and Node prints the whole line when nothing catches it). Now every failure names only where the key came from.
+  {
+    const kp = Keypair.generate(), arr = Array.from(kp.secretKey), b58 = bs58.encode(kp.secretKey);
+    const bad = { typo: '[' + arr.slice(0, 40).join(',') + ',x,' + arr.slice(40).join(',') + ']', trailing: '[' + arr.join(',') + ',]',
+      short: '[' + arr.slice(0, 63).join(',') + ']', b58typo: b58.slice(0, 40) + '0' + b58.slice(41), b58short: b58.slice(0, 80) };
+    const shows = (msg) => { for (let i = 0; i + 3 <= arr.length; i++) if (msg.includes(arr.slice(i, i + 3).join(','))) return true;
+      for (let i = 0; i + 8 <= b58.length; i++) if (msg.includes(b58.slice(i, i + 8))) return true; return false; };
+    const keyFile = path.join(os.tmpdir(), 'sd-r229-' + process.pid + '.json');
+    for (const [k, v] of Object.entries(bad)) {
+      let e1 = null, e2 = null;
+      try { loadHouseKey({ houseSecret: v }, null); } catch (e) { e1 = e; }
+      fs.writeFileSync(keyFile, v); try { loadHouseKey({ houseKeyFile: keyFile }, null); } catch (e) { e2 = e; }
+      check(e1 && e2 && /house key in HOUSE_SECRET/.test(e1.message) && /house key in HOUSE_KEY_FILE/.test(e2.message)
+        && !shows(String(e1.stack) + String(e2.stack)) && !e1.cause && !e2.cause, 'a house key with a mistake (' + k + ') is refused without showing any of it');
+    }
+    fs.rmSync(keyFile, { force: true });
+    check(loadHouseKey({ houseSecret: JSON.stringify(arr) }, null).publicKey.equals(kp.publicKey) && loadHouseKey({ houseSecret: '  ' + b58 + '\n' }, null).publicKey.equals(kp.publicKey), 'a good house key still loads, either way it is written');
+    let eMissing = null; try { loadHouseKey({ houseKeyFile: '/nonexistent/sd-house.json' }, null); } catch (e) { eMissing = e; }
+    check(eMissing && /HOUSE_KEY_FILE .* can't be read \(ENOENT\)/.test(eMissing.message), 'a missing key file says so');
+    // and the server itself, started with the typo, stops with the short message and nothing of the key
+    let out = '', started = false;
+    try { const sv = await bootServer({ HOUSE_SECRET: bad.typo }); started = true; out = sv.output(); sv.kill(); } catch (e) { out = String(e && e.message); }
+    const code = started ? 0 : 1;
+    check(code !== 0 && /house key in HOUSE_SECRET can't be read/.test(out) && !shows(out), 'the server started with a mistyped key stops without printing it: ' + (shows(out) ? 'KEY SHOWN' : out.split('\n').find((l) => /house key|Error/.test(l))));
+  }
   const full = loadConfig({
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef', ADMIN_TOKEN: 'fedcba9876543210fedcba9876543210fedcba9876543210', HOUSE_KEY_FILE: '/run/secrets/house_key',
     COLD_ADDRESS: 'So11111111111111111111111111111111111111112', PUBLIC_URL: 'https://play.example.com', BLOCKED_COUNTRIES: 'US,GB', RPC_URL: 'https://rpc.example.com',
