@@ -11767,10 +11767,58 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (L.length && o) L.push('My best run, ring by ring (' + E.DIFFS[rb.d].name + '):', ...o.map((l) => [...l].map((x) => SHARE_EM[x]).join(''))); // the best run's rings, as a result shares them
     return L.length ? ['SOL DUNK · My records', ...L, 'Beat them: ' + shareBase()].join('\n') : '';
   }
+  // the records as a picture to send with the text where the phone takes files: the six tiles over the best run's
+  // rings, a row of dots a level (green a swish, purple a rim, a hollow ring the miss). Display only; made when Stats
+  // opens so the share runs inside the tap, and kept beside the text it was drawn from
+  let recPic = null;
+  function recordsPicture() {
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), F = '"SD Display", -apple-system, "Segoe UI", Roboto, Arial, sans-serif', t = profile.tot, n = (v) => (v ? v.toLocaleString('en-US') : '–');
+    c.fillStyle = '#07040f'; c.fillRect(0, 0, W, H);
+    const gl = c.createRadialGradient(W / 2, -80, 40, W / 2, -80, 700); gl.addColorStop(0, 'rgba(153,69,255,0.28)'); gl.addColorStop(1, 'rgba(153,69,255,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    const L = 70, R = W - 70;
+    c.textBaseline = 'alphabetic'; c.fillStyle = '#ffffff'; c.font = '700 48px ' + F; c.fillText('My records', L, 96);
+    c.textAlign = 'right'; c.fillStyle = '#14f195'; c.font = '800 34px ' + F; c.fillText('SOL DUNK', R, 92); c.textAlign = 'left';
+    const tiles = [[n(t.streak), 'Longest streak'], [stats.best ? fmtMult(stats.best) : '–', 'Best cash-out'], [n(t.swish), 'Swishes in all'], [n(t.perfect), 'Perfect levels'], [n(stats.ringRun), 'Most rings in a run'], [stats.deepest ? 'Level ' + stats.deepest : '–', 'Deepest level']];
+    const tw = (R - L - 2 * 20) / 3, th = 104;
+    tiles.forEach(([v, label], i) => {
+      const x = L + (i % 3) * (tw + 20), y = 128 + Math.floor(i / 3) * (th + 16);
+      c.fillStyle = 'rgba(153,69,255,0.09)'; c.strokeStyle = 'rgba(231,226,248,0.12)'; c.lineWidth = 2;
+      c.beginPath(); if (c.roundRect) c.roundRect(x, y, tw, th, 18); else c.rect(x, y, tw, th); c.fill(); c.stroke();
+      c.fillStyle = v === '–' ? 'rgba(231,226,248,0.35)' : '#ffffff'; c.font = '700 44px ' + F; c.fillText(v, x + 24, y + 56);
+      c.fillStyle = 'rgba(231,226,248,0.6)'; c.font = '600 24px ' + F; c.fillText(label, x + 24, y + 88);
+    });
+    const rb = runBest(), o = rb && Array.isArray(rb.o) && rb.o.length && rb.o.length <= NL && rb.o.every((l) => typeof l === 'string' && /^[SFNRX]{1,40}$/.test(l)) ? rb.o : null;
+    if (o) {
+      const top = 380;
+      c.fillStyle = 'rgba(231,226,248,0.7)'; c.font = '600 26px ' + F; c.fillText('My best run, ring by ring · ' + E.DIFFS[rb.d].name + ' · ' + ringsText(rb.rings), L, top);
+      const y0 = top + 18, gap = Math.min(32, (H - 24 - y0) / o.length), r = Math.min(10, gap * 0.34);
+      o.forEach((lv, i) => {
+        const y = y0 + gap * i + gap / 2;
+        c.fillStyle = 'rgba(231,226,248,0.45)'; c.font = '600 ' + Math.round(r * 1.7) + 'px ' + F; c.textBaseline = 'middle'; c.fillText(String(i + 1), L, y);
+        [...lv].forEach((x, k) => {
+          const cx = L + 44 + k * (r * 3.2) + r; if (cx > R) return;
+          c.beginPath(); c.arc(cx, y, r, 0, Math.PI * 2);
+          if (x === 'X') { c.strokeStyle = 'rgba(231,226,248,0.45)'; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = x === 'R' ? '#9945ff' : '#14f195'; c.fill(); }
+        });
+        c.textBaseline = 'alphabetic';
+      });
+    }
+    return new Promise((res) => cv.toBlob((b) => res(b ? new File([b], 'sol-dunk-records.png', { type: 'image/png' }) : null), 'image/png'));
+  }
+  function prepRecPic() {
+    const text = recShareText();
+    if (!text || (recPic && recPic.text === text)) return;
+    setTimeout(() => { const go = () => { if (recShareText() !== text) return; Promise.resolve().then(recordsPicture).then((f) => { if (f && recShareText() === text) recPic = { text, file: f }; }).catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go(); }, 650);
+  }
   async function shareRecords() {
     const text = recShareText();
     if (!text) return;
     Sound.click();
+    const pic = recPic && recPic.text === text ? recPic.file : null;
+    if (navigator.share && pic && navigator.canShare && navigator.canShare({ files: [pic] })) {
+      try { await navigator.share({ text, files: [pic] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
     if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     toast((await copyText(text)) ? 'Copied your records. Paste them to a friend.' : 'Sharing isn’t available here.');
   }
@@ -11945,7 +11993,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (kind === 'stats') document.querySelectorAll('#pgBody .kinds-go').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-r').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .drill-from').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startDrill(b.dataset.k, +b.dataset.l); }));
-    if (kind === 'stats') document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords));
+    if (kind === 'stats') { document.querySelectorAll('#pgBody .rec-share').forEach((b) => b.addEventListener('click', shareRecords)); prepRecPic(); }
     if (kind === 'stats') document.querySelectorAll('#pgBody .perf-share').forEach((b) => b.addEventListener('click', sharePerf));
     if (kind === 'stats') document.querySelectorAll('#pgBody .perf-fly').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); prefs.di = +b.dataset.di; closePage(true); setTab('play', true); refreshLobby(); startPerfFly(+b.dataset.di, +b.dataset.l); }));
     if (kind === 'stats') document.querySelectorAll('#pgBody .best-run').forEach((b) => b.addEventListener('click', () => { if (run.busy || (phase !== 'lobby' && phase !== 'over')) return; Sound.click(); closePage(true); setTab('play', true); refreshLobby(); startBestRun(); }));

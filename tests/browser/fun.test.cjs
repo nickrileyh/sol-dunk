@@ -670,6 +670,33 @@ test('stats: "Share your records" sends the records as text', OPTS, async () => 
   } finally { await ctx.close(); }
 });
 
+// Round 76: where the phone takes files, "Share your records" sends a picture of them with the text
+test('stats: "Share your records" sends a picture of the records where the phone takes files', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 80, ringRun: 12, deepest: 3, best: 2.5 })); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 9, swish: 1234 } })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'canShare', { value: (o) => !!(o && o.files), configurable: true }); Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o; }, configurable: true }); });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForTimeout(1800);
+    await page.click('.rec-share');
+    await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
+    const p = await page.evaluate(async () => {
+      const o = window.__shared, f = o.files && o.files[0]; if (!f) return { text: o.text };
+      const b = await createImageBitmap(f), c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const x = c.getContext('2d'); x.drawImage(b, 0, 0); const d = x.getImageData(110, 230, 1, 1).data;
+      return { text: o.text, name: f.name, w: b.width, h: b.height, px: [d[0], d[1], d[2]] };
+    });
+    assert.ok(p.text.startsWith('SOL DUNK · My records'), p.text);
+    assert.equal(p.name, 'sol-dunk-records.png'); assert.equal(p.w, 1200); assert.equal(p.h, 630);
+    assert.ok(p.px[2] > p.px[1], 'a tile is a faint purple panel ' + p.px);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 50: "Watch your best run" flies the best run by itself from its own taps and ends where it did
 test('stats: "Watch your best run" replays the best run by itself, ring for ring', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
