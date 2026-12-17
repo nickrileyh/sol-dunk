@@ -9993,19 +9993,21 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // green afterglow that breathes slowly (CPSHOW.h eases in behind the card and out as play goes on). It sits low
   // over the crowd, below every ring, under the card's dim. Reduced motion keeps it still.
   const CPSHOW = { t: -1, h: 0 }, CP_SHOW_T = 1.9;
-  let beamEl = null;
-  function beamSprite() { // a long beam of light, narrow at the lamp and wide where it lands, with soft edges
-    if (beamEl) return beamEl;
+  const beamEls = {};
+  function beamSprite(violet) { // a long beam of light, narrow at the lamp and wide where it lands, with soft edges
+    const key = violet ? 'v' : 'g';
+    if (beamEls[key]) return beamEls[key];
     const w = 96, h = 512, el = newCanvas(w, h), g = el.getContext('2d');
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, 'rgba(236,255,246,1)'); gr.addColorStop(0.12, 'rgba(178,255,222,0.7)'); gr.addColorStop(1, 'rgba(20,241,149,0.08)'); // white at the lamp, green where it lands
+    if (violet) { gr.addColorStop(0, 'rgba(240,232,255,1)'); gr.addColorStop(0.12, 'rgba(196,166,255,0.7)'); gr.addColorStop(1, 'rgba(153,69,255,0.08)'); } // pale at the lamp, the rings' violet where it lands
+    else { gr.addColorStop(0, 'rgba(236,255,246,1)'); gr.addColorStop(0.12, 'rgba(178,255,222,0.7)'); gr.addColorStop(1, 'rgba(20,241,149,0.08)'); } // white at the lamp, green where it lands
     g.fillStyle = gr;
     for (let i = 0; i < 6; i++) { // nested, each wider and fainter: an edge that fades out instead of a hard line
       const k = 0.35 + i * 0.13, top = 1.5 + i * 0.8, bot = (w / 2) * k;
       g.globalAlpha = 0.17;
       g.beginPath(); g.moveTo(w / 2 - top, 0); g.lineTo(w / 2 + top, 0); g.lineTo(w / 2 + bot, h); g.lineTo(w / 2 - bot, h); g.closePath(); g.fill();
     }
-    return (beamEl = el);
+    return (beamEls[key] = el);
   }
   // the green ring is through: it blooms green and the hall lights up (drawCpShow). A checkpoint, and the finish of a
   // special, a duel, the pot's course or the Daily Dunk, flown all the way, all get it. Display only.
@@ -10045,6 +10047,25 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     c.restore();
   }
+  // After a lost run, once the ball has come to rest on the boards, one lamp stays on it: a dim beam of the rings'
+  // violet straight down from above the view and a faint pool round it on the floor (drawn with the court, under the
+  // ball), behind the result card, while
+  // the rest of the hall is down (missLights). Nothing is in play by then. Still with reduced motion (it only fades).
+  const LAST = { a: 0 };
+  function drawLastLight(c, pool) {
+    const a = LAST.a, tx = view.drawX;
+    if (!(a > 0.003) || tx == null || ball.hidden) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    if (pool) { // the pool on the boards, laid over the ball's shadow so the lamp reads as lighting the floor round it
+      softGlow(c, tx, W.FLOOR + 3, 96, 15, '180,138,255', 0.45 * a, 0.3);
+    } else {
+      const sy = VIEW_TOP - 30, len = W.FLOOR - sy;
+      c.globalAlpha = 0.2 * a;
+      c.drawImage(beamSprite(true), tx - len * 0.07, sy, len * 0.14, len);
+    }
+    c.restore();
+  }
   // A new level: a bar of light runs along the LED board from the left edge of the view to the right, lighting the
   // letters as it passes (and their reflection in the floor). It's on the board, under the court's edge, so it
   // never crosses a ring. Reduced motion leaves it out.
@@ -10075,6 +10096,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function crowdTick(dt) {
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
+    { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
@@ -10244,6 +10266,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
+    drawLastLight(c);
     if (!ball.hidden) {
       // the ball's shadow on the boards is soft: high up it spreads into a faint blur, and as the ball comes
       // down it gathers into a tight dark core under a softer edge, so you feel how far off the floor it is
@@ -10258,6 +10281,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
       }
     }
+    drawLastLight(c, true);
     const fl = c.createLinearGradient(left, 0, left + width, 0);
     fl.addColorStop(0, 'rgba(255,255,255,0)'); fl.addColorStop(0.5, A.edge); fl.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = fl; c.fillRect(x0, F, w, 1 / S);
