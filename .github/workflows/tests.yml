@@ -54,9 +54,9 @@ jobs:
       - name: Browser tests (${{ matrix.part }})
         run: |
           if [ "${{ matrix.part }}" = dunk ]; then files=tests/browser/dunk.test.cjs
-          elif [ "${{ matrix.part }}" = flights ]; then files="tests/browser/moments.test.cjs tests/browser/perfect.test.cjs"
+          elif [ "${{ matrix.part }}" = flights ]; then files="tests/browser/moments.test.cjs tests/browser/perfect.test.cjs tests/browser/fair.test.cjs"
           elif [ "${{ matrix.part }}" = fun ]; then files=tests/browser/fun.test.cjs
-          else files=$(ls tests/browser/*.test.cjs | grep -vE '/(dunk|moments|perfect|fun)\.test\.cjs$'); fi
+          else files=$(ls tests/browser/*.test.cjs | grep -vE '/(dunk|moments|perfect|fun|fair)\.test\.cjs$'); fi
           echo "$files"
           node --test --test-concurrency=1 $files
   server:

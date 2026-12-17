@@ -17,7 +17,9 @@ const money = (page) => page.evaluate(() => ({ bal: __solDunk.bal(), runs: __sol
 
 // today's counted try, flown by the autopilot (a fall before the first ring is only a warm-up, so fly again)
 async function countedTry(page) {
-  for (let i = 0; i < 2; i++) {
+  // the autopilot's seed is random, so even a 'good' flight can fall before ring 1 (a warm-up) now and then; allow several goes
+  const seen = [];
+  for (let i = 0; i < 6; i++) {
     if (!(await page.isVisible('#chDunk').catch(() => false))) {
       await page.click('#lobbyBtn').catch(() => page.keyboard.press('Escape'));
       await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }).catch(() => {});
@@ -28,9 +30,11 @@ async function countedTry(page) {
     await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
     await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 150000, polling: 250 });
     await page.evaluate(() => __solDunk.autoplay(null));
-    if (await page.evaluate(() => !!__solDunk.dunk().today.mine)) return;
+    const got = await page.evaluate(() => ({ mine: !!__solDunk.dunk().today.mine, warm: !!(__solDunk.run.dk && __solDunk.run.dk.warm), counted: !!(__solDunk.run.dk && __solDunk.run.dk.counted), hoops: __solDunk.run.hoops }));
+    if (got.mine) return;
+    seen.push(got);
   }
-  throw new Error('no counted try');
+  throw new Error('no counted try ' + JSON.stringify(seen));
 }
 
 // In the page, from the game's own engine: the day's autopilot field as the game builds it (seeded by the day), its

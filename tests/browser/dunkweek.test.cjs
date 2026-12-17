@@ -22,9 +22,9 @@ async function toChallenges(page) {
   await page.evaluate(() => { const t = [...document.querySelectorAll('[role=tab]')].find((e) => /Challenges/.test(e.textContent)); t.click(); });
   await page.waitForSelector('#chDunk', { state: 'visible', timeout: 10000 });
 }
-// today's counted try (a fall before the first ring is a warm-up, so fly again)
+// today's counted try (a fall before the first ring is a warm-up, so fly again; the autopilot's seed is random, so allow several goes)
 async function countedTry(page, skill) {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     await toChallenges(page);
     await page.click('#chDunk');
     await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'dunk', null, { timeout: 10000 });
