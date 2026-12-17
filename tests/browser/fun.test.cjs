@@ -777,7 +777,7 @@ test('profile: the player card shows the best streak and the most rings in a run
     await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     await page.click('#tabbar [data-tab="profile"]');
     await page.waitForSelector('.pcard .pbest', { timeout: 5000 });
-    assert.equal((await page.textContent('.pcard .pbest')).trim(), 'Best streak 9 · Most rings 23');
+    assert.equal((await page.textContent('.pcard .pbest')).replace(/\u00a0/g, ' ').trim(), 'Best streak 9 · Most rings 23');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
