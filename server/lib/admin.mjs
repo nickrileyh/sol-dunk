@@ -167,7 +167,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from wallet_moves where status = 'waiting')::int as moves`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), tokens: (await q(`select count(*)::int as n from token_deposits where status in ('open', 'returning', 'frozen')`))[0].n, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}), configWarnings, restarts };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), tokens: (await q(`select count(*)::int as n from token_deposits where status in ('open', 'returning', 'frozen', 'evacuated')`))[0].n, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}), configWarnings, restarts };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -743,7 +743,7 @@ export function mountAdmin(app, ctx) {
   r.get('/tokens', wrap(async (req) => {
     const all = req.query.all === '1';
     return { tokens: (await db.pool.query(`select signature, account, mint, program, amount::text, decimals, from_address, from_account, slot, status, note, return_signature, created_at, updated_at
-      from token_deposits ${all ? '' : `where status in ('open', 'returning', 'frozen')`} order by created_at desc limit 200`)).rows };
+      from token_deposits ${all ? '' : `where status in ('open', 'returning', 'frozen', 'evacuated')`} order by created_at desc limit 200`)).rows };
   }));
   r.post('/tokens/return', wrap(async (req) => {
     const b = req.body || {};
@@ -760,7 +760,7 @@ export function mountAdmin(app, ctx) {
     if (!rows.length) throw new HttpError(404, 'No token arrival on record with that signature');
     if (rows.length > 1) throw bad('That transaction brought more than one token: name the token account too');
     const d = rows[0];
-    if (!['open', 'frozen'].includes(d.status)) throw bad(d.status === 'returning' ? 'A return is on its way: run tokens return again to see whether it landed' : 'Already ' + d.status);
+    if (!['open', 'frozen', 'evacuated'].includes(d.status)) throw bad(d.status === 'returning' ? 'A return is on its way: run tokens return again to see whether it landed' : 'Already ' + d.status);
     await t.q(`update token_deposits set status = $3, note = $4, updated_at = now() where signature = $1 and account = $2`, [d.signature, d.account, action, note ? String(note).slice(0, 300) : d.note]);
     await resolveRefs(t, d.signature, actor(req), action);
     await t.audit(actor(req), 'token.' + action, d.signature, { account: d.account, mint: d.mint, amount: String(d.amount), note: note || null });

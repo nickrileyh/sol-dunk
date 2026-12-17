@@ -15,7 +15,7 @@
 // (/api/deposit/confirm) and a watcher also scans the hot wallet's history, so a deposit is credited even if the
 // player closed the page. A deposit is keyed by (signature, sender), so it is credited once whichever path sees it.
 import crypto from 'node:crypto';
-import { TX_FEE_MARGIN, TOKEN_PROGRAMS, feeFor } from './chain.mjs';
+import { TX_FEE_MARGIN, TOKEN_PROGRAMS, feeFor, tokenOwnersFee } from './chain.mjs';
 import { createJobs } from './jobs.mjs';
 
 const TABLES = new Set(['withdrawals', 'transfers']);
@@ -109,7 +109,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
             union all select signature, lamports from transfers where status = 'sending' and signature is not null`)).rows;
           const st = going.length ? await chain.statuses(going.map((x) => x.signature)) : [];
           const unseen = going.reduce((a, x, i) => a + (st[i] ? 0 : Number(x.lamports)), 0);
-          const all = hot - unseen - TX_FEE_MARGIN;
+          const all = hot - unseen - TX_FEE_MARGIN - evacKeep; // and the fee of the tokens' own transaction, if any
           if (all < EVAC_MIN) {
             await set(t, table, id, { status: 'empty', error: 'Nothing left in the hot wallet to move' });
             t.afterCommit(() => log.alert('evacuate-empty-' + id, `Nothing was left in the hot wallet to move to the cold wallet (${(hot / 1e9).toFixed(4)} SOL there, ${(unseen / 1e9).toFixed(4)} of it already on its way out).`, { level: 'error', everyMs: 0 }));
@@ -515,7 +515,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     const r = await db.pool.query(`select 1 from deposits where signature = $1 union all select 1 from unmatched_deposits where signature = $1
       union all select 1 from withdrawals where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
       union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
-      union all select 1 from token_deposits where signature = $1 or return_signature = $1 or $1 = any(return_history) limit 1`, [signature]);
+      union all select 1 from token_deposits where signature = $1 or return_signature = $1 or $1 = any(return_history)
+      union all select 1 from settings where key = 'tokenEvacs' and value @> to_jsonb(array[$1::text]) limit 1`, [signature]);
     return r.rowCount > 0;
   }
   // One look reads at most DEPOSIT_SCAN_PAGES x DEPOSIT_SCAN_PAGE of an old address's newest transactions; more than that
@@ -572,7 +573,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   async function checkOwnSend(signature, tr) {
     const known = await db.pool.query(`select 1 from withdrawals where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
       union all select 1 from transfers where signature = $1 or history @> jsonb_build_array(jsonb_build_object('signature', $1::text))
-      union all select 1 from token_deposits where return_signature = $1 or $1 = any(return_history) limit 1`, [signature]);
+      union all select 1 from token_deposits where return_signature = $1 or $1 = any(return_history)
+      union all select 1 from settings where key = 'tokenEvacs' and value @> to_jsonb(array[$1::text]) limit 1`, [signature]);
     if (known.rowCount) return false;
     const out = (tr.transfers || []).filter((x) => x.from === house);
     const lamports = out.reduce((a, x) => a + x.lamports, 0);
@@ -626,6 +628,9 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   // Withdrawals then wait for a top-up from the cold wallet, under a new hot wallet key.
   async function evacuate(by, why) {
     if (!coldTo()) return { error: 'COLD_ADDRESS is not set, so there is nowhere safe to move it' };
+    // the tokens the hot wallet holds (players' sends by mistake, waiting to go back) go too, in a transaction of their
+    // own handed off first, so a token account that can't be moved never holds up the SOL (security launch round 97)
+    const toks = await evacTokens(by).catch((e) => { log.error('evacuate: moving the tokens failed', { err: String(e.message || e) }); return null; });
     const r = await db.tx(async (t) => {
       await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
       const open = (await t.q(`select id, kind, status from transfers where status in ('queued', 'sending') for update`)).rows;
@@ -644,7 +649,37 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${coldTo()}) now${why ? ': ' + why : ''}. Withdrawals will wait until the hot wallet is topped up.`, { level: 'error', everyMs: 0 });
     await send('transfers', r.id);
     const row = (await db.pool.query(`select id, status, lamports, signature, error from transfers where id = $1`, [r.id])).rows[0];
-    return { transfer: row.id, status: row.status, lamports: Number(row.lamports), signature: row.signature, error: row.error };
+    return { transfer: row.id, status: row.status, lamports: Number(row.lamports), signature: row.signature, error: row.error, ...(toks ? { tokens: toks } : {}) };
+  }
+  // hand the hot wallet's token accounts to the cold wallet. Only accounts holding something and not frozen by their
+  // token's issuer, and not a Token-2022 account whose owner is fixed (those the operator moves by hand): any of those
+  // would fail the whole transaction. The signature is recorded before the broadcast, so the watcher knows the send as
+  // the server's own, and the SOL evacuation leaves back exactly this transaction's fee.
+  let evacKeep = 0;
+  async function evacTokens(by) {
+    const cold = coldTo();
+    const [accounts, bh, recent] = await Promise.all([chain.tokenAccounts(), chain.latestBlockhash(), chain.recentFees()]);
+    const held = accounts.filter((a) => BigInt(a.amount) > 0n);
+    const move = held.filter((a) => a.state === 1 && !a.fixedOwner).slice(0, 20), left = held.filter((a) => !move.includes(a));
+    if (left.length) log.alert('evacuate-tokens-left', `${left.length} token account(s) of the hot wallet can't be handed to the cold wallet by the evacuation (${left.map((a) => a.account + (a.state === 2 ? ' frozen by its issuer' : a.fixedOwner ? ' Token-2022, owner fixed' : '')).join(', ')}). Move what they hold by hand (a transfer signed by the hot wallet key) before whoever else holds the key does.`, { level: 'error', everyMs: 0 });
+    if (!move.length || !bh) return move.length ? { moved: 0, left: held.length, error: 'No second RPC provider is answering to check the chain' } : (held.length ? { moved: 0, left: held.length } : null);
+    const fee = feeFor(recent, 10, CFG); // racing whoever else holds the key, like the SOL
+    const s = chain.signTokenOwners(move, cold, bh, fee);
+    await db.tx(async (t) => {
+      const known = await t.setting('tokenEvacs', []);
+      await t.putSetting('tokenEvacs', [...known, s.signature].slice(-200));
+      await t.q(`update token_deposits set status = 'evacuated', note = $2, updated_at = now() where account = any($1) and status = 'open'`,
+        [move.map((a) => a.account), 'handed to the cold wallet ' + cold + ' by the evacuation (' + s.signature + '): send it back from there']);
+      await t.audit(by, 'evacuate.tokens', cold, { accounts: move.map((a) => ({ account: a.account, mint: a.mint, amount: a.amount })), signature: s.signature });
+    });
+    evacKeep = tokenOwnersFee(move.length, fee);
+    try { await chain.broadcast(s.raw); }
+    catch (e) {
+      log.alert('evacuate-tokens-' + s.signature, `Handing the hot wallet's token accounts to the cold wallet was refused by the network: ${String(e.message || e).slice(0, 200)}. Move them by hand.`, { level: 'error', everyMs: 0 });
+      return { moved: 0, left: held.length, signature: s.signature, error: String(e.message || e).slice(0, 200) };
+    }
+    log.alert('evacuate-tokens-' + s.signature, `${move.length} token account(s) of the hot wallet are being handed to the cold wallet (${cold}) in ${s.signature}. Tokens players sent by mistake are sent back from there now, by hand.`, { level: 'error', everyMs: 0 });
+    return { moved: move.length, left: left.length, signature: s.signature };
   }
 
   // ---- operator alerts
@@ -836,6 +871,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     const d = rows[0];
     if (d.status === 'returned') return { error: 'Already sent back (' + d.return_signature + ')', status: 400 };
     if (d.status === 'frozen') return { error: 'The sender is on the blocked wallets list: take legal advice before sending anything to them', status: 400 };
+    if (d.status === 'evacuated') return { error: 'It went to the cold wallet with the evacuation: send it back from there, by hand', status: 400 };
     if (d.status !== 'open' && d.status !== 'returning') return { error: 'Already ' + d.status, status: 400 };
     if (!d.from_account) return { error: 'The token account it came from couldn\'t be read from the transaction, so it can\'t be sent back automatically', status: 400 };
     if (d.return_signature) {

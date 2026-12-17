@@ -29,6 +29,23 @@ export function feeFor(recent, attempts, CFG) {
   return Math.min(max, Math.round(bumped));
 }
 
+// compute units one SetAuthority takes, with room to spare (measured: under 3,000 on the SPL Token program), and
+// what a transaction handing `n` token accounts to the cold wallet costs at compute-unit price `price`
+export const TOKEN_OWNER_CU = 6_000;
+export const tokenOwnersFee = (n, price) => 5000 + (price > 0 ? Math.ceil(price * TOKEN_OWNER_CU * n / 1e6) : 0);
+// a Token-2022 account whose owner can't be changed (ImmutableOwner, extension 7: every Token-2022 associated token
+// account has it). Its tokens can only be moved by a transfer, so an evacuation leaves it for the operator
+function fixedOwner(d) {
+  if (d.length <= 166) return false;
+  for (let i = 166; i + 4 <= d.length;) {
+    const type = d.readUInt16LE(i), len = d.readUInt16LE(i + 2);
+    if (type === 7) return true;
+    if (type === 0 && len === 0) break;
+    i += 4 + len;
+  }
+  return false;
+}
+
 export function validAddress(a) {
   try { return typeof a === 'string' && a.length >= 32 && a.length <= 44 && PublicKey.isOnCurve(new PublicKey(a).toBytes()); } catch { return false; }
 }
@@ -473,10 +490,33 @@ export class RpcChain {
       for (const x of r.value) {
         const d = Buffer.from(x.account.data);
         if (d.length < 72) continue;
-        out.push({ account: x.pubkey.toBase58(), mint: new PublicKey(d.subarray(0, 32)).toBase58(), amount: d.readBigUInt64LE(64).toString(), program });
+        out.push({ account: x.pubkey.toBase58(), mint: new PublicKey(d.subarray(0, 32)).toBase58(), amount: d.readBigUInt64LE(64).toString(), program, state: d[108], fixedOwner: fixedOwner(d) });
       }
     }
     return out;
+  }
+  // hand token accounts the hot wallet owns to `owner` (SetAuthority, account owner), signed but not sent. For an
+  // evacuation: tokens players sent by mistake go to the cold wallet with the SOL, instead of staying behind for
+  // whoever else holds the key (security launch round 97). The tokens stay in the same accounts; only who may move
+  // them changes, so nothing has to be made at the cold address first and no rent is paid
+  signTokenOwners(accounts, owner, { blockhash, lastValidBlockHeight }, fee = this.CFG.priorityFee) {
+    const tx = new Transaction({ feePayer: this.house.publicKey, blockhash, lastValidBlockHeight });
+    if (fee > 0) {
+      tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: TOKEN_OWNER_CU * accounts.length }));
+      tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: fee }));
+    }
+    const to = new PublicKey(owner).toBuffer();
+    for (const a of accounts) {
+      if (!TOKEN_PROGRAMS.includes(a.program)) throw new Error('not a token program: ' + a.program);
+      const data = Buffer.alloc(35);
+      data[0] = 6; data[1] = 2; data[2] = 1; to.copy(data, 3); // SetAuthority, AccountOwner, Some(owner)
+      tx.add(new TransactionInstruction({ programId: new PublicKey(a.program), data, keys: [
+        { pubkey: new PublicKey(a.account), isSigner: false, isWritable: true },
+        { pubkey: this.house.publicKey, isSigner: true, isWritable: false }
+      ] }));
+    }
+    tx.sign(this.house);
+    return { signature: bs58.encode(tx.signature), raw: tx.serialize(), lastValid: lastValidBlockHeight };
   }
   // a token transfer out of one of the hot wallet's token accounts (TransferChecked), signed but not sent
   signTokenTransfer({ source, mint, dest, amount, decimals, program }, { blockhash, lastValidBlockHeight }, fee = this.CFG.priorityFee) {

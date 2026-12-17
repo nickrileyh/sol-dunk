@@ -137,7 +137,9 @@ const flyPot = (seed, skill, salt) => {
   // ---- a duel rival gets the mark's taps for the ghost: replaying them and taking over just before the mark went out
   // can't lose. A flight that repeats the mark's taps counts for nothing and goes to review; an honest one counts.
   const ADC = 'copy-test-admin-token-0123456789';
-  const sc = await bootServer({ ADMIN_TOKEN: ADC, MIN_REALTIME: '0' });
+  // the mark and the rival come from two networks: from one, two settled duels with money moved hold the one ahead for
+  // review (duel-pair), and the short marks the rival takes on below then stopped the mark now and then (a flaky check)
+  const sc = await bootServer({ ADMIN_TOKEN: ADC, MIN_REALTIME: '0', TRUST_PROXY: 'true' });
   const AC = admin(sc.url, ADC);
   const fly = (seed, skill, salt, prefix, upto) => {
     const st = E.createState(DU.generate(seed)), bot = B.createBot(skill, E.makeRng(salt)), out = [0];
@@ -178,7 +180,8 @@ const flyPot = (seed, skill, salt) => {
     const mb1 = (await mk.api('/api/me')).balance;
     return { out, mf, mine: DU.fly(DU.generate(r.seed), tp), cp: DU.copied(r.rival.taps, tp), markGot: mb1 - mb0 };
   };
-  const MK = apiClient(sc.url), CP = apiClient(sc.url);
+  const fromNet = (c, ip) => { const api = c.api; c.api = (p, b, h = {}) => api(p, b, { 'x-forwarded-for': ip, ...h }); return c; };
+  const MK = fromNet(apiClient(sc.url), '203.0.113.7'), CP = fromNet(apiClient(sc.url), '198.51.100.9');
   for (const c of [MK, CP]) { await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2e9 }); }
   const cr = await duelOnce(MK, CP, 1, true);
   check(cr.cp.copy && DU.compare(cr.mine, cr.mf) >= 0, 'copy: the replayed flight would have won or drawn ' + JSON.stringify({ cp: cr.cp, mine: cr.mine.rings, mark: cr.mf.rings }));
