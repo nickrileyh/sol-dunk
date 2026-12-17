@@ -747,8 +747,10 @@ background: var(--av, var(--accent)); }
 .pname { display: block; font-family: var(--font-title); font-weight: 700; font-size: 20px; line-height: 1.2; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ptitle { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--accent-hi); }
 .ptitle svg { width: 13px; height: 13px; }
-.plv { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; font-family: var(--font-round); font-size: 12.5px; font-weight: 700; color: var(--label); }
+.plv { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; row-gap: 2px; margin-top: 10px; font-family: var(--font-round); font-size: 12.5px; font-weight: 700; color: var(--label); }
 .plv .num { font-weight: 600; color: var(--label-2); }
+.plv span { white-space: nowrap; }
+.pbest .nw { white-space: nowrap; }
 .pxp { display: block; height: 6px; margin-top: 7px; background: var(--track); overflow: hidden; }
 .pxp i { display: block; height: 100%; background: var(--gold); }
 .vscroll .bests { margin-top: 10px; }
@@ -807,7 +809,7 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .rr + .rr { box-shadow: inset 0 1px 0 var(--sep); }
 .rr-t { min-width: 0; }
 .rr-t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); }
-.rr-t span { display: block; margin-top: 2px; font-size: 13px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-t span { display: block; margin-top: 2px; font-size: 13px; color: var(--label-2); text-wrap: balance; }
 .rr-v { font-family: var(--font-round); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pe-name { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 50px; border-radius: 12px; background: var(--surface); }
 .pe-name input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--label); font: inherit; font-size: 17px; font-weight: 600; -webkit-user-select: text; user-select: text; }
@@ -1458,7 +1460,7 @@ background: var(--surface); border: 1px solid var(--hair); border-top-color: rgb
 .rec-t { min-width: 0; }
 .rec-t b { display: block; font-family: var(--font-round); font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--label); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec-t span { display: block; margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--label-2); text-wrap: balance; }
-.rec-t .rec-at { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-t .rec-at { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--label-2); text-wrap: balance; }
 .odds-tiles { margin: 12px 0; }
 .spr-t span, .mn-h span { text-wrap: balance; }
 @media (max-height: 520px) {
@@ -10240,7 +10242,7 @@ const what = (h) => (h.kind === 'pot' ? (h.result === 'best' ? 'New best on the 
 : h.result === 'bust' ? 'Out on level ' + h.level : h.result === 'maxwin' ? 'Max win · ' + fmtMult(h.mult) : h.result === 'final' ? 'All ' + NL + ' levels · ' + fmtMult(h.mult) : 'Cashed out at ' + fmtMult(h.mult));
 return `<div class="runs">${stats.history.map((h) => {
 const p = h.payout - h.bet;
-return `<div class="rr"><i class="rr-i${p > 1e-9 ? ' win' : ''}" aria-hidden="true">${p > 1e-9 ? ICON.check : p < -1e-9 ? RUN_X : RUN_EVEN}</i><span class="rr-t"><b>${what(h)}</b><span>${h.kind === 'pot' ? 'Daily pot' : h.kind === 'duel' ? 'Duel' : h.kind === 'special' ? 'Special level' : E.DIFFS[h.di].name} · ${fmtBet(h.bet)} SOL · ${agoText(h.t)}</span></span><span class="rr-v num ${p > 1e-9 ? 'pos' : p < -1e-9 ? 'neg' : ''}">${p > 1e-9 ? '+' : p < -1e-9 ? '−' : ''}${fmtSol(Math.abs(p))}<span class="unit">SOL</span></span></div>`;
+return `<div class="rr"><i class="rr-i${p > 1e-9 ? ' win' : ''}" aria-hidden="true">${p > 1e-9 ? ICON.check : p < -1e-9 ? RUN_X : RUN_EVEN}</i><span class="rr-t"><b>${what(h)}</b><span>${h.kind === 'pot' ? 'Daily pot' : h.kind === 'duel' ? 'Duel' : h.kind === 'special' ? 'Special level' : E.DIFFS[h.di].name}\u00a0· ${fmtBet(h.bet)}\u00a0SOL\u00a0· ${agoText(h.t).replace(/ /g, '\u00a0')}</span></span><span class="rr-v num ${p > 1e-9 ? 'pos' : p < -1e-9 ? 'neg' : ''}">${p > 1e-9 ? '+' : p < -1e-9 ? '−' : ''}${fmtSol(Math.abs(p))}<span class="unit">SOL</span></span></div>`;
 }).join('')}</div>`;
 }
 function wirePanel(kind) {
@@ -10578,9 +10580,9 @@ return `<span class="pnext">${ICON.shirt}<span>Level ${at} unlocks the ${names.j
 function cardBestHtml() {
 const parts = [];
 const sk = (profile.tot && profile.tot.streak) || 0, rr = stats.ringRun || 0;
-if (sk >= 2) parts.push(`Best streak <b class="num">${sk}</b>`);
-if (rr >= 1) parts.push(`Most rings <b class="num">${rr}</b>`);
-return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join(' · ')}</span></span>` : '';
+if (sk >= 2) parts.push(`<span class="nw">Best streak <b class="num">${sk}</b></span>`);
+if (rr >= 1) parts.push(`<span class="nw">Most rings <b class="num">${rr}</b></span>`);
+return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join('\u00a0· ')}</span></span>` : '';
 }
 function renderProfileView() {
 const v = lvlOf(profile.xp), T = TITLE_BY[profile.card.title] || TITLES[0];
