@@ -312,12 +312,16 @@ export async function createServer(CFG, log) {
   // budget the answer is the usual "seen, it'll be credited" with no lookup: the deposit watcher still credits a real one.
   const depNets = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, b] of depNets) if (b.reset < now) depNets.delete(k); }, 60_000).unref();
+  // All of one IPv6 /48 also shares DEPOSIT_NET48_LOOKUPS (round 206: a tunnel broker gives anyone a /48 of 65,536 /64s
+  // free, and 12 wallets on 12 of them got 12 budgets). A lookup is spent only when both have room.
   function depNetSpend(req) {
     if (!CFG.depositNetLookups) return true;
-    const k = netKey(req.ip), now = Date.now();
-    let b = depNets.get(k);
-    if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; depNets.set(k, b); }
-    return ++b.n <= CFG.depositNetLookups;
+    const now = Date.now(), k48 = CFG.depositNet48Lookups ? net48Key(req.ip) : null;
+    const take = (k) => { let b = depNets.get(k); if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; depNets.set(k, b); } return b; };
+    const b = take(netKey(req.ip)), b48 = k48 ? take('48:' + k48) : null;
+    if (b.n >= CFG.depositNetLookups || (b48 && b48.n >= CFG.depositNet48Lookups)) return false;
+    b.n++; if (b48) b48.n++;
+    return true;
   }
   async function depositLookup(signature, address) {
     if (depWaits.has(signature)) return depWaits.get(signature);
