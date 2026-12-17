@@ -306,13 +306,21 @@ export class RpcChain {
     const now = Date.now();
     if (!this.bh || now - this.bh.at > 5000) {
       const p = this.conn.getLatestBlockhash('confirmed');
-      this.bh = { at: now, p };
+      this.bh = { at: now, p, used: new Map() };
       p.catch(() => { if (this.bh && this.bh.p === p) this.bh = null; });
     }
-    const { blockhash, lastValidBlockHeight } = await this.bh.p;
+    const bh = this.bh, { blockhash, lastValidBlockHeight } = await bh.p;
     const payer = new PublicKey(from);
-    const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight })
-      .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: this.house.publicKey, lamports }));
+    const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight });
+    // Prepares share one blockhash reading (security round 184), so a player's second deposit of the same amount within
+    // its few seconds came out as the very same transaction: the same signature, which the chain takes once ("already
+    // processed"), so the second deposit couldn't be sent (launch prep round 95). A repeat gets a compute limit that
+    // differs each time, which makes it a transaction of its own; it costs nothing (no priority fee) and a transfer
+    // needs about 150 units. The first deposit of an amount stays a plain transfer.
+    const k = from + ':' + lamports, n = bh.used.get(k) || 0;
+    bh.used.set(k, n + 1);
+    if (n) tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1000 + n }));
+    tx.add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: this.house.publicKey, lamports }));
     return bs58.encode(tx.serializeMessage());
   }
 

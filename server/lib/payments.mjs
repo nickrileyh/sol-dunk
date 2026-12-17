@@ -717,20 +717,53 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
     }
     return out;
   }
+  // One look reads at most TOKEN_SCAN (5 pages of 100) of a token account's newest transactions. If more reached it since
+  // the last look, the older ones are kept as a gap and read in later looks, as the deposit watcher does: they used to
+  // be skipped for good, so 501 tiny transfers from a stranger (about 0.003 SOL in fees) hid a player's USDC sent just
+  // before them, with no record, review or alert for support to find (security round 193). Recording is keyed by
+  // (signature, token account), so reading one twice or out of order changes nothing.
+  const TOKEN_SCAN = { pages: 5, limit: 100 };
   async function watchTokens() {
     const accounts = await chain.tokenAccounts();
     const programs = new Map(accounts.map((a) => [a.account, a.program]));
     for (const a of accounts) {
-      const key = 'tokenCursor:' + a.account;
-      const cursor = await db.tx((t) => t.setting(key, null));
-      const { sigs } = await chain.signaturesSince(cursor, 'confirmed', { pages: 5, limit: 100, address: a.account });
-      for (const s of sigs) {
+      const key = 'tokenCursor:' + a.account, gkey = 'tokenGaps:' + a.account;
+      const readOne = async (s) => {
         const tr = await chain.readTransfers(s.signature, CFG.depositCommitment);
-        if (!tr.found) break; // not final yet: read again next time
+        if (!tr.found) return false; // not final yet: read again next time
         // the hot wallet paid for it: one of the server's own returns (the deposit watcher checks those)
         if (!tr.failed && !signedByHouse(tr)) await recordTokens(s.signature, tr, (acct) => programs.get(acct));
+        return true;
+      };
+      const cursor = await db.tx((t) => t.setting(key, null));
+      const { sigs, complete } = await chain.signaturesSince(cursor, 'confirmed', { ...TOKEN_SCAN, address: a.account });
+      if (!complete && cursor && sigs.length) {
+        await db.tx(async (t) => {
+          const gaps = await t.setting(gkey, []);
+          gaps.push({ until: cursor, before: sigs[0].signature });
+          await t.putSetting(gkey, gaps);
+        });
+        log.alert('token-gap-' + a.account, `More transactions reached the hot wallet's token account ${a.account} since the token watcher's last look than one look reads. The older ones are being read in later looks. A flood of tiny token transfers means someone is spamming it.`);
+      }
+      for (const s of sigs) {
+        if (!(await readOne(s))) break;
         await db.tx((t) => t.putSetting(key, s.signature));
       }
+      // one look's worth of the oldest gap (newest part first); the gap closes once it has all been read
+      const gaps = await db.tx((t) => t.setting(gkey, []));
+      if (!gaps.length) continue;
+      const g = gaps[0];
+      const r = await chain.signaturesSince(g.until, 'confirmed', { ...TOKEN_SCAN, address: a.account, before: g.before });
+      let read = true;
+      for (let i = r.sigs.length - 1; i >= 0 && read; i--) read = await readOne(r.sigs[i]);
+      if (!read) continue;
+      await db.tx(async (t) => {
+        const now = await t.setting(gkey, []);
+        const k = now.findIndex((x) => x.until === g.until && x.before === g.before);
+        if (k < 0) return;
+        if (r.complete || !r.sigs.length) now.splice(k, 1); else now[k] = { until: g.until, before: r.sigs[0].signature };
+        await t.putSetting(gkey, now);
+      });
     }
   }
   const tokenText = (raw, decimals) => {

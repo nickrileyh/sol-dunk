@@ -145,7 +145,7 @@ try {
   A.mode = 'up';
   g3.srv.kill();
   rpc.close();
-} catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
-for (const s of servers) s.close();
+} catch (e) { check(false, 'test crashed: ' + (e.stack || e)); }
+for (const s of servers) { s.close(); s.closeAllConnections?.(); }
 await stopAll();
 if (failed()) { console.log(`rpc cross-check: ${failed()} check(s) failed`); process.exitCode = 1; } else console.log('rpc cross-check: all checks passed');
