@@ -84,3 +84,36 @@ test('daily pot: while it is open nobody\'s score or place shows, you race your 
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Fun round 53 (a9f5b57): while the board is sealed, the result line compares the flight with your own best: "Your best
+// so far" on a first flight, "Up N points on your best" past it, "N points short" within 5, "Tied", or your best.
+test('daily pot: a sealed result line compares the flight with your own best', { skip, timeout: 420000 }, async () => {
+  const now = new Date();
+  if (now.getUTCHours() === 23 && now.getUTCMinutes() >= 20) return; // the pot stops taking attempts just before midnight UTC
+  const { ctx, page, errors } = await open(PHONE);
+  const T = ' · places show at midnight UTC', pts = (n) => n + (n === 1 ? ' point' : ' points'), rings = (n) => n + (n === 1 ? ' ring' : ' rings');
+  const fly = async (skill, first) => {
+    if (first) { await toChallenges(page); await page.click('#chPot'); } else { await page.waitForTimeout(150); await page.click('#againBtn'); }
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'pot', null, { timeout: 15000 });
+    const prev = await page.evaluate(() => (__solDunk.run.myBest ? __solDunk.run.myBest.score : null));
+    await page.evaluate((s) => { if (s) __solDunk.autoplay(s); __solDunk.tap(); }, skill);
+    await over(page);
+    await page.evaluate(() => __solDunk.autoplay(null));
+    return page.evaluate((p) => ({ prev: p, score: __solDunk.run.score, rings: __solDunk.run.hoops, sub: document.getElementById('resSub').textContent }), prev);
+  };
+  const want = (f, best) => {
+    if (f.prev == null || f.score > f.prev) return (f.prev != null ? 'Up ' + pts(f.score - f.prev) + ' on your best' : 'Your best so far') + ' · ' + rings(f.rings) + T;
+    const d = best - f.score;
+    return (d === 0 ? 'Tied your best of ' + pts(best) : d <= 5 ? pts(d) + ' short of your best of ' + best : 'Your best: ' + pts(best)) + T;
+  };
+  try {
+    let best = null;
+    for (const [skill, first] of [['good', true], [null, false], ['perfect', false]]) {
+      const f = await fly(skill, first);
+      if (f.score === 0 && f.prev == null) { best = null; continue; } // nothing scored, nothing kept to compare with
+      assert.equal(f.sub, want(f, best == null ? f.score : best), JSON.stringify(f));
+      best = Math.max(best || 0, f.score);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
