@@ -3838,7 +3838,7 @@
       if ((run.mode === 'run' || practicing()) && !run.watch && !run.drill) {
         const pl = Array.isArray(prefs.perfLv) ? prefs.perfLv.slice(0, E.DIFFS.length) : [], b = 1 << (run.level - 1);
         while (pl.length < E.DIFFS.length) pl.push(0);
-        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); if (run.mode === 'run') { const lr = profile.lv[run.di] && profile.lv[run.di][run.level - 1]; run.perfTry = lr ? lr[0] | 0 : 0; } saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
+        if (!((pl[run.di] | 0) & b)) { pl[run.di] = (pl[run.di] | 0) | b; prefs.perfLv = pl; (run.newPerf || (run.newPerf = [])).push(run.level); if (run.mode === 'run') { const lr = profile.lv[run.di] && profile.lv[run.di][run.level - 1]; run.perfTry = lr ? lr[0] | 0 : 0; } notePerfNew(run.di, run.level, run.mode === 'run' ? run.perfTry : 0); saveAll(); for (let m = pl[run.di] & ((1 << NL) - 1); m; m &= m - 1) pc++; }
         keepPerfFlight(run.di, run.level, run.levelSeed, run.taps);
       }
       // a level flown perfect for the first time, once two or more are collected, says how many of the eight are in
@@ -7179,9 +7179,22 @@
       const line = next ? `Level ${next} hasn’t been flown perfect yet. <button class="link ends-go" data-di="${di}" data-l="${next}">Practice level ${next} free</button>` : `Every level flown perfect on ${D.name}.`;
       let fl = 0; for (let k = NL; k >= 1; k--) if (got[k - 1] && perfFlight(di, k)) { fl = k; break; } // the hardest level with a kept perfect flight
       if (fl) flys.push([di, fl, D.name]);
-      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
+      return `<div class="form perf-lv"><div class="form-h"><span>${D.name}</span><b>${c} of ${NL}</b></div><span class="perf-segs" role="img" aria-label="${c} of ${NL} levels flown perfect">${segs}</span><span class="ends-ax" aria-hidden="true">${got.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${line}</p>${perfNewLine(di) ? `<p class="ends-l perf-new">${perfNewLine(di)}</p>` : ''}</div>`;
     }).join('');
     return out ? `<div class="sec-h"><h3>Perfect levels</h3></div>${out}<p class="rec-sends">${flys.map(([di, L, nm]) => `<button class="link perf-fly" data-di="${di}" data-l="${L}">Fly level ${L}${flys.length > 1 ? ' on ' + nm : ''} beside your perfect flight</button>`).join('')}<button class="link perf-share">Share your perfect levels</button></p>` : '';
+  }
+  // the newest level flown perfect for the first time, per difficulty: its level, UTC day and, in a regular run, the
+  // try it came on there (profile.lv's tries begun). Stats' Perfect levels card names it. Display only
+  function notePerfNew(di, L, t) {
+    const a = Array.isArray(prefs.perfNew) ? prefs.perfNew.slice(0, E.DIFFS.length) : [];
+    while (a.length < E.DIFFS.length) a.push(null);
+    a[di] = { l: L, d: ddDay(Date.now()), t: t | 0 }; prefs.perfNew = a;
+  }
+  function perfNewLine(di) {
+    const x = Array.isArray(prefs.perfNew) ? prefs.perfNew[di] : null, today = ddDay(Date.now());
+    if (!x || typeof x !== 'object' || !Number.isInteger(x.l) || x.l < 1 || x.l > NL || typeof x.d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x.d) || x.d > today || ddDay(Date.parse(x.d + 'T12:00:00Z') || 0) !== x.d) return '';
+    const day = x.d === today ? 'today' : new Date(x.d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return `Newest: level ${x.l}, flown perfect ${day}${Number.isInteger(x.t) && x.t >= 2 && x.t < 1e6 ? ', on try ' + x.t + ' there' : ''}.`;
   }
   // a level's perfect flight, kept on the device to fly beside in free practice: its course (the level's seed: a
   // regular run's is spent once the run ends, a practice seed is the device's own) and its taps, with the engine

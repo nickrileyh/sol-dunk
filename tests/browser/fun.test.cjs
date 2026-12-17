@@ -1183,7 +1183,7 @@ test('stats: a kept perfect flight flies beside you on its own course', OPTS, as
 
 test('stats: perfect levels, a segment a level, and the next one\'s practice', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
-  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'] })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); });
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, perfLv: [11, 'x'], perfNew: [{ l: 4, d: '2026-12-17', t: 9 }, { l: 2, d: '2999-01-01', t: 1 }] })); } catch { /* storage off */ } window.__shared = null; Object.defineProperty(navigator, 'share', { value: async (o) => { window.__shared = o.text; }, configurable: true }); });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   try {
@@ -1197,6 +1197,7 @@ test('stats: perfect levels, a segment a level, and the next one\'s practice', O
     assert.equal(k.head, 'Easy3 of 8');
     assert.deepEqual(k.on, ['on', 'on', '', 'on', '', '', '', '']);
     assert.equal(k.line, 'Level 3 hasn’t been flown perfect yet. Practice level 3 free');
+    assert.match(await page.textContent('.perf-lv .perf-new'), /^Newest: level 4, flown perfect (today|[A-Z][a-z]{2} \d{1,2}), on try 9 there\.$/);
     await page.click('.perf-share');
     await page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
     const sh = (await page.evaluate(() => window.__shared)).split('\n');
