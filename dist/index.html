@@ -10018,10 +10018,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     c.save();
     c.globalCompositeOperation = 'lighter';
     if (pool) { // the pool on the boards, laid over the ball's shadow so the lamp reads as lighting the floor round it
-      softGlow(c, tx, W.FLOOR + 3, 96, 15, '180,138,255', 0.34 * a, 0.3);
+      softGlow(c, tx, W.FLOOR + 3, 96, 15, '180,138,255', 0.45 * a, 0.3);
     } else {
       const sy = VIEW_TOP - 30, len = W.FLOOR - sy;
-      c.globalAlpha = 0.15 * a;
+      c.globalAlpha = 0.2 * a;
       c.drawImage(beamSprite(true), tx - len * 0.07, sy, len * 0.14, len);
     }
     c.restore();
