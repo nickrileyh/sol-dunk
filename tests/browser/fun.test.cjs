@@ -670,6 +670,62 @@ test('stats: "Share your records" sends the records as text', OPTS, async () => 
   } finally { await ctx.close(); }
 });
 
+// Round 50: "Watch your best run" flies the best run by itself from its own taps and ends where it did
+test('stats: "Watch your best run" replays the best run by itself, ring for ring', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 1 })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('pro'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return __solDunk.phase() === 'over' && r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    await page.evaluate(() => __solDunk.autoplay(null));
+    const rings = await page.evaluate(() => __solDunk.run.hoops), level = await page.evaluate(() => __solDunk.run.level);
+    if (rings <= 1) return; // no record set, nothing kept
+    await page.click('#lobbyBtn');
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.click('.best-watch');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' || __solDunk.phase() === 'play', null, { timeout: 10000 });
+    const p = await page.evaluate(() => ({ mode: __solDunk.run.mode, watch: !!__solDunk.run.watch, prompt: document.getElementById('prompt').textContent }));
+    assert.equal(p.mode, 'practice');
+    assert.ok(p.watch);
+    assert.ok(p.prompt.includes('Your best run, flown again by itself: ' + rings + ' rings.'), p.prompt);
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 180000, polling: 250 });
+    assert.deepEqual(await page.evaluate(() => [__solDunk.run.hoops, __solDunk.run.level]), [rings, level]);
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    assert.equal(await page.textContent('#resTitle'), 'Your best run, flown again'); // round 51: named as the best run, not a practice result
+    assert.equal(await page.textContent('#resSub'), rings + ' rings on Easy, level ' + level + ', exactly as it flew');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 51: the player card names the longest swish streak and the most rings in one run, once set
+test('profile: the player card shows the best streak and the most rings in a run', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 23 })); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 9 } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.waitForSelector('.pcard .pbest', { timeout: 5000 });
+    assert.equal((await page.textContent('.pcard .pbest')).trim(), 'Best streak 9 · Most rings 23');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('stats: "Where runs end" bars each level\'s misses and practises the worst level free', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
   const lv = [[[10, 9], [9, 7], [7, 2], [2, 1], [1, 0], [0, 0], [0, 0], [0, 0]], [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]];
@@ -748,6 +804,28 @@ test('practice: a ring drill flies only moving rings and keeps its own best, apa
     assert.ok(d.every((x) => x.n === 6 && x.doors && x.cp), 'six doors a level, the last the green ring');
     assert.ok(d[1].w < d[0].w, 'level 8 is tighter than level 1');
     assert.equal(await page.evaluate(() => __solDunk.bal()), bal0, 'nothing in the wallet moves');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 52: Stats draws the best regular run ring by ring, a row of dots a level
+test('stats: the best run shows ring by ring, a row a level', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const rb = { v: 17, d: 0, s: 'a'.repeat(64), c: 'b'.repeat(16), n: 0, lv: [[10, 40, 80], [12, 50]], rings: 8, o: ['SSRSFN', 'SRX'] };
+  await ctx.addInitScript((v) => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, runBest: v })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 120, ringRun: 8 })); } catch { /* storage off */ } }, rb);
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    if ((await page.evaluate(() => __solDunk.E.VERSION)) !== 17) return; // a kept run belongs to its engine version
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('.best-strip', { timeout: 5000 });
+    assert.equal(await page.getAttribute('.best-strip', 'aria-label'), 'Your best run, ring by ring: 6 swishes and 2 rims');
+    assert.equal(await page.locator('.best-strip div').count(), 2);
+    assert.equal(await page.locator('.best-strip i').count(), 9);
+    assert.equal(await page.locator('.best-strip i.x').count(), 1);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
