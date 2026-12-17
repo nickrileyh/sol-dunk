@@ -495,23 +495,31 @@ export async function createServer(CFG, log) {
   // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
   // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
-    const list = await potStandings(t, p.day), pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
+    // while the pot is open everything the standings would add is sealed (POTS.seal), so only the count is read: loading
+    // every entry's best flight took about 0.6 s at 20,000 entrants, inside the pot start that holds the pot's row
+    // (speed round 49)
+    if (!p.settled) return POTS.seal(await potViewOf(t, p, u, null, await t.potEntrants(p.day)));
+    const list = await potStandings(t, p.day);
+    return potViewOf(t, p, u, list, list.length);
+  }
+  async function potViewOf(t, p, u, list, entrants) {
+    const pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
     const out = {
       key: p.day, seed: p.seed, theme: T ? { id: T.id, name: T.name, blurb: T.blurb } : null, rings: POTS.RINGS, legacy: !!p.goal,
       feeLamports: p.fee, rake: POTS.RAKE, places: POTS.PLACES, poolLamports: pool, carryInLamports: p.carryIn,
-      entrants: list.length, attempts: p.attempts || 0, closesAt: POTS.closesAt(p.day) - potClock, cutoffMs: POTS.CUTOFF_MS, simulated: false,
-      board: list.slice(0, 10).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, me: !!(u && e.id === u.address) })),
-      marks: list.slice(0, 300).map((e) => [e.rings, e.score]),
+      entrants, attempts: p.attempts || 0, closesAt: POTS.closesAt(p.day) - potClock, cutoffMs: POTS.CUTOFF_MS, simulated: false,
+      board: list ? list.slice(0, 10).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, me: !!(u && e.id === u.address) })) : [],
+      marks: list ? list.slice(0, 300).map((e) => [e.rings, e.score]) : [],
       // the leader's taps only ever go to the leader: the course is the same for everyone, so another player could hand
       // the same taps in and tie for first (two accounts of one person would take two thirds of the pot)
-      leader: list.length ? { rings: list[0].rings, score: list[0].score, me: !!(u && list[0].id === u.address) } : null
+      leader: list && list.length ? { rings: list[0].rings, score: list[0].score, me: !!(u && list[0].id === u.address) } : null
     };
     if (out.leader && out.leader.me) out.leader.taps = list[0].taps || [];
     if (u) {
-      const e = await t.potEntry(p.day, u.address), mine = e && e.best ? list.find((x) => x.id === u.address) : null;
-      out.me = { attempts: (e && e.attempts) || 0, best: mine ? { rings: mine.rings, score: mine.score, taps: mine.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
+      const e = await t.potEntry(p.day, u.address), best = e && e.best ? e.best : null, mine = best && list ? list.find((x) => x.id === u.address) : null;
+      out.me = { attempts: (e && e.attempts) || 0, best: best ? { rings: best.rings, score: best.score, taps: best.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
     }
-    return p.settled ? out : POTS.seal(out); // scores, places and the leader stay sealed until the pot closes (POTS.seal)
+    return out;
   }
   async function lastPot(t, u) {
     const p = await t.lastSettledPot();

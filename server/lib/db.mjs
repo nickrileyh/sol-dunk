@@ -159,6 +159,11 @@ const MIGRATIONS = [
   // checks add this up, and a heavy player's ledger is nearly all bets (speed round 48)
   `
   create index ledger_paid_in on ledger(address) include (delta, kind) where kind in ('deposit', 'faucet', 'adjust');
+  `,
+  // whether a pot entry has a best flight, so the open pot's entrant count reads no flights (speed round 49)
+  `
+  alter table pot_entries add column has_best boolean generated always as (jsonb_typeof(doc->'best') = 'object') stored;
+  create index pot_entries_best on pot_entries(day) where has_best;
   `
 ];
 
@@ -277,6 +282,11 @@ export class Tx {
   async potEntries(day) {
     const r = await this.q(`select address, doc from pot_entries where day = $1`, [day]);
     return r.rows.map((x) => ({ address: x.address, ...x.doc }));
+  }
+  // how many have a best flight in a day's pot (the standings' length)
+  async potEntrants(day) {
+    const r = await this.q(`select count(*)::int as n from pot_entries where day = $1 and has_best`, [day]);
+    return r.rows[0].n;
   }
   async potCounts(day) {
     const r = await this.q(`select count(*)::int as n, count(*) filter (where (doc->>'done')::boolean)::int as done from pot_entries where day = $1`, [day]);
