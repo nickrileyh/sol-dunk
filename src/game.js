@@ -6087,7 +6087,7 @@
         for (let i = 0; i < 5; i++) {
           c.save(); c.beginPath(); c.rect(bx - RV - 2, F + 0.5 + i * bh, RV * 2 + 4, bh + 0.5); c.clip();
           c.translate(bx, F); c.scale(1, -RK); c.translate(0, -(F - by));
-          c.globalAlpha = 0.24 * rk * rk * (1 - i / 5) * (1 - i / 5);
+          c.globalAlpha = 0.85 * (1 - i / 5) * (1 - i / 5);
           c.fillStyle = body; c.beginPath(); c.arc(0, 0, RV, 0, Math.PI * 2); c.fill();
           c.restore();
         }
