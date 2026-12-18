@@ -50,7 +50,12 @@ export function mountAdmin(app, ctx) {
   r.get('/reviews', wrap(async () => {
     const q = async (sql) => (await db.pool.query(sql)).rows;
     return {
-      reviews: await q(`select * from reviews where status = 'open' order by kind = 'void', id limit 500`), // holds, flags and withdrawals ahead of voided levels
+      // Holds and limits first: the withdrawal list below already shows every withdrawal in review with its reasons, so
+      // their review rows come after, and voided levels last. Ordered by id alone, 500 cheap withdrawals of 0.01 SOL from a
+      // limited account (its own money, handed back when rejected) put a later hold off the list (round 331).
+      reviews: await q(`select * from reviews where status = 'open' order by case kind when 'hold' then 0 when 'flag' then 1 when 'void' then 3 else 2 end, id limit 500`),
+      // how many are open of each kind, so a list cut at 500 says what it left out
+      open: Object.fromEntries((await q(`select kind, count(*)::int as n from reviews where status = 'open' group by kind`)).map((x) => [x.kind, x.n])),
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
       unmatched: await q(`select * from unmatched_deposits where status = 'open' order by created_at`)
     };
