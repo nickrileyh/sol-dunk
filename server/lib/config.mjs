@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { isIP } from 'node:net';
 
 const require = createRequire(import.meta.url);
 // the parser pg itself uses for DATABASE_URL, so the check below sees the connection exactly as pg will make it
@@ -55,6 +56,18 @@ const DU = require('../../src/duel.cjs');
 const E = require('../../src/engine.cjs');
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// One spelling per address, for ADMIN_IPS and the address a request comes from (security round 271): the list was
+// compared as written, so ::FFFF:203.0.113.7, an IPv6 address written out in full or in capitals, never matched and
+// locked the operator out with nothing at start-up saying why.
+export function canonIp(ip) {
+  let a = String(ip || '').trim().toLowerCase().replace(/%.*$/, '');
+  if (isIP(a) !== 6) return a;
+  try { a = new URL('http://[' + a + ']').hostname.slice(1, -1); } catch { return a; }
+  const m = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);
+  if (m) { const x = parseInt(m[1], 16), y = parseInt(m[2], 16); a = [x >> 8, x & 255, y >> 8, y & 255].join('.'); }
+  return a;
+}
+
 export const LAMPORTS = 1_000_000_000;
 const NETWORKS = ['mainnet-beta', 'devnet', 'testnet', 'localnet'];
 
@@ -100,7 +113,7 @@ export function loadConfig(env = process.env) {
     // one token a person, so the audit log says who did what and one person's token can be withdrawn alone:
     // ADMIN_TOKENS=name=token,... can do everything; SUPPORT_TOKENS=name=token,... can only look (every GET, no change)
     adminKeys: [],
-    adminIps: list('ADMIN_IPS'),
+    adminIps: list('ADMIN_IPS').map(canonIp),
     adminRefusedAlert: num('ADMIN_REFUSED_ALERT', 10),    // alert when the operator API refuses this many sign-ins in 10 minutes
     originSecret: env.ORIGIN_SECRET || '',
     originPrivate: env.ORIGIN_PRIVATE === '1',                 // the server has no open ports (a Cloudflare Tunnel): only the CDN can reach it
@@ -448,6 +461,10 @@ export function loadConfig(env = process.env) {
   if (CFG.metricsToken && (CFG.adminKeys.some((k) => k.token === CFG.metricsToken) || CFG.metricsToken === CFG.tokenSecret)) errors.push('METRICS_TOKEN must be its own token, not an operator token or TOKEN_SECRET: the scraper keeps it, and it should open nothing but the graphs');
   if (!(Number.isInteger(CFG.restartLoopAlert) && (CFG.restartLoopAlert === 0 || CFG.restartLoopAlert >= 2))) errors.push('RESTART_LOOP_ALERT must be 0 (never) or a whole number from 2: how many starts within RESTART_LOOP_MS raise an alert that the server may be crashing and restarting');
   if (!(Number.isInteger(CFG.restartLoopMs) && CFG.restartLoopMs >= 60_000 && CFG.restartLoopMs <= 24 * 60 * 60_000)) errors.push('RESTART_LOOP_MS must be from 60000 (a minute) to 86400000 (a day): the window in which RESTART_LOOP_ALERT starts raise an alert');
+  // a range, a host name or two addresses with a space between never match a request, so the operator would be locked
+  // out of their own API at the worst moment, told only that someone may be guessing tokens (security round 271)
+  { const odd = CFG.adminIps.filter((a) => !isIP(a));
+    if (odd.length) (mainnet ? errors : warnings).push(`ADMIN_IPS holds ${odd.map((a) => JSON.stringify(a.slice(0, 60))).join(', ')}, which ${odd.length > 1 ? 'aren\'t IP addresses' : 'isn\'t an IP address'}: only single addresses, separated by commas, are read (no ranges like 203.0.113.0/24, no host names), so the operator API would refuse every request meant to come from there`); }
   if (mainnet) {
     // a real-money server: refuse anything that would be unsafe with real SOL
     if (mock) errors.push('MOCK_CHAIN can\'t be used on mainnet');

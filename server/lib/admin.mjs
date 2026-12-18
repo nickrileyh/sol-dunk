@@ -4,6 +4,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { safeEqual, createLimiter, logPath } from './http.mjs';
 import { validAddress } from './chain.mjs';
+import { canonIp } from './config.mjs';
 import { botScore, swishReset, swishWhy } from './botcheck.mjs';
 import { sharpReset, sharpWhy } from './sharp.mjs';
 import { streamExport } from './export.mjs';
@@ -49,7 +50,7 @@ export function mountAdmin(app, ctx) {
   }
   r.use((req, res, next) => {
     if (!keys.length) return res.status(404).json({ error: 'Not found' });
-    if (CFG.adminIps.length && !CFG.adminIps.includes(req.ip)) { refusedHit(req.ip); return res.status(403).json({ error: 'Forbidden' }); }
+    if (CFG.adminIps.length && !CFG.adminIps.includes(canonIp(req.ip))) { refusedHit(req.ip); return res.status(403).json({ error: 'Forbidden' }); }
     const h = req.get('authorization') || '';
     // every token compared, so how long the check takes says nothing about which one nearly matched
     let key = null;

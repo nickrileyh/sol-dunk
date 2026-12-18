@@ -23,6 +23,23 @@ try {
   console.log('  operator API with a stolen token, from an address not on ADMIN_IPS:', plain, '; with a made-up cf-connecting-ip on the list:', faked);
   check(plain === 403 && faked === 200, 'where IP_HEADER is believed, a made-up header passes ADMIN_IPS (why mainnet now needs ORIGIN_SECRET or ORIGIN_PRIVATE=1): ' + JSON.stringify([plain, faked]));
   srv.kill();
+
+  // security round 271: ADMIN_IPS was compared as written, so another spelling of the same address, a range or a host
+  // name locked the operator out, and nothing at start-up said why
+  const odd = loadConfig({ ...main, ORIGIN_SECRET: 'o'.repeat(48), ADMIN_IPS: '203.0.113.7, 203.0.113.0/24, ops.example.com' }).errors.filter((e) => /^ADMIN_IPS holds/.test(e));
+  check(odd.length === 1 && /203\.0\.113\.0\/24/.test(odd[0]) && /ops\.example\.com/.test(odd[0]) && !/"203\.0\.113\.7"/.test(odd[0]), 'mainnet: a range or a host name in ADMIN_IPS stops the start, naming them: ' + JSON.stringify(odd));
+  check(loadConfig({ ADMIN_IPS: 'localhost' }).warnings.some((w) => /^ADMIN_IPS holds/.test(w)), 'off mainnet it is a warning');
+  for (const spelling of ['::FFFF:203.0.113.9', '0:0:0:0:0:ffff:cb00:7109']) {
+    const s2 = await bootServer({ IP_HEADER: 'cf-connecting-ip', ADMIN_TOKEN: ADM, ADMIN_IPS: spelling });
+    const ok = await fetch(s2.url + '/api/admin/me', { headers: { authorization: 'Bearer ' + ADM, 'cf-connecting-ip': '203.0.113.9' } }).then((r) => r.status);
+    const other = await fetch(s2.url + '/api/admin/me', { headers: { authorization: 'Bearer ' + ADM, 'cf-connecting-ip': '203.0.113.10' } }).then((r) => r.status);
+    check(ok === 200 && other === 403, 'ADMIN_IPS written as ' + spelling + ' lets in 203.0.113.9 and still no other address: ' + JSON.stringify([ok, other]));
+    s2.kill();
+  }
+  const s3 = await bootServer({ IP_HEADER: 'cf-connecting-ip', ADMIN_TOKEN: ADM, ADMIN_IPS: '2001:DB8:0:0:0:0:0:1' });
+  const v6 = await fetch(s3.url + '/api/admin/me', { headers: { authorization: 'Bearer ' + ADM, 'cf-connecting-ip': '2001:db8::1' } }).then((r) => r.status);
+  check(v6 === 200, 'an IPv6 address written out in full and in capitals matches its short form: ' + v6);
+  s3.kill();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
 if (failed()) { console.log(`ip header: ${failed()} check(s) failed`); process.exitCode = 1; } else console.log('ip header: all checks passed');
