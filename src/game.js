@@ -541,7 +541,7 @@
       kick() {
         if (!ac || !gv.kicks.length) return 0;
         const now = ac.currentTime - (ac.outputLatency || ac.baseLatency || 0); let p = 0;
-        for (let i = 0; i < gv.kicks.length; i += 2) if (gv.kicks[i] <= now) p = Math.max(p, gv.kicks[i + 1] * Math.exp(-(now - gv.kicks[i]) * 7));
+        for (let i = 0; i < gv.kicks.length; i += 2) if (gv.kicks[i] <= now) p = Math.max(p, gv.kicks[i + 1] * Math.exp(-(now - gv.kicks[i]) * 2));
         if (p < 0.01 && gv.kicks[gv.kicks.length - 2] < now) gv.kicks.length = 0;
         return p;
       },
@@ -5901,7 +5901,7 @@
   // While the streak groove plays, the board's line and words pulse on each kick (none with reduced motion, or with
   // the sound off, since then there's no beat). Display only.
   const BEAT = { v: 0 };
-  const boardE = (e) => Math.max(e, BEAT.v * 0.5);
+  const boardE = (e) => Math.max(e, BEAT.v * 3);
   const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
   function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); } // made here, not while a frame is drawn
   const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4); // how far over to the moment's words
