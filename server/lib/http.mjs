@@ -174,9 +174,25 @@ export function publicIp(ip) {
 //  - behind Cloudflare with no IP_HEADER (requests carry CF-Connecting-IP), every player gets a Cloudflare address,
 //    a few hundred shared by everyone.
 // The startup warning only guesses at this; the requests show it. Nothing is refused: the fix is in the settings.
+// Which hops' X-Forwarded-For the server believes (security round 270). A plain number trusted the connection's own
+// address whatever it was, so with the app reachable straight from the internet (a published port, a deploy without
+// the bundled Caddy) anyone could write their own address into X-Forwarded-For: pass ADMIN_IPS with a stolen operator
+// token, and take a fresh address for every sign-in, new wallet and network cover limit. Now the header counts only
+// when the connection comes from a private address, as a proxy on the same machine or network does.
+export function trustProxyFn(CFG) {
+  const n = CFG.trustProxy;
+  if (n === true) return true; // refused on mainnet
+  if (!n) return false;
+  return (addr, i) => i < n && (i > 0 || !publicIp(addr));
+}
+
 export function proxyCheck(CFG, log) {
-  const told = { xff: false, cf: false };
+  const told = { xff: false, cf: false, pub: false };
   return (req, res, next) => {
+    if (!told.pub && CFG.trustProxy && req.get('x-forwarded-for') && publicIp(req.socket.remoteAddress)) {
+      told.pub = true;
+      log.alert('proxy-public', 'A request with X-Forwarded-For came straight from a public address, not through the proxy, so its header was not believed. The app should be reachable only through the proxy: close its port to the internet.', { level: 'error', everyMs: 24 * 60 * 60_000 });
+    }
     if (!told.xff && !CFG.trustProxy && !CFG.ipHeader && req.get('x-forwarded-for') && !publicIp(req.socket.remoteAddress)) {
       told.xff = true;
       log.alert('proxy-unseen', 'Requests reach the server through a proxy (they carry X-Forwarded-For from a private address), but TRUST_PROXY is not set, so every player looks like the proxy and shares one count: the whole site gets 30 sign-ins and 15 new wallets a minute, and the per-network cover limit is off. Set TRUST_PROXY to the number of proxies in front (1 for the bundled Caddy) and restart.', { level: 'error', everyMs: 24 * 60 * 60_000 });

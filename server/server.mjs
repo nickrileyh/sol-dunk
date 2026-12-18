@@ -32,7 +32,7 @@ import { createPayments } from './lib/payments.mjs';
 import { pinCold, pinReserves } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
-import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, proxyCheck, bodyDepth, logPath } from './lib/http.mjs';
+import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, proxyCheck, trustProxyFn, bodyDepth, logPath } from './lib/http.mjs';
 import { mountAdmin } from './lib/admin.mjs';
 import { createJobs, scrub } from './lib/jobs.mjs';
 import { createBackupWatch } from './lib/backups.mjs';
@@ -348,7 +348,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // ---------------------------------------------------------------- app
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', CFG.trustProxy);
+  app.set('trust proxy', trustProxyFn(CFG));
   // A restart (a deploy, docker stop) drains first: requests already being worked on finish and get their answers, each
   // on a connection that then closes; a request that comes in on a proxy's kept-open connection after that is turned
   // away before anything is touched ("nothing was changed", which the page asks again); and background jobs finish the
