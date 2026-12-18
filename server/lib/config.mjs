@@ -461,6 +461,13 @@ export function loadConfig(env = process.env) {
     { let pw = ''; try { pw = decodeURIComponent(new URL(CFG.databaseUrl).password || ''); } catch { /* no password, or not a URL */ }
       if (pw && (/^(change-?me|changeit|password|postgres|soldunk|admin|secret|pw|pass)$/i.test(pw) || new Set(pw).size < 8))
         errors.push('The database password in DATABASE_URL (POSTGRES_PASSWORD in the deploy kit) is the example\'s or guessable: make it with openssl rand -hex 24'); }
+    // The server needs one database password, its own role's, in DATABASE_URL. The deploy kit's docker-compose loaded the
+    // whole .env into the app, and that held the database superuser's password (POSTGRES_PASSWORD) and the command that
+    // copies backups off the server (BACKUP_COPY_CMD, which can carry the storage's keys): a bug that ran code in the app
+    // could read them, connect as the superuser and run shell commands on the database server, which the app's own
+    // limited role (launch prep round 107) is there to stop, or delete the off-site backups (launch prep round 110).
+    for (const [k, what] of [['POSTGRES_PASSWORD', 'the database superuser\'s password'], ['BACKUP_COPY_CMD', 'the command that copies backups off the server (and the storage keys it may hold)']])
+      if (env[k]) errors.push(`${k} is in the server's environment: that is ${what}, which the server never uses, and anything that runs code in it could read it. Blank it for the app (the bundled docker-compose sets it to "" for the app service) and keep it only where it is used`);
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
     if (!CFG.adminKeys.some((x) => x.role === 'admin')) errors.push('ADMIN_TOKEN (or ADMIN_TOKENS) is required on mainnet (at least 32 random characters)');
     else if (!CFG.adminIps.length) warnings.push('ADMIN_IPS is not set: the operator API (which credits SOL and approves withdrawals) answers from anywhere, so a stolen token works from anywhere. Set it to the addresses you work from; until then, each new address a token is used from raises an alert');

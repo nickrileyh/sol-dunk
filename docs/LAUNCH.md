@@ -94,6 +94,12 @@ Before real money:
   `do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' loop execute format('alter table %I owner to soldunk_app', t); end loop; end $$;`
   and the same with `pg_sequences` (`alter sequence`). On a managed Postgres, make a role with no extra powers the
   owner of the database and connect as it, not as the provider's admin user.
+- **What the app's container can reach.** `.env` reaches the app whole (`env_file`), but it also holds the
+  superuser's password and `BACKUP_COPY_CMD`, which only the `db` and `backup` services use. The app service blanks both,
+  so a bug that runs code in the app can't read them (with the superuser's password it could run shell commands on the
+  database server; with the copy command, reach the off-site backups), and a mainnet server refuses to start with either
+  in its environment. If you run the app some other way, keep them out of its environment too. The app also runs with no
+  Linux capabilities, no way to gain more (`no-new-privileges`) and a read-only filesystem: it keeps nothing on disk.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others, so a second server could run beside the first. The server checks at start and refuses such an address, saying so (a pooler in session mode is fine). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24

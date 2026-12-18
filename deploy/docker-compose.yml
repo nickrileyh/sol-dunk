@@ -46,6 +46,11 @@ services:
       # the app connects as soldunk_app, never as the superuser soldunk (mainnet refuses a role that can reach the server's shell)
       DATABASE_URL: ${DATABASE_URL:-postgres://soldunk_app:${APP_DB_PASSWORD}@db:5432/soldunk}
       HOUSE_KEY_FILE: /run/secrets/house_key
+      # env_file loads all of .env; these two are for the db and backup services only, and the app never reads them. Blanked
+      # here so code that gets to run in the app can't read the superuser's password (and with it run shell commands on the
+      # database server) or the off-site backups' copy command (mainnet refuses to start with either set: round 110)
+      POSTGRES_PASSWORD: ""
+      BACKUP_COPY_CMD: ""
     secrets:
       - house_key
     depends_on:
@@ -59,6 +64,14 @@ services:
     expose:
       - "8787"
     stop_grace_period: 15s
+    # what code that gets to run in the app may do: no Linux capabilities, no way up through a setuid program (su,
+    # mount, passwd are in the image), and nothing written outside /tmp (the server keeps nothing on disk: the database
+    # holds the game, the key comes from the secret, the logs go to Docker)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
 
   # nightly database backups to ./backups (deploy/backup.sh); copy them off the server too (BACKUP_COPY_CMD).
   # Restore drill: docker compose exec backup sh /restore-check.sh /backups/<file>.dump
