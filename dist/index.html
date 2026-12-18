@@ -10750,7 +10750,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    const bob = Math.max(BEAT.v, phase === "play" ? Math.exp(-((view.time * 2.2) % 1) * 7) : 0); // the stands bob to the streak groove's kick, those who dance a little more
+    const bob = Math.max(BEAT.v, run && run.streak >= 3 && phase === "play" ? Math.exp(-((view.time * 2.2) % 1) * 7) : 0); // the stands bob to the streak groove's kick, those who dance a little more
     if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0 || bob > 0.02) {
       // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
       // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time
