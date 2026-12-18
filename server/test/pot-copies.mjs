@@ -45,4 +45,4 @@ try {
   console.log('latest reviews:', JSON.stringify(rv));
   check(rv.filter((x) => x.includes('copied another entrant')).length === 3, 'each copy has a review for a person');
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
-await db.end(); s.kill(); await stopAll(); console.log(failed() ? 'pot copies: FAILED ' + failed() : 'pot copies: all checks passed'); process.exit(0);
+await db.end(); s.kill(); await stopAll(); console.log(failed() ? 'pot copies: FAILED ' + failed() : 'pot copies: all checks passed'); process.exit(failed() ? 1 : 0);
