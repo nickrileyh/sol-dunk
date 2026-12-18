@@ -122,6 +122,15 @@ try {
   const tries = [];
   for (let i = 0; i < 4; i++) tries.push((await getRaw(`${lim.url}/api/me/export`, L.token)).status);
   check(tries.join(',') === '200,200,200,429', 'a player\'s own copy is limited to three an hour (' + tries + ')');
+  // signing out on every device and in again (a new sign-in version) gives no more (security round 282: it gave three
+  // more each time, 29 exports of a long history in one go)
+  const kpR = (await import('tweetnacl')).default.sign.keyPair(), RR = apiClient(lim.url); await RR.signIn(kpR);
+  const rot = [];
+  for (let i = 0; i < 4; i++) {
+    rot.push((await getRaw(`${lim.url}/api/me/export`, RR.token)).status);
+    await RR.api("/api/auth/signout", { everywhere: true }); await RR.signIn(kpR);
+  }
+  check(rot.join(',') === '200,200,200,429', 'signing out everywhere and in again between exports still allows three an hour (' + rot + ')');
   await db.end();
 } catch (e) {
   console.error(e);
