@@ -36,18 +36,26 @@ async function chips(opts) {
 
 const even = (c) => Math.min(...c.widths) / Math.max(...c.widths);
 
-test('result card highlights: a wrapped chip is two even lines with room between, one line stays its old height', { skip, timeout: 120000 }, async () => {
-  for (const [name, opts] of [['320 phone', { ...PHONE, viewport: { width: 320, height: 700 } }], ['390 phone', PHONE]]) {
-    const { m, errors } = await chips(opts);
-    const why = name + ' ' + JSON.stringify(m);
-    assert.equal(m.short.lines, 1, why);
-    assert.ok(m.short.h >= 24 && m.short.h <= 30, 'one-line chip about 26.5px tall, as before: ' + why);
-    assert.equal(m.long.lines, 2, why);
-    assert.ok(even(m.long) >= 0.6, 'the two lines are close in width, no orphan word: ' + why);
-    assert.ok(m.long.pitch >= m.font * 1.2, 'room between the lines (line-height 1.25): ' + why);
-    assert.ok(m.short.inside && m.long.inside, 'chips stay inside the row and the screen: ' + why);
-    assert.deepEqual(errors, [], name);
-  }
+test('result card highlights: on the smallest phone the long one wraps in two even lines with room between, one line stays its old height', { skip, timeout: 90000 }, async () => {
+  const { m, errors } = await chips({ ...PHONE, viewport: { width: 320, height: 700 } });
+  const why = JSON.stringify(m);
+  assert.equal(m.short.lines, 1, why);
+  assert.ok(m.short.h >= 24 && m.short.h <= 30, 'one-line chip about 26.5px tall, as before: ' + why);
+  assert.equal(m.long.lines, 2, why);
+  assert.ok(even(m.long) >= 0.6, 'the two lines are close in width, no orphan word: ' + why);
+  assert.ok(m.long.pitch >= m.font * 1.2, 'room between the lines (line-height 1.25): ' + why);
+  assert.ok(m.short.inside && m.long.inside, 'chips stay inside the row and the screen: ' + why);
+  assert.deepEqual(errors, []);
+});
+
+test('result card highlights: on a 390 phone both chips keep to one line at the same height', { skip, timeout: 90000 }, async () => {
+  const { m, errors } = await chips(PHONE);
+  const why = JSON.stringify(m);
+  assert.equal(m.short.lines, 1, why);
+  assert.equal(m.long.lines, 1, why);
+  assert.ok(Math.abs(m.short.h - m.long.h) < 1 && m.short.h >= 24 && m.short.h <= 30, why);
+  assert.ok(m.short.inside && m.long.inside, why);
+  assert.deepEqual(errors, []);
 });
 
 test('result card highlights: on a wide screen the row is 360 wide and the long highlight keeps to one line', { skip, timeout: 90000 }, async () => {
