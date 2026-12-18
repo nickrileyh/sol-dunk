@@ -10429,7 +10429,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // Pyro for a big win: jets of flame shoot up from behind the LED board, once at 5× and twice from 20×, purple and then
   // green (Solana's flame). They rise no higher than PYRO_H over the board, far below the lowest ring (152 over
   // the floor), and only once the run is over. None with reduced motion. Display only.
-  const PYRO = { t: -1, n: 0 }, PYRO_T = 7, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9];
+  const PYRO = { t: -1, n: 0 }, PYRO_T = 7, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9], PYRO_AT2 = [0.23, 0.5, 0.77];
   function pyro(n) { if (REDUCED || !(n > 0)) return; PYRO.t = 0; PYRO.n = n; }
   function drawPyro(c, left, width, top) {
     c.globalCompositeOperation = 'lighter';
@@ -10439,7 +10439,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const up = 1 - Math.pow(1 - Math.min(1, u / 0.16), 3), a = u < 0.16 ? 1 : Math.max(0, 1 - (u - 0.16) / (PYRO_T - 0.16));
       const h = PYRO_H * up * (1 + 0.12 * (u > 0.16 ? (u - 0.16) / (PYRO_T - 0.16) : 0)); // keeps lifting a touch as it burns off
       const hot = b > 0, pl = hot ? '20,241,149' : '153,69,255', tg = hot ? '160,255,214' : '190,150,255'; // the second goes up green, like the flame at full heat
-      PYRO_AT.forEach((f, j) => {
+      (hot ? PYRO_AT2 : PYRO_AT).forEach((f, j) => { // in between the first's, so the two never mix into another colour
         const x = left + f * width, fl = (k) => 1 + 0.14 * Math.sin(u * 42 + j * 1.7 + k * 2.3);
         softGlow(c, x, top - h * 0.5, 20 * fl(0), h * 0.55 + 8, pl, 0.3 * a, 0); // the plume
         for (let k = 0; k < 8; k++) { // tongues up the column, overlapping into one flame, narrowing as they rise
