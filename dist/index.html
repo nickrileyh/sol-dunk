@@ -11273,7 +11273,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (lit && lit.a > 0.004) { // drawn in the ball's frame (lit.m), so the light comes from the ring, whatever the wing's angle
       c.save(); wingPath(c, s, sh); c.clip(); c.setTransform(lit.m);
       // laid over, not added: pale feathers added to would stay white, and in a ring's light they take its colour
-      softGlow(c, lit.x, lit.y, lit.rr, lit.rr, lit.col, lit.a * (far ? 0.4 : 0.6) * 2.5, 0);
+      softGlow(c, lit.x, lit.y, lit.rr, lit.rr, lit.col, lit.a * (far ? 0.4 : 0.6), 0);
       c.restore();
     }
     wingPath(c, s, sh);
