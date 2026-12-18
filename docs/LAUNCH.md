@@ -122,6 +122,15 @@ Before real money:
   closed up on its next run. Keep `deploy/backups` owned by root: if it belongs to another user, the backup service
   (root with no capabilities) can't set this and logs a warning. Your copy command (`BACKUP_COPY_CMD`) must exist in the
   postgres:17 image, which has no rclone, aws, curl, wget, scp or rsync, and must keep nothing in its read-only home folder.
+- **Images pinned to exact builds.** Every image the kit runs (Postgres for the database and the backups, Caddy, and
+  Node in `deploy/Dockerfile`) is named by its tag and its sha256 digest, so a pull or a rebuild runs the build that was
+  tested, never whatever the tag points at that day, and the database and the backups always run the same Postgres
+  build. To take a security update on purpose: `docker buildx imagetools inspect postgres:17` (or `caddy:2`,
+  `node:22-slim`) prints the tag's current digest; put it after the `@` in every place that image is named, then
+  `docker compose pull && docker compose up -d --build`, check sign-in, and rerun the restore drill
+  (`docker compose exec -T backup sh /restore-check.sh /backups/<newest dump>`) before you call it done. Check the
+  image's release notes first, and do it at least monthly so pinned builds don't fall behind on fixes;
+  `server/test/images.mjs` fails if an image loses its digest.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others, so a second server could run beside the first. The server checks at start and refuses such an address, saying so (a pooler in session mode is fine). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24

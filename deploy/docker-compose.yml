@@ -17,7 +17,9 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:17
+    # pinned to the exact build that was tested (launch prep round 115): a tag alone pulls whatever it points at that day.
+    # docs/LAUNCH.md says how to update one on purpose
+    image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
     logging: *logging
     restart: unless-stopped
     environment:
@@ -98,7 +100,9 @@ services:
   # nightly database backups to ./backups (deploy/backup.sh); copy them off the server too (BACKUP_COPY_CMD).
   # Restore drill: docker compose exec backup sh /restore-check.sh /backups/<file>.dump
   backup:
-    image: postgres:17
+    # pinned to the exact build that was tested (launch prep round 115): a tag alone pulls whatever it points at that day.
+    # docs/LAUNCH.md says how to update one on purpose
+    image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
     logging: *logging
     restart: unless-stopped
     entrypoint: ["sh", "/backup.sh"]
@@ -138,7 +142,9 @@ services:
         condition: service_healthy
 
   caddy:
-    image: caddy:2
+    # pinned to the exact build that was tested (launch prep round 115): a tag alone pulls whatever it points at that day.
+    # docs/LAUNCH.md says how to update one on purpose
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     logging: *logging
     restart: unless-stopped
     ports:

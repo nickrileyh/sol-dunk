@@ -2,14 +2,15 @@
 #   docker build -f deploy/Dockerfile -t sol-dunk .
 # deploy/docker-compose.yml runs it with Postgres and Caddy (automatic HTTPS); docs/LAUNCH.md has the steps.
 
-FROM node:22-slim AS page
+# both stages pinned to the exact build that was tested (launch prep round 115); docs/LAUNCH.md says how to update it
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS page
 WORKDIR /app
 COPY build.cjs ./
 COPY src ./src
 # the server sets the page's network and limits when it serves it
 RUN SERVER_URL=/ node build.cjs
 
-FROM node:22-slim
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 ENV NODE_ENV=production DATA_DIR=/app/data PORT=8787
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./server/
