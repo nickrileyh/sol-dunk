@@ -1501,6 +1501,11 @@ body.desk .recs.pr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pbest svg { flex: none; width: 13px; height: 13px; color: var(--accent-hi); }
 .pbest span { min-width: 0; margin: 0; font-size: 12px; color: inherit; }
 .pbest b { font-weight: 700; color: var(--label); }
+.pbest .pbw { overflow: hidden; }
+.pbest .pbl { display: flex; flex-wrap: wrap; margin-left: -1em; }
+.pbest .pbi { padding-left: 1em; white-space: nowrap; }
+.pbest .pbi + .pbi { padding-left: 0; }
+.pbest .pbs { display: inline-block; width: 1em; text-align: center; font-style: normal; }
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
 .pnext svg { flex: none; width: 13px; height: 13px; }
 .pnext span { min-width: 0; margin: 0; font-size: 12px; color: inherit; text-wrap: balance; }
@@ -10626,7 +10631,7 @@ const parts = [];
 const sk = (profile.tot && profile.tot.streak) || 0, rr = stats.ringRun || 0;
 if (sk >= 2) parts.push(`<span class="nw">Best streak <b class="num">${sk}</b></span>`);
 if (rr >= 1) parts.push(`<span class="nw">Most rings <b class="num">${rr}</b></span>`);
-return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join('\u00a0· ')}</span></span>` : '';
+return parts.length ? `<span class="pbest">${ICON.flame}<span class="pbw"><span class="pbl">${parts.map((x, i) => `<span class="pbi">${i ? '<i class="pbs">\u00a0·\u00a0</i>' : ''}${x}</span>`).join('')}</span></span></span>` : '';
 }
 function renderProfileView() {
 const v = lvlOf(profile.xp), T = TITLE_BY[profile.card.title] || TITLES[0];
