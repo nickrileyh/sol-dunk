@@ -73,6 +73,12 @@ try {
   check(hung.every((r) => r.status === 503 && r.code === 'busy'), 'six requests (more than the 4 pooled connections) on a silent database answer busy: ' + JSON.stringify(hung.map((r) => [r.status, r.code])));
   check(hung.every((r) => r.ms < 12_000), 'each within the server’s own wait (the query limit plus 5 s, then a connection attempt): ' + hung.map((r) => r.ms).join(', ') + ' ms');
   g.set('open'); // new connections pass again; the ones that hung stay dead
+  // as a load balancer does, send players again once /readyz answers: connections the server's own background jobs began
+  // while the database was silent hold a pooled slot until their connect limit (DB_WAIT_MS, 2 s here) runs out, and ten
+  // requests fired into that moment waited it out too (one full run in several saw 3 of 10 answer busy)
+  const back = Date.now(); let ready = 0;
+  while (Date.now() - back < 10_000) { if ((await fetch(srv.url + '/readyz')).status === 200) { ready = Date.now() - back; break; } await sleep(100); }
+  check(ready > 0 && ready < 4000, 'readyz says ready again within the pool\'s wait (2 s) and a little more: ' + (ready || 'not in 10 s') + ' ms');
   const after = await Promise.all(Array.from({ length: 10 }, () => timed(c.api('/api/me'))));
   check(after.every((r) => r.status === 200) && after.every((r) => r.ms < 3000), 'once it answers again, ten requests at once all work at once: the dead connections were thrown away, not handed out again: ' + after.map((r) => r.status + '/' + r.ms).join(', '));
 
