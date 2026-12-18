@@ -8746,8 +8746,8 @@ return (bannerEl = el);
 function drawBanners(c, left, width) {
 const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
 const stir = REDUCED ? 0 : CROWD.sg;
-const burn = 1, nv = 0;
-const kick = 1 + 0.9 * (0.5 + 0.5 * Math.sin(view.time * 12));
+const burn = ball.hidden ? 0 : ball.fire, nv = ball.nova;
+const kick = 1 + 0.9 * BEAT.v;
 jumbos.length = 0;
 c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
 for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
