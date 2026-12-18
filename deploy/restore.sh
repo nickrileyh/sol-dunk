@@ -28,7 +28,13 @@ got=$(sha256sum "$work/backup.dump" | cut -d' ' -f1)
 if [ "$got" != "$want" ]; then echo "REFUSED: $f has sha256 $got, not the $want you gave. Restore only a backup you made and noted."; exit 1; fi
 su_sql() { psql -v ON_ERROR_STOP=1 -qAt -d postgres "$@"; }
 as_app() { PGUSER="$app" PGPASSWORD="$APP_DB_PASSWORD" "$@"; }
-if [ "$(su_sql -c "select count(*) from pg_roles where rolname = '$app' and not rolsuper")" != "1" ]; then echo "REFUSED: no role $app that isn't a superuser (deploy/db-init.sh makes it; docs/LAUNCH.md has the SQL)"; exit 1; fi
+# the backup is loaded as this role, so it may have no way to the server's shell or files either: not a superuser, and
+# no superuser, role-maker, REPLICATION or server-file role it can become with SET ROLE, directly or through another (a
+# backup is SQL, and one SET ROLE in it ran a shell command as the superuser it was granted: security round 254)
+ok=$(su_sql -c "select count(*) from pg_roles r where r.rolname = '$app' and not r.rolsuper and not r.rolcreaterole and not r.rolreplication
+  and not exists (select 1 from pg_roles b where b.oid <> r.oid and pg_has_role(r.oid, b.oid, 'member')
+    and (b.rolsuper or b.rolcreaterole or b.rolreplication or b.rolname in ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files')))")
+if [ "$ok" != "1" ]; then echo "REFUSED: no role $app that only owns its tables: it must not be a superuser, make roles, or be able to become a role that can (deploy/db-init.sh makes it; docs/LAUNCH.md has the SQL)"; exit 1; fi
 busy=$(su_sql -c "select count(*) from pg_stat_activity where datname = '$live' and pid <> pg_backend_pid()")
 if [ "$busy" != "0" ]; then echo "REFUSED: $busy connection(s) to $live are open. Stop the app first (docker compose stop app)."; exit 1; fi
 t=$(date +%s)

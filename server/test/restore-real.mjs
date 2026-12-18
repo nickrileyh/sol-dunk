@@ -109,6 +109,16 @@ try {
   check(!fs.existsSync(marker), 'a changed backup runs no shell command on the database server');
   check(b.status !== 0 && before() === '0' && sql('live', 'select count(*) || \':\' || sum(balance) from users') === users, 'it fails, and the live database is untouched: ' + say(b));
 
+  // ---- an app role that can become a superuser (security round 254): no power shows on soldunk_app itself, but a backup
+  // is SQL loaded as it, and one SET ROLE in it ran a shell command as the superuser it was granted
+  sql('postgres', 'create role boss nologin superuser; create role middle nologin; grant boss to middle; grant middle to soldunk_app');
+  const s1 = restore(good, goodSum);
+  check(s1.status !== 0 && /only owns its tables/.test(s1.stdout + s1.stderr) && before() === '0', 'a restore as an app role that can become a superuser is refused: ' + say(s1));
+  sql('postgres', 'revoke middle from soldunk_app; create role filers nologin; grant pg_execute_server_program to filers; grant filers to soldunk_app');
+  const s2 = restore(good, goodSum);
+  check(s2.status !== 0 && /only owns its tables/.test(s2.stdout + s2.stderr) && before() === '0', 'and one that can run programs on the server through another role: ' + say(s2));
+  sql('postgres', 'revoke filers from soldunk_app');
+
   // ---- the real backup, with its sha256: restored, owned by the app's role, and the server starts on it
   sql('live', 'update users set balance = 0');  // the live database after something went wrong
   const g = restore(good, goodSum);
