@@ -2242,8 +2242,15 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking
       // right now, and any from a wallet on the blocked wallets list: its stake must never pass to another player)
       // (and never a mark flown under other rules: its course isn't the one this release builds from its seed, nor one
-      // from an account closed to play since it was flown: it goes back to its owner)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2 and not (address = any($3::text[])) and coalesce(doc->>'rules', $4) = $4 and not ${closedSql(5)} order by created_at limit 1 for update skip locked`, [u.address, stake, screen.list(), RULES, Date.now()]);
+      // from an account held, limited or closed to play since it was flown: it goes back to its owner)
+      // The mark's account row is share-locked with the mark, skipping one that another transaction holds (round 345): a
+      // hold being set right now locks that row, and without this the start waited on it and then took the mark its
+      // snapshot had read as clear. Skipping, not waiting, also keeps two players who take each other's marks at the same
+      // moment from waiting on each other's rows.
+      const m = await t.q(`select runs.id from runs join users o on o.address = runs.address where runs.kind = 'duel' and runs.status = 'waiting'
+        and runs.address <> $1 and runs.bet = $2 and not (runs.address = any($3::text[])) and coalesce(runs.doc->>'rules', $4) = $4
+        and jsonb_typeof(o.hold) is distinct from 'object' and jsonb_typeof(o.flagged) is distinct from 'object' and not ${closedSql(5)}
+        order by runs.created_at limit 1 for update of runs skip locked for share of o skip locked`, [u.address, stake, screen.list(), RULES, Date.now()]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {

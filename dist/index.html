@@ -841,7 +841,7 @@ body[data-tab="locker"] #hud { opacity: 0; visibility: hidden; }
 .lk-grid .item.locked .nm { color: var(--label-3); }
 .lk-grid .item .lock { z-index: 1; }
 @media (max-width: 359px) { .lk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lk-grid .item { aspect-ratio: auto; padding: 8px 4px 9px; } .lk-grid .item canvas { width: 48px; } } /* the smallest phones: three to a row, so a one-word name like "Supernova" fits whole */
-@media (max-height: 470px) and (orientation: landscape) and (min-width: 640px) { #vLocker { width: min(100%, 600px); } .lk-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } } /* a phone on its side: the collection spreads to six across at the same size, so a short window shows ten items, not six */
+@media (max-height: 470px) and (orientation: landscape) and (min-width: 640px) { #vLocker { width: min(100%, 600px); } .lk-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); flex: 1 1 0; height: auto; } } /* a phone on its side: the collection spreads to six across at the same size, so a short window shows ten items, not six; it fills down to the tab bar rather than its usual 190px, which ran 14px under the bar and hid the last row's bottom edge */
 
 /* ---------- Profile ---------- */
 .pcard { display: grid; grid-template-columns: 68px minmax(0, 1fr) 14px; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 14px 16px 16px; border-radius: 22px; text-align: left; width: 100%;
@@ -1792,6 +1792,11 @@ body.desk .recs.pr { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* the 
 .pbest svg { flex: none; width: 13px; height: 13px; color: var(--accent-hi); }
 .pbest span { min-width: 0; margin: 0; font-size: 12px; color: inherit; }
 .pbest b { font-weight: 700; color: var(--label); }
+.pbest .pbw { overflow: hidden; } /* the records wrap as whole items; the dot before one that starts a line sits in the clipped strip on the left */
+.pbest .pbl { display: flex; flex-wrap: wrap; margin-left: -1em; }
+.pbest .pbi { padding-left: 1em; white-space: nowrap; }
+.pbest .pbi + .pbi { padding-left: 0; }
+.pbest .pbs { display: inline-block; width: 1em; text-align: center; font-style: normal; }
 .pnext { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--label-2); }
 .pnext svg { flex: none; width: 13px; height: 13px; }
 .pnext span { min-width: 0; margin: 0; font-size: 12px; color: inherit; text-wrap: balance; }
@@ -9841,7 +9846,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   function confetti(x, y, n) {
     const cols = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf'];
-    for (let i = 0; i < n; i++) spawn({ x: x + rnd(-30, 30), y: y + rnd(-10, 10), vx: rnd(-260, 260), vy: rnd(-520, -160), g: 900, drag: 1.2, life: rnd(1.1, 1.8), max: 1.8, size: rnd(4, 7), color: cols[i % cols.length], kind: 1, rot: rnd(0, 6), vr: rnd(-12, 12) });
+    for (let i = 0; i < n; i++) spawn({ x: x + rnd(-30, 30), y: y + rnd(-10, 10), vx: rnd(-260, 260), vy: rnd(-520, -160), g: 900, drag: 1.2, life: rnd(1.1, 1.8), max: 1.8, size: rnd(4, 7), color: cols[i % cols.length], kind: 1, rot: rnd(0, 6), vr: rnd(-12, 12), fl: rnd(0, 6.28), vf: rnd(7, 15) });
   }
   // celebrations: a burst of flat confetti over the cards (wins, level-ups, special clears, pot wins)
   const FX_COLS = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf', '#9945ff', '#14f195']; // Solana purple and green, and white
@@ -10606,13 +10611,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   function drawBanners(c, left, width) {
     const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
+    const stir = REDUCED ? 0 : CROWD.sg; // the noise of a cheer stirs them: a quicker sway that settles as the crowd does
     jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
       const j = Math.round(u / BANNER_SP), h = mixHash(j * 7 + 3);
       if (((j % JUMBO_EVERY) + JUMBO_EVERY) % JUMBO_EVERY === 3) { jumbos.push(u + shift + BANNER_SP / 2); continue; } // the scoreboard hangs here
       if (h < 0.35) continue; // a gap here and there
-      const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018;
+      const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018 + stir * Math.sin(t * (2.4 + h * 1.3) + h * 17) * 0.034;
       c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
       c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
       c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
@@ -11884,7 +11890,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const add = p.kind === 0 || p.kind === 3 || p.kind === 5 || p.kind === 12 || p.kind === 13 || (p.kind === 6 && p.burst);
       c.globalCompositeOperation = add ? 'lighter' : 'source-over';
       if (p.kind === 0) { c.globalAlpha = t; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (0.5 + t * 0.5), 0, Math.PI * 2); c.fill(); }
-      else if (p.kind === 1) { c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); c.restore(); }
+      else if (p.kind === 1) { // confetti tumbles as it turns, edge on and face on by turns, and glints as its face meets the light
+        const fl = REDUCED ? 0 : (p.fl || 0) + (p.max - p.life) * (p.vf || 0), cf = Math.cos(fl), al = Math.min(1, t * 2);
+        c.globalAlpha = al; c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, 0.18 + 0.82 * Math.abs(cf));
+        c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        const gl = cf > 0.8 ? (cf - 0.8) * 5 : 0;
+        if (gl > 0.05) { c.globalAlpha = al * 0.55 * gl * gl; c.fillStyle = '#fff'; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
+        c.restore();
+      }
       else if (p.kind === 3) { // a ripple: it eases out as it spreads (grow) and thins as it fades (lw)
         const e = 1 - t * t, rr = p.size + e * (p.grow || 28);
         c.globalAlpha = t * (p.a || 0.6); c.strokeStyle = p.color; c.lineWidth = (p.lw || 2) * t + 0.5; c.beginPath(); c.ellipse(p.x, p.y, rr, rr * (p.ry || RING_RY), p.rot || 0, 0, Math.PI * 2); c.stroke();
@@ -13300,7 +13313,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const sk = (profile.tot && profile.tot.streak) || 0, rr = stats.ringRun || 0;
     if (sk >= 2) parts.push(`<span class="nw">Best streak <b class="num">${sk}</b></span>`);
     if (rr >= 1) parts.push(`<span class="nw">Most rings <b class="num">${rr}</b></span>`);
-    return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join('\u00a0· ')}</span></span>` : ''; // each record kept whole, so a narrow card breaks at the dot, not inside "Most rings"
+    return parts.length ? `<span class="pbest">${ICON.flame}<span class="pbw"><span class="pbl">${parts.map((x, i) => `<span class="pbi">${i ? '<i class="pbs">\u00a0·\u00a0</i>' : ''}${x}</span>`).join('')}</span></span></span>` : ''; // each record kept whole; on a narrow card the second drops to its own line and its dot is clipped off the start of that line, so no dot hangs at the end of the first
   }
   function renderProfileView() {
     const v = lvlOf(profile.xp), T = TITLE_BY[profile.card.title] || TITLES[0];
