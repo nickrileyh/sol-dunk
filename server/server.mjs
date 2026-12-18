@@ -308,20 +308,16 @@ export async function createServer(CFG, log) {
   app.post('/api/auth/signout', limit('signout', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
     u.tv = (u.tv || 0) + 1;
-    // and the player's duel marks still waiting for a rival go back in full (security round 406): a thief could post
-    // marks flown badly on purpose with the stolen token, and after the sign-out take them from their own wallet and win.
-    // A mark a rival is flying right now (matched) can't be pulled back.
+    // The player's duel marks still waiting for a rival stay up, noted as posted before this sign-out, and whoever beats
+    // one is held for review (security round 407). A thief could post marks flown badly on purpose with a stolen token
+    // and take them from their own wallet once the player signed out; giving the marks back instead (round 406) let any
+    // player take back a badly flown mark for free by signing out.
     const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
-    let marksRefunded = 0;
     for (const row of w.rows) {
       const run = await t.run(row.id);
-      if (!run || run.status !== 'waiting') continue;
-      await t.credit(u, run.bet, 'duel_refund', run.id);
-      run.status = 'refunded'; run.exposure = 0; run.payout = run.bet; run.settledAt = Date.now();
-      duelDay(u).last = { status: 'refunded', you: { rings: run.flight.rings, score: run.flight.score }, rival: null, payoutLamports: run.bet, t: Date.now() };
-      marksRefunded++;
+      if (run && run.status === 'waiting') run.ownerOut = Date.now();
     }
-    return { ok: true, everywhere: true, marksRefunded };
+    return { ok: true, everywhere: true, marksWaiting: w.rows.length };
   })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
@@ -1387,6 +1383,9 @@ export async function createServer(CFG, log) {
     if (run.mark) {
       const a = await t.run(run.mark), ua = await t.user(a.address);
       await duelSettle(t, a, ua, run, u);
+      // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
+      // flown badly for their own wallet to beat (security round 407): the winner waits for a person
+      if (a.ownerOut && run.status === 'won') await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }
     await review(t, u);

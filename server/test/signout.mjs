@@ -34,29 +34,33 @@ try {
   check(m2.address === me.address && m2.balance === SOL, 'signing in again works and keeps the balance');
   check((await stolen.api('/api/me')).status === 401, 'the old token stays dead after a new sign-in');
 
-  // round 406: marks the thief posted from the player's account (flown badly on purpose) stayed waiting after the player
-  // signed out, and the thief's own wallet took them and won. Signing out everywhere refunds the player's waiting marks.
+  // round 406/407: marks the thief posted from the player's account (flown badly on purpose) stayed waiting after the
+  // player signed out, and the thief's own wallet took them and won. Refunding them on sign-out (round 406) let any
+  // player take back a bad mark for free, so they stay up and whoever beats one is held for review.
   const V = apiClient(srv.url); await V.signIn(); await V.api('/api/dev/faucet', { lamports: 4 * SOL });
   const T = apiClient(srv.url); await T.signIn(); await T.api('/api/dev/faucet', { lamports: 4 * SOL });
   const copy = apiClient(srv.url); copy.setToken(V.token);
-  const marks = [];
+  let posted = 0;
   for (let i = 0; i < 3; i++) {
     const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL });
-    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }); marks.push(m.runId); }
+    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }); posted++; }
   }
-  check(marks.length === 3, 'the copied token posted 3 marks of 1 SOL, flown badly');
+  check(posted === 3, 'the copied token posted 3 marks of 1 SOL, flown badly');
   const vo = await V.api('/api/auth/signout', {});
-  check(vo.ok === true && vo.marksRefunded === 3, 'signing out everywhere refunds the waiting marks: ' + JSON.stringify(vo));
-  check((await V.api('/api/me')).status === 401, 'signed out');
+  check(vo.ok === true && vo.marksWaiting === 3 && vo.marksRefunded === undefined, 'signing out everywhere names the waiting marks and gives none back: ' + JSON.stringify(vo));
   await V.signIn(V.kp);
-  check((await V.api('/api/me')).balance === 4 * SOL, 'the player has all 4 SOL back');
+  check((await V.api('/api/me')).balance === 1 * SOL, 'a bad mark can\'t be taken back by signing out (the 3 SOL stay staked)');
   let won = 0;
   for (let i = 0; i < 3; i++) {
     const r = await T.api('/api/duel/start', { clientSeed: 'taker' + i, stakeLamports: SOL });
     if (r.runId && r.rival) { const f = await T.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 't' + i) }); if (f.status === 'won') won++; }
-    else if (r.runId) await T.api('/api/duel/finish', { runId: r.runId, taps: [0] }); // a mark of its own: no rival left
+    else if (r.runId) await T.api('/api/duel/finish', { runId: r.runId, taps: [0] });
+    else break; // held: no more duels
   }
-  check(won === 0, 'the thief\'s wallet finds none of them to win (' + won + ' won)');
+  const tm = await T.api('/api/me');
+  check(won >= 1 && tm.hold === true, 'the thief\'s wallet that beat one is held for review (' + won + ' won, hold ' + tm.hold + ')');
+  const wd = await T.api('/api/withdraw', { lamports: SOL });
+  check(wd.status !== 200 || (wd.withdrawal && wd.withdrawal.status !== 'sent') || wd.status === undefined && wd.error, 'its withdrawal doesn\'t go out: ' + JSON.stringify(wd).slice(0, 160));
 
   // round 404: with the rate limits on, a thief flooding the shared per-wallet count with the stolen token, or a stranger
   // using up the sign-in count of the address the player shares, can't stop the player signing out
