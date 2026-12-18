@@ -294,7 +294,13 @@ export class RpcChain {
     // raise it while the backup is down.
     if (this.rpc.conns.length > 1 && this.CFG.reserveCrossCheck !== 0) {
       const got = await this.rpc.askWith((c) => Promise.all(all.map((a) => c.getBalanceAndContext(new PublicKey(a), 'confirmed'))), not, 'second look at the bankroll');
-      this.agreed = this.agreed || new Map();
+      // what both last agreed on is kept in the database too (security round 361): kept only in memory, a restart (a
+      // deploy, a crash, the stuck-server watchdog) while the backup was down left nothing to cap with, and a provider
+      // that lied raised the bankroll 500 times and the largest bets with it
+      if (!this.agreed) {
+        this.agreed = new Map();
+        if (this.agreedStore) { try { for (const [k, v] of Object.entries((await this.agreedStore.load()) || {})) if (Number.isFinite(v)) this.agreed.set(k, v); } catch (e) { this.log.error('could not read the bankroll both RPC providers last agreed on', { err: e }); } }
+      }
       if (got) {
         const a = rpcHost(this.rpc.urls[not]), b = rpcHost(this.rpc.urls[got.i]);
         const high = [];
@@ -306,9 +312,12 @@ export class RpcChain {
           return low;
         });
         slot = Math.min(slot, ...got.r.map((r) => r.context.slot));
+        if (this.agreedStore) { const o = Object.fromEntries(this.agreed); if (JSON.stringify(o) !== this.agreedSaved) { this.agreedSaved = JSON.stringify(o); this.agreedStore.save(o).catch((e) => { this.agreedSaved = null; this.log.error('could not save the bankroll both RPC providers agreed on', { err: e }); }); } }
         if (high.length) this.log.alert('rpc-reserves-disagree', `Two RPC providers give the house's balances very differently (${high.join('; ')}). The lower is counted, so bets stay within what the house really holds, but one of them is wrong, out of date or has been tampered with: check the balances on a block explorer, and take a provider that lies out of RPC_URL / RPC_URL_BACKUP.`, { level: 'error', everyMs: 60 * 60_000 });
       } else {
-        vals = vals.map((v, i) => (this.agreed.has(all[i]) ? Math.min(v, this.agreed.get(all[i])) : v));
+        // a balance both never agreed on (a first start, or a reserve address added, while the backup is down) counts
+        // nothing until one answers: taking the one provider's word for it is what the second look is there to stop
+        vals = vals.map((v, i) => (this.agreed.has(all[i]) ? Math.min(v, this.agreed.get(all[i])) : 0));
         this.log.alert('rpc-second-look', `No second RPC provider answered for the house's balances, so they count at most what both last agreed on. Bets may be capped lower until one answers.`, { level: 'warn', everyMs: 60 * 60 * 1000 });
       }
     }

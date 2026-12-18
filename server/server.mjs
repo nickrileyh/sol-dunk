@@ -129,6 +129,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // the key is in the wallet now: a child process or anything that dumps the environment won't find it there again
   delete process.env.HOUSE_SECRET;
   const chain = CFG.mock ? new MockChain(CFG, house) : new RpcChain(CFG, house, log);
+  // the bankroll both RPC providers last agreed on outlives a restart (security round 361; lib/chain.mjs readReserves)
+  chain.agreedStore = { load: () => tx((t) => t.setting('rpcAgreed', {})), save: (o) => tx((t) => t.putSetting('rpcAgreed', o)) };
   // an RPC provider on the wrong cluster stops the start: free test SOL against a mainnet hot wallet, or real money on
   // a test cluster (a provider that doesn't answer yet is checked before its first use instead)
   if (!CFG.mock) {
