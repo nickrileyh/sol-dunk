@@ -415,6 +415,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
   // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
   app.use('/api', limit('ip', 600, 60_000, who));
+  // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
+  // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
+  // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
+  const anon48 = limit('ip48', 3000, 60_000, (req) => net48Key(req.ip));
+  app.use('/api', (req, res, next) => (net48Key(req.ip) && who(req).startsWith('ip:') ? anon48(req, res, next) : next()));
   const geo = geoGate(CFG);
   // the database too busy to take a request now (a lock held past DB_LOCK_MS, a query past DB_STATEMENT_MS, every
   // connection taken): nothing was changed, so the answer is 503 and the page asks again on the requests it may repeat.

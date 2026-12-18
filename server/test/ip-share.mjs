@@ -51,6 +51,16 @@ try {
   const me2 = await P.api('/api/me'), w2 = await P.api('/api/withdraw', { lamports: 10_000_000 }), rs = await P.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'ipshare3' });
   check(me2.status === 200 && w2.status !== 429 && rs.status !== 429, 'the real player, signed in again, plays and withdraws: ' + JSON.stringify([me2.status, w2.status, w2.error, rs.status, rs.error]));
   s3.kill();
+  // security round 244: requests with no sign-in from one IPv6 /48 (65,536 /64s) count for the /48 as a whole, 3,000 a
+  // minute; a flood of the duel page from them slowed every bet to a third of a second. Signed-in players there are not held.
+  const s4 = await bootServer({ RATE_LIMIT: '1', IP_HEADER: 'x-real-ip' });
+  const W = apiClient(s4.url); await W.signIn();
+  const get = (p, ip, tk) => fetch(s4.url + p, { headers: { 'x-real-ip': ip, ...(tk ? { authorization: 'Bearer ' + tk } : {}) } }).then(async (r) => { await r.arrayBuffer(); return r.status; });
+  const codes = {};
+  for (let n = 1; n <= 12; n++) { const all = await Promise.all(Array.from({ length: 260 }, () => get('/api/config', `2001:db8:77:${n}::1`))); for (const c of all) codes[c] = (codes[c] || 0) + 1; }
+  check(codes[200] === 3000 && codes[429] === 120, 'one /48 over 12 of its /64s gets 3,000 answers a minute with no sign-in, not 3,120: ' + JSON.stringify(codes));
+  check(await get('/api/me', '2001:db8:77:5::1', W.token) === 200, 'a signed-in player on that /48 is not held back');
+  check(await get('/api/config', '2001:db8:78:1::1') === 200 && await get('/api/config', '198.51.100.44') === 200, 'another /48 and an IPv4 address are not held back');
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
 if (failed()) { console.log(`ip share: ${failed()} check(s) failed`); process.exitCode = 1; } else console.log('ip share: all checks passed');
