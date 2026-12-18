@@ -214,7 +214,11 @@ export async function createServer(CFG, log) {
   // 165), and on their balance and withdrawals for as long as the stranger kept going (round 166). A stranger can't
   // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
   // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
-  app.use('/api', limit('ip', 600, 60_000, who));
+  // Except signing out everywhere (security round 404): a thief flooding this count with a stolen token filled it for the
+  // player too (same wallet, same sign-in count), so the player got "too many requests" when they tried to end it. It has
+  // a limit of its own by wallet, and a thief can't use it to block anyone: their first call ends the token.
+  const perPlayer = limit('ip', 600, 60_000, who);
+  app.use('/api', (req, res, next) => (req.method === 'POST' && req.path === '/auth/signout' ? next() : perPlayer(req, res, next)));
   // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
   // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
   // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
@@ -301,7 +305,7 @@ export async function createServer(CFG, log) {
   // player's balance to another account through duels it loses on purpose (about 90% of each stake) for TOKEN_DAYS, and
   // only an operator could stop it. Signing in with the wallet again gives a fresh token. The launch branch has the
   // fuller version (one sign-in or, with everywhere: true, all of them, and a Sign out button); this one always ends all.
-  app.post('/api/auth/signout', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
+  app.post('/api/auth/signout', limit('signout', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
     u.tv = (u.tv || 0) + 1;
     return { ok: true, everywhere: true };
