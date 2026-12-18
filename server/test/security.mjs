@@ -679,6 +679,22 @@ function runConfig(env) {
       check(tooDeep(JSON.parse(deepArr)) === true && tooDeep({ taps: [1, 2, 3] }) === false, 'the depth check itself never runs out of stack');
       sD.kill();
     }
+    // round 359: an object with its own toString or valueOf ({"runId": {"toString": "x"}}) made String() and Number()
+    // throw, so 12 endpoints answered with a server error and logged it as one
+    {
+      const AD = 'fedcba9876543210'.repeat(3);
+      const sO = await bootServer({ ADMIN_TOKEN: AD });
+      const cO = apiClient(sO.url); await cO.signIn(); await cO.api('/api/dev/faucet', { lamports: 1e9 });
+      const post = (p, body, tok) => fetch(sO.url + p, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.text()]);
+      const codes = [];
+      for (const [p, f] of [['/api/run/start', 'difficulty'], ['/api/run/start', 'lamports'], ['/api/run/level', 'runId'], ['/api/run/cashout', 'runId'], ['/api/run/continue', 'runId'], ['/api/pot/finish', 'runId'], ['/api/duel/finish', 'runId'], ['/api/special/finish', 'runId'], ['/api/trophies/claim', 'id'], ['/api/withdraw', 'lamports'], ['/api/deposit/prepare', 'lamports'], ['/api/deposit/confirm', 'signature']])
+        for (const odd of [{ toString: 'x' }, { valueOf: 1 }, [{ toString: 'x' }]]) codes.push((await post(p, { difficulty: 0, lamports: 1e7, clientSeed: 'abcd1234', [f]: odd }, cO.token))[0]);
+      check(codes.every((c) => c === 400), 'a body object with its own toString or valueOf is a plain 400 on every endpoint tried: ' + codes.join(','));
+      check(!/"level":"error"/.test(sO.output()), 'and none is logged as a server error');
+      const [s7] = await post('/api/run/start', { difficulty: 0, lamports: 1e7, clientSeed: 'abcd1234', extra: { name: 'toString' } }, cO.token);
+      check(s7 === 200, 'a body that only says toString as a value still goes through: ' + s7);
+      sO.kill();
+    }
     // round 233: a request for a 15 KB made-up address wrote all 15 KB to the log, with no rate limit outside /api, so
     // about 7,000 such requests pushed every kept log (5 x 20 MB in the deploy kit) out of rotation
     {
