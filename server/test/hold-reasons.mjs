@@ -2,7 +2,8 @@
 // no review row was written and the person releasing the first hold never saw the second. In a pot's settle the big-win
 // hold comes first, so a moved copy that tied a paid place ring for ring (rounds 323, 325) and won 3 SOL or more was
 // held only as "big win": the reviewer saw a large pot win with nothing to say it tied another wallet's flight.
-// Now every distinct reason gets its own review row while the account is held (once per reason).
+// Now every distinct reason gets its own review row while the account is held (once per reason), and a withdrawal
+// waiting for review names them all (round 329).
 import pg from 'pg';
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
@@ -32,6 +33,13 @@ try {
   check(r2.includes('pot places tie ring for ring'), 'the person reviewing the moved copy also sees that it tied another paid place ring for ring');
   check(!r1.includes('pot places tie ring for ring'), 'the first of the tied flights has no tie review');
   check(new Set(r2).size === r2.length, 'each reason appears once among the copy\'s open hold reviews');
+  // Round 329: a withdrawal waiting for review names its reasons, and the person approving it reads those. It named the
+  // first hold reason only, and approving a withdrawal doesn't need the hold released first.
+  const wd = await S2.api('/api/withdraw', { lamports: 20000000 });
+  const wr = (await db.query(`select status, reason from withdrawals where address = $1`, [S2.address])).rows[0] || {};
+  console.log('withdrawal:', JSON.stringify(wd.error || wd.status), JSON.stringify(wr));
+  check(wr.status === 'review', 'the held copy\'s withdrawal waits for review');
+  check(/big win/.test(wr.reason || '') && /tie ring for ring/.test(wr.reason || ''), 'the withdrawal under review names both hold reasons (' + wr.reason + ')');
   // launch branch: the admin who releases the copy is told every reason it was held for, and the release closes them all
   const rel = await admin(s.url, 'a'.repeat(40))(`/users/${S2.address}/release`, { note: 'checked' });
   check(rel.ok && !rel.pending, 'one admin releases the copy');
