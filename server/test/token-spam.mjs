@@ -90,6 +90,22 @@ try {
   check(rv === 0, 'and add no review each: ' + rv);
   check(al.length === 1 && /never signed in/.test(al[0]) && /npm run admin -- tokens/.test(al[0]), 'the one alert says they came from wallets that never signed in, and where to see them: ' + String(al[0]).slice(0, 220));
 
+  // ---- security round 296: the operator's token list holds 200, newest first, and 210 more spam arrivals (0.001 SOL in
+  // fees) pushed an earlier arrival out of it, with no other way for support to find it. 200 more from another wallet
+  // (written straight in, as its arrivals would be): the spammer's first one is off the plain list but found by its
+  // sender or its signature, and the list says how many are on record
+  const filler = Keypair.generate().publicKey.toBase58();
+  await pool.query(`insert into token_deposits (signature, account, mint, program, amount, decimals, from_address, status)
+    select 'r296fill' || g, $1, $2, $3, 1, 6, $4, 'open' from generate_series(1, 200) g`, [houseAta.toBase58(), mint.toBase58(), TOKEN.toBase58(), filler]);
+  const plain = await A('/tokens');
+  check(!plain.tokens.some((x) => x.signature === sigs[0]) && plain.total >= 230, 'the first spam arrival is off the 200 listed, and the total says ' + plain.total + ' are on record');
+  const bySender = await A('/tokens?from=' + spammer.publicKey.toBase58());
+  check(bySender.tokens.length === 30 && bySender.tokens.some((x) => x.signature === sigs[0]), 'support finds it by its sender: ' + bySender.tokens.length);
+  const bySig = await A('/tokens?signature=' + sigs[0]);
+  check(bySig.tokens.length === 1 && bySig.tokens[0].signature === sigs[0], 'and by its signature');
+  check((await A('/tokens?from=x%27%20or%201%3D1')).status === 400, 'a sender that is not a wallet address is refused');
+  await pool.query(`delete from token_deposits where signature like 'r296fill%'`);
+
   // ---- security round 289: a wallet that signed in (free) but never paid SOL in is a stranger too. It sent 100 arrivals
   // and got 100 reviews, and its alerts used up the budget so a real USDC alert behind them was held
   const signedIn = Keypair.generate();
@@ -112,6 +128,16 @@ try {
   check(await until(async () => (await A('/tokens')).tokens.filter((x) => sigP.includes(x.signature)).length === 10, 30000), 'a player\'s arrivals are on record');
   await sleep(1000);
   check((await reviews()) - rP === 1, 'and make one open review for that wallet: ' + ((await reviews()) - rP));
+
+  // ---- security round 295: the operator's list holds 500 reviews. By age alone, 510 wallets that each paid in a little
+  // and sent one made-up token filled it, and a later hold on a cheating account wasn't listed. 500 more such reviews
+  // (written straight in, as those wallets' arrivals write them), then a hold: the hold is listed first, and counts tell
+  await pool.query(`insert into reviews (kind, address, ref, details) select 'token_deposit', $1, 'r295-' || g, '{}'::jsonb from generate_series(1, 500) g`, [payer.publicKey.toBase58()]);
+  const holdId = String((await pool.query(`insert into reviews (kind, address, ref, details) values ('hold', $1, null, '{"reason":"r295"}'::jsonb) returning id`, [payer.publicKey.toBase58()])).rows[0].id);
+  const rl = await A('/reviews');
+  check(rl.reviews.length === 500 && String(rl.reviews[0].id) === holdId, 'a hold made after 500 token reviews is listed first: ' + rl.reviews.length + ' listed, first ' + (rl.reviews[0] && rl.reviews[0].kind));
+  check(rl.counts && rl.counts.hold === 1 && rl.counts.token_deposit >= 500, 'and counts say how many of each kind are open: ' + JSON.stringify(rl.counts));
+  await pool.query(`update reviews set status = 'resolved' where ref like 'r295-%' or id = $1`, [holdId]);
 
   // ---- a stranger's USDC still gets a review and an alert of its own: it has real value, and may be a player's from
   // an exchange

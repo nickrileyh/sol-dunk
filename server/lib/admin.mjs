@@ -266,10 +266,18 @@ export function mountAdmin(app, ctx) {
   // the background jobs: when each last finished, how many times in a row it has failed, and its last error
   r.get('/jobs', wrap(async () => { const h = jobs.health(); return { ok: h.ok, unwell: h.bad, jobs: jobs.list(), heartbeat: !!CFG.heartbeatUrl }; }));
 
+  // reviews about an account's play or its money going out, which nobody else can stand in for, ahead of arrivals that
+  // anyone can send (tokens, set-aside deposits)
+  const REVIEW_FIRST = ['hold', 'flag', 'withdrawal', 'unknown_send', 'deposit_claim', 'moved_wallet_deposit', 'blocked_wallet_deposit', 'blocked_wallet_token'].map((k) => `'${k}'`).join(', ');
   r.get('/reviews', wrap(async () => {
     const q = async (sql) => (await db.pool.query(sql)).rows;
     return {
-      reviews: await q(`select * from reviews where status = 'open' order by kind = 'void', id limit 500`), // holds, flags and withdrawals ahead of voided levels
+      // the list holds 500. Holds, flags, withdrawals and the like come first, then everything else oldest first, then voided
+      // levels: by age alone, 510 wallets that each paid in 0.01 SOL and sent one unit of a made-up token filled all 500
+      // places and a later hold on a cheating account wasn't listed at all (security round 295). counts says how many
+      // of each kind are open, so a kind past the 500 still shows
+      reviews: await q(`select * from reviews where status = 'open' order by case when kind in (${REVIEW_FIRST}) then 0 when kind = 'void' then 2 else 1 end, id limit 500`),
+      counts: Object.fromEntries((await q(`select kind, count(*)::int as n from reviews where status = 'open' group by kind order by kind`)).map((x) => [x.kind, x.n])),
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
       unmatched: await q(`select d.*, (select coalesce(array_agg(c.address order by c.created_at), '{}') from deposit_claims c where c.signature = d.signature and c.from_address = d.from_address) as claims from unmatched_deposits d where d.status = 'open' order by d.created_at`),
       frozen: await q(`select * from unmatched_deposits where status = 'frozen' order by created_at`)
@@ -772,10 +780,24 @@ export function mountAdmin(app, ctx) {
     return { ok: true, note: 'Cleared. Withdrawals stay paused until you resume them (npm run admin -- resume withdrawals).' };
   })));
   // tokens (USDC and the like) sent to the hot wallet by mistake: never credited, sent back or marked handled
+  // The list holds 200, newest first, and a made-up token costs a stranger a network fee to send: 210 of them (0.001 SOL)
+  // pushed a newcomer's mistaken token out of it, and support had no other way to find it (security round 296). Support
+  // can now look one up by its sender or its signature, those being sent back or held come first, and the count says
+  // how many are on record
   r.get('/tokens', wrap(async (req) => {
     const all = req.query.all === '1';
-    return { tokens: (await db.pool.query(`select signature, account, mint, program, amount::text, decimals, from_address, from_account, slot, status, note, return_signature, created_at, updated_at
-      from token_deposits ${all ? '' : `where status in ('open', 'returning', 'frozen', 'evacuated')`} order by created_at desc limit 200`)).rows };
+    const by = typeof req.query.from === 'string' && req.query.from ? req.query.from : null;
+    const sig = typeof req.query.signature === 'string' && req.query.signature ? req.query.signature : null;
+    if ((by && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(by)) || (sig && !/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(sig))) throw bad('from must be a wallet address and signature a transaction signature');
+    const where = [], args = [];
+    if (!all) where.push(`status in ('open', 'returning', 'frozen', 'evacuated')`);
+    if (by) { args.push(by); where.push(`from_address = $${args.length}`); }
+    if (sig) { args.push(sig); where.push(`signature = $${args.length}`); }
+    const w = where.length ? 'where ' + where.join(' and ') : '';
+    const tokens = (await db.pool.query(`select signature, account, mint, program, amount::text, decimals, from_address, from_account, slot, status, note, return_signature, created_at, updated_at
+      from token_deposits ${w} order by case when status in ('returning', 'frozen') then 0 else 1 end, created_at desc limit 200`, args)).rows;
+    const total = Number((await db.pool.query(`select count(*)::int as n from token_deposits ${w}`, args)).rows[0].n);
+    return { tokens, total };
   }));
   r.post('/tokens/return', wrap(async (req) => {
     const b = req.body || {};

@@ -39,6 +39,7 @@
 //                                                        backup): sends matched to waiting withdrawals, and sends that match nothing; done clears it
 //   node scripts/admin.mjs alert-test                    send a test alert now and say whether the webhook took it
 //   node scripts/admin.mjs tokens [all]                  tokens (USDC and the like) sent to the hot wallet by mistake: never credited
+//   node scripts/admin.mjs tokens from <wallet> | sig <signature>   find one arrival when spam has pushed it out of the list
 //   node scripts/admin.mjs tokens return <signature> [token-account]   send one back to the token account it came from
 //   node scripts/admin.mjs tokens done <signature> kept|returned|ignore [note]   mark one handled by hand
 //   node scripts/admin.mjs reserve-addresses <address>... confirm addresses added to RESERVE_ADDRESSES (not counted in the bankroll until then)
@@ -144,6 +145,9 @@ const cmds = {
     for (const w of r.withdrawals) console.log(`withdrawal ${w.id}  ${sol(w.lamports)}  ${w.address}  ${w.reason || ''}`);
     for (const u of r.unmatched) console.log(`unmatched ${u.signature} from ${u.from_address}  ${sol(u.lamports)}${u.claims && u.claims.length ? '  claimed by ' + u.claims.join(', ') : ''}${u.note ? '  (' + u.note + ')' : ''}`);
     for (const x of r.reviews) console.log(`review #${x.id} ${x.kind} ${x.address || ''} ${x.ref || ''} ${JSON.stringify(x.details)}`);
+    // more open than the list holds (500): say how many of each kind, so none is missed (security round 295)
+    const open = Object.values(r.counts || {}).reduce((a, b) => a + b, 0);
+    if (open > r.reviews.length) console.log(`${open} reviews are open and ${r.reviews.length} are listed: ${Object.entries(r.counts).map(([k, n]) => `${n} ${k}`).join(', ')}. Resolve some to see the rest.`);
     if (!r.withdrawals.length && !r.unmatched.length && !r.reviews.length) console.log('nothing to review');
   },
   approve: async () => show(await call(`/withdrawals/${a[0]}/approve`, { note: a.slice(1).join(' ') || undefined })),
@@ -230,7 +234,10 @@ const cmds = {
   async tokens() {
     if (a[0] === 'return') return show(await call('/tokens/return', { signature: a[1], account: a[2] || undefined }));
     if (a[0] === 'done') return show(await call('/tokens/resolve', { signature: a[1], action: a[2], note: a.slice(3).join(' ') || undefined }));
-    const { tokens } = await call('/tokens' + (a[0] === 'all' ? '?all=1' : ''));
+    // tokens from <wallet> | tokens sig <signature>: find one when spam has pushed it out of the 200 listed (round 296)
+    const q = a[0] === 'all' ? '?all=1' : a[0] === 'from' && a[1] ? '?all=1&from=' + encodeURIComponent(a[1]) : a[0] === 'sig' && a[1] ? '?all=1&signature=' + encodeURIComponent(a[1]) : '';
+    const { tokens, total } = await call('/tokens' + q);
+    if (total > tokens.length) console.log(`${total} on record and ${tokens.length} listed. Find one by its sender (npm run admin -- tokens from <wallet>) or signature (tokens sig <signature>).`);
     if (!tokens.length) return console.log(a[0] === 'all' ? 'No tokens have ever arrived at the hot wallet.' : 'No tokens waiting: nothing sent to the hot wallet by mistake.');
     for (const x of tokens) {
       const amt = (() => { const v = BigInt(x.amount), d = 10n ** BigInt(x.decimals); const f = x.decimals ? (v % d).toString().padStart(x.decimals, '0').replace(/0+$/, '') : ''; return (v / d) + (f ? '.' + f : ''); })();
