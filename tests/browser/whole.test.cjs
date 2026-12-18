@@ -2,7 +2,8 @@
 // lobby (87fe19c), the player card's "Best streak 12 · Most rings 34" (3738be3), a special's "about 1 in 2"
 // (0fd6c19) and the pot's theme line, which ends "N rings long" after a full stop (9e8f73b); the next special's
 // name and tile labels level beside a time left (009f61e); Stats' where-runs-end and swish-rate-by-level card heads
-// (e38071f). Demo only.
+// (e38071f); Stats' recent runs, whose amounts read like the Wallet's so a cash-out's title stays on one line (c9dd607).
+// Demo only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { skip, launch, close, open } = require('./lib.cjs');
@@ -93,6 +94,38 @@ test('small phones: the Stats cards for where runs end and swish rate by level k
       assert.equal(h.lb, 1, JSON.stringify(h.right) + ' on one line');
       assert.ok(h.side, 'the figure sits beside the difficulty ' + JSON.stringify(h));
       assert.ok(h.fits, 'nothing runs off the screen ' + JSON.stringify(h));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// c9dd607: Stats' recent runs give each run's gain or loss as the Wallet does (−0.10, 0.00, +1.13…), so a cash-out's
+// title, the line of mode, bet and time, and the amount all keep to one line each at 320 and nothing runs off the side
+test('small phones: Stats\' recent runs keep each title and amount on one line at 320', { skip, timeout: 60000 }, async () => {
+  const now = Date.now(), H = [
+    { t: now - 60e3, di: 1, bet: 0.25, payout: 22.155, mult: 88.62, result: 'cashout', level: 8 },
+    { t: now - 120e3, di: 0, bet: 0.1, payout: 1.234, mult: 12.34, result: 'cashout', level: 6 },
+    { t: now - 180e3, di: 0, bet: 0.1, payout: 0.1, mult: 1, result: 'cashout', level: 2 },
+    { t: now - 3 * 3600e3, di: 1, bet: 0.1, payout: 0, mult: 0, result: 'bust', level: 3 },
+  ];
+  const { ctx, page, errors } = await open(SMALL, `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.stats', ${JSON.stringify(JSON.stringify({ runs: 4, wagered: 0.55, returned: 23.489, history: H }))});`);
+  try {
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('#vPage .runs .rr', { timeout: 5000 });
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#vPage .runs .rr')].map((r) => {
+      const one = (el) => { const g = document.createRange(); g.selectNodeContents(el); const t = [...g.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b); return t.reduce((n, x, i) => n + (i && x - t[i - 1] >= 6 ? 1 : 0), t.length ? 1 : 0); };
+      const b = r.querySelector('.rr-t b'), sub = r.querySelector('.rr-t > span'), v = r.querySelector('.rr-v'), rv = v.getBoundingClientRect();
+      return { title: b.textContent, sub: sub.textContent, amt: v.textContent.replace(/\s+/g, ''), lt: one(b), ls: one(sub), lv: one(v), fits: rv.right <= document.documentElement.clientWidth + 0.5 && r.scrollWidth <= r.clientWidth + 1 };
+    }));
+    assert.equal(rows.length, 4, JSON.stringify(rows));
+    assert.deepEqual(rows.map((r) => r.amt.slice(0, 5)), ['+21.9', '+1.13', '0.00S', '−0.10'], 'amounts read like the Wallet\'s ' + JSON.stringify(rows.map((r) => r.amt)));
+    for (const r of rows) {
+      assert.match(r.amt, /^[+−]?\d+\.\d{2,}SOL$/, 'at least two decimals, then SOL');
+      assert.equal(r.lt, 1, JSON.stringify(r.title) + ' on one line');
+      assert.equal(r.ls, 1, JSON.stringify(r.sub) + ' on one line');
+      assert.equal(r.lv, 1, JSON.stringify(r.amt) + ' on one line');
+      assert.ok(r.fits, 'nothing runs off the side ' + JSON.stringify(r));
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
