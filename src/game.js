@@ -6001,6 +6001,28 @@
     }
     c.globalAlpha = 1;
   }
+  // On a cheer some fans throw their arms up: thin dark arms, a silhouette like the crowd's, raised over the heads in
+  // about one column in three (not those holding signs), waving a little and bobbing with their column. They come
+  // up with the noise and go down a little slower (CROWD.sg), far below the rings like everything in the stands.
+  function drawArms(c, left, width, top, shift, e) {
+    const k = clamp((CROWD.sg - 0.18) / 0.25, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    if (s < 0.02) return;
+    c.globalAlpha = s; c.strokeStyle = '#0b0618'; c.lineWidth = 1.4; c.lineCap = 'round';
+    c.beginPath();
+    for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+      const j = Math.round(u / CHEER_COL), h = mixHash(j);
+      if (h <= 0.28 || h > 0.62) continue; // the signs have the columns under 0.28
+      const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+      for (let f = 0; f < 2; f++) {
+        const x = u + shift + 5 + ((h * 7.3 + f * 0.47) % 1) * 20, base = top - STANDS_H + 10 - lift;
+        if (x < left - 10 || x > left + width + 10) continue;
+        const wv = Math.sin(CROWD.t * (6 + ph * 2) + f * 2.1 + ph * 9) * 1.8 * e, up = 10 * s;
+        c.moveTo(x - 2, base); c.lineTo(x - 4.5 + wv, base - up);
+        c.moveTo(x + 2, base); c.lineTo(x + 4.5 + wv, base - up);
+      }
+    }
+    c.stroke(); c.globalAlpha = 1;
+  }
   // Low haze drifting over the crowd: long, faint wisps of the hall's violet light over the heads, drifting slowly
   // on their own and a little faster than the stands as the court goes by (between the crowd and the court), each
   // breathing brighter and dimmer. They sit just over the heads, far below the lowest ring (the stands end 52 units
@@ -6097,6 +6119,7 @@
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
     if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
