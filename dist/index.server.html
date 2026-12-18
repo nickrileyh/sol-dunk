@@ -4581,7 +4581,7 @@ me: { blocked: false, skill: SP.rating(profile.skill), locked: unlock.played + 1
 start(slot, stake) {
 const v = this.view(), sp = v.specials[slot], st = stake == null ? v.fee : stake, k = v.stakes.find((x) => Math.abs(x.stake - st) < 1e-9);
 if (!sp) throw new Error('There’s no such special level today');
-if (v.me.locked) throw new Error('Bet ' + fmtBet(v.unlock.need) + ' SOL in regular runs to unlock the special levels.');
+if (v.me.locked) throw new Error('Bet ' + fmtBet(v.unlock.need) + ' SOL in regular runs to unlock the special levels (a cash-out that only gives the bet back doesn’t count).');
 if (!k) throw new Error('Pick one of the stakes on offer.');
 if (!k.open) throw new Error('Bet ' + fmtBet(k.need) + ' SOL in regular runs to stake ' + fmtBet(st) + ' SOL.');
 if (sp.done) throw new Error(`You’ve cleared all ${sp.of} of today’s ${sp.x}× specials. New ones come at midnight UTC.`);
@@ -4744,7 +4744,7 @@ return null;
 _over(paid, cashout) {
 const c = this.cur, counts = !c.pc || !(cashout && (c.level === 1 || c.total <= 1));
 let ready = [];
-if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); }
+if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); stats.runPlayed = round9((stats.runPlayed || 0) + c.bet); }
 if (!counts) stats.cp1 = round9((stats.cp1 || 0) + c.bet);
 this._paid = 0;
 if (paid) { this._paid = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + this._paid); if (counts) DemoRake.pay('run', this._paid); }
@@ -6838,7 +6838,7 @@ if (ui.lobby.classList.contains('hide') || inWin) { toast(e.message); backToLobb
 return;
 }
 run.busy = false;
-stats.runs++; stats.wagered = round9(stats.wagered + bet); stats.runPlayed = round9(stats.runPlayed + bet); saveAll();
+stats.runs++; stats.wagered = round9(stats.wagered + bet); saveAll();
 enterRun(r.missions);
 }
 async function startSpecial(slot) {
