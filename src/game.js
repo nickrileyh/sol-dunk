@@ -1427,10 +1427,10 @@
   // the court's painted lines on the boards, scrolling with the court: a faint green sideline just past the
   // board's reflection, and every COURT_SP a half-court line receding toward you through a centre circle (seen
   // flat, so only a thin ellipse). All of it on the floor, far below every ring, and under the floor's fade.
-  const COURT_SP = 240, COURT_CR = 62;
+  const COURT_SP = 720, COURT_CR = 62;
   function courtLines(c, x0, w, F, S, mid) {
-    c.fillStyle = 'rgba(20,241,149,0.6)'; c.fillRect(x0, F + 13, w, 1.1 / S + 0.35);
-    c.lineWidth = 1.2 / S; c.strokeStyle = 'rgba(176,138,255,0.7)';
+    c.fillStyle = 'rgba(20,241,149,0.13)'; c.fillRect(x0, F + 13, w, 1.1 / S + 0.35);
+    c.lineWidth = 1.2 / S; c.strokeStyle = 'rgba(176,138,255,0.16)';
     for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
       const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26;
       c.beginPath();
