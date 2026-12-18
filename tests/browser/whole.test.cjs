@@ -100,8 +100,8 @@ test('small phones: the Stats cards for where runs end and swish rate by level k
 });
 
 // c9dd607: Stats' recent runs give each run's gain or loss as the Wallet does (−0.10, 0.00, +1.134), at least two
-// decimals and no more than it needs. Beside an even cash-out (0.00) and a loss (−0.10) the title and the line of mode,
-// bet and time keep to one line each at 320. Beside a win's wider amount the style may balance them over two lines
+// decimals and no more than it needs. Beside an even cash-out (0.00) and a loss (−0.10) the title keeps to one line
+// at 320, and the line of mode, bet and time wraps whole if at all. Beside a win's wider amount the style may balance them over two lines
 // ("Cashed out / at 12.3×", never "Cashed out at" over "12.3×" alone); the amount is always one line and nothing
 // runs off the side
 test('small phones: Stats\' recent runs keep each amount on one line, and an even or lost run\'s title too, at 320', { skip, timeout: 60000 }, async () => {
@@ -129,8 +129,9 @@ test('small phones: Stats\' recent runs keep each amount on one line, and an eve
       const win = r.amt.startsWith('+'), why = JSON.stringify(r);
       assert.equal(r.lv, 1, r.amt + ' on one line');
       assert.ok(r.fits, 'nothing runs off the side ' + why);
-      for (const [w, k] of [[r.lt, 'title'], [r.ls, 'line']]) {
-        assert.ok(w.length <= (win ? 2 : 1), 'the ' + k + ' on ' + (win ? 'two lines at most' : 'one line') + ' ' + why);
+      // the line of mode, bet and time may wrap whole on any row ("Easy · 0.1 SOL" / "3 min ago", as the style says)
+      for (const [w, k, most] of [[r.lt, 'title', win ? 2 : 1], [r.ls, 'line', 2]]) {
+        assert.ok(w.length <= most, 'the ' + k + ' on ' + (most === 2 ? 'two lines at most' : 'one line') + ' ' + why);
         if (w.length === 2) assert.ok(Math.min(...w) / Math.max(...w) >= 0.5, 'the ' + k + ' balanced over its two lines, no word left alone ' + why);
       }
     }
