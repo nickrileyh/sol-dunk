@@ -10533,7 +10533,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         g.restore();
         if (!REFL.fade) { REFL.fade = g.createLinearGradient(0, 0, 0, 1); REFL.fade.addColorStop(0, 'rgba(0,0,0,1)'); REFL.fade.addColorStop(0.45, 'rgba(0,0,0,0.38)'); REFL.fade.addColorStop(1, 'rgba(0,0,0,0)'); }
         g.globalCompositeOperation = 'destination-in'; g.save(); g.scale(1, bot); g.fillStyle = REFL.fade; g.fillRect(0, 0, bw, 1); g.restore();
-        c.globalAlpha = 0.85;
+        c.globalAlpha = 0.24 * rk * rk;
         c.drawImage(cv, 0, 0, cw, ch, bx - bw / 2, F, cw / K, ch / K);
         c.globalAlpha = 1;
       }
