@@ -520,8 +520,11 @@ export class Tx {
   }
 }
 
-export async function openDb(url, log, { max = 20 } = {}) {
-  const pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000 });
+export async function openDb(url, log, { max = 20, waitMs = 15_000 } = {}) {
+  // connectionTimeoutMillis: a request that can't get a connection within waitMs fails instead of waiting for good, so a
+  // request that waits on a second connection inside a transaction (round 372) slows the server and then lets go,
+  // rather than freezing it until a restart (security round 384, as on the launch copy)
+  const pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000, connectionTimeoutMillis: waitMs });
   pool.on('error', (e) => log.error('postgres pool error', { err: e }));
   // migrations, one server at a time
   const c = await pool.connect();
