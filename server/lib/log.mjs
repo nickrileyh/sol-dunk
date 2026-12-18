@@ -29,6 +29,36 @@ export function redactor(CFG) {
   };
 }
 
+// Sentry events and breadcrumbs, cut down to what helps find a bug (security round 401): no headers, cookies, body,
+// query string or player address, and outgoing requests by their host and path only (an RPC_URL can carry the
+// provider's key in its query or path, so the path is dropped too).
+const pathOnly = (u) => { try { const x = new URL(String(u)); return x.origin + x.pathname; } catch { return String(u).split('?')[0].split('#')[0]; } };
+export function sentryScrub(ev) {
+  if (ev && ev.request) {
+    const r = ev.request;
+    ev.request = { method: r.method, url: r.url ? pathOnly(r.url) : undefined };
+  }
+  if (ev && ev.user) ev.user = ev.user.id ? { id: ev.user.id } : undefined;
+  if (ev && Array.isArray(ev.breadcrumbs)) ev.breadcrumbs = ev.breadcrumbs.map(sentryCrumb).filter(Boolean);
+  if (ev && ev.contexts && ev.contexts.trace && ev.contexts.trace.data) {
+    const d = ev.contexts.trace.data;
+    for (const k of Object.keys(d)) if (/url|query|target|header|http\.(request|response)\./i.test(k)) delete d[k];
+  }
+  if (ev && Array.isArray(ev.spans)) for (const sp of ev.spans) if (sp && sp.data) for (const k of Object.keys(sp.data)) if (/url|query|target|header/i.test(k)) delete sp.data[k];
+  return ev;
+}
+export function sentryCrumb(b) {
+  if (!b) return b;
+  if (b.data) {
+    const d = { ...b.data };
+    for (const k of Object.keys(d)) if (/url|query|fragment|header|body|authorization|cookie/i.test(k)) delete d[k];
+    if (b.data.url) d.host = (() => { try { return new URL(String(b.data.url)).host; } catch { return undefined; } })();
+    b = { ...b, data: d };
+  }
+  if (typeof b.message === 'string') b = { ...b, message: b.message.replace(/https?:\/\/[^\s]+/g, (m) => { try { return new URL(m).host; } catch { return '[address]'; } }) };
+  return b;
+}
+
 export function createLog(CFG) {
   const min = LEVELS[CFG.logLevel] || 20;
   const redact = redactor(CFG);
@@ -147,12 +177,15 @@ export function createLog(CFG) {
     return { ok: r.ok, status: r.status, ...(r.err ? { why: String(r.err.message || r.err).slice(0, 200) } : {}) };
   };
 
-  // Sentry is optional: install @sentry/node and set SENTRY_DSN
+  // Sentry is optional: install @sentry/node and set SENTRY_DSN. What it sends is cut down first (security round 401):
+  // by default an event from a failed request carried the player's sign-in token (Authorization), cookies, the whole
+  // request body (signatures, addresses, amounts) and their address, and its breadcrumbs the full address of every
+  // request the server made, including an RPC provider's key in RPC_URL. Only the method and the path stay.
   log.initSentry = async () => {
     if (!CFG.sentryDsn) return;
     try {
       const S = await import('@sentry/node');
-      S.init({ dsn: CFG.sentryDsn, environment: CFG.network });
+      S.init({ dsn: CFG.sentryDsn, environment: CFG.network, sendDefaultPii: false, beforeSend: sentryScrub, beforeSendTransaction: sentryScrub, beforeBreadcrumb: sentryCrumb });
       sentry = S;
       line('info', 'sentry on');
     } catch (e) { line('warn', 'SENTRY_DSN is set but @sentry/node is not installed', { err: e }); }

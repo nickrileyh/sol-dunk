@@ -73,3 +73,33 @@ test('daily pot: the board is live, with the leader\'s score, your place and the
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Fun round 63: someone passing you while you hold a paying place on today's pot says so once, back in the lobby, with
+// your new place and how far back it is. The save says you were 1st; a novice flight then places lower.
+test('daily pot: being passed in the top three says where you stand now', { skip, timeout: 300000 }, async () => {
+  const now = new Date();
+  if (now.getUTCHours() === 23 && now.getUTCMinutes() >= 30) return; // the pot stops taking attempts just before midnight UTC
+  const key = now.toISOString().slice(0, 10);
+  const { ctx, page, errors } = await open(PHONE, `localStorage.setItem('soldunk.prefs', '{"tour":1,"potPlace":{"key":"${key}","place":1}}');`);
+  try {
+    await toChallenges(page);
+    await page.click('#chPot');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready' && __solDunk.mode() === 'pot', null, { timeout: 15000 });
+    await page.evaluate(() => { __solDunk.autoplay('novice'); __solDunk.tap(); });
+    await over(page);
+    await page.evaluate(() => __solDunk.autoplay(null));
+    const pl = await page.evaluate(() => __solDunk.pot().me.place);
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { window.__toasts = []; const t = document.getElementById('toast'); new MutationObserver(() => window.__toasts.push(t.textContent)).observe(t, { childList: true, subtree: true, characterData: true }); });
+    await page.click('#lobbyBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+    await page.click('#tabbar [data-tab="play"]');
+    await toChallenges(page);
+    if (pl > 1) {
+      await page.waitForFunction(() => window.__toasts.some((x) => /Passed on today’s pot/.test(x)), null, { timeout: 10000 });
+      const t = (await page.evaluate(() => window.__toasts)).find((x) => /Passed on today’s pot/.test(x));
+      assert.match(t, new RegExp('^Passed on today’s pot: you’re ' + pl + '(st|nd|rd|th) now(, \\d+ points? off (the top three|\\d+(st|nd|rd|th)))?$'), t);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

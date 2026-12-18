@@ -2389,6 +2389,21 @@
       else if (L.refunded) toast('The old challenge pot closed: your entry came back');
       else toast('Pot closed: you came ' + (L.me.place ? ordinal(L.me.place) : 'in') + ' of ' + L.entrants);
     }
+    potPassed();
+  }
+  // someone passed you on today's open pot while you were in the top three: say where you stand now and how far back
+  // the place is (fun round 63). Once for each drop, in the lobby only; your own improvements just move the mark.
+  function potPassed() {
+    const p = potState, me = p && p.me;
+    if (!p || p.legacy || !me || !me.best || !me.place || phase !== 'lobby' || p.closesAt - Date.now() < (p.cutoffMs || POTS.CUTOFF_MS)) return;
+    const prev = prefs.potPlace;
+    if (prev && prev.key === p.key && prev.place === me.place) return;
+    prefs.potPlace = { key: p.key, place: me.place }; saveAll();
+    if (!prev || prev.key !== p.key || me.place <= prev.place || prev.place > 3) return;
+    const marks = (p.marks || []).map(([rings, score]) => ({ rings, score }));
+    const c = me.place > 3 ? null : POTS.chase(me.best, marks), n = c ? c.points : me.place > 3 ? potTop3Gap(me.best, marks) : 0;
+    const back = c ? ordinal(c.place) : 'the top three';
+    toast('Passed on today’s pot: you’re ' + ordinal(me.place) + ' now' + (n ? ', ' + pointsText(n) + ' off ' + back : ''));
   }
   const leftText = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; };
   // the same in a tile, its units small and grey like the tiles' other units ("20 h 33 min" in full size ran past a third of a small phone)
