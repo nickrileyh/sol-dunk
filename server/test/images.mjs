@@ -22,6 +22,10 @@ const PINNED = /^[a-z0-9][a-z0-9._\/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/;
 // ---- compose: every image: line names a tag and a digest
 const images = [...compose.matchAll(/^\s+image:\s*["']?([^\s"'#]+)["']?\s*$/gm)].map((m) => m[1]);
 check(images.length >= 3, 'the kit names its images (db, backup, caddy): ' + images.length);
+// every image: line is one of those, so a line the pattern skips (a comment after the image, a YAML anchor, a
+// variable) is refused, not passed over (security round 315)
+const imageLines = [...compose.matchAll(/^\s+image:.*$/gm)].length;
+check(imageLines === images.length, 'every image: line names just one image, with nothing after it: ' + imageLines + ' lines, ' + images.length + ' read');
 for (const im of images) check(PINNED.test(im), 'compose image pinned to a tag and an exact digest: ' + im);
 
 // ---- the app's Dockerfile: every FROM is pinned too (a build stage's base is just as much code that runs)
@@ -30,6 +34,11 @@ for (const [f, txt] of dockerfiles) {
   const froms = [...txt.matchAll(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/gim)].map((m) => m[1]);
   check(froms.length >= 1, f + ' has a FROM');
   for (const b of froms) check(PINNED.test(b), f + ': FROM pinned to a tag and an exact digest: ' + b);
+  // files copied or mounted out of another image run in the build too: `COPY --from=` and `RUN --mount=...from=` may
+  // name an earlier stage of this file, and anything else must be pinned like a FROM (security round 315)
+  const stages = new Set([...txt.matchAll(/^\s*FROM\s+.*\s+AS\s+(\S+)\s*$/gim)].map((m) => m[1].toLowerCase()));
+  const froms2 = [...txt.matchAll(/--from=(\S+)/gi), ...txt.matchAll(/--mount=\S*\bfrom=([^,\s]+)/gi)].map((m) => m[1]);
+  for (const b of froms2) check(stages.has(b.toLowerCase()) || PINNED.test(b), f + ': files copied from an earlier stage or an image pinned to an exact digest: ' + b);
 }
 
 // ---- the database and the backup service run the very same Postgres build, so a dump's pg_dump and the restore's
