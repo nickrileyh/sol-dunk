@@ -630,6 +630,20 @@ function runConfig(env) {
       check(/"p":"\/api\/a{190,200}…\(15005\)"/.test(added), 'the log still shows the start of a long address and its length');
       sL.kill();
     }
+    // round 234: a redirect from ADMIN_URL used to be followed: fetch dropped the token on a move to another host but
+    // sent ORIGIN_SECRET there, and a 307 sent the action again. Now the tool stops at the redirect
+    {
+      const http = (await import('node:http')).default;
+      const seen = [];
+      const far = http.createServer((q, s) => { seen.push(q.headers); s.setHeader('content-type', 'application/json'); s.end('{}'); });
+      const near = http.createServer((q, s) => { s.writeHead(307, { location: 'http://127.0.0.1:' + far.address().port + q.url }); s.end(); });
+      await new Promise((ok) => far.listen(0, '127.0.0.1', ok)); await new Promise((ok) => near.listen(0, '127.0.0.1', ok));
+      const { execFile } = await import('node:child_process');
+      const r = await new Promise((ok) => execFile(process.execPath, [tool, 'release', 'So11111111111111111111111111111111111111112'], { env: { ...process.env, ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ORIGIN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_URL: 'http://127.0.0.1:' + near.address().port }, timeout: 20_000 }, (e, out, err) => ok({ code: e ? e.code : 0, err })));
+      check(seen.length === 0, 'the admin tool follows no redirect: ' + seen.length + ' request(s) reached the other host' + (seen[0] && seen[0]['x-origin-secret'] ? ', ORIGIN_SECRET included' : ''));
+      check(r.code === 1 && /tried to send this request on/.test(r.err), 'the admin tool says the server redirected: ' + r.code + ' ' + r.err.slice(0, 120));
+      far.close(); near.close();
+    }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);
     check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));

@@ -63,8 +63,20 @@ if (!token) { console.error('Set ADMIN_TOKEN (and ADMIN_URL)'); process.exit(2);
 }
 const [cmd, ...a] = process.argv.slice(2);
 
+// never follow a redirect: fetch drops the admin token on a move to another host but still sends ORIGIN_SECRET
+// there, and a 307 sends the action again (security round 234). The real server never redirects /api/admin
+async function adminFetch(url, opts) {
+  const res = await fetch(url, { ...opts, redirect: 'manual' });
+  if (res.status >= 300 && res.status < 400) {
+    let to = ''; try { to = new URL(res.headers.get('location') || '', base).origin; } catch { /* no usable address */ }
+    console.error(`${res.status}: the server at ADMIN_URL tried to send this request on${to ? ' to ' + to : ''}. Nothing was sent there: check ADMIN_URL is the server's own address`);
+    process.exit(1);
+  }
+  return res;
+}
+
 async function call(path, body) {
-  const res = await fetch(base + '/api/admin' + path, {
+  const res = await adminFetch(base + '/api/admin' + path, {
     method: body ? 'POST' : 'GET',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) },
     body: body ? JSON.stringify(body) : undefined
@@ -179,7 +191,7 @@ const cmds = {
     if (days[1]) q.set('to', days[1]);
     if (a.includes('--csv')) {
       q.set('format', 'csv');
-      const res = await fetch(base + '/api/admin/report?' + q, { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
+      const res = await adminFetch(base + '/api/admin/report?' + q, { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
       if (!res.ok) { console.error(res.status, (await res.json().catch(() => ({}))).error); process.exit(1); }
       process.stdout.write(await res.text());
       return;
@@ -192,7 +204,7 @@ const cmds = {
     if (!a[0]) { console.error('export <address> [file]'); process.exit(2); }
     const fs = await import('node:fs');
     const file = a[1] || `sol-dunk-${a[0]}-${new Date().toISOString().slice(0, 10)}.json`;
-    const res = await fetch(base + '/api/admin/users/' + encodeURIComponent(a[0]) + '/export', { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
+    const res = await adminFetch(base + '/api/admin/users/' + encodeURIComponent(a[0]) + '/export', { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
     if (!res.ok) { console.error(res.status, (await res.json().catch(() => ({}))).error); process.exit(1); }
     const text = await res.text();
     let j = null;
