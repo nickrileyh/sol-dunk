@@ -11369,6 +11369,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     c.restore();
   }
   const WLIT = { m: null, x: 0, y: 0, rr: 0, col: '', a: 0 };
+  const FLASH_REACH = 300; // how far a phone flash in the stands lights the ball
   function drawBall(c, x, y) {
     const r = RV;
     const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
@@ -11411,6 +11412,22 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.globalCompositeOperation = 'lighter';
       softGlow(c, 0, r * 1.05, r * 1.6, r * 1.1, COURT_ART.arena.light, Math.min(0.32, (0.06 + 0.2 * low * low) * (1 + 0.6 * CROWD.e)), 0);
       c.restore();
+    }
+    if (CROWD.fl.length && !ball.hidden) { // phone flashes in the stands catch the ball for a blink, on the side facing them
+      let fs = 0, fx = 0, fy = 0;
+      const sh = view.camX * 0.65, base = W.FLOOR - BOARD_H;
+      for (const f of CROWD.fl) {
+        if (f.d > 0) continue;
+        const ex = f.u + sh - x, ey = base + f.y - y, d = Math.hypot(ex, ey) || 1, k = Math.min(1, f.life * 8) * Math.exp(-(d / FLASH_REACH) * (d / FLASH_REACH));
+        fs += k; fx += ex / d * k; fy += ey / d * k;
+      }
+      if (fs > 0.02) {
+        const n = Math.hypot(fx, fy) || 1;
+        c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+        c.globalCompositeOperation = 'lighter';
+        softGlow(c, fx / n * r * 0.95, fy / n * r * 0.95, r * 1.3, r * 1.3, '214,196,255', Math.min(0.45, 0.4 * fs), 0);
+        c.restore();
+      }
     }
     if (BLIT.a > 0.004) { // the light of the rings nearby, on the side facing them (ballLight)
       c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
