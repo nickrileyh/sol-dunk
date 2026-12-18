@@ -8715,6 +8715,7 @@ return (bannerEl = el);
 function drawBanners(c, left, width) {
 const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
 const stir = REDUCED ? 0 : CROWD.sg;
+const burn = ball.hidden ? 0 : ball.fire, nv = ball.nova;
 jumbos.length = 0;
 c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
 for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
@@ -8725,6 +8726,12 @@ const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = 
 c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
 c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
 c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
+if (burn > 0.02) {
+c.globalCompositeOperation = 'lighter';
+if (nv < 0.99) softGlow(c, 0, 19, 7, 7, '153,69,255', 0.5 * burn * (1 - nv), 0.3);
+if (nv > 0.01) softGlow(c, 0, 19, 7, 7, '20,241,149', 0.5 * burn * nv, 0.3);
+c.globalCompositeOperation = 'source-over';
+}
 c.restore();
 }
 c.globalAlpha = 1;
