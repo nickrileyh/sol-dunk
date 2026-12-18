@@ -6003,11 +6003,12 @@
       const h = PYRO_H * up * (1 + 0.12 * (u > 0.16 ? (u - 0.16) / (PYRO_T - 0.16) : 0)); // keeps lifting a touch as it burns off
       PYRO_AT.forEach((f, j) => {
         const x = left + f * width, fl = (k) => 1 + 0.14 * Math.sin(u * 42 + j * 1.7 + k * 2.3);
-        softGlow(c, x, top - h * 0.45, 16 * fl(0), h * 0.6 + 6, '153,69,255', 0.34 * a, 0); // the plume
-        for (let k = 0; k < 5; k++) { // tongues up the column, narrowing, the low ones hottest
-          const y = top - h * (k + 0.5) / 5, r = (7.5 - k * 1.2) * fl(k);
-          softGlow(c, x, y, r, r * 1.5, k < 2 ? '20,241,149' : '190,150,255', (0.5 - k * 0.07) * a, 0.25);
+        softGlow(c, x, top - h * 0.5, 20 * fl(0), h * 0.55 + 8, '153,69,255', 0.3 * a, 0); // the plume
+        for (let k = 0; k < 8; k++) { // tongues up the column, overlapping into one flame, narrowing as they rise
+          const y = top - h * (k + 0.5) / 8, r = (10 - k * 1.0) * fl(k);
+          softGlow(c, x, y, r, h / 8 * 1.3 + 3, '190,150,255', (0.42 - k * 0.04) * a, 0.2);
         }
+        softGlow(c, x, top - 5, 9, 9, '20,241,149', 0.45 * a, 0.2); // its green heart, low down
         softGlow(c, x, top - 2, 6, 4, '240,255,249', 0.7 * a, 0.4); // white-hot at the nozzle
       });
     }
