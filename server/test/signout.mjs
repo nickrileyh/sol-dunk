@@ -27,6 +27,22 @@ try {
   const m2 = await A.api('/api/me');
   check(m2.address === me.address && m2.balance === SOL, 'signing in again works and keeps the balance');
   check((await stolen.api('/api/me')).status === 401, 'the old token stays dead after a new sign-in');
+
+  // round 404: with the rate limits on, a thief flooding the shared per-wallet count with the stolen token, or a stranger
+  // using up the sign-in count of the address the player shares, can't stop the player signing out
+  const lim = await bootServer({ LOG_LEVEL: 'error', RATE_LIMIT: '1' });
+  const P = apiClient(lim.url); const pk = await P.signIn();
+  const thief = apiClient(lim.url); thief.setToken(P.token);
+  let shut = 0;
+  for (let i = 0; i < 650; i++) if ((await thief.api('/api/me')).status === 429) shut++;
+  check(shut > 0 && (await P.api('/api/me')).status === 429, 'the flood fills the wallet\'s count for the player too (' + shut + ' refused)');
+  const stranger = apiClient(lim.url);
+  for (let i = 0; i < 40; i++) await stranger.api('/api/auth/nonce', { address: pk.address });
+  const so2 = await P.api('/api/auth/signout', {});
+  check(so2.ok === true, 'the player can still sign out everywhere: ' + JSON.stringify(so2));
+  const tr = await thief.api('/api/me');
+  check(tr.status === 401 || tr.status === 429, 'and the thief\'s copy is refused (' + tr.status + ')');
+  // (signing in again from the stranger's address waits for the sign-in count by address, as before)
 } catch (e) { console.error(e); check(false, 'no exception'); }
 await stopAll();
 process.exit(failed() ? 1 : 0);
