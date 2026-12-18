@@ -5033,7 +5033,7 @@
   }
   function confetti(x, y, n) {
     const cols = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf'];
-    for (let i = 0; i < n; i++) spawn({ x: x + rnd(-30, 30), y: y + rnd(-10, 10), vx: rnd(-260, 260), vy: rnd(-520, -160), g: 900, drag: 1.2, life: rnd(1.1, 1.8), max: 1.8, size: rnd(4, 7), color: cols[i % cols.length], kind: 1, rot: rnd(0, 6), vr: rnd(-12, 12) });
+    for (let i = 0; i < n; i++) spawn({ x: x + rnd(-30, 30), y: y + rnd(-10, 10), vx: rnd(-260, 260), vy: rnd(-520, -160), g: 900, drag: 1.2, life: rnd(1.1, 1.8), max: 1.8, size: rnd(4, 7), color: cols[i % cols.length], kind: 1, rot: rnd(0, 6), vr: rnd(-12, 12), fl: rnd(0, 6.28), vf: rnd(7, 15) });
   }
   // celebrations: a burst of flat confetti over the cards (wins, level-ups, special clears, pot wins)
   const FX_COLS = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf', '#9945ff', '#14f195']; // Solana purple and green, and white
@@ -7076,7 +7076,14 @@
       const add = p.kind === 0 || p.kind === 3 || p.kind === 5 || p.kind === 12 || p.kind === 13 || (p.kind === 6 && p.burst);
       c.globalCompositeOperation = add ? 'lighter' : 'source-over';
       if (p.kind === 0) { c.globalAlpha = t; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (0.5 + t * 0.5), 0, Math.PI * 2); c.fill(); }
-      else if (p.kind === 1) { c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); c.restore(); }
+      else if (p.kind === 1) { // confetti tumbles as it turns, edge on and face on by turns, and glints as its face meets the light
+        const fl = REDUCED ? 0 : (p.fl || 0) + (p.max - p.life) * (p.vf || 0), cf = Math.cos(fl), al = Math.min(1, t * 2);
+        c.globalAlpha = al; c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, 0.18 + 0.82 * Math.abs(cf));
+        c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        const gl = cf > 0.8 ? (cf - 0.8) * 5 : 0;
+        if (gl > 0.05) { c.globalAlpha = al * 0.55 * gl * gl; c.fillStyle = '#fff'; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
+        c.restore();
+      }
       else if (p.kind === 3) { // a ripple: it eases out as it spreads (grow) and thins as it fades (lw)
         const e = 1 - t * t, rr = p.size + e * (p.grow || 28);
         c.globalAlpha = t * (p.a || 0.6); c.strokeStyle = p.color; c.lineWidth = (p.lw || 2) * t + 0.5; c.beginPath(); c.ellipse(p.x, p.y, rr, rr * (p.ry || RING_RY), p.rot || 0, 0, Math.PI * 2); c.stroke();
