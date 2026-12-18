@@ -8832,7 +8832,7 @@ c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1);
 c.globalAlpha = 1;
 }
 function drawArms(c, left, width, top, shift, e) {
-const k = 1, s = 1, amp = 4.2;
+const k = clamp((CROWD.sg - 0.18) / 0.25, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
 if (s < 0.02) return;
 c.globalAlpha = s; c.strokeStyle = '#0b0618'; c.lineWidth = 1.4; c.lineCap = 'round';
 c.beginPath();
@@ -8931,7 +8931,7 @@ for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift 
 c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
 }
 }
-drawArms(c, left, width, top, shift, 1);
+if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
 if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
 drawScreens(c, left, width, top, shift, e);
 if (CROWD.fl.length) {
