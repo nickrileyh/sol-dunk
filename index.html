@@ -8710,8 +8710,12 @@ c.globalAlpha = 0.62;
 c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
 c.beginPath(); c.moveTo(x0 + 6, y0); c.lineTo(x0 + 6, -230); c.moveTo(x0 + JUMBO_W - 6, y0); c.lineTo(x0 + JUMBO_W - 6, -230); c.stroke();
 c.drawImage(spr, x0, y0, w, JUMBO_H);
-const sp = textSprite('SOL DUNK', 700, 6 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.75)');
-drawText(c, sp, x0 + JUMBO_W / 2, y0 + 7 + (JUMBO_H - 19) / 2, scale * dpr);
+const K = scale * dpr, m = boardMix(), cy = y0 + 7 + (JUMBO_H - 19) / 2, e0 = boardE(0);
+for (const [t, k] of [[textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), 1 - m], [m > 0 ? boardSp() : null, m]]) {
+if (!t || k <= 0.003) continue;
+c.globalAlpha = Math.min(1, 0.85 + 0.3 * e0) * k;
+drawText(c, t, x0 + JUMBO_W / 2, cy, K, Math.min(6 / 7, (JUMBO_W - 10) * K / t.tw));
+}
 c.globalAlpha = 1;
 c.globalCompositeOperation = 'lighter';
 softGlow(c, x0 + JUMBO_W / 2, y0 + JUMBO_H - 7, JUMBO_W * 0.6, 5, '153,69,255', 0.12, 0);

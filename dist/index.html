@@ -10251,7 +10251,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (const x of jumbos) drawJumbo(c, x);
   }
   // A scoreboard hangs from the roof now and then among the banners, far off in the haze: a dark box seen a little
-  // from the side, its screen showing the game's name in the board's green and a lit strip round its foot. It drifts
+  // from the side, its screen saying what the LED board says, in its green, and a lit strip round its foot. It drifts
   // with the banners and lifts in green with a cheer. It ends at y 104, above the banners' lowest point and far
   // above the ring band (no rim rises above about y 165). Drawn only.
   const JUMBO_EVERY = 7, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
@@ -10288,8 +10288,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     c.beginPath(); c.moveTo(x0 + 6, y0); c.lineTo(x0 + 6, -230); c.moveTo(x0 + JUMBO_W - 6, y0); c.lineTo(x0 + JUMBO_W - 6, -230); c.stroke();
     c.drawImage(spr, x0, y0, w, JUMBO_H);
-    const sp = textSprite('SOL DUNK', 700, 6 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.75)');
-    drawText(c, sp, x0 + JUMBO_W / 2, y0 + 7 + (JUMBO_H - 19) / 2, scale * dpr);
+    // the screen says what the LED board says (the board's own sprites, shrunk to fit), pulsing with its beat
+    const K = scale * dpr, m = boardMix(), cy = y0 + 7 + (JUMBO_H - 19) / 2, e0 = boardE(0);
+    for (const [t, k] of [[textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), 1 - m], [m > 0 ? boardSp() : null, m]]) {
+      if (!t || k <= 0.003) continue;
+      c.globalAlpha = Math.min(1, 0.85 + 0.3 * e0) * k;
+      drawText(c, t, x0 + JUMBO_W / 2, cy, K, Math.min(6 / 7, (JUMBO_W - 10) * K / t.tw));
+    }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'lighter';
     softGlow(c, x0 + JUMBO_W / 2, y0 + JUMBO_H - 7, JUMBO_W * 0.6, 5, '153,69,255', 0.12, 0); // its strip lights the haze under it
