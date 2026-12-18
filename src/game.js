@@ -6080,7 +6080,7 @@
       c.globalAlpha = 1;
       // the ball seen again in the polished boards once it comes down near them: a faint copy of its body, mirrored
       // and squashed like the board's reflection, only within a few ball widths of the floor (far below every ring),
-      // stronger the closer it gets and fading away from the floor's edge in a few bands, so a ball that lands, or
+      // stronger the closer it gets and fading away from the floor's edge, so a ball that lands, or
       // rests after a loss, sits on a floor that shines
       const gap = F - by - RV, rk = gap < RV * 4 ? 1 - clamp(gap / (RV * 4), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
       if (rk > 0.05 && !bsk.pixel) {
