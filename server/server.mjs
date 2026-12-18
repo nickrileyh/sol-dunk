@@ -835,6 +835,7 @@ export async function createServer(CFG, log) {
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
       t.afterCommit(() => log.alert('flag-' + u.address, `Account ${u.address} was limited: ${why}.`));
+      t.afterCommit(marksBack); // its waiting duel marks go back to it (round 341)
       return;
     }
     // Already limited: a second reason still gets one review row (round 328). Without it a bot limited first for its
@@ -871,8 +872,11 @@ export async function createServer(CFG, log) {
       u.hold = { ...u.hold, also: [...also, reason] };
     } else u.hold = { reason, at: Date.now() };
     await t.addReview('hold', u.address, details.ref || null, { reason, ...details });
+    t.afterCommit(marksBack); // its waiting duel marks go back to it (round 341)
     t.afterCommit(() => log.alert('hold-' + u.address + reason, `Withdrawals by ${u.address} are held for review: ${reason} (${JSON.stringify(details)}).`));
   }
+  // a hold or a limit gives the account's waiting duel marks back, and none is matched while it stands (round 341)
+  const marksBack = () => sweepDuels().catch((e) => log.error('duel refund after a hold failed', { err: e }));
   async function bigWin(t, u, run, payout) {
     if (payout >= CFG.bigWin || (run.total >= CFG.bigWinX && payout >= CFG.bigWinXMin)) {
       await hold(t, u, 'big win', { ref: run.id, payoutLamports: payout, total: run.total, bet: run.bet });
@@ -1259,7 +1263,8 @@ export async function createServer(CFG, log) {
     const fee = CFG.duelEntry, out = { feeLamports: fee, prizeLamports: DU.pot(fee), rake: DU.RAKE, rings: DU.RINGS, today: { w: 0, l: 0, d: 0 }, last: null, waiting: [] };
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
     // the bet column is the mark's stake (doc.bet, set when the mark is made and never changed)
-    const m = await t.q(`select bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1 group by 1`, [u ? u.address : '']);
+    const m = await t.q(`select bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1
+      and address not in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object') group by 1`, [u ? u.address : '']);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1317,7 +1322,10 @@ export async function createServer(CFG, log) {
       if (u.balance < stake) throw bad('Not enough balance for that stake');
       await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2 order by created_at limit 1 for update skip locked`, [u.address, stake]);
+      // never a mark of an account under a hold or a limit (security round 341): it was flown before the hold, badly on
+      // purpose if need be, and its rival sees the flight, so a partner could beat it and take the held account's stake
+      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2
+        and address not in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object') order by created_at limit 1 for update skip locked`, [u.address, stake]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -1381,7 +1389,9 @@ export async function createServer(CFG, log) {
   if (CFG.devEndpoints) app.post('/api/dev/duel/sweep', wrap(async () => { await sweepDuels(); return { ok: true }; })); // tests: refund old marks now
   // marks nobody took on: the entry goes back in full
   async function sweepDuels() {
-    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and (doc->>'endedAt')::bigint < $1 limit 200`, [Date.now() - CFG.duelWaitMs]);
+    // marks nobody took in time, and at once the marks of an account under a hold or a limit (round 341)
+    const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1
+      or address in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object')) limit 200`, [Date.now() - CFG.duelWaitMs]);
     for (const row of r.rows) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
@@ -1405,7 +1415,7 @@ export async function createServer(CFG, log) {
   })));
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe });
+  mountAdmin(app, { db, tx, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses: () => { pauseCache.at = 0; }, publicMe, marksBack });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s

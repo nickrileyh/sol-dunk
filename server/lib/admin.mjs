@@ -7,7 +7,7 @@ import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, marksBack } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -41,8 +41,8 @@ export function mountAdmin(app, ctx) {
       (select count(*) from withdrawals where status = 'sending')::int as w_sending,
       (select count(*) from reviews where status = 'open')::int as reviews,
       (select count(*) from unmatched_deposits where status = 'open')::int as unmatched,
-      (select count(*) from users where hold is not null)::int as held,
-      (select count(*) from users where flagged is not null)::int as limited`);
+      (select count(*) from users where jsonb_typeof(hold) = 'object')::int as held, -- a released hold is saved as JSON null (round 341)
+      (select count(*) from users where jsonb_typeof(flagged) = 'object')::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s };
   }));
@@ -146,9 +146,10 @@ export function mountAdmin(app, ctx) {
     return all.includes(reason) ? cur : { ...cur, also: [...all.slice(1), reason] };
   };
   const whyText = (x) => [x.reason, ...(Array.isArray(x.also) ? x.also : [])].join(', ');
-  userAction('hold', async (t, u, b) => { u.hold = addWhy(u.hold, String(b.reason || 'manual')); });
+  // a hold or a limit gives the account's waiting duel marks back (security round 341)
+  userAction('hold', async (t, u, b) => { u.hold = addWhy(u.hold, String(b.reason || 'manual')); if (marksBack) t.afterCommit(marksBack); });
   userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
-  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); });
+  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); if (marksBack) t.afterCommit(marksBack); });
   userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
