@@ -5861,6 +5861,22 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (let x = Math.floor(x0 / step) * step; x < x0 + w + step; x += step) { c.moveTo(x, F); c.lineTo(mid + (x - mid) * (spread || 2.4), F + 120); }
     c.stroke();
   }
+  // the court's painted lines on the boards, scrolling with the court: a faint green sideline just past the
+  // board's reflection, and every COURT_SP a half-court line receding toward you through a centre circle (seen
+  // flat, so only a thin ellipse). All of it on the floor, far below every ring, and under the floor's fade.
+  const COURT_SP = 720, COURT_CR = 62;
+  function courtLines(c, x0, w, F, S, mid) {
+    c.fillStyle = 'rgba(20,241,149,0.13)'; c.fillRect(x0, F + 13, w, 1.1 / S + 0.35);
+    c.lineWidth = 1.2 / S; c.strokeStyle = 'rgba(176,138,255,0.16)';
+    for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
+      const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26;
+      c.beginPath();
+      c.moveTo(cx, F + 13); c.lineTo(mid + (cx - mid) * 2.4, F + 120);
+      const ex = cx + (cx - mid) * 1.4 * (13 / 107); // where the receding line crosses the circle's middle
+      c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+  }
   const COURT_ART = {
     arena: {
       light: '153,69,255', edge: 'rgba(255,255,255,0.32)',
@@ -5887,6 +5903,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       floor(c, x0, w, F, S, mid, width) {
         floorBase(c, x0, w, F, this.light, 0.34, 'rgba(20,12,38,0.98)');
         recede(c, x0, w, F, mid, 34, 'rgba(190,160,255,0.085)', S);
+        courtLines(c, x0, w, F, S, mid);
         floorFade(c, x0, w, F);
         // the spotlight's reflection on the polished boards, under the middle of the view
         c.save(); c.beginPath(); c.rect(x0, F, w, 200); c.clip();
