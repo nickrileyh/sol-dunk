@@ -6080,11 +6080,11 @@
       // the ball seen again in the polished boards once it comes down near them: a faint copy of its body, mirrored
       // and squashed like the board's reflection, only within a few ball widths of the floor (far below every ring),
       // stronger the closer it gets, so a ball that lands, or rests after a loss, sits on a floor that shines
-      const gap = F - by - RV, rk = gap < RV * 14 ? 1 - clamp(gap / (RV * 14), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
+      const gap = F - by - RV, rk = gap < RV * 4 ? 1 - clamp(gap / (RV * 4), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
       if (rk > 0.05 && !bsk.pixel) {
         c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, RV * 4); c.clip();
         c.translate(bx, F); c.scale(1, -0.62); c.translate(0, -(F - by));
-        c.globalAlpha = 0.9;
+        c.globalAlpha = 0.22 * rk * rk;
         c.fillStyle = skinGrads(c, RV, bsk).body; c.beginPath(); c.arc(0, 0, RV, 0, Math.PI * 2); c.fill();
         c.restore(); c.globalAlpha = 1;
       }
