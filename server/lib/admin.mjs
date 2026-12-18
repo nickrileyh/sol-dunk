@@ -453,17 +453,34 @@ export function mountAdmin(app, ctx) {
   // lifting a hold or a limit is what lets a held win go out with no review (withdrawals under WITHDRAW_REVIEW_LAMPORTS
   // send by themselves), so on an account ahead by TWO_PERSON_LAMPORTS or more (taken out and still in it, past what it
   // put in) it takes a second admin, like a credit that size
-  const liftCheck = async (t, u, req, action, on) => {
+  // The request keeps what the first admin saw (the hold's or limit's reasons, and how far ahead the account was), and
+  // a confirm is refused if a reason has been added since or the account is TWO_PERSON_LAMPORTS further ahead (security
+  // round 339): the account keeps playing ordinary runs while the request waits, so a big win made after the first
+  // admin looked was lifted by the second admin's confirm with nobody who asked for it having seen it.
+  const liftCheck = async (t, u, req, action, on, mark) => {
     if (!on) return null;
     // a stake out on an open run counts as the balance it will be again (security round 151)
     const ahead = Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address));
     if (ahead < CFG.twoPersonLamports) return null;
+    const reasons = mark ? [mark.reason, ...(Array.isArray(mark.also) ? mark.also : [])] : [];
+    const b = req.body || {};
+    if (b.approval != null) {
+      const a = (await t.q(`select requested_by, body from approvals where id = $1 and action = $2 and target = $3 and status = 'pending'`, [Number(b.approval), action, u.address])).rows[0];
+      const seen = a && a.body && a.body.seenAtRequest;
+      if (seen) {
+        const fresh = reasons.filter((x) => !(seen.reasons || []).includes(x)), grew = ahead - Number(seen.aheadLamports || 0);
+        if (fresh.length || grew >= CFG.twoPersonLamports) {
+          throw bad(`Since ${a.requested_by} asked for this, ${[fresh.length ? 'the account has a new reason (' + fresh.join(', ') + ')' : '', grew >= CFG.twoPersonLamports ? `it has gone ${grew / 1e9} SOL further ahead (now ${ahead / 1e9} SOL ahead of what it put in)` : ''].filter(Boolean).join(' and ')}. Look at it, then ask again, so both of you have seen it.`);
+        }
+      }
+    }
     const pend = await second(t, req, { action, target: u.address, lamports: 0, always: true });
+    if (pend) await t.q(`update approvals set body = body || $2::jsonb where id = $1`, [pend.approval, JSON.stringify({ seenAtRequest: { reasons, aheadLamports: ahead } })]);
     return pend ? { ...pend, aheadLamports: ahead, text: `${u.address} is ${ahead / 1e9} SOL ahead of what it put in. ` + pend.text } : null;
   };
-  userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); /* every reason (rounds 327, 330) */ u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
+  userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold, u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); /* every reason (rounds 327, 330) */ u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
   userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); });
-  userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); /* every reason (rounds 328, 330) */ u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
+  userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged, u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); /* every reason (rounds 328, 330) */ u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     // marking an identity verified opens withdrawals past KYC_WITHDRAW_LAMPORTS, so on an account well ahead of what it
