@@ -106,6 +106,15 @@ function runConfig(env) {
     fs.rmSync(keyFile, { force: true });
     check(loadHouseKey({ houseSecret: JSON.stringify(arr) }, null).publicKey.equals(kp.publicKey) && loadHouseKey({ houseSecret: '  ' + b58 + '\n' }, null).publicKey.equals(kp.publicKey), 'a good house key still loads, either way it is written');
     let eMissing = null; try { loadHouseKey({ houseKeyFile: '/nonexistent/sd-house.json' }, null); } catch (e) { eMissing = e; }
+    // round 269: a key in HOUSE_SECRET beside a key file used to win quietly, so a replaced key left in .env kept signing
+    {
+      const other = Keypair.generate(), f = path.join(os.tmpdir(), 'sd-r269-' + process.pid + '.json');
+      fs.writeFileSync(f, JSON.stringify(Array.from(other.secretKey)), { mode: 0o600 });
+      let eBoth = null, got = null; try { got = loadHouseKey({ houseSecret: b58, houseKeyFile: f, mainnet: true }, null); } catch (e) { eBoth = e; }
+      check(!got && eBoth && /HOUSE_SECRET and HOUSE_KEY_FILE are both set/.test(eBoth.message) && !shows(String(eBoth.stack)), 'a key in HOUSE_SECRET and a key file together stop the start instead of the environment\'s key winning');
+      check(loadHouseKey({ houseKeyFile: f }, null).publicKey.equals(other.publicKey), 'the key file alone still loads');
+      fs.rmSync(f, { force: true });
+    }
     check(eMissing && /HOUSE_KEY_FILE .* can't be read \(ENOENT\)/.test(eMissing.message), 'a missing key file says so');
     // and the server itself, started with the typo, stops with the short message and nothing of the key
     let out = '', started = false;

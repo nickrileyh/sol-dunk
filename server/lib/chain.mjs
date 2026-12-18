@@ -31,6 +31,9 @@ export function loadHouseKey(CFG, log) {
     try { return Keypair.fromSecretKey(bytes); }
     catch { throw new Error(`The house key in ${from} isn't a whole Solana secret key: it needs 64 bytes, as keygen.mjs writes it (the key itself isn't shown)`); }
   };
+  // both set could be two different keys, and HOUSE_SECRET would quietly win: an old key left in .env after the file
+  // got a new one would keep signing (security round 269). The bundled docker-compose sets HOUSE_KEY_FILE itself
+  if (CFG.houseSecret && CFG.houseKeyFile) throw new Error('HOUSE_SECRET and HOUSE_KEY_FILE are both set, and they may hold different keys. Keep only one (with the bundled docker-compose, take HOUSE_SECRET out of .env)');
   if (CFG.houseSecret) return parse(CFG.houseSecret, 'HOUSE_SECRET');
   if (CFG.houseKeyFile) {
     let text;
