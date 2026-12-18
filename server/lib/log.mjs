@@ -101,8 +101,10 @@ export function createLog(CFG) {
   // 30 a minute the owner's alert that an admin released a hold was refused (security round 235; here a dust token
   // sent to the hot wallet costs a fee and raises one too). So at most PLAYER_ALERTS of them go one by one per
   // ALERT_WINDOW_MS, the rest as one count at the window's end; every other alert always goes
+  // retired-house too (security round 279: 20 strangers each sending the minimum deposit to a retired hot wallet sent 20
+  // alerts one by one; at the current hot wallet the same is already counted, as unmatched)
   // pot-copy too (security round 278: 20 wallets each handing in one account's best pot flight sent 20 alerts one by one)
-  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over|over-balance|deposit-claim|unexplained|pot-pair|pot-copy|duel-pair)-|^token-(?=[1-9A-HJ-NP-Za-km-z]{80})/;
+  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over|over-balance|deposit-claim|unexplained|pot-pair|pot-copy|duel-pair|retired-house)-|^token-(?=[1-9A-HJ-NP-Za-km-z]{80})/;
   const PLAYER_ALERTS = 10, PLAYER_WINDOW_MS = Number(CFG.alertWindowMs) || 10 * 60 * 1000;
   let win = { start: 0, sent: 0, more: 0 };
   log.alert = (key, text, { everyMs = 30 * 60 * 1000, level = 'warn', extra } = {}) => {

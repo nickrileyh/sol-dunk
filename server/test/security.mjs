@@ -684,10 +684,12 @@ function runConfig(env) {
       await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
       const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertRetryMs: 200, alertWindowMs: 1500 });
       for (let i = 0; i < 20; i++) L.alert('pot-copy-W' + i, 'Account W' + i + ' handed in a pot flight that repeats the best flight of account A');
+      // round 279: so do strangers' minimum deposits to a retired hot wallet (each its own alert, keyed by signature)
+      for (let i = 0; i < 5; i++) L.alert('retired-house-S' + i, '0.0100 SOL arrived from W' + i + ' at H, a hot wallet the server no longer uses');
       await new Promise((r) => setTimeout(r, 2500));
       hook.close();
       const copies = got.filter((t) => /repeats the best flight/.test(t)).length;
-      check(copies === 10 && got.some((t) => /: 10 more holds/.test(t)), '20 pot-copy alerts share the player budget (10 sent, then one count): ' + copies + ' sent');
+      check(copies === 10 && got.some((t) => /: 15 more holds/.test(t)) && !got.some((t) => /no longer uses/.test(t)), '20 pot-copy alerts and 5 retired-wallet arrivals share the player budget (10 sent, then one count of 15): ' + copies + ' sent');
     }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);
