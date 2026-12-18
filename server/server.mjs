@@ -388,8 +388,11 @@ export async function createServer(CFG, log) {
       }
       const reasons = [];
       if (lamports >= CFG.withdrawReview) reasons.push('large withdrawal');
-      if (u.flagged) reasons.push('limited account: ' + u.flagged.reason);
-      if (u.hold) reasons.push('hold: ' + u.hold.reason);
+      // every reason, not only the first: approving a withdrawal doesn't need a hold released or a limit lifted, so the
+      // person approving it reads these (round 329; the later reasons are kept since rounds 327 and 328)
+      const allWhy = (x) => [x.reason, ...(Array.isArray(x.also) ? x.also : [])].join(', ');
+      if (u.flagged) reasons.push('limited account: ' + allWhy(u.flagged));
+      if (u.hold) reasons.push('hold: ' + allWhy(u.hold));
       // the tap check needs ~80 rings before it can judge a player, and the winner check (SHARP_Z_MIN_RUNS) a few dozen
       // results, so until both can, a new account that would take out more than CFG.newWinReview beyond what it put in
       // waits for a person to look (a bot cashing out early). A bot that plans each level from its seed, picking the

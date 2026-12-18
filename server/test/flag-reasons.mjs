@@ -43,5 +43,10 @@ try {
   check(r2.length === n1, 'the same second reason is not added again (' + r2.length + ' open reviews)');
   const u = (await A(`/users/${me.address}`)).user || {};
   check(u.flagged && u.flagged.reason === 'keeps beating the house', 'the limit keeps its first reason');
+  // round 329: the withdrawal waiting for review names both reasons
+  await c.api('/api/withdraw', { lamports: 20000000 });
+  const wr = (await db.query(`select status, reason from withdrawals where address = $1`, [me.address])).rows[0] || {};
+  console.log('withdrawal:', JSON.stringify(wr));
+  check(wr.status === 'review' && /keeps beating the house/.test(wr.reason || '') && /superhuman swish rate/.test(wr.reason || ''), 'the withdrawal under review names both limit reasons (' + wr.reason + ')');
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
 await db.end(); s.kill(); await stopAll(); console.log(failed() ? 'flag reasons: FAILED ' + failed() : 'flag reasons: all checks passed'); process.exit(failed() ? 1 : 0);
