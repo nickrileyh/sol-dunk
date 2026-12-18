@@ -6,6 +6,7 @@
 // (the database, the app and the backups, internal: no way out) and offsite (the backup service's way out for its copy
 // command); and Caddy runs with only the capability to bind 80 and 443, no way up through setuid, and a read-only
 // filesystem. Round 112: the database and backup services too run with no spare capability and no-new-privileges.
+// Security round 285: and no service is privileged, shares a host namespace, or reaches Docker's socket or host devices.
 // No Docker needed: the kit's file is read directly.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -109,6 +110,17 @@ for (const s of Object.keys(services)) {
 }
 check(tmpfsOf('db').includes('/var/run/postgresql'), 'the database keeps its socket folder writable (Postgres won\'t start without it)');
 check(pidsOf('db') >= 300, 'the database\'s cap leaves room for its 100 connections and its own workers: ' + pidsOf('db'));
+// nothing that undoes all of the above (security round 285): privileged: true gives a service every capability and the
+// host's devices whatever cap_drop says, a host pid, ipc or network namespace lets it see or reach the host's own, and
+// Docker's socket is root on the host; any of these on the database made the lines above pass while meaning nothing
+for (const [s, body] of Object.entries(services)) {
+  const live = body.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  check(!/^\s+privileged:\s*true\b/m.test(live), `${s} isn't privileged`);
+  check(!/^\s+(pid|ipc|network_mode|userns_mode|uts|cgroup):\s*["']?host\b/m.test(live), `${s} shares no namespace with the host`);
+  check(!/docker\.sock|\/var\/run\/docker|^\s+devices:/m.test(live), `${s} reaches neither Docker's socket nor the host's devices`);
+  const extra = added(s).split(',').filter((c) => c && !['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID', 'NET_BIND_SERVICE'].includes(c));
+  check(extra.length === 0, `${s} adds back no other capability: ${extra.join(',') || 'none'}`);
+}
 
 if (failed()) { console.error(`networks: ${failed()} check(s) FAILED`); process.exit(1); }
 console.log('networks: all checks passed');
