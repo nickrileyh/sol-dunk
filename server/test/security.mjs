@@ -9,6 +9,7 @@ import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, 
 import { loadConfig } from '../lib/config.mjs';
 import { FLIGHT } from '../lib/botcheck.mjs';
 import { publicIp, tooDeep } from '../lib/http.mjs';
+import { createLog } from '../lib/log.mjs';
 import { checkNetwork, GENESIS } from '../lib/chain.mjs';
 import http from 'node:http';
 import zlib from 'node:zlib';
@@ -643,6 +644,27 @@ function runConfig(env) {
       check(seen.length === 0, 'the admin tool follows no redirect: ' + seen.length + ' request(s) reached the other host' + (seen[0] && seen[0]['x-origin-secret'] ? ', ORIGIN_SECRET included' : ''));
       check(r.code === 1 && /tried to send this request on/.test(r.err), 'the admin tool says the server redirected: ' + r.code + ' ' + r.err.slice(0, 120));
       far.close(); near.close();
+    }
+    // round 235: alerts players can cause (35 wallets, one planned pot flight each, 35 hold alerts) used to go one by one;
+    // at a Discord webhook's 30 a minute the owner's alert that an admin released a hold was refused, and its one retry
+    // too. Now player alerts go 10 per window and then as one count
+    {
+      const got = []; let taken = 0;
+      const hook = http.createServer((q, s) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => {
+        const t = JSON.parse(b).content, ok = taken < 30; if (ok) taken++;
+        got.push({ t, ok });
+        s.writeHead(ok ? 204 : 429, { 'content-type': 'application/json' }); s.end(ok ? '' : '{"retry_after":60}');
+      }); });
+      await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+      const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertRetryMs: 200, alertWindowMs: 1500 });
+      for (let i = 0; i < 35; i++) L.alert('hold-W' + i + 'superhuman flight', 'Withdrawals by W' + i + ' are held for review: superhuman flight');
+      await new Promise((r) => setTimeout(r, 300));
+      L.alert('admin-1', 'Hold (superhuman flight) released for W0 by admin@203.0.113.9', { everyMs: 0 });
+      await new Promise((r) => setTimeout(r, 2500));
+      hook.close();
+      const holds = got.filter((g) => /are held/.test(g.t)).length, rel = got.filter((g) => /released for/.test(g.t));
+      check(rel.some((g) => g.ok), 'the owner\'s alert of an admin release lands after 35 player-caused holds: ' + JSON.stringify(rel.map((g) => g.ok)));
+      check(holds === 10 && got.some((g) => /: 25 more holds/.test(g.t)), '35 player-caused holds send 10 alerts and one count of the other 25: ' + holds + ' sent');
     }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);

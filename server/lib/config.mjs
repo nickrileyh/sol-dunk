@@ -235,6 +235,7 @@ export function loadConfig(env = process.env) {
     // monitoring
     alertWebhook: env.ALERT_WEBHOOK_URL || '',
     alertRetryMs: num('ALERT_RETRY_MS', 15_000),          // an alert the webhook didn't take is sent once more after this long
+    alertWindowMs: num('ALERT_WINDOW_MS', 10 * 60 * 1000),   // holds, limits and reviews (alerts players can cause): 10 sent one by one per window, the rest as one count
     alertFailHold: num('ALERT_FAIL_HOLD', 3),             // after this many alerts in a row fail to arrive, the heartbeat is held back
     alertOnStart: env.ALERT_ON_START ? env.ALERT_ON_START === '1' : mainnet, // say "started" on the alert channel, so a broken webhook shows at deploy
     // a server that crashes at start (a bad setting, a broken release, a full disk) is started again by Docker every few
@@ -385,6 +386,7 @@ export function loadConfig(env = process.env) {
   if (!(Number.isInteger(CFG.tokenScanMs) && (CFG.tokenScanMs === 0 || CFG.tokenScanMs >= 200))) errors.push('TOKEN_SCAN_MS must be 0 (off) or at least 200');
   if (!(Number.isInteger(CFG.behindScan) && CFG.behindScan >= 1 && CFG.behindScan <= 1000)) errors.push('BEHIND_SCAN must be a whole number from 1 to 1000');
   if (!(Number.isInteger(CFG.omitScan) && CFG.omitScan >= 0 && CFG.omitScan <= 1000)) errors.push('OMIT_SCAN must be a whole number from 0 to 1000');
+  if (!(CFG.alertWindowMs >= 1000 && CFG.alertWindowMs <= 86_400_000)) errors.push('ALERT_WINDOW_MS must be from 1000 to 86400000');
   if (!(CFG.alertRetryMs >= 0 && CFG.alertRetryMs <= 600_000)) errors.push('ALERT_RETRY_MS must be from 0 to 600000');
   if (!(Number.isInteger(CFG.alertFailHold) && CFG.alertFailHold >= 1)) errors.push('ALERT_FAIL_HOLD must be a whole number, at least 1');
   if (CFG.alertWebhook && !/^https?:\/\/[^\s]+$/.test(CFG.alertWebhook)) errors.push('ALERT_WEBHOOK_URL must be an http(s) address (alerts would go nowhere)');

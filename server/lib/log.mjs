@@ -96,12 +96,32 @@ export function createLog(CFG) {
     st.failRow = 0;
     return r;
   };
+  // Alerts a player can cause (a hold, a limit, a review, a token or SOL from an unknown wallet, a pair of accounts)
+  // share a budget: 35 wallets each handing in one planned pot flight raised 35 hold alerts, and at a Discord webhook's
+  // 30 a minute the owner's alert that an admin released a hold was refused (security round 235; here a dust token
+  // sent to the hot wallet costs a fee and raises one too). So at most PLAYER_ALERTS of them go one by one per
+  // ALERT_WINDOW_MS, the rest as one count at the window's end; every other alert always goes
+  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over|over-balance|deposit-claim|unexplained|pot-pair|duel-pair)-|^token-(?=[1-9A-HJ-NP-Za-km-z]{80})/;
+  const PLAYER_ALERTS = 10, PLAYER_WINDOW_MS = Number(CFG.alertWindowMs) || 10 * 60 * 1000;
+  let win = { start: 0, sent: 0, more: 0 };
   log.alert = (key, text, { everyMs = 30 * 60 * 1000, level = 'warn', extra } = {}) => {
     line(level, 'ALERT ' + text, { alert: key, ...(extra || {}) });
     const now = Date.now();
     if (now - (last.get(key) || 0) < everyMs) return;
     last.set(key, now);
     if (!CFG.alertWebhook) return;
+    if (PLAYER_KEY.test(key)) {
+      if (now - win.start >= PLAYER_WINDOW_MS) win = { start: now, sent: 0, more: 0 };
+      if (win.sent >= PLAYER_ALERTS) {
+        if (!win.more++) {
+          const w = win;
+          setTimeout(() => deliver(null, `${w.more} more holds, limits, reviews or unknown transfers in the last ${Math.round(PLAYER_WINDOW_MS / 60_000)} minutes weren't sent one by one. They are in the review queue and in the server's logs (lines with "ALERT").`, true)
+            .catch((e) => line('warn', 'alert webhook failed', { err: e })), Math.max(0, w.start + PLAYER_WINDOW_MS - now)).unref();
+        }
+        return;
+      }
+      win.sent++;
+    }
     deliver(key, text, true).catch((e) => line('warn', 'alert webhook failed', { err: e }));
   };
   // a test from the operator: sent at once, no retry, and the answer says whether it arrived
