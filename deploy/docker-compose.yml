@@ -91,6 +91,10 @@ services:
     # edge: Caddy reaches it, and it reaches the RPC providers and the alert webhook; data: the database
     networks: [edge, data]
     stop_grace_period: 15s
+    # a small init process (Docker's own, tini) runs the server as its child. As process 1 the server couldn't be ended by
+    # its own stuck-server watchdog: the kernel drops a signal process 1 sends itself, SIGKILL included, so a stuck server
+    # sat there answering nothing (launch prep round 119). The init passes docker stop's SIGTERM on, so restarts still drain
+    init: true
     # what code that gets to run in the app may do: no Linux capabilities, no way up through a setuid program (su,
     # mount, passwd are in the image), and nothing written outside /tmp (the server keeps nothing on disk: the database
     # holds the game, the key comes from the secret, the logs go to Docker)

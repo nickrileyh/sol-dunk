@@ -280,6 +280,7 @@ export function loadConfig(env = process.env) {
     dbSlowMs: num('DB_SLOW_MS', 600_000),                 // the few long jobs (the midnight pot payout, full ledger counts) get this long instead
     exportStallMs: num('EXPORT_STALL_MS', 30_000),          // a data export whose reader takes nothing for this long is cut off
     shutdownWaitMs: num('SHUTDOWN_WAIT_MS', 10_000),         // on a restart, how long requests and background jobs already running get to finish
+    watchdogMs: num('WATCHDOG_MS', 30_000),                  // a server whose event loop is stuck this long is ended, so Docker starts it again (0: never; lib/watchdog.mjs)
     newAccountsHourAlert: num('NEW_ACCOUNTS_HOUR_ALERT', 300), // alert when this many new accounts sign in for the first time in an hour (0: never)
     newAccountsDayAlert: num('NEW_ACCOUNTS_DAY_ALERT', 2000), // alert when this many accounts were made in the last 24 hours, counted in the database (0: never)
     // the database role may not be a superuser or reach the database server's shell or files: refused on mainnet, a warning elsewhere (lib/db.mjs)
@@ -418,6 +419,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.dbLostAlert >= 1)) errors.push('DB_LOST_ALERT must be at least 1');
   if (!(CFG.exportStallMs >= 1000 && CFG.exportStallMs <= 600_000)) errors.push('EXPORT_STALL_MS must be from 1000 to 600000');
   if (!(CFG.shutdownWaitMs >= 1000 && CFG.shutdownWaitMs <= 60_000)) errors.push('SHUTDOWN_WAIT_MS must be from 1000 to 60000');
+  // under 5 s a long report or a big replay could trip it; past 10 minutes players would have given up long before
+  if (!(CFG.watchdogMs === 0 || (CFG.watchdogMs >= 5000 && CFG.watchdogMs <= 600_000))) errors.push('WATCHDOG_MS must be 0 (off) or from 5000 to 600000');
   if (!(Number.isInteger(CFG.newAccountsHourAlert) && CFG.newAccountsHourAlert >= 0)) errors.push('NEW_ACCOUNTS_HOUR_ALERT must be a whole number: how many first sign-ins in an hour raise an alert (0 for never)');
   if (!(Number.isInteger(CFG.newAccountsDayAlert) && CFG.newAccountsDayAlert >= 0)) errors.push('NEW_ACCOUNTS_DAY_ALERT must be a whole number: how many accounts made in 24 hours raise an alert (0 for never)');
   else if (CFG.newAccountsDayAlert && CFG.newAccountsHourAlert && CFG.newAccountsDayAlert <= CFG.newAccountsHourAlert) warnings.push('NEW_ACCOUNTS_DAY_ALERT is not above NEW_ACCOUNTS_HOUR_ALERT: the daily alert is meant to catch a steady farm kept under the hourly line, so set it higher (the default is 2000 a day against 300 an hour)');
@@ -543,6 +546,7 @@ export function loadConfig(env = process.env) {
     if (!CFG.alertWebhook) warnings.push('ALERT_WEBHOOK_URL is not set: nobody will hear about held withdrawals, a low hot wallet or big wins');
     if (!CFG.backupStatusFile) warnings.push('BACKUP_STATUS_FILE is not set: nobody hears if the nightly backups stop or fail to copy off the server (the bundled setup uses /backups/status.json; a managed database with its own backups can leave it off)');
     if (!CFG.metricsToken) warnings.push('METRICS_TOKEN is not set: no graphs of errors, answer times, the withdrawal queue or the cover over what players are owed (GET /metrics)');
+    if (CFG.watchdogMs === 0) warnings.push('WATCHDOG_MS=0: a server whose event loop gets stuck stays up answering nothing until someone restarts it (Docker doesn\'t restart a container for failing its health check)');
     if (!CFG.heartbeatUrl) warnings.push('HEARTBEAT_URL is not set: if the server crashes or freezes, nothing will tell you (alerts come from the server itself)');
     else if (!CFG.heartbeatUrl.startsWith('https://')) errors.push('HEARTBEAT_URL must be https on mainnet');
     if (!CFG.originSecret) warnings.push('ORIGIN_SECRET is not set: make sure only your proxy can reach the server, or the country header can be faked');

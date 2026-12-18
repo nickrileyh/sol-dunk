@@ -8,8 +8,11 @@ import { bootServer, stopAll, check, failed } from './lib/harness.mjs';
 
 const sv = await bootServer({ REQUEST_TIMEOUT_MS: '3000' });
 const port = sv.port, hex = port.toString(16).toUpperCase().padStart(4, '0');
-// the server's own end of each open connection: established TCP sockets whose local port is the server's
-const open = () => fs.readFileSync('/proc/net/tcp', 'utf8').split('\n').slice(1).filter((l) => { const f = l.trim().split(/\s+/); return f[1] && f[1].endsWith(':' + hex) && f[3] === '01'; }).length;
+// the server's own end of each open connection: established TCP sockets whose local port is the server's. Both tables:
+// where the machine has IPv6 (GitHub's runners do) the server listens on :: and a connection to 127.0.0.1 is listed in
+// /proc/net/tcp6 as ::ffff:127.0.0.1, so reading /proc/net/tcp alone counted 0 there (launch prep round 119)
+const table = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').slice(1); } catch { return []; } };
+const open = () => [...table('/proc/net/tcp'), ...table('/proc/net/tcp6')].filter((l) => { const f = l.trim().split(/\s+/); return f[1] && f[1].endsWith(':' + hex) && f[3] === '01'; }).length;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const page = Buffer.from(await (await fetch(sv.url + '/', { headers: { 'accept-encoding': 'identity' } })).arrayBuffer()).length;
 check(page > 300_000, 'the page is served (' + page + ' bytes)');

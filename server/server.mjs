@@ -39,6 +39,7 @@ import { createBackupWatch } from './lib/backups.mjs';
 import { signInTx, checkSignInTx } from './lib/signin.mjs';
 import { createClock, driftText } from './lib/clock.mjs';
 import { packTaps, unpackTaps } from './lib/taps.mjs';
+import { startWatchdog } from './lib/watchdog.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1443,6 +1444,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     }).then((out) => { if (out.__refuse) throw bad(out.__refuse); return out; });
   }));
   if (CFG.devEndpoints) {
+    // tests: hold the event loop for ms, as a request stuck in a loop would (the watchdog's test, launch prep round 119)
+    app.post('/api/dev/stall', (req, res) => {
+      const ms = Math.floor(Number((req.body || {}).ms));
+      if (!(ms > 0 && ms <= 120_000)) return res.status(400).json({ error: 'ms: 1 to 120000' });
+      const end = performance.now() + ms;
+      while (performance.now() < end) { /* stuck */ }
+      res.json({ ok: true });
+    });
+  }
+  if (CFG.devEndpoints) {
     // tests: step the wall clock by ms, as time sync stepping it would (the monotonic clock doesn't move)
     let shift = 0; const realNow = Date.now;
     app.post('/api/dev/clock', wrap(async (req) => {
@@ -2661,7 +2672,10 @@ if (isMain) {
   // connection is closed after REQUEST_TIMEOUT_MS with nothing read; a slow phone still reading isn't idle, and once the
   // answer is out the keep-alive wait below takes over as before.
   srv.prependListener('request', (req, res) => res.once('prefinish', () => { if (res.socket && !res.writableFinished) res.socket.setTimeout(tm); }));
+  let watchdog = { stop() {} };
   srv.listen(CFG.port, () => {
+    // ends the process if the event loop is stuck for WATCHDOG_MS, so Docker starts it again (launch prep round 119)
+    watchdog = startWatchdog(CFG, log);
     log.info(`SOL DUNK server on :${CFG.port}`, { network: CFG.mock ? 'mock' : CFG.network, rpc: CFG.mock ? null : new URL(CFG.rpc).host, house: s.chain.address, cold: CFG.coldAddress || null, access: CFG.access });
   });
   // A proxy (Caddy, a load balancer) keeps connections to the server open between requests. If the server closes an idle
@@ -2682,6 +2696,7 @@ if (isMain) {
     log.info('shutting down', { sig });
     setTimeout(() => { log.error('shutdown cut short: still closing after the wait; exiting', { ms: Date.now() - t0 }); process.exit(1); }, wait + 3000).unref();
     srv.close();
+    watchdog.stop();
     const left = await s.drain(wait);
     srv.closeAllConnections();
     // said now: closing the database can't finish while a request still holds a connection, so the exit below may be the
