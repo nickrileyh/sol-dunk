@@ -26,7 +26,7 @@ const LOW = 'Waiting for the hot wallet to be topped up';
 export const SEND_LOCK = 7311003;
 const EVAC_MIN = 10_000; // lamports: below this there is nothing worth a transaction
 
-export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null, cold = { address: CFG.coldAddress } }) {
+export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: () => false }, jobs = null, cold = { address: CFG.coldAddress }, fence = null }) {
   const house = chain.address;
   // the cold wallet sweeps and evacuations go to: the pinned one (lib/cold.mjs), not a COLD_ADDRESS nobody confirmed
   const coldTo = () => cold.address;
@@ -67,6 +67,11 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         // one send decides at a time, and reads what's on its way out after the last one committed: otherwise parallel
         // sends each saw the same balance and signed more than the hot wallet holds, leaving the extra ones failed and stuck
         await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
+        // nothing is signed by a server that no longer holds the database (lib/single.mjs fence, security round 262)
+        if (fence && !(await fence(t))) {
+          t.afterCommit(() => log.alert('send-not-lock-holder', 'A payment was about to be signed by a SOL DUNK server that no longer holds the database (another server took over). It was left queued for the server that holds it.', { level: 'error', everyMs: 10 * 60 * 1000 }));
+          return null;
+        }
         const w = (await t.q(`select * from ${table} where id = $1 for update`, [id])).rows[0];
         if (!w || w.status !== 'queued') return null;
         if (!checked.done && !(table === 'transfers' && w.kind === 'evacuate')) return null; // only an evacuation skips the start check

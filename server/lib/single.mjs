@@ -35,11 +35,15 @@ export async function oneServer(url, log, { waitMs = 30_000, staleMs = 60_000, o
     return c;
   }
   // the backend holding the lock: its pid, its name, where from, and how long since it last ran a query
+  // only this database's holder: an advisory lock is per database, but pg_locks lists every database on the server, so
+  // without the filter a staging server on the same Postgres was named as the holder, or ended as a quiet one when it
+  // was frozen, while this database's own frozen holder was never taken over (security round 262)
   async function holderOf(c) {
     const r = await c.query(`select a.pid, a.application_name as name, a.client_addr::text as addr, a.backend_start, a.state,
         extract(epoch from (now() - a.state_change)) * 1000 as quiet_ms
       from pg_locks l join pg_stat_activity a on a.pid = l.pid
-      where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1 limit 1`, [SERVER_LOCK]);
+      where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1
+        and l.database = (select oid from pg_database where datname = current_database()) limit 1`, [SERVER_LOCK]);
     return r.rows[0] || null;
   }
   const describe = (h) => h ? `"${h.name || 'a connection with no name'}"${h.addr ? ' from ' + h.addr : ''}, connected since ${new Date(h.backend_start).toISOString()}` : 'another connection';
@@ -125,6 +129,16 @@ export async function oneServer(url, log, { waitMs = 30_000, staleMs = 60_000, o
   return {
     me,
     held: () => !!client,
+    // asked inside the transaction that signs a payment: is the lock still this server's, as the database sees it now?
+    // A server that froze (or lost its lock connection) and was taken over keeps its timers and its open requests for
+    // the moment until it notices, and without this it signed a withdrawal while the new server held the database
+    // (security round 262); the payment stays queued and the server holding the lock sends it
+    async fence(t) {
+      const r = await t.q(`select a.application_name as name from pg_locks l join pg_stat_activity a on a.pid = l.pid
+        where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1
+        and l.database = (select oid from pg_database where datname = current_database())`, [SERVER_LOCK]);
+      return r.rows.length === 1 && r.rows[0].name === me;
+    },
     async release() {
       stopped = true;
       clearInterval(ping);

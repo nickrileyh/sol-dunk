@@ -168,7 +168,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   const reserves = await pinReserves({ db, CFG, log, house: chain.address });
   if (CFG.reservesFromCold && cold.address) chain.reserveList = [cold.address];
   else if (!CFG.reservesFromCold && CFG.reserveAddresses.length) chain.reserveList = reserves.list;
-  const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs, cold });
+  const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs, cold, fence: lock.fence });
   const backups = createBackupWatch(CFG, log);
   // every hot wallet address this database has run with: after a key change, the old one belongs in
   // RETIRED_HOUSE_ADDRESSES, so SOL players still send there is found (lib/payments.mjs, watchRetired)

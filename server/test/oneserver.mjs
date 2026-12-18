@@ -88,9 +88,23 @@ try {
   const meC = await c.api('/api/me');
   check(meC.status === 200 && meC.balance === 2 * SOL, 'the player carries on on the server that took over (' + meC.balance + ')');
   B.proc.kill('SIGCONT');
+  // the moment it wakes it still has its listener and its timers: a withdrawal asked of it then must not be signed by
+  // it while C holds the database; it stays queued and C sends it (security round 262)
+  const wOld = await b.api('/api/withdraw', { lamports: SOL / 10 }).catch((e) => ({ error: e.message }));
   const codeB = await exited(B.proc, 25_000);
   check(codeB === 0 || codeB === 1, 'the frozen server, back again, stopped itself instead of running beside the new one (' + codeB + ')');
   check(/server-lock-taken|took over this database while this one had lost/.test(B.output()), 'it said another server had taken over');
+  {
+    const q = new pg.Client({ connectionString: C.dbUrl }); await q.connect();
+    let rows = [];
+    try {
+      for (let i = 0; i < 40; i++) { rows = (await q.query(`select status, signature from withdrawals`)).rows; if (rows.length && rows.every((r) => ['sent', 'confirmed'].includes(r.status))) break; await sleep(250); }
+    } finally { await q.end(); }
+    check(!wOld.status || ['queued', 'review'].includes(wOld.status) || wOld.error, 'the taken-over server, just woken, did not sign the withdrawal itself (' + (wOld.status || wOld.error) + ')');
+    check(!rows.length || rows.every((r) => ['sent', 'confirmed'].includes(r.status) && r.signature), 'the server holding the database sent it (' + JSON.stringify(rows.map((r) => r.status)) + ')');
+    check(!rows.length || /send-not-lock-holder|no longer holds the database/.test(B.output()), 'the old server said why it left it queued');
+  }
+  const afterW = (await c.api('/api/me')).balance;
   check(await healthy(C.url) && (await holders(C.dbUrl)).length === 1 && (await holders(C.dbUrl))[0].name.includes('pid ' + C.proc.pid), 'the server that took over keeps the lock and keeps serving');
 
   // ---- 4. a lock connection the database cuts is taken back; the server carries on
@@ -101,11 +115,30 @@ try {
   check(back && back.name.includes('pid ' + C.proc.pid), 'a cut lock connection is taken back on a new one (' + JSON.stringify(back) + ')');
   check(C.proc.exitCode === null && await healthy(C.url), 'and the server carries on');
   const meC2 = await c.api('/api/me');
-  check(meC2.status === 200 && meC2.balance === 2 * SOL, 'play goes on after it');
+  check(meC2.status === 200 && meC2.balance === afterW, 'play goes on after it');
   check(/took the database lock back/.test(C.output()), 'it logged that it took the lock back');
   C.proc.kill('SIGTERM');
   check(await exited(C.proc) === 0, 'and still shuts down cleanly');
   check((await holders(C.dbUrl)).length === 0, 'the lock is let go when it stops');
+
+  // ---- 4b. another database on the same Postgres (staging, a copy) has its own server with the same lock number: an
+  // advisory lock is per database, so a frozen holder here is still taken over, and the other server is never named
+  // or touched (security round 262: pg_locks lists every database, and the other one was named and blocked takeover)
+  {
+    const lockEnv = { LOG_LEVEL: 'info', SERVER_LOCK_WAIT_MS: '30000', SERVER_LOCK_STALE_MS: '10000' };
+    const others = [await bootServer(lockEnv), await bootServer(lockEnv)];
+    const F = await bootServer(lockEnv);
+    F.proc.kill('SIGSTOP');
+    const t3 = Date.now();
+    let G = null, why = '';
+    try { G = await bootServer(lockEnv, { dbUrl: F.dbUrl, dataDir: F.dataDir, waitMs: 45_000 }); } catch (e) { why = e.message.slice(0, 300); }
+    check(G && Date.now() - t3 < 30_000, 'with other databases\' servers on the same Postgres, a frozen holder is still taken over (' + (G ? (Date.now() - t3) + ' ms' : why) + ')');
+    check(others.every((o) => o.proc.exitCode === null && !/server-lock-stale|server-lock-taken/.test(o.output())), 'and the other databases\' servers are left alone');
+    F.proc.kill('SIGCONT');
+    await exited(F.proc, 25_000);
+    if (G) { G.proc.kill('SIGTERM'); await exited(G.proc); }
+    for (const o of others) { o.proc.kill('SIGTERM'); await exited(o.proc); }
+  }
 
   // ---- 5. settings
   const cfg = (env) => loadConfig({ MOCK_CHAIN: '1', ...env });
