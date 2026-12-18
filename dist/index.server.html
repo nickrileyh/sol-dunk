@@ -4870,8 +4870,8 @@ const ex = cx + (cx - mid) * 1.4 * (13 / 107);
 c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
 c.stroke();
 }
-if (true) {
-const nv = 0, a = 0.2;
+if (ball.fire > 0.02 && !ball.hidden) {
+const nv = ball.nova, a = 0.2 * ball.fire;
 const rgb = Math.round(153 - 133 * nv) + ',' + Math.round(69 + 172 * nv) + ',' + Math.round(255 - 106 * nv);
 c.globalCompositeOperation = 'lighter';
 c.fillStyle = 'rgba(' + rgb + ',' + a.toFixed(3) + ')'; c.fillRect(x0, F + 13 - 0.3 / S, w, 1.7 / S + 0.35);
