@@ -1336,7 +1336,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       p.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
       got = await p;
     }
-    const rows = got.map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
+    // a blocked wallet takes no place (potStandingsOf), so it isn't on the live board either (security round 390)
+    const rows = got.filter((x) => !screen.has(x.address)).map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
     if (u) { // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
       const e = await t.potEntry(day, u.address), i = rows.findIndex((x) => x.id === u.address);
       if (i >= 0) rows.splice(i, 1);
