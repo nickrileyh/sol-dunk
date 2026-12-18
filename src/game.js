@@ -7821,7 +7821,7 @@
     const rows = r.o.map((l, i) => `<div><b>Level ${i + 1}</b><span>${[...l].map((o) => `<i class="${cls[o] || 'r'}"></i>`).join('')}</span></div>`).join('');
     return `<div class="best-strip" role="img" aria-label="Your best run, ring by ring: ${words}"><p class="bs-h">Your best run, ring by ring</p>${rows}<p class="bs-k">${words[0].toUpperCase() + words.slice(1)}</p></div>`;
   }
-  const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run again, free (${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</button><button class="link best-watch">Watch your best run</button>${bestEnd(r) ? `<button class="link best-end">Practice level ${bestEnd(r)}, where it went out</button>` : ''}</p>` : ''; };
+  const bestRunLink = () => { const r = runBest(); return r ? `<p class="rec-sends"><button class="link best-run">Fly your best run <span class="nw">again, free</span> <span class="nw rs-d">(${ringsText(r.rings)} on ${E.DIFFS[r.d].name})</span></button><button class="link best-watch">Watch your best run</button>${bestEnd(r) ? `<button class="link best-end">Practice level ${bestEnd(r)}, where it went out</button>` : ''}</p>` : ''; };
   // how many of the dated records (streak, cash-out, rings in a run, deepest level) were last set in the past 7 UTC
   // days, today included: a quiet count beside the Records heading ("2 set this week"); nothing when none
   function recWeekHtml() {

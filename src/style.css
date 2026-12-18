@@ -1421,6 +1421,7 @@ body:not(.desk) .home::before { left: calc(50% - 50vw); right: calc(50% - 50vw);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12'%3E%3Cpath d='M1 1l5 5-5 5' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .rec-sends .link:active { background: rgba(255, 255, 255, 0.05); }
+.rec-sends .rs-d { font-weight: 500; color: var(--label-2); } /* a link's detail, "(45 rings on Easy)", kept whole and quieter: on a phone it drops to the next line as one piece */
 @media (hover: hover) { .rec-sends .link:hover { background: rgba(255, 255, 255, 0.035); } }
 .drill-r { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 11px; align-items: center; width: 100%; min-width: 0; padding: 12px; border-radius: 18px; color: inherit; font: inherit; text-align: left; cursor: pointer;
   background: var(--surface); border: 1px solid var(--hair); border-top-color: rgba(255, 255, 255, 0.12); }
@@ -1756,6 +1757,7 @@ body.desk .recs.pr { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* the 
 .tro-pm i.on { background: var(--green); box-shadow: 0 0 6px rgba(20, 241, 149, 0.35); }
 .mile-m { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 13px; color: var(--label-2); }
 .mile-m > span:first-child { flex: 1; min-width: 0; }
+.mile-m .tro-pm { display: flex; flex: none; gap: 2px; } /* the five segments: without this the bare <i>s are inline and draw nothing */
 .mile-m small { font-size: 12px; font-weight: 600; color: var(--label-2); white-space: nowrap; min-width: 84px; text-align: right; }
 .mile-m + .mile-l { margin-top: 10px; }
 .tro .tro-p small { font-size: 12px; font-weight: 600; line-height: 1; color: var(--label-2); white-space: nowrap; }
