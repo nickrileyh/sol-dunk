@@ -46,6 +46,18 @@ try {
   check(!csv.includes('goodwill'), 'no note in the file');
   check((await fetch(s.url + '/api/statement.csv')).status === 401 && (await apiClient(s.url).api('/api/statement')).status === 401, 'it needs a signed-in player');
   s.kill();
+
+  // the file is limited to six a minute per wallet, and signing out on every device and in again gives no more
+  // (security round 283: each new sign-in version got six more, 173 a minute, and other players got "busy")
+  const lim = await bootServer({ RATE_LIMIT: '1' });
+  const kpL = (await import('tweetnacl')).default.sign.keyPair(), L = apiClient(lim.url); await L.signIn(kpL);
+  const got = [];
+  for (let i = 0; i < 7; i++) {
+    got.push((await fetch(lim.url + '/api/statement.csv', { headers: { authorization: 'Bearer ' + L.token } })).status);
+    await L.api('/api/auth/signout', { everywhere: true }); await L.signIn(kpL);
+  }
+  check(got.join(',') === '200,200,200,200,200,200,429', 'six statement files a minute, sign-outs or not (' + got + ')');
+  lim.kill();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
 if (failed()) { console.log(`statement: ${failed()} check(s) failed`); process.exitCode = 1; } else console.log('statement: all checks passed');

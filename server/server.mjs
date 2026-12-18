@@ -773,22 +773,25 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   };
   // a player's own copy of what the server keeps on them (lib/export.mjs): signing in with the wallet proves it's theirs.
   // Three an hour: it reads every row the wallet has.
-  // Counted again by the wallet once it has signed in (security round 282): the count above goes by sign-in version, and
-  // "sign out on every device" starts a new version, so a wallet signing out and back in got three more each time (29
+  // Counted again by the wallet once it has signed in (security round 282): the counts above go by sign-in version, and
+  // "sign out on every device" starts a new version, so a wallet signing out and back in got a fresh count each time (29
   // exports of a 60,000-line history in one go, about 45 a minute from one address, and other players' requests went
-  // from 3 ms to 385 ms). Counted only after the sign-in is checked, so a stolen token the operator cancelled can't use
-  // up the player's three.
-  const exportsBy = new Map();
-  setInterval(() => { const now = Date.now(); for (const [k, v] of exportsBy) if (v.reset < now) exportsBy.delete(k); }, 60_000).unref();
+  // from 3 ms to 385 ms; round 283: 173 statement downloads a minute instead of 6, holding the three download places so
+  // other players got "busy" half the time). Counted only after the sign-in is checked, so a stolen token the operator
+  // cancelled can't use up the player's own count.
+  const walletCounts = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, v] of walletCounts) if (v.reset < now) walletCounts.delete(k); }, 60_000).unref();
+  function walletLimit(res, name, address, max, windowMs) {
+    if (!CFG.rateLimit) return;
+    const now = Date.now(), key = name + ':' + address;
+    let c = walletCounts.get(key);
+    if (!c || c.reset < now) { c = { n: 0, reset: now + windowMs }; walletCounts.set(key, c); }
+    if (c.n >= max) { res.set('retry-after', String(Math.ceil((c.reset - now) / 1000))); throw new HttpError(429, 'Too many requests. Wait a moment and try again.'); }
+    c.n++;
+  }
   app.get('/api/me/export', limit('export', 3, 3_600_000, who), wrap(async (req, res) => {
     const u = await tx((t) => auth(t, req, { lock: false }));
-    if (CFG.rateLimit) {
-      const now = Date.now();
-      let c = exportsBy.get(u.address);
-      if (!c || c.reset < now) { c = { n: 0, reset: now + 3_600_000 }; exportsBy.set(u.address, c); }
-      if (c.n >= 3) { res.set('retry-after', String(Math.ceil((c.reset - now) / 1000))); throw new HttpError(429, 'Too many requests. Wait a moment and try again.'); }
-      c.n++;
-    }
+    walletLimit(res, 'export', u.address, 3, 3_600_000);
     await tx((t) => t.audit('player', 'player.export', u.address, {}));
     await streamExport({ db, CFG, chain, log }, u.address, res);
     return undefined;
@@ -811,6 +814,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   app.get('/api/statement.csv', limit('statement-csv', 6, 60_000, who), wrap(async (req, res) => {
     const u = await tx((t) => auth(t, req, { lock: false }));
     if (csvBuilding >= CSV_AT_ONCE) { res.set('retry-after', '10'); throw new HttpError(429, 'Statements are busy just now. Try again in a few seconds.'); }
+    walletLimit(res, 'statement-csv', u.address, 6, 60_000); // a "busy" answer doesn't use one up
     csvBuilding++;
     let out;
     try {
