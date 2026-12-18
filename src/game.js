@@ -3756,7 +3756,7 @@
   // The tip-off: the first tap of a run sends a ring of violet light out from the ball (the rings' own violet: a paler
   // tint read grey-lavender on the dark court), a bar of light runs along the LED board and the crowd stirs, with a
   // few phone flashes. Drawn only; none with reduced motion.
-  function tipOff(x, y) {
+  function tipOff(x, y) { pyro(2);
     if (REDUCED) return;
     spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.46, color: '#b28aff' });
     spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '190,150,255' });
@@ -5992,7 +5992,7 @@
   // Pyro for a big win: jets of flame shoot up from behind the LED board, once at 5× and twice from 20×, purple with a
   // green heart (Solana's flame). They rise no higher than PYRO_H over the board, far below the lowest ring (152 over
   // the floor), and only once the run is over. None with reduced motion. Display only.
-  const PYRO = { t: -1, n: 0 }, PYRO_T = 0.95, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9];
+  const PYRO = { t: -1, n: 0 }, PYRO_T = 7, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9];
   function pyro(n) { if (REDUCED || !(n > 0)) return; PYRO.t = 0; PYRO.n = n; }
   function drawPyro(c, left, width, top) {
     c.globalCompositeOperation = 'lighter';
