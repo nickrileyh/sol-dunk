@@ -102,7 +102,9 @@ export async function oneServer(url, log, { waitMs = 30_000, staleMs = 60_000, o
     } finally { retaking = false; }
   }
 
-  // at start: wait for a server still draining, then refuse
+  // at start: a pooler in transaction mode would hand the lock's session to other clients (below), so refuse one
+  await noTxPooler(url);
+  // then wait for a server still draining, then refuse
   const until = Date.now() + waitMs;
   let c = await connect(), last = null, said = false;
   try {
@@ -131,4 +133,29 @@ export async function oneServer(url, log, { waitMs = 30_000, staleMs = 60_000, o
       if (x) { await x.query('select pg_advisory_unlock($1)', [SERVER_LOCK]).catch(() => {}); await x.end().catch(() => {}); }
     }
   };
+}
+
+// DATABASE_URL through a connection pooler in transaction mode (PgBouncer pool_mode=transaction, a managed database's
+// "pooler" address) can't be used (launch prep round 109): the pooler hands each transaction to whichever database
+// connection is free, so the session this server's lock is taken on goes back to the pool, its lock still held, and
+// another server's queries run on it and take the lock as their own (an advisory lock taken again in its own session
+// is granted). Two servers then both run, and the session settings the server makes don't stay either. Directly, two
+// connections never share a backend, and one keeps its own: so ask for each one's backend while the other holds a
+// transaction open. A session-mode pooler passes (each client keeps its connection); a statement-mode one refuses BEGIN.
+export async function noTxPooler(url) {
+  const a = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
+  const b = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
+  const pid = async (c) => (await c.query('select pg_backend_pid() as p')).rows[0].p;
+  let shared = false;
+  try {
+    await a.connect(); await b.connect();
+    for (let i = 0; i < 3 && !shared; i++) {
+      const p1 = await pid(a);
+      await b.query('begin');
+      const p2 = await pid(b), p3 = await pid(a);
+      await b.query('rollback');
+      shared = p2 === p1 || p3 !== p1;
+    }
+  } finally { await a.end().catch(() => {}); await b.end().catch(() => {}); }
+  if (shared) throw Object.assign(new Error('Refusing to start: DATABASE_URL goes through a connection pooler in transaction mode (PgBouncer pool_mode=transaction, or a managed database\'s "pooler" address): two connections were given the same database session. The server holds a lock on its own session so that only one server runs on a database, and behind such a pooler that lock goes to whichever client comes next. Use the database\'s direct address (or a pooler in session mode).'), { serverLock: true, pooler: true });
 }
