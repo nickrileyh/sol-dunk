@@ -591,6 +591,56 @@ function runConfig(env) {
     // and the time limit can't be switched off or set so short it drops players (launch prep round 104)
     for (const v of ['0', '200']) check(loadConfig({ REQUEST_TIMEOUT_MS: v }).errors.some((e) => /REQUEST_TIMEOUT_MS must be between/.test(e)), 'REQUEST_TIMEOUT_MS=' + v + ' is refused');
     check(!loadConfig({}).errors.some((e) => /REQUEST_TIMEOUT_MS/.test(e)), 'the default request time limit is accepted');
+    // round 235: alerts players can cause (35 wallets, one planned pot flight each, 35 hold alerts) used to go one by one;
+    // at a Discord webhook's 30 a minute the owner's alert that an admin released a hold was refused and nobody knew.
+    // Now player alerts go 10 per window and then as one count, and the owner's alerts are retried when refused
+    {
+      const got = []; let refusedOnce = false;
+      const hook = http.createServer((q, s) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => {
+        const t = JSON.parse(b).text, first = /released for/.test(t) && !refusedOnce;
+        if (first) refusedOnce = true;
+        got.push({ t, ok: !first });
+        s.writeHead(first ? 429 : 204, { 'content-type': 'application/json' }); s.end(first ? '{"retry_after":0.3}' : '');
+      }); });
+      await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+      const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertWindowMs: 1500 });
+      for (let i = 0; i < 35; i++) L.alert('hold-W' + i + 'superhuman flight', 'Withdrawals by W' + i + ' are held for review: superhuman flight');
+      L.alert('admin-1', 'Hold (superhuman flight) released for W0 by admin@203.0.113.9', { everyMs: 0 });
+      await new Promise((r) => setTimeout(r, 2500));
+      hook.close();
+      const holds = got.filter((g) => /are held/.test(g.t)).length, rel = got.filter((g) => /released for/.test(g.t));
+      check(rel.length >= 2 && rel[rel.length - 1].ok, 'the owner\'s alert of an admin release lands after the webhook refused it once: ' + JSON.stringify(rel.map((g) => g.ok)));
+      check(holds === 10 && got.some((g) => /^SOL DUNK \(devnet\): 25 more holds/.test(g.t)), '35 player-caused holds send 10 alerts and one count of the other 25: ' + holds + ' sent, ' + JSON.stringify(got.filter((g) => /more holds/.test(g.t)).map((g) => g.t.slice(0, 40))));
+    }
+    // round 333: one budget for every player-caused alert let a limited account's cheap withdrawals in review (its own
+    // 0.01 SOL, one a minute) use it all, so a cheater's hold or limit after them came only as part of the count
+    {
+      const got = [];
+      const hook = http.createServer((q, s) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { got.push(JSON.parse(b).text); s.writeHead(204); s.end(); }); });
+      await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+      const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertWindowMs: 1500 });
+      for (let i = 0; i < 12; i++) L.alert('review-w' + i, 'Withdrawal of 0.01 SOL by SPAM is waiting for review (limited account: manual).');
+      L.alert('hold-CHEATbig win', 'Withdrawals by CHEAT are held for review: big win');
+      L.alert('flag-CHEAT2', 'Account CHEAT2 was limited: superhuman swish rate.');
+      await new Promise((r) => setTimeout(r, 2500));
+      hook.close();
+      check(got.some((t) => /CHEAT are held/.test(t)) && got.some((t) => /CHEAT2 was limited/.test(t)), 'a hold and a limit after 12 withdrawal review alerts are still sent one by one');
+      check(got.some((t) => /: 2 more withdrawal reviews or deposits to check/.test(t)), 'the withdrawal reviews past the budget come as one count: ' + JSON.stringify(got.filter((t) => / more /.test(t))));
+    }
+    // round 234: a redirect from ADMIN_URL used to be followed: fetch dropped the token on a move to another host but
+    // sent ORIGIN_SECRET there, and a 307 sent the action again. Now the tool stops at the redirect
+    {
+      const http = (await import('node:http')).default;
+      const seen = [];
+      const far = http.createServer((q, s) => { seen.push(q.headers); s.setHeader('content-type', 'application/json'); s.end('{}'); });
+      const near = http.createServer((q, s) => { s.writeHead(307, { location: 'http://127.0.0.1:' + far.address().port + q.url }); s.end(); });
+      await new Promise((ok) => far.listen(0, '127.0.0.1', ok)); await new Promise((ok) => near.listen(0, '127.0.0.1', ok));
+      const { execFile } = await import('node:child_process');
+      const r = await new Promise((ok) => execFile(process.execPath, [tool, 'release', 'So11111111111111111111111111111111111111112'], { env: { ...process.env, ADMIN_TOKEN: 'fedcba9876543210'.repeat(3), ORIGIN_SECRET: '0123456789abcdef'.repeat(3), ADMIN_URL: 'http://127.0.0.1:' + near.address().port }, timeout: 20_000 }, (e, out, err) => ok({ code: e ? e.code : 0, err })));
+      check(seen.length === 0, 'the admin tool follows no redirect: ' + seen.length + ' request(s) reached the other host' + (seen[0] && seen[0]['x-origin-secret'] ? ', ORIGIN_SECRET included' : ''));
+      check(r.code === 1 && /tried to send this request on/.test(r.err), 'the admin tool says the server redirected: ' + r.code + ' ' + r.err.slice(0, 120));
+      far.close(); near.close();
+    }
     // round 230: a sender dripping a request one byte at a time used to hold its connection for Node's default
     // 5 minutes; now it is dropped at REQUEST_TIMEOUT_MS (30 s; 3 s here), headers at half that
     {
@@ -689,7 +739,7 @@ function runConfig(env) {
       await new Promise((r) => setTimeout(r, 2500));
       hook.close();
       const copies = got.filter((t) => /repeats the best flight/.test(t)).length;
-      check(copies === 10 && got.some((t) => /: 15 more holds/.test(t)) && !got.some((t) => /no longer uses/.test(t)), '20 pot-copy alerts and 5 retired-wallet arrivals share the player budget (10 sent, then one count of 15): ' + copies + ' sent');
+      check(copies === 10 && got.some((t) => /: 15 more withdrawal reviews or deposits to check, unknown transfers/.test(t)) && !got.some((t) => /no longer uses/.test(t)), '20 pot-copy alerts and 5 retired-wallet arrivals share the budget for player alerts other than holds and limits (round 333) (10 sent, then one count of 15): ' + copies + ' sent');
     }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);

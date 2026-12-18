@@ -110,8 +110,13 @@ export function createLog(CFG) {
   // alerts one by one; at the current hot wallet the same is already counted, as unmatched)
   // pot-copy too (security round 278: 20 wallets each handing in one account's best pot flight sent 20 alerts one by one)
   const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over|over-balance|deposit-claim|unexplained|pot-pair|pot-copy|duel-pair|retired-house)-|^token-(?=[1-9A-HJ-NP-Za-km-z]{80})/;
+  // Holds and limits have a budget of their own (security round 333): with one budget, a limited account making one 0.01
+  // SOL withdrawal in review a minute (its own money) used it all, so every hold or limit after it came only as part of
+  // the count. Raising a hold or limit takes cheating that the server catches, not a withdrawal.
+  const HOLD_KEY = /^(flag|hold)-/;
   const PLAYER_ALERTS = 10, PLAYER_WINDOW_MS = Number(CFG.alertWindowMs) || 10 * 60 * 1000;
-  let win = { start: 0, sent: 0, more: 0 };
+  const wins = { hold: { start: 0, sent: 0, more: 0 }, other: { start: 0, sent: 0, more: 0 } };
+  const WHAT = { hold: 'holds or limits', other: 'withdrawal reviews or deposits to check, unknown transfers, or copied or paired flights' };
   log.alert = (key, text, { everyMs = 30 * 60 * 1000, level = 'warn', extra } = {}) => {
     line(level, 'ALERT ' + text, { alert: key, ...(extra || {}) });
     const now = Date.now();
@@ -119,11 +124,13 @@ export function createLog(CFG) {
     if (everyMs > 0) last.set(key, now + everyMs); else last.delete(key);
     if (!CFG.alertWebhook) return;
     if (PLAYER_KEY.test(key)) {
-      if (now - win.start >= PLAYER_WINDOW_MS) win = { start: now, sent: 0, more: 0 };
+      const g = HOLD_KEY.test(key) ? 'hold' : 'other';
+      if (now - wins[g].start >= PLAYER_WINDOW_MS) wins[g] = { start: now, sent: 0, more: 0 };
+      const win = wins[g];
       if (win.sent >= PLAYER_ALERTS) {
         if (!win.more++) {
-          const w = win;
-          setTimeout(() => deliver(null, `${w.more} more holds, limits, reviews or unknown transfers in the last ${Math.round(PLAYER_WINDOW_MS / 60_000)} minutes weren't sent one by one. They are in the review queue and in the server's logs (lines with "ALERT").`, true)
+          const w = win, mins = Math.max(1, Math.round(PLAYER_WINDOW_MS / 60_000));
+          setTimeout(() => deliver(null, `${w.more} more ${WHAT[g]} in the last ${mins} minute${mins === 1 ? '' : 's'} weren't sent one by one. They are in the review queue and in the server's logs (lines with "ALERT").`, true)
             .catch((e) => line('warn', 'alert webhook failed', { err: e })), Math.max(0, w.start + PLAYER_WINDOW_MS - now)).unref();
         }
         return;

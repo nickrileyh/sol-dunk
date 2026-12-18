@@ -521,7 +521,7 @@
     // The streak groove: a soft beat under play while a swish streak burns. 1 (3+ swishes): a kick and a bass line;
     // 2 (5+): offbeat hats join. Scheduled a little ahead of the clock; it stops at the end of the bar it's in.
     const GROOVE_BPM = 112, BASS = [110, 110, 130.81, 98];
-    const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0 };
+    const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0, kicks: [] }; // kicks: when each kick sounds, for the board's pulse
     function grooveTick() {
       if (!ac || !on()) { gv.lvl = 0; return; }
       const spb = 60 / GROOVE_BPM;
@@ -529,7 +529,7 @@
       while (gv.next < ac.currentTime + 0.12) {
         if (gv.beat % 4 === 0) { if (!gv.want) { gv.lvl = 0; return; } gv.lvl = gv.want; } // changes land on the bar
         const t = gv.next, b = gv.beat % 4, k = gv.lvl === 2 ? 1 : 0.8;
-        tone(120, t, 0.16, 'sine', 0.085 * k, 44);
+        tone(120, t, 0.16, 'sine', 0.085 * k, 44); gv.kicks.push(t, k); if (gv.kicks.length > 8) gv.kicks.splice(0, 2);
         if (b === 0 || b === 2) tone(BASS[(gv.beat >> 2) % 4], t, spb * 1.6, 'triangle', 0.03 * k);
         if (gv.lvl === 2) hiss(t + spb / 2, 0.05, 7000, 5200, 0.9, 0.028, 'bandpass');
         gv.next += spb; gv.beat++;
@@ -537,6 +537,14 @@
     }
     const api = {
       unlock, render,
+      // how hard the groove's last kick is still ringing, 0 to 1, as it's heard (after the output's latency)
+      kick() {
+        if (!ac || !gv.kicks.length) return 0;
+        const now = ac.currentTime - (ac.outputLatency || ac.baseLatency || 0); let p = 0;
+        for (let i = 0; i < gv.kicks.length; i += 2) if (gv.kicks[i] <= now) p = Math.max(p, gv.kicks[i + 1] * Math.exp(-(now - gv.kicks[i]) * 7));
+        if (p < 0.01 && gv.kicks[gv.kicks.length - 2] < now) gv.kicks.length = 0;
+        return p;
+      },
       groove(lvl) {
         gv.want = lvl | 0;
         if (gv.want && !gv.timer) gv.timer = setInterval(grooveTick, 30);
@@ -2661,7 +2669,7 @@
     if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     // a medal won mid-flight: the board's bars name it (one to three, drawSweep) and the crowd cheers
-    if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
+    if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
   }
   // today's counted try, kept: the streak (with its saver), the best, and the flight itself for the ghost
@@ -3816,7 +3824,7 @@
     const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
     // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
     const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); }
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); boardSay('Level ' + run.level); }
     const nk = sp || du || pt || dk || re || run.drill || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : run.sealed ? 'Scores stay sealed until midnight UTC. Fly your best.' : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : bo && run.bestOf.at > 1 && run.level === run.bestOf.at ? 'Level ' + run.level + ' of your best run’s course. It went out at ring ' + (run.bestOf.ringsAt + 1) + ' here, and it flies beside you. Get past it.' : bo && run.level === 1 ? 'Your best run’s course, free. It flies beside you: ' + ringsText(run.bestOf.rings) + '. Beat it.' : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gdSay ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : freshGoal()) : '');
@@ -3952,9 +3960,9 @@
       // a second fire or nova in the same run reads as a comeback, not the same popup again (run.fires and run.novas
       // already count this one)
       const quiet = run.quietCall && !nr;
-      if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
+      if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); boardSay('On fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); boardSay('Supernova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); boardSay(s === 10 ? 'Unstoppable' : s + ' in a row'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
     } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
       setStreakHud('broke');
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
@@ -4099,7 +4107,7 @@
       if (ptro) run.told.perfect = 1;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
       pipWave();
     }
     if (run.level < NL) liveGoals();
@@ -4985,6 +4993,12 @@
     ball.stV += 1.7;     // ...stretch up a touch...
     ball.rv -= 4.2;      // ...and a little back-spin
   }
+  function feathers(n, nx) {
+    const wg = eqWing();
+    if (REDUCED || wg.shape) return; // bat, butterfly and mech wings have no feathers
+    ball.lastFeather = view.time;
+    for (let i = 0; i < n; i++) { const lf = rnd(1.2, 1.6); spawn({ x: ball.x - RV * rnd(0.3, 0.7), y: ball.y - RV * rnd(0.5, 0.9), vx: rnd(-40, 25) - nx * 30, vy: rnd(-70, -30), g: 150, drag: 2.4, life: lf, max: lf, size: RV * rnd(0.3, 0.38), kind: 14, rot: rnd(-0.6, 0.6), sw: rnd(0, 6.28), color: wg.near[1], vein: wg.vein }); }
+  }
   function rimFx(h, st) {
     const p = st.impact;
     // contact normal from the nearer rim end, so the squash flattens the ball against that end
@@ -5005,6 +5019,9 @@
     for (let i = 0; i < 6; i++) spawn({ x: cx + rnd(-3, 3), y: cy + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: i % 2 ? '#ffffff' : sc, kind: 0 });
     if (!REDUCED) spawn({ x: cx, y: cy, kind: 13, life: 0.26, max: 0.26, size: 3, grow: 16 + clamp(p / 60, 0, 12), a: clamp(p / 1200, 0.18, 0.42), color: h.cp ? RING_GLOW.cp : '214,196,255' });
     if (!REDUCED) view.shake = Math.max(view.shake, clamp(p / 260, 0.5, 1.3));
+    // a hard knock shakes a feather or two loose from feathered wings: they rock and drift down in the wing's own
+    // colours, small and faint, and are gone in a second and a half. Drawn only; none with reduced motion.
+    if (p > 200 && view.time - (ball.lastFeather || -9) > 1.2) feathers(p > 300 ? 2 : 1, nx);
     Sound.rim(p); buzz(8);
   }
   function scoreFx(o, h, st, m, streak, pts) {
@@ -5245,7 +5262,7 @@
     // the LED board says how big it was: a bar of light runs along it once for a win, twice from 5×, three times
     // from 20× (the Daily Dunk's medal language; none for the bet back, none with reduced motion)
     const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
-    if (bars) sweep(bars);
+    if (bars) { sweep(bars); boardSay(fmtMult(run.total)); pyro(bars - 1); }
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -5631,17 +5648,35 @@
     if (phase !== 'lobby' && run.st && run.score > 0 && run.mode !== 'pot') {
       const p = view.pulse, best = profile.best[run.di], cy = offY + 205 * scale, cxm = (runL + runR) / 2, fa = view.scoreA;
       const col = run.newBest ? '20,241,149' : run.streak >= 5 ? heatText(1) : run.streak >= 3 ? heatText(0) : run.streak === 2 ? '226,212,255' : '255,255,255'; // a new best in Solana green (it was an off-palette gold), a 2-swish streak pale violet like the meter
+      // a new score rolls in from below as the last one rolls up and out, like a scoreboard's digits (a fifth of a
+      // second; held still with reduced motion). The last number's stamp is copied aside before the new one is
+      // stamped over it, so nothing new is drawn with a font mid-frame. Drawn only.
+      const HS = view.hs || (view.hs = { s: 0, old: null, t: 1 });
+      if (HS.s !== run.score) {
+        HS.old = null;
+        if (HS.s > 0 && !REDUCED && mult.el && mult.key.startsWith(HS.s + '|')) {
+          const oc = HS.oc || (HS.oc = document.createElement('canvas'));
+          oc.width = mult.el.width; oc.height = mult.el.height; oc.getContext('2d').drawImage(mult.el, 0, 0);
+          HS.old = { el: oc, w: mult.w, h: mult.h };
+        }
+        HS.s = run.score; HS.t = 0;
+      }
+      HS.t += dt;
       const m = multSprite(String(run.score), col), k = (84 + p * 9) / 91;
+      const ru = HS.old ? Math.min(1, HS.t / 0.2) : 1, re = 1 - Math.pow(1 - ru, 3), rh = m.h * k * 0.32;
+      if (ru >= 1) HS.old = null;
       // on a streak or a new best the number gives off a little of its light as it pulses, faint and gone in a moment
       if (col !== '255,255,255' && p > 0.02) { c.globalCompositeOperation = 'lighter'; softGlow(c, cxm, cy, m.w * k * 0.62, m.h * k * 0.6, col, 0.07 * p * fa, 0.1); c.globalCompositeOperation = 'source-over'; }
-      c.globalAlpha = Math.min(1, 0.09 + p * 0.26) * fa;
-      c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2, m.w * k, m.h * k);
+      const sa = Math.min(1, 0.09 + p * 0.26) * fa;
+      if (HS.old) { const o = HS.old; c.globalAlpha = sa * (1 - re); c.drawImage(o.el, cxm - o.w * k / 2, cy - o.h * k / 2 - rh * re, o.w * k, o.h * k); }
+      c.globalAlpha = sa * re;
+      c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2 + rh * (1 - re), m.w * k, m.h * k);
       if (best > 0) {
         c.globalAlpha = (run.newBest ? 0.55 : 0.26) * fa;
         drawText(c, textSprite(run.newBest ? 'New best' : 'Best ' + best, 600, 15 * scale * dpr, FONT_DISPLAY, run.newBest ? '#14f195' : '#ffffff'), cxm, cy + 48 * scale, dpr);
       }
       c.globalAlpha = 1;
-    }
+    } else if (view.hs) view.hs.s = 0; // a new run's first point comes in plain, not rolling over the last run's score
 
     // shake: smooth, decaying wobble rather than per-frame noise
     const sh = REDUCED ? 0 : view.shake, tt = view.time;
@@ -5836,6 +5871,7 @@
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
+    if (LASER.a > 0.01) drawLasers(c, left, width, shift);
     const e = CROWD.e;
     if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
     if (CROWD.up.length) { // phone cameras going off up there too
@@ -5849,6 +5885,41 @@
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
+  }
+  // A light show for a long streak: from ten swishes in a row, thin beams of light rise from the upper deck and sweep
+  // slowly to and fro, purple and green by turns, and they fade out when the streak ends. They start on the deck
+  // (y 116) and only go up from there, so they never reach the rings (no rim rises above about y 165). Drawn only.
+  // Reduced motion holds them still.
+  const LASER = { a: 0, t: 0 }, LASER_SP = 150, LASER_L = 150, LASER_FROM = 10, LASER_SPR = {};
+  function laserSprite(rgb) {
+    let el = LASER_SPR[rgb];
+    if (el) return el;
+    const k = 2, w = 10, h = LASER_L;
+    el = LASER_SPR[rgb] = document.createElement('canvas'); el.width = w * k; el.height = h * k;
+    const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
+    const hz = g.createLinearGradient(0, 0, w, 0);
+    hz.addColorStop(0, 'rgba(' + rgb + ',0)'); hz.addColorStop(0.5, 'rgba(' + rgb + ',0.3)'); hz.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = hz; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(' + rgb + ',0.9)'; g.fillRect(w / 2 - 0.6, 0, 1.2, h);
+    g.globalCompositeOperation = 'destination-in';
+    const vt = g.createLinearGradient(0, 0, 0, h);
+    vt.addColorStop(0, 'rgba(0,0,0,0)'); vt.addColorStop(0.7, 'rgba(0,0,0,0.6)'); vt.addColorStop(1, 'rgba(0,0,0,1)');
+    g.fillStyle = vt; g.fillRect(0, 0, w, h);
+    return el;
+  }
+  function drawLasers(c, left, width, shift) {
+    const a = LASER.a, y = DECK_Y - 4;
+    c.globalCompositeOperation = 'lighter';
+    for (let u = Math.floor((left - shift - 80) / LASER_SP) * LASER_SP; u < left - shift + width + 80; u += LASER_SP) {
+      const j = Math.round(u / LASER_SP), x = u + shift + 40, rgb = j & 1 ? '20,241,149' : '153,69,255', spr = laserSprite(rgb);
+      for (let f = -1; f <= 1; f += 2) {
+        const th = f * (0.22 + 0.45 * (0.5 + 0.5 * Math.sin(LASER.t * (0.7 + (j & 3) * 0.08) + j * 1.7 + (f > 0 ? 0 : 2.1))));
+        c.save(); c.translate(x, y); c.rotate(th); c.globalAlpha = 0.5 * a;
+        c.drawImage(spr, -5, -LASER_L, 10, LASER_L); c.restore();
+      }
+      softGlow(c, x, y, 5, 3, rgb, 0.35 * a, 0);
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   // a soft horizontal band of light (no edge), centred on y, in world space
   const BANDS = new Map();
@@ -6002,6 +6073,28 @@
   // for gold, one after another (BSWEEP.n bars, SWEEP_GAP apart), so the board says which medal it was.
   const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
   function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
+  // The LED board says what just happened: a new level's name, On fire, Supernova, a perfect level, a medal, what a
+  // win came to. Its words fade over to the moment's for a couple of seconds and back to SOL DUNK (in the floor's
+  // reflection too). It's on the board, under the court's edge, far below every ring. Display only.
+  const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+  // While the streak groove plays, the board's line and words pulse on each kick (none with reduced motion, or with
+  // the sound off, since then there's no beat). Display only.
+  const BEAT = { v: 0 };
+  const boardE = (e) => Math.max(e, BEAT.v * 0.5);
+  const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
+  function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); } // made here, not while a frame is drawn
+  const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4); // how far over to the moment's words
+  // the board's words along it at height y: SOL DUNK and the moment's, mixed by boardMix(), each at alpha a
+  function boardWords(c, left, width, y, a, sp) {
+    const m = boardMix(), base = c.globalAlpha, sm = m > 0 ? boardSp() : null;
+    for (const [t, k] of [[sp, 1 - m], [sm, m]]) {
+      if (!t || k <= 0.003) continue;
+      c.globalAlpha = base * a * k;
+      for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, t, x, y, scale * dpr);
+    }
+    c.globalAlpha = base;
+  }
+  const boardSprite = (sp) => boardMix() > 0.5 ? boardSp() : sp;
   const sweepEnd = () => SWEEP_T + (BSWEEP.n - 1) * SWEEP_GAP;
   function sweepAt(left, width, i) { // where bar i is (world x) and how bright, or null when there is none
     const t = BSWEEP.t - (i || 0) * SWEEP_GAP;
@@ -6027,6 +6120,10 @@
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
+    if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
+    if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
+    BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
+    { const on = phase === 'play' && !run.lost && !ball.hidden && run.streak >= LASER_FROM ? 1 : 0; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
@@ -6057,6 +6154,28 @@
     }
     c.globalAlpha = 1;
   }
+  // On a cheer some fans throw their arms up: thin dark arms, a silhouette like the crowd's, raised over the heads in
+  // about one column in three (not those holding signs), waving a little and bobbing with their column. They come
+  // up with the noise and go down a little slower (CROWD.sg), far below the rings like everything in the stands.
+  function drawArms(c, left, width, top, shift, e) {
+    const k = clamp((CROWD.sg - 0.18) / 0.25, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    if (s < 0.02) return;
+    c.globalAlpha = s; c.strokeStyle = 'rgba(8,5,18,0.62)'; c.lineWidth = 1.4; c.lineCap = 'round';
+    c.beginPath();
+    for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+      const j = Math.round(u / CHEER_COL), h = mixHash(j);
+      if (h <= 0.28 || h > 0.62) continue; // the signs have the columns under 0.28
+      const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+      for (let f = 0; f < 2; f++) {
+        const x = u + shift + 5 + ((h * 7.3 + f * 0.47) % 1) * 20, base = top - STANDS_H + 23 - lift;
+        if (x < left - 10 || x > left + width + 10) continue;
+        const wv = Math.sin(CROWD.t * (6 + ph * 2) + f * 2.1 + ph * 9) * 1.8 * e, up = 15 * s;
+        c.moveTo(x - 3, base); c.lineTo(x - 5.5 + wv, base - up);
+        c.moveTo(x + 3, base); c.lineTo(x + 5.5 + wv, base - up);
+      }
+    }
+    c.stroke(); c.globalAlpha = 1;
+  }
   // Low haze drifting over the crowd: long, faint wisps of the hall's violet light over the heads, drifting slowly
   // on their own and a little faster than the stands as the court goes by (between the crowd and the court), each
   // breathing brighter and dimmer. They sit just over the heads, far below the lowest ring (the stands end 52 units
@@ -6069,6 +6188,31 @@
       const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296; // fixed per wisp
       const x = j * WISP_SP + shift + h * 90, y = top - STANDS_H - 7 + (h2 - 0.5) * 26 + Math.sin(t * 0.3 + h * 6.28) * 3;
       softGlow(c, x, y, 70 + h * 70, 8 + h2 * 6, '190,160,255', 0.09 * (0.45 + 0.55 * Math.sin(t * 0.45 + h2 * 6.28)), 0); // apart, so each reads as a wisp, not one band
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
+  // Pyro for a big win: jets of flame shoot up from behind the LED board, once at 5× and twice from 20×, purple and then
+  // green (Solana's flame). They rise no higher than PYRO_H over the board, far below the lowest ring (152 over
+  // the floor), and only once the run is over. None with reduced motion. Display only.
+  const PYRO = { t: -1, n: 0 }, PYRO_T = 0.95, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9], PYRO_AT2 = [0.23, 0.5, 0.77];
+  function pyro(n) { if (REDUCED || !(n > 0)) return; PYRO.t = 0; PYRO.n = n; }
+  function drawPyro(c, left, width, top) {
+    c.globalCompositeOperation = 'lighter';
+    for (let b = 0; b < PYRO.n; b++) {
+      const u = PYRO.t - b * PYRO_GAP;
+      if (u < 0 || u > PYRO_T) continue;
+      const up = 1 - Math.pow(1 - Math.min(1, u / 0.16), 3), a = u < 0.16 ? 1 : Math.max(0, 1 - (u - 0.16) / (PYRO_T - 0.16));
+      const h = PYRO_H * up * (1 + 0.12 * (u > 0.16 ? (u - 0.16) / (PYRO_T - 0.16) : 0)); // keeps lifting a touch as it burns off
+      const hot = b > 0, pl = hot ? '20,241,149' : '153,69,255', tg = hot ? '110,248,180' : '190,150,255'; // the second goes up green, like the flame at full heat
+      (hot ? PYRO_AT2 : PYRO_AT).forEach((f, j) => { // in between the first's, so the two never mix into another colour
+        const x = left + f * width, fl = (k) => 1 + 0.14 * Math.sin(u * 42 + j * 1.7 + k * 2.3);
+        softGlow(c, x, top - h * 0.5, 20 * fl(0), h * 0.55 + 8, pl, 0.3 * a, 0); // the plume
+        for (let k = 0; k < 8; k++) { // tongues up the column, overlapping into one flame, narrowing as they rise
+          const y = top - h * (k + 0.5) / 8, r = (10 - k * 1.0) * fl(k);
+          softGlow(c, x, y, r, h / 8 * 1.3 + 3, tg, (0.42 - k * 0.04) * a, 0.2);
+        }
+        softGlow(c, x, top - 2, 6, 4, '240,255,249', 0.7 * a, 0.4); // white-hot at the nozzle
+      });
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
@@ -6128,6 +6272,7 @@
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
+    if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
     if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
@@ -6142,30 +6287,32 @@
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
     drawWisps(c, left, width, top);
+    if (PYRO.t >= 0) drawPyro(c, left, width, top);
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
-    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
-    if (e > 0.01) { // the board flares with the crowd
-      c.globalAlpha = Math.min(1, e * 1.2);
+    boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
+    const be = boardE(e);
+    if (be > 0.01) { // the board flares with the crowd, and with the groove's kick
+      c.globalAlpha = Math.min(1, be * 1.2);
       c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
-      for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+      boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
       c.globalAlpha = 1;
     }
-    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, sp, 1); c.restore(); }
+    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, boardSprite(sp), 1); c.restore(); }
   }
   // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
   // edge, squashed and faint, flaring with the crowd like the board itself
   function floorMirror(c, left, width, x0, w, F) {
-    const e = CROWD.e, k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
+    const e = boardE(CROWD.e), k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
     c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
     c.translate(0, F); c.scale(1, -k);
     c.globalAlpha = a;
-    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, -(BOARD_H / 2 + 0.5), scale * dpr);
+    boardWords(c, left, width, -(BOARD_H / 2 + 0.5), 1, sp);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
     c.globalAlpha = 1;
-    if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, sp, 0.45);
+    if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
     c.restore();
   }
   const REFL = { cv: null, fade: null }; // the ball's reflection in the floor (drawCourt)
@@ -6888,7 +7035,7 @@
     }
   }
 
-  const BEHIND = [false, false, false, false, false, true, true, true, true, true, true, true, true, true]; // embers, flame licks, smoke, air puffs and trail bits sit behind the ball
+  const BEHIND = [false, false, false, false, false, true, true, true, true, true, true, true, true, true, false]; // embers, flame licks, smoke, air puffs and trail bits sit behind the ball
   function drawParts(c, behind) {
     for (const p of parts) {
       if (BEHIND[p.kind] !== behind) continue;
@@ -6906,6 +7053,14 @@
       } else if (p.kind === 13) { // a bloom: a soft flash of light that swells and fades
         const e = 1 - t * t;
         softGlow(c, p.x, p.y, p.size + e * (p.grow || 60), (p.size + e * (p.grow || 60)) * (p.ry || 1), p.color, (p.a || 0.4) * t * t, 0.1);
+      }
+      else if (p.kind === 14) { // a feather off the wings: it rocks side to side as it drifts down, like a leaf
+        const age = p.max - p.life, rk = Math.sin(age * 5.2 + p.sw), L = p.size * 2.6, Wd = p.size * 0.62;
+        c.globalAlpha = Math.min(1, age * 8, t * 2) * 0.8; c.save(); c.translate(p.x + rk * p.size * 1.4, p.y); c.rotate(p.rot + rk * 0.55 + 0.9);
+        c.fillStyle = p.color; c.beginPath(); c.moveTo(-L / 2, 0);
+        c.quadraticCurveTo(-L * 0.1, -Wd, L / 2, -Wd * 0.15); c.quadraticCurveTo(-L * 0.05, Wd * 0.7, -L / 2, 0); c.fill();
+        c.strokeStyle = p.vein; c.lineWidth = Math.max(0.6, p.size * 0.12); c.beginPath(); c.moveTo(-L * 0.62, Wd * 0.08); c.lineTo(L * 0.4, -Wd * 0.18); c.stroke();
+        c.restore();
       }
       else if (p.kind === 4) {
         c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); c.scale(Math.cos(p.rot), 1);
