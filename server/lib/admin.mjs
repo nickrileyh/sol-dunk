@@ -135,8 +135,18 @@ export function mountAdmin(app, ctx) {
       if (Date.now() - new Date(a.created_at).getTime() > APPROVAL_TTL_MS) { await t.q(`update approvals set status = 'expired' where id = $1`, [a.id]); throw bad('That request is more than a day old: ask again'); }
       if (a.action !== action || a.target !== String(target) || Number(a.lamports) !== lamports) throw bad('That request was for something else (' + a.action + ' ' + a.target + ', ' + Number(a.lamports) / 1e9 + ' SOL)');
       if (a.requested_by === nameOf(req)) throw new HttpError(403, 'You asked for this one, so it needs a second person: another admin confirms it with their own token.');
+      // and exactly as asked (security round 351): a confirm whose amount note, mode or any other field differed did what
+      // the second admin sent, not what the first asked and the second was shown (bob confirmed alice's 2 SOL credit
+      // "refund for a lost run" as "bonus for my friend", and the ledger and the alert gave his reason). Every field must
+      // match the request, except a note: the second admin's note is their comment (kept in the audit), and the action
+      // runs with the note it was asked with. seenAtRequest is the server's own note on the request.
+      const { seenAtRequest: _s, note: askedNote, ...asked } = a.body || {}, { approval: _a, seenAtRequest: _t, note: confirmNote, ...now } = b; // eslint-disable-line no-unused-vars
+      const same = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
+      const off = [...new Set([...Object.keys(asked), ...Object.keys(now)])].filter((k) => !same(asked[k], now[k]));
+      if (off.length) throw bad(`That request was asked with other details (${off.slice(0, 5).join(', ')}): confirm it as asked, with npm run admin -- confirm ${a.id}`);
+      if (askedNote === undefined) delete b.note; else b.note = askedNote;
       await t.q(`update approvals set status = 'approved', decided_by = $2, decided_at = now() where id = $1`, [a.id, actor(req)]);
-      await t.audit(actor(req), 'approval.confirm', String(a.id), { action, target, lamports, requestedBy: a.requested_by });
+      await t.audit(actor(req), 'approval.confirm', String(a.id), { action, target, lamports, requestedBy: a.requested_by, ...(confirmNote != null ? { confirmNote: String(confirmNote).slice(0, 200) } : {}) });
       return null;
     }
     const { approval, ...rest } = b; // eslint-disable-line no-unused-vars
