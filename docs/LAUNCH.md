@@ -93,6 +93,10 @@ Before real money:
   `gpg --decrypt <file>.dump.gpg > <file>.dump` where the private key lives. Keep that private key (and a backup of it)
   off the server: without it the copies can't be restored. On mainnet the app warns while copies leave unencrypted.
   Run the restore drill once before launch: `docker compose exec backup sh /restore-check.sh /backups/<file>.dump`
+  The drill loads the backup as a throwaway role with no powers, because a backup is SQL that runs as it is: one that
+  someone changed could run a command on the database server if it were loaded as `soldunk`, the superuser (and
+  encrypting to the public key doesn't stop anyone writing one). So restore for real only from a copy you made and kept
+  yourself: check its sha256 against the one you noted when you took it, or sign copies with your own key.
   Run a failover drill once on devnet too: with a few people playing, press your provider’s
   failover or reboot button. Expect a few "busy, try again" answers and the "lost its connection to the database"
   alert, no "Server error", the server still running, and `ledger-check` clean after. `node test/dblost.mjs` plays the
