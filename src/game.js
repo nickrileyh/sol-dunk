@@ -5887,6 +5887,7 @@
     const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
     const stir = REDUCED ? 0 : CROWD.sg; // the noise of a cheer stirs them: a quicker sway that settles as the crowd does
     const burn = ball.hidden ? 0 : ball.fire, nv = ball.nova; // while the ball burns their stars catch the flame's light
+    const kick = 1 + 0.9 * BEAT.v; // and flare on each kick of the streak groove as it's heard
     jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
@@ -5899,8 +5900,8 @@
       c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
       if (burn > 0.02) {
         c.globalCompositeOperation = 'lighter';
-        if (nv < 0.99) softGlow(c, 0, 19, 7, 7, '153,69,255', 0.5 * burn * (1 - nv), 0.3);
-        if (nv > 0.01) softGlow(c, 0, 19, 7, 7, '20,241,149', 0.5 * burn * nv, 0.3);
+        if (nv < 0.99) softGlow(c, 0, 19, 7, 7, '153,69,255', Math.min(1, 0.5 * burn * kick) * (1 - nv), 0.3);
+        if (nv > 0.01) softGlow(c, 0, 19, 7, 7, '20,241,149', Math.min(1, 0.5 * burn * kick) * nv, 0.3);
         c.globalCompositeOperation = 'source-over';
       }
       c.restore();
