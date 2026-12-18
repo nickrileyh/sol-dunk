@@ -8641,7 +8641,7 @@ g.fillRect(x - s / 2, y - s / 2, s, s);
 raftK = k;
 return (raftEl = el);
 }
-const BLIMP_SP = 1500, BLIMP_W = 64, BLIMP_H = 20, BLIMP_Y = 28, BLIMP_V = 9;
+const BLIMP_SP = 1500, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
 let blimpEl = null, blimpK = 0;
 function blimpSprite() {
 const k = Math.max(1, Math.round(scale * dpr));
@@ -8649,20 +8649,21 @@ if (blimpEl && blimpK === k) return blimpEl;
 const w = BLIMP_W, h = BLIMP_H, el = blimpEl || document.createElement('canvas');
 el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
 const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
-const cx = w / 2 + 3, cy = 8.5, rx = w / 2 - 7, ry = 7.6;
-g.fillStyle = '#0f0820';
-g.beginPath(); g.moveTo(10, cy - 2); g.lineTo(3, cy - 7.5); g.lineTo(7, cy - 7.5); g.lineTo(16, cy - 3); g.closePath(); g.fill();
-g.beginPath(); g.moveTo(10, cy + 2); g.lineTo(3, cy + 7.5); g.lineTo(7, cy + 7.5); g.lineTo(16, cy + 3); g.closePath(); g.fill();
+const cx = w / 2 + 3, cy = 10, rx = w / 2 - 8, ry = 9;
+g.fillStyle = '#170d2e';
+g.beginPath(); g.moveTo(12, cy - 2); g.lineTo(3, cy - 9); g.lineTo(8, cy - 9); g.lineTo(19, cy - 3.5); g.closePath(); g.fill();
+g.beginPath(); g.moveTo(12, cy + 2); g.lineTo(3, cy + 9); g.lineTo(8, cy + 9); g.lineTo(19, cy + 3.5); g.closePath(); g.fill();
+g.strokeStyle = 'rgba(153,69,255,0.4)'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(3, cy - 9); g.lineTo(8, cy - 9); g.moveTo(3, cy + 9); g.lineTo(8, cy + 9); g.stroke();
 g.fillStyle = '#120a25'; g.beginPath(); g.moveTo(cx - 5, cy + ry - 1); g.lineTo(cx + 6, cy + ry - 1); g.lineTo(cx + 4.5, cy + ry + 3.2); g.lineTo(cx - 3.5, cy + ry + 3.2); g.closePath(); g.fill();
 const body = g.createLinearGradient(0, cy - ry, 0, cy + ry);
-body.addColorStop(0, '#2a1849'); body.addColorStop(0.4, '#1a0f32'); body.addColorStop(1, '#0c0619');
+body.addColorStop(0, '#34205a'); body.addColorStop(0.45, '#1e1239'); body.addColorStop(1, '#0d071b');
 g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.fillStyle = body; g.fill();
 g.save(); g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
-g.strokeStyle = 'rgba(196,170,255,0.3)'; g.lineWidth = 1;
+g.strokeStyle = 'rgba(206,184,255,0.5)'; g.lineWidth = 1.2;
 g.beginPath(); g.ellipse(cx, cy + 0.9, rx - 0.6, ry, 0, Math.PI * 1.12, Math.PI * 1.88); g.stroke();
 g.fillStyle = 'rgba(153,69,255,0.12)'; g.fillRect(cx - rx, cy + ry - 2.5, rx * 2, 2.5);
 g.restore();
-g.strokeStyle = 'rgba(153,69,255,0.35)'; g.lineWidth = 0.7;
+g.strokeStyle = 'rgba(153,69,255,0.5)'; g.lineWidth = 0.8;
 g.beginPath(); g.ellipse(cx, cy, rx - 0.35, ry - 0.35, 0, 0, Math.PI * 2); g.stroke();
 blimpK = k;
 return (blimpEl = el);
@@ -8671,15 +8672,15 @@ function drawBlimps(c, left, width) {
 const t = REDUCED ? 0 : view.time, shift = view.camX * 0.78 + t * BLIMP_V, K = scale * dpr;
 for (let u = Math.floor((left - shift - BLIMP_W) / BLIMP_SP) * BLIMP_SP; u < left - shift + width + BLIMP_W; u += BLIMP_SP) {
 const j = Math.round(u / BLIMP_SP), h = mixHash(j * 13 + 5);
-const x = u + shift + 200 + h * 900, y = BLIMP_Y + (h * 7 % 1) * 6 + (REDUCED ? 0 : Math.sin(t * 0.5 + h * 20) * 1.2);
+const x = u + shift + 200 + h * 900, y = BLIMP_Y + (h * 7 % 1) * 8 + (REDUCED ? 0 : Math.sin(t * 0.5 + h * 20) * 1.2);
 if (x < left - BLIMP_W || x > left + width + BLIMP_W) continue;
-c.globalAlpha = 0.66;
-c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 8.5, BLIMP_W, BLIMP_H);
-c.globalAlpha = 0.5;
-drawText(c, textSprite('SOL DUNK', 700, 6 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), x + 3, y, K);
+c.globalAlpha = 0.8;
+c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H);
+c.globalAlpha = 0.7;
+drawText(c, textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), x + 3, y, K);
 const on = REDUCED || (t + h * 3) % 1.6 < 0.18;
 c.globalAlpha = 1;
-if (on) { c.globalCompositeOperation = 'lighter'; softGlow(c, x - BLIMP_W / 2 + 6, y - 7, 2.4, 2.4, '20,241,149', 0.5, 0.4); c.globalCompositeOperation = 'source-over'; }
+if (on) { c.globalCompositeOperation = 'lighter'; softGlow(c, x - BLIMP_W / 2 + 6, y - 9, 2.4, 2.4, '20,241,149', 0.5, 0.4); c.globalCompositeOperation = 'source-over'; }
 }
 c.globalAlpha = 1;
 }
@@ -8773,8 +8774,8 @@ if (e > 0.01) softGlow(c, x0 + JUMBO_W / 2, y0 + 20, JUMBO_W * 0.45, 12, '20,241
 c.globalCompositeOperation = 'source-over';
 }
 function drawRafters(c, left, width) {
-drawBanners(c, left, width);
 drawBlimps(c, left, width);
+drawBanners(c, left, width);
 const tile = raftersTile(), shift = view.camX * 0.82;
 for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
 c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
