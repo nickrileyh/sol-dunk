@@ -28,9 +28,13 @@ export function createLog(CFG) {
   // alert that an admin released a hold was refused, unseen (security round 235). So at most PLAYER_ALERTS of them go
   // one by one per PLAYER_WINDOW_MS, the rest as one count at the window's end, and every other alert (admin changes,
   // the hot wallet, the breakers) always goes, retried when the webhook refuses it.
-  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over)-/;
+  // Holds and limits have a budget of their own: with one budget, a limited account making one 0.01 SOL withdrawal in
+  // review a minute (its own money) used it all, so every hold or limit after it came only as part of the count
+  // (round 333). Raising a hold or limit takes cheating that the server catches, not a withdrawal.
+  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over)-/, HOLD_KEY = /^(flag|hold)-/;
   const PLAYER_ALERTS = 10, PLAYER_WINDOW_MS = Number(CFG.alertWindowMs) || 10 * 60 * 1000;
-  let win = { start: 0, sent: 0, more: 0, timer: null };
+  const wins = { hold: { start: 0, sent: 0, more: 0 }, other: { start: 0, sent: 0, more: 0 } };
+  const what = { hold: 'holds or limits', other: 'withdrawal reviews or deposits to check' };
   const post = (text, tries = 0, urgent = false) => {
     const body = JSON.stringify({ text: `SOL DUNK (${CFG.network}): ${text}`, content: `SOL DUNK (${CFG.network}): ${text}` });
     fetch(CFG.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body, redirect: 'manual', signal: AbortSignal.timeout(5000) })
@@ -51,12 +55,13 @@ export function createLog(CFG) {
     if (last.size > 5000) for (const [k, until] of last) if (until <= now) last.delete(k); // one-off keys don't pile up
     if (!CFG.alertWebhook) return;
     if (!PLAYER_KEY.test(key)) return post(text, 0, true);
-    if (now - win.start >= PLAYER_WINDOW_MS) win = { start: now, sent: 0, more: 0, timer: null };
+    const g = HOLD_KEY.test(key) ? 'hold' : 'other';
+    if (now - wins[g].start >= PLAYER_WINDOW_MS) wins[g] = { start: now, sent: 0, more: 0 };
+    const win = wins[g];
     if (win.sent < PLAYER_ALERTS) { win.sent++; return post(text); }
     if (!win.more++) {
-      const w = win;
-      w.timer = setTimeout(() => post(`${w.more} more holds, limits or reviews in the last ${Math.round(PLAYER_WINDOW_MS / 60_000)} minutes weren't sent one by one. They are in the review queue and the server log.`, 0, true), Math.max(0, w.start + PLAYER_WINDOW_MS - now));
-      w.timer.unref();
+      const w = win, mins = Math.max(1, Math.round(PLAYER_WINDOW_MS / 60_000));
+      setTimeout(() => post(`${w.more} more ${what[g]} in the last ${mins} minute${mins === 1 ? '' : 's'} weren't sent one by one. They are in the review queue and the server log.`, 0, true), Math.max(0, w.start + PLAYER_WINDOW_MS - now)).unref();
     }
   };
 

@@ -4067,7 +4067,7 @@ s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); 
 }
 const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 1568, 1760];
 const GROOVE_BPM = 112, BASS = [110, 110, 130.81, 98];
-const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0 };
+const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0, kicks: [] };
 function grooveTick() {
 if (!ac || !on()) { gv.lvl = 0; return; }
 const spb = 60 / GROOVE_BPM;
@@ -4075,7 +4075,7 @@ if (gv.lvl === 0) { if (!gv.want) return; gv.lvl = gv.want; gv.next = ac.current
 while (gv.next < ac.currentTime + 0.12) {
 if (gv.beat % 4 === 0) { if (!gv.want) { gv.lvl = 0; return; } gv.lvl = gv.want; }
 const t = gv.next, b = gv.beat % 4, k = gv.lvl === 2 ? 1 : 0.8;
-tone(120, t, 0.16, 'sine', 0.085 * k, 44);
+tone(120, t, 0.16, 'sine', 0.085 * k, 44); gv.kicks.push(t, k); if (gv.kicks.length > 8) gv.kicks.splice(0, 2);
 if (b === 0 || b === 2) tone(BASS[(gv.beat >> 2) % 4], t, spb * 1.6, 'triangle', 0.03 * k);
 if (gv.lvl === 2) hiss(t + spb / 2, 0.05, 7000, 5200, 0.9, 0.028, 'bandpass');
 gv.next += spb; gv.beat++;
@@ -4083,6 +4083,13 @@ gv.next += spb; gv.beat++;
 }
 const api = {
 unlock, render,
+kick() {
+if (!ac || !gv.kicks.length) return 0;
+const now = ac.currentTime - (ac.outputLatency || ac.baseLatency || 0); let p = 0;
+for (let i = 0; i < gv.kicks.length; i += 2) if (gv.kicks[i] <= now) p = Math.max(p, gv.kicks[i + 1] * Math.exp(-(now - gv.kicks[i]) * 7));
+if (p < 0.01 && gv.kicks[gv.kicks.length - 2] < now) gv.kicks.length = 0;
+return p;
+},
 groove(lvl) {
 gv.want = lvl | 0;
 if (gv.want && !gv.timer) gv.timer = setInterval(grooveTick, 30);
@@ -4369,7 +4376,7 @@ me: { blocked: false, skill: SP.rating(profile.skill), locked: unlock.played + 1
 start(slot, stake) {
 const v = this.view(), sp = v.specials[slot], st = stake == null ? v.fee : stake, k = v.stakes.find((x) => Math.abs(x.stake - st) < 1e-9);
 if (!sp) throw new Error('There’s no such special level today');
-if (v.me.locked) throw new Error('Bet ' + fmtBet(v.unlock.need) + ' SOL in regular runs to unlock the special levels.');
+if (v.me.locked) throw new Error('Bet ' + fmtBet(v.unlock.need) + ' SOL in regular runs to unlock the special levels (a cash-out that only gives the bet back doesn’t count).');
 if (!k) throw new Error('Pick one of the stakes on offer.');
 if (!k.open) throw new Error('Bet ' + fmtBet(k.need) + ' SOL in regular runs to stake ' + fmtBet(st) + ' SOL.');
 if (sp.done) throw new Error(`You’ve cleared all ${sp.of} of today’s ${sp.x}× specials. New ones come at midnight UTC.`);
@@ -4532,7 +4539,7 @@ return null;
 _over(paid, cashout) {
 const c = this.cur, counts = !c.pc || !(cashout && (c.level === 1 || c.total <= 1));
 let ready = [];
-if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); }
+if (c.pc && counts) { DemoRake.add('run', c.bet); ready = DemoMissions.play(c.bet); stats.runPlayed = round9((stats.runPlayed || 0) + c.bet); }
 if (!counts) stats.cp1 = round9((stats.cp1 || 0) + c.bet);
 this._paid = 0;
 if (paid) { this._paid = round9(c.bet * c.total); wallet.balance = round9(wallet.balance + this._paid); if (counts) DemoRake.pay('run', this._paid); }
@@ -4851,6 +4858,19 @@ c.strokeStyle = col; c.lineWidth = 1 / S; c.beginPath();
 for (let x = Math.floor(x0 / step) * step; x < x0 + w + step; x += step) { c.moveTo(x, F); c.lineTo(mid + (x - mid) * (spread || 2.4), F + 120); }
 c.stroke();
 }
+const COURT_SP = 720, COURT_CR = 62;
+function courtLines(c, x0, w, F, S, mid) {
+c.fillStyle = 'rgba(20,241,149,0.13)'; c.fillRect(x0, F + 13, w, 1.1 / S + 0.35);
+c.lineWidth = 1.2 / S; c.strokeStyle = 'rgba(176,138,255,0.16)';
+for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
+const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26;
+c.beginPath();
+c.moveTo(cx, F + 13); c.lineTo(mid + (cx - mid) * 2.4, F + 120);
+const ex = cx + (cx - mid) * 1.4 * (13 / 107);
+c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
+c.stroke();
+}
+}
 const COURT_ART = {
 arena: {
 light: '153,69,255', edge: 'rgba(255,255,255,0.32)',
@@ -4872,6 +4892,7 @@ farDraw: (c, left, width) => drawArena(c, left, width),
 floor(c, x0, w, F, S, mid, width) {
 floorBase(c, x0, w, F, this.light, 0.34, 'rgba(20,12,38,0.98)');
 recede(c, x0, w, F, mid, 34, 'rgba(190,160,255,0.085)', S);
+courtLines(c, x0, w, F, S, mid);
 floorFade(c, x0, w, F);
 c.save(); c.beginPath(); c.rect(x0, F, w, 200); c.clip();
 c.translate(mid, F + 16); c.scale(1, 0.12);
@@ -5059,8 +5080,8 @@ const view = { st: null, offset: 0, prevHoops: [], camX: 0, camY: 0, camV: 0, ca
 let phase = 'lobby';
 let pendingTap = false, acc = 0;
 const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
-const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
+score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, dayStreak: null, vsUsual: null, beat: null };
+const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, dayStreak: null, vsUsual: null, beat: null };
 const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
 const nav = { tab: 'play', page: null, cat: 'ball', fx: null, cover: false, try: null, sp: 0, seg: 'day' };
 function keepBehind(st) {
@@ -5840,7 +5861,7 @@ if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) {
 if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
 if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
 const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
-if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
+if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
 setPot();
 }
 function dunkCount(k, you, f) {
@@ -6537,7 +6558,7 @@ if (ui.lobby.classList.contains('hide') || inWin) { toast(e.message); backToLobb
 return;
 }
 run.busy = false;
-stats.runs++; stats.wagered = round9(stats.wagered + bet); stats.runPlayed = round9(stats.runPlayed + bet); saveAll();
+stats.runs++; stats.wagered = round9(stats.wagered + bet); saveAll();
 enterRun(r.missions);
 }
 async function startSpecial(slot) {
@@ -6869,7 +6890,7 @@ setPips(run.st); setPot(); setStreakHud(); setHeat(run.streak);
 const hot = !course() && run.streak >= 2 ? run.streak + '-swish streak still going' : '';
 const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
 const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
-if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); }
+if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); boardSay('Level ' + run.level); }
 const nk = sp || du || pt || dk || re || run.drill || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def);
 showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : run.sealed ? 'Scores stay sealed until midnight UTC. Fly your best.' : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
 : re ? lastTryLine(re, def) : bo && run.bestOf.at > 1 && run.level === run.bestOf.at ? 'Level ' + run.level + ' of your best run’s course. It went out at ring ' + (run.bestOf.ringsAt + 1) + ' here, and it flies beside you. Get past it.' : bo && run.level === 1 ? 'Your best run’s course, free. It flies beside you: ' + ringsText(run.bestOf.rings) + '. Beat it.' : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gdSay ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : freshGoal()) : '');
@@ -6983,9 +7004,9 @@ const tro = run.mode === 'run' && run.told && STREAK_TRO[s], trophy = tro && !pr
 if (trophy) run.told[tro] = 1;
 const nr = rec || trophy ? ' · ' + [rec && 'new record', trophy && 'new trophy +' + ACH_BY[tro].xp + ' XP'].filter(Boolean).join(', ') : '';
 const quiet = run.quietCall && !nr;
-if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
-else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
+if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); boardSay('On fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); boardSay('Supernova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
+else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); boardSay(s === 10 ? 'Unstoppable' : s + ' in a row'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
 } else if (was > 1) {
 setStreakHud('broke');
 if (run.endFold) run.endFold = 0;
@@ -7038,14 +7059,16 @@ liveGoals();
 return false;
 }
 const FIRST_GOT = [
-['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim']
+['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring', 'moving'],
+['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim', 'tilted']
 ];
 function firstGot(h) {
 const got = prefs.got || (prefs.got = {});
-for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
+for (const [k, has, t, s, tro] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
 GOT_PENDING[k] = 1;
-callout(t, s, 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
+const trophy = run.mode === 'run' && run.told && run.streak > 0 && !profile.ach[tro] && !run.told[tro];
+if (trophy) run.told[tro] = 1;
+callout(t, s + (trophy ? ' · new trophy +' + ACH_BY[tro].xp + ' XP' : ''), 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
 return;
 }
 }
@@ -7097,7 +7120,7 @@ const ptro = run.mode === 'run' && run.told && !profile.ach.perfect && !run.told
 if (ptro) run.told.perfect = 1;
 callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
 flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
+addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
 pipWave();
 }
 if (run.level < NL) liveGoals();
@@ -7432,7 +7455,9 @@ if (run.level > stats.deepest) { stats.deepest = run.level; recDay('d'); }
 if ((run.hoops || 0) > was.rings) { stats.ringRun = run.hoops; recDay('r'); keepRunBest(); } else stats.ringRun = was.rings;
 const nn = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() ? stats.dayRun : [ddDay(), 0, 0], hh = run.hoops || 0;
 run.dayBest = run.mode === 'run' && nn(dr[2]) >= 2 && hh > nn(dr[1]) && hh >= 5 && hh <= was.rings ? [hh, nn(dr[1]), nn(dr[2]) + 1] : null;
-stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1];
+const bs = run.best || 0;
+run.dayStreak = run.mode === 'run' && nn(dr[2]) >= 2 && bs > nn(dr[3]) && bs >= 3 && bs < was.streak ? [bs, nn(dr[3]), nn(dr[2]) + 1] : null;
+stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1, Math.max(nn(dr[3]), bs)];
 if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
 if ((run.perfect || 0) > was.perf) { stats.perfRun = run.perfect; recDay('p'); }
 stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
@@ -7635,6 +7660,7 @@ if (run.centers) out.push(n(run.centers, 'dead center', 'dead centers'));
 if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
 if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
 if (run.dayBest && !run.near && !practicing() && run.mode === 'run') out.unshift('Best of today’s ' + run.dayBest[2] + ' runs: ' + ringsText(run.dayBest[0]) + ', up from ' + run.dayBest[1]);
+else if (run.dayStreak && !run.near && !practicing() && run.mode === 'run') out.unshift('Longest streak of today’s ' + run.dayStreak[2] + ' runs: ' + run.dayStreak[0] + ' in a row, up from ' + run.dayStreak[1]);
 if (run.near && !practicing() && run.mode === 'run') out.unshift(run.near);
 if (run.bday && !practicing()) out.unshift('Best day yet: ' + ringsText(run.bday) + ' today');
 if (run.smile && !practicing()) out.unshift('Your ' + run.smile.toLocaleString('en-US') + 'th swish');
@@ -7877,6 +7903,12 @@ ball.tiltV -= 6.2;
 ball.stV += 1.7;
 ball.rv -= 4.2;
 }
+function feathers(n, nx) {
+const wg = eqWing();
+if (REDUCED || wg.shape) return;
+ball.lastFeather = view.time;
+for (let i = 0; i < n; i++) { const lf = rnd(1.2, 1.6); spawn({ x: ball.x - RV * rnd(0.3, 0.7), y: ball.y - RV * rnd(0.5, 0.9), vx: rnd(-40, 25) - nx * 30, vy: rnd(-70, -30), g: 150, drag: 2.4, life: lf, max: lf, size: RV * rnd(0.3, 0.38), kind: 14, rot: rnd(-0.6, 0.6), sw: rnd(0, 6.28), color: wg.near[1], vein: wg.vein }); }
+}
 function rimFx(h, st) {
 const p = st.impact;
 const t = st.tick * DT, hy = E.hoopY(h, t), half = E.hoopW(h, t) / 2;
@@ -7894,6 +7926,7 @@ const cx = ball.x - nx * P.R, cy = ball.y - ny * P.R, sc = h.cp ? '#aaffdc' : '#
 for (let i = 0; i < 6; i++) spawn({ x: cx + rnd(-3, 3), y: cy + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: i % 2 ? '#ffffff' : sc, kind: 0 });
 if (!REDUCED) spawn({ x: cx, y: cy, kind: 13, life: 0.26, max: 0.26, size: 3, grow: 16 + clamp(p / 60, 0, 12), a: clamp(p / 1200, 0.18, 0.42), color: h.cp ? RING_GLOW.cp : '214,196,255' });
 if (!REDUCED) view.shake = Math.max(view.shake, clamp(p / 260, 0.5, 1.3));
+if (p > 200 && view.time - (ball.lastFeather || -9) > 1.2) feathers(p > 300 ? 2 : 1, nx);
 Sound.rim(p); buzz(8);
 }
 function scoreFx(o, h, st, m, streak, pts) {
@@ -8094,7 +8127,7 @@ const big = clamp(Math.log(Math.max(1, run.total)) / Math.log(20), 0, 1);
 Sound.applause(Math.max(0.25, big, (k || 1) - 1)); if (big > 0.3 || k > 1) Sound.cheer(Math.max(big, 0.5));
 cheer(Math.max(0.45, big, (k || 1) - 1), Math.round(4 + 10 * big));
 const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
-if (bars) sweep(bars);
+if (bars) { sweep(bars); boardSay(fmtMult(run.total)); pyro(bars - 1); }
 const n = Math.round(26 * (k || 1));
 for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
 confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -8422,16 +8455,31 @@ view.scoreA = lerp(view.scoreA == null ? 1 : view.scoreA, bannerOn ? 0 : CALL.bu
 if (phase !== 'lobby' && run.st && run.score > 0 && run.mode !== 'pot') {
 const p = view.pulse, best = profile.best[run.di], cy = offY + 205 * scale, cxm = (runL + runR) / 2, fa = view.scoreA;
 const col = run.newBest ? '20,241,149' : run.streak >= 5 ? heatText(1) : run.streak >= 3 ? heatText(0) : run.streak === 2 ? '226,212,255' : '255,255,255';
+const HS = view.hs || (view.hs = { s: 0, old: null, t: 1 });
+if (HS.s !== run.score) {
+HS.old = null;
+if (HS.s > 0 && !REDUCED && mult.el && mult.key.startsWith(HS.s + '|')) {
+const oc = HS.oc || (HS.oc = document.createElement('canvas'));
+oc.width = mult.el.width; oc.height = mult.el.height; oc.getContext('2d').drawImage(mult.el, 0, 0);
+HS.old = { el: oc, w: mult.w, h: mult.h };
+}
+HS.s = run.score; HS.t = 0;
+}
+HS.t += dt;
 const m = multSprite(String(run.score), col), k = (84 + p * 9) / 91;
+const ru = HS.old ? Math.min(1, HS.t / 0.2) : 1, re = 1 - Math.pow(1 - ru, 3), rh = m.h * k * 0.32;
+if (ru >= 1) HS.old = null;
 if (col !== '255,255,255' && p > 0.02) { c.globalCompositeOperation = 'lighter'; softGlow(c, cxm, cy, m.w * k * 0.62, m.h * k * 0.6, col, 0.07 * p * fa, 0.1); c.globalCompositeOperation = 'source-over'; }
-c.globalAlpha = Math.min(1, 0.09 + p * 0.26) * fa;
-c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2, m.w * k, m.h * k);
+const sa = Math.min(1, 0.09 + p * 0.26) * fa;
+if (HS.old) { const o = HS.old; c.globalAlpha = sa * (1 - re); c.drawImage(o.el, cxm - o.w * k / 2, cy - o.h * k / 2 - rh * re, o.w * k, o.h * k); }
+c.globalAlpha = sa * re;
+c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2 + rh * (1 - re), m.w * k, m.h * k);
 if (best > 0) {
 c.globalAlpha = (run.newBest ? 0.55 : 0.26) * fa;
 drawText(c, textSprite(run.newBest ? 'New best' : 'Best ' + best, 600, 15 * scale * dpr, FONT_DISPLAY, run.newBest ? '#14f195' : '#ffffff'), cxm, cy + 48 * scale, dpr);
 }
 c.globalAlpha = 1;
-}
+} else if (view.hs) view.hs.s = 0;
 
 const sh = REDUCED ? 0 : view.shake, tt = view.time;
 const sx = sh > 0.05 ? sh * (Math.sin(tt * 61) * 0.6 + Math.sin(tt * 97 + 1.7) * 0.4) : 0;
@@ -8592,11 +8640,101 @@ g.fillRect(x - s / 2, y - s / 2, s, s);
 raftK = k;
 return (raftEl = el);
 }
+const BANNER_SP = 170, BANNER_W = 20, BANNER_H = 54, BANNER_Y = 66;
+let bannerEl = null, bannerK = 0;
+function bannerSprite() {
+const k = Math.max(1, Math.round(scale * dpr));
+if (bannerEl && bannerK === k) return bannerEl;
+const w = BANNER_W, h = BANNER_H, el = bannerEl || document.createElement('canvas');
+el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
+const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+const shape = () => { g.beginPath(); g.moveTo(0.5, 0); g.lineTo(w - 0.5, 0); g.lineTo(w - 0.5, h - 9); g.lineTo(w / 2, h - 0.5); g.lineTo(0.5, h - 9); g.closePath(); };
+const body = g.createLinearGradient(0, 0, 0, h);
+body.addColorStop(0, '#22133f'); body.addColorStop(1, '#120a25');
+shape(); g.fillStyle = body; g.fill();
+g.save(); shape(); g.clip();
+g.fillStyle = 'rgba(20,241,149,0.55)'; g.fillRect(0, 5, w, 2.2);
+g.fillStyle = 'rgba(153,69,255,0.5)'; g.fillRect(0, h - 17, w, 1.2);
+const lit = g.createLinearGradient(0, 0, w, 0);
+lit.addColorStop(0, 'rgba(196,170,255,0.18)'); lit.addColorStop(0.35, 'rgba(196,170,255,0)');
+g.fillStyle = lit; g.fillRect(0, 0, w, h);
+g.restore();
+g.beginPath();
+for (let i = 0; i < 10; i++) { const r = i & 1 ? 1.9 : 4.4, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(w / 2 + Math.cos(a) * r, 19 + Math.sin(a) * r); }
+g.closePath(); g.fillStyle = 'rgba(214,196,255,0.55)'; g.fill();
+shape(); g.strokeStyle = 'rgba(153,69,255,0.4)'; g.lineWidth = 0.8; g.stroke();
+bannerK = k;
+return (bannerEl = el);
+}
+function drawBanners(c, left, width) {
+const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
+jumbos.length = 0;
+c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
+for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
+const j = Math.round(u / BANNER_SP), h = mixHash(j * 7 + 3);
+if (((j % JUMBO_EVERY) + JUMBO_EVERY) % JUMBO_EVERY === 3) { jumbos.push(u + shift + BANNER_SP / 2); continue; }
+if (h < 0.35) continue;
+const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018;
+c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
+c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
+c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
+c.restore();
+}
+c.globalAlpha = 1;
+for (const x of jumbos) drawJumbo(c, x);
+}
+const JUMBO_EVERY = 7, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
+let jumboEl = null, jumboK = 0;
+function jumboSprite() {
+const k = Math.max(1, Math.round(scale * dpr));
+if (jumboEl && jumboK === k) return jumboEl;
+const w = JUMBO_W + JUMBO_SIDE, h = JUMBO_H, el = document.createElement('canvas');
+el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
+const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
+const F = JUMBO_W, S = JUMBO_SIDE;
+g.beginPath(); g.moveTo(F, 0); g.lineTo(F + S, 3); g.lineTo(F + S, h - 3); g.lineTo(F, h); g.closePath();
+g.fillStyle = '#0d0719'; g.fill();
+g.beginPath(); g.moveTo(F + 1.5, 9); g.lineTo(F + S - 1.5, 10.5); g.lineTo(F + S - 1.5, h - 12.5); g.lineTo(F + 1.5, h - 13); g.closePath();
+g.fillStyle = 'rgba(20,241,149,0.07)'; g.fill();
+const body = g.createLinearGradient(0, 0, 0, h);
+body.addColorStop(0, '#1d1135'); body.addColorStop(1, '#110a22');
+g.fillStyle = body; g.fillRect(0, 0, F, h);
+g.fillStyle = 'rgba(196,170,255,0.16)'; g.fillRect(0, 0, F, 1);
+g.fillStyle = '#07040e'; g.fillRect(3, 7, F - 6, h - 19);
+g.fillStyle = 'rgba(153,69,255,0.07)'; g.fillRect(3, 7, F - 6, h - 19);
+g.fillStyle = 'rgba(0,0,0,0.35)'; for (let y = 8; y < h - 12; y += 2) g.fillRect(3, y, F - 6, 0.6);
+g.fillStyle = 'rgba(153,69,255,0.55)'; g.fillRect(0, h - 8, F, 2.2);
+g.fillStyle = 'rgba(153,69,255,0.3)'; g.fillRect(F, h - 8, S, 1.8);
+g.strokeStyle = 'rgba(153,69,255,0.35)'; g.lineWidth = 0.7; g.strokeRect(0.35, 0.35, F - 0.7, h - 0.7);
+jumboK = k;
+return (jumboEl = el);
+}
+function drawJumbo(c, x) {
+const spr = jumboSprite(), w = JUMBO_W + JUMBO_SIDE, x0 = x - w / 2, y0 = JUMBO_TOP;
+c.globalAlpha = 0.62;
+c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
+c.beginPath(); c.moveTo(x0 + 6, y0); c.lineTo(x0 + 6, -230); c.moveTo(x0 + JUMBO_W - 6, y0); c.lineTo(x0 + JUMBO_W - 6, -230); c.stroke();
+c.drawImage(spr, x0, y0, w, JUMBO_H);
+const K = scale * dpr, m = boardMix(), cy = y0 + 7 + (JUMBO_H - 19) / 2, e0 = boardE(0);
+for (const [t, k] of [[textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), 1 - m], [m > 0 ? boardSp() : null, m]]) {
+if (!t || k <= 0.003) continue;
+c.globalAlpha = Math.min(1, 0.85 + 0.3 * e0) * k;
+drawText(c, t, x0 + JUMBO_W / 2, cy, K, Math.min(6 / 7, (JUMBO_W - 10) * K / t.tw));
+}
+c.globalAlpha = 1;
+c.globalCompositeOperation = 'lighter';
+softGlow(c, x0 + JUMBO_W / 2, y0 + JUMBO_H - 7, JUMBO_W * 0.6, 5, '153,69,255', 0.12, 0);
+const e = CROWD.e;
+if (e > 0.01) softGlow(c, x0 + JUMBO_W / 2, y0 + 20, JUMBO_W * 0.45, 12, '20,241,149', 0.16 * e, 0);
+c.globalCompositeOperation = 'source-over';
+}
 function drawRafters(c, left, width) {
+drawBanners(c, left, width);
 const tile = raftersTile(), shift = view.camX * 0.82;
 for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
 c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
 }
+if (LASER.a > 0.01) drawLasers(c, left, width, shift);
 const e = CROWD.e;
 if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e);
 if (CROWD.up.length) {
@@ -8610,6 +8748,37 @@ softGlow(c, x, f.y, 1, 1, '255,255,255', 0.75 * a, 0.4);
 }
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
+}
+const LASER = { a: 0, t: 0 }, LASER_SP = 150, LASER_L = 150, LASER_FROM = 10, LASER_SPR = {};
+function laserSprite(rgb) {
+let el = LASER_SPR[rgb];
+if (el) return el;
+const k = 2, w = 10, h = LASER_L;
+el = LASER_SPR[rgb] = document.createElement('canvas'); el.width = w * k; el.height = h * k;
+const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
+const hz = g.createLinearGradient(0, 0, w, 0);
+hz.addColorStop(0, 'rgba(' + rgb + ',0)'); hz.addColorStop(0.5, 'rgba(' + rgb + ',0.3)'); hz.addColorStop(1, 'rgba(' + rgb + ',0)');
+g.fillStyle = hz; g.fillRect(0, 0, w, h);
+g.fillStyle = 'rgba(' + rgb + ',0.9)'; g.fillRect(w / 2 - 0.6, 0, 1.2, h);
+g.globalCompositeOperation = 'destination-in';
+const vt = g.createLinearGradient(0, 0, 0, h);
+vt.addColorStop(0, 'rgba(0,0,0,0)'); vt.addColorStop(0.7, 'rgba(0,0,0,0.6)'); vt.addColorStop(1, 'rgba(0,0,0,1)');
+g.fillStyle = vt; g.fillRect(0, 0, w, h);
+return el;
+}
+function drawLasers(c, left, width, shift) {
+const a = LASER.a, y = DECK_Y - 4;
+c.globalCompositeOperation = 'lighter';
+for (let u = Math.floor((left - shift - 80) / LASER_SP) * LASER_SP; u < left - shift + width + 80; u += LASER_SP) {
+const j = Math.round(u / LASER_SP), x = u + shift + 40, rgb = j & 1 ? '20,241,149' : '153,69,255', spr = laserSprite(rgb);
+for (let f = -1; f <= 1; f += 2) {
+const th = f * (0.22 + 0.45 * (0.5 + 0.5 * Math.sin(LASER.t * (0.7 + (j & 3) * 0.08) + j * 1.7 + (f > 0 ? 0 : 2.1))));
+c.save(); c.translate(x, y); c.rotate(th); c.globalAlpha = 0.5 * a;
+c.drawImage(spr, -5, -LASER_L, 10, LASER_L); c.restore();
+}
+softGlow(c, x, y, 5, 3, rgb, 0.35 * a, 0);
+}
+c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
 const BANDS = new Map();
 function softBand(c, x, w, y, h, rgb, a) {
@@ -8625,13 +8794,19 @@ c.restore();
 }
 const ARENA_G = { glow: null, bd: null };
 const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6;
-const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 9; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
+const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 24; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
+function screensLit() {
+const inRun = phase === 'play' || phase === 'ready' || phase === 'clearing' || phase === 'checkpoint';
+return inRun && run && run.level > 1 ? Math.min(SCREENS.length, 9 + Math.round((run.level - 1) * 2.2)) : 9;
+}
 function drawScreens(c, left, width, top, shift, e) {
 const t = view.time, fade = 1 - Math.min(1, e * 1.6);
 if (fade <= 0) return;
+const lit = screensLit();
 c.globalCompositeOperation = 'lighter';
 for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
-for (const s of SCREENS) {
+for (let i = 0; i < lit; i++) {
+const s = SCREENS[i];
 const q = REDUCED ? (s.ph < 0.35 ? 0.15 : 1) : (t / s.per + s.ph) % 1;
 if (q >= 0.3) continue;
 const a = Math.sin(Math.PI * q / 0.3) * fade, x = u0 + shift + s.u, y = top - s.y;
@@ -8732,6 +8907,22 @@ c.restore();
 }
 const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
 function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
+const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+const BEAT = { v: 0 };
+const boardE = (e) => Math.max(e, BEAT.v * 0.5);
+const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
+function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); }
+const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4);
+function boardWords(c, left, width, y, a, sp) {
+const m = boardMix(), base = c.globalAlpha, sm = m > 0 ? boardSp() : null;
+for (const [t, k] of [[sp, 1 - m], [sm, m]]) {
+if (!t || k <= 0.003) continue;
+c.globalAlpha = base * a * k;
+for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, t, x, y, scale * dpr);
+}
+c.globalAlpha = base;
+}
+const boardSprite = (sp) => boardMix() > 0.5 ? boardSp() : sp;
 const sweepEnd = () => SWEEP_T + (BSWEEP.n - 1) * SWEEP_GAP;
 function sweepAt(left, width, i) {
 const t = BSWEEP.t - (i || 0) * SWEEP_GAP;
@@ -8757,6 +8948,10 @@ if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
 { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
 { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
 if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
+if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
+if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
+BEAT.v = REDUCED ? 0 : Sound.kick();
+{ const on = phase === 'play' && !run.lost && !ball.hidden && run.streak >= LASER_FROM ? 1 : 0; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
 if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
 if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
 CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
@@ -8783,6 +8978,25 @@ c.fillStyle = 'rgba(' + rgb + ',0.85)'; c.fillRect(x - 5.5, y - 3, 11, 1);
 }
 c.globalAlpha = 1;
 }
+function drawArms(c, left, width, top, shift, e) {
+const k = clamp((CROWD.sg - 0.18) / 0.25, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+if (s < 0.02) return;
+c.globalAlpha = s; c.strokeStyle = 'rgba(8,5,18,0.62)'; c.lineWidth = 1.4; c.lineCap = 'round';
+c.beginPath();
+for (let u = Math.floor((left - shift) / CHEER_COL) * CHEER_COL; u < left - shift + width; u += CHEER_COL) {
+const j = Math.round(u / CHEER_COL), h = mixHash(j);
+if (h <= 0.28 || h > 0.62) continue;
+const ph = ((j * 2654435761) >>> 0) / 4294967296, lift = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+for (let f = 0; f < 2; f++) {
+const x = u + shift + 5 + ((h * 7.3 + f * 0.47) % 1) * 20, base = top - STANDS_H + 23 - lift;
+if (x < left - 10 || x > left + width + 10) continue;
+const wv = Math.sin(CROWD.t * (6 + ph * 2) + f * 2.1 + ph * 9) * 1.8 * e, up = 15 * s;
+c.moveTo(x - 3, base); c.lineTo(x - 5.5 + wv, base - up);
+c.moveTo(x + 3, base); c.lineTo(x + 5.5 + wv, base - up);
+}
+}
+c.stroke(); c.globalAlpha = 1;
+}
 const WISP = { t: 0 }, WISP_SP = 210;
 function drawWisps(c, left, width, top) {
 const t = REDUCED ? 0 : WISP.t, shift = view.camX * 0.74 - t * 5;
@@ -8791,6 +9005,28 @@ for (let j = Math.floor((left - shift - 240) / WISP_SP); j * WISP_SP + shift < l
 const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296;
 const x = j * WISP_SP + shift + h * 90, y = top - STANDS_H - 7 + (h2 - 0.5) * 26 + Math.sin(t * 0.3 + h * 6.28) * 3;
 softGlow(c, x, y, 70 + h * 70, 8 + h2 * 6, '190,160,255', 0.09 * (0.45 + 0.55 * Math.sin(t * 0.45 + h2 * 6.28)), 0);
+}
+c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+}
+const PYRO = { t: -1, n: 0 }, PYRO_T = 0.95, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9], PYRO_AT2 = [0.23, 0.5, 0.77];
+function pyro(n) { if (REDUCED || !(n > 0)) return; PYRO.t = 0; PYRO.n = n; }
+function drawPyro(c, left, width, top) {
+c.globalCompositeOperation = 'lighter';
+for (let b = 0; b < PYRO.n; b++) {
+const u = PYRO.t - b * PYRO_GAP;
+if (u < 0 || u > PYRO_T) continue;
+const up = 1 - Math.pow(1 - Math.min(1, u / 0.16), 3), a = u < 0.16 ? 1 : Math.max(0, 1 - (u - 0.16) / (PYRO_T - 0.16));
+const h = PYRO_H * up * (1 + 0.12 * (u > 0.16 ? (u - 0.16) / (PYRO_T - 0.16) : 0));
+const hot = b > 0, pl = hot ? '20,241,149' : '153,69,255', tg = hot ? '110,248,180' : '190,150,255';
+(hot ? PYRO_AT2 : PYRO_AT).forEach((f, j) => {
+const x = left + f * width, fl = (k) => 1 + 0.14 * Math.sin(u * 42 + j * 1.7 + k * 2.3);
+softGlow(c, x, top - h * 0.5, 20 * fl(0), h * 0.55 + 8, pl, 0.3 * a, 0);
+for (let k = 0; k < 8; k++) {
+const y = top - h * (k + 0.5) / 8, r = (10 - k * 1.0) * fl(k);
+softGlow(c, x, y, r, h / 8 * 1.3 + 3, tg, (0.42 - k * 0.04) * a, 0.2);
+}
+softGlow(c, x, top - 2, 6, 4, '240,255,249', 0.7 * a, 0.4);
+});
 }
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
@@ -8842,6 +9078,7 @@ for (let u = Math.floor((left - shift) / STANDS_W) * STANDS_W; u < left - shift 
 c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
 }
 }
+if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
 if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
 drawScreens(c, left, width, top, shift, e);
 if (CROWD.fl.length) {
@@ -8856,30 +9093,33 @@ softGlow(c, x, y, 1.6, 1.6, '255,255,255', 0.95 * a, 0.4);
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
 drawWisps(c, left, width, top);
+if (PYRO.t >= 0) drawPyro(c, left, width, top);
 c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
 c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
 const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
-for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
-if (e > 0.01) {
-c.globalAlpha = Math.min(1, e * 1.2);
+boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
+const be = boardE(e);
+if (be > 0.01) {
+c.globalAlpha = Math.min(1, be * 1.2);
 c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
-for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
 c.globalAlpha = 1;
 }
-if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, sp, 1); c.restore(); }
+if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, boardSprite(sp), 1); c.restore(); }
 }
 function floorMirror(c, left, width, x0, w, F) {
-const e = CROWD.e, k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
+const e = boardE(CROWD.e), k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
 const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
 c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
 c.translate(0, F); c.scale(1, -k);
 c.globalAlpha = a;
-for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, -(BOARD_H / 2 + 0.5), scale * dpr);
+boardWords(c, left, width, -(BOARD_H / 2 + 0.5), 1, sp);
 c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
 c.globalAlpha = 1;
-if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, sp, 0.45);
+if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
 c.restore();
 }
+const REFL = { cv: null, fade: null };
 function drawCourt(c, left, width, S, bx, by, rings) {
 const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
 A.floor(c, x0, w, F, S, left + width / 2, width);
@@ -8903,12 +9143,40 @@ softGlow(c, o.off + h.x, F + 5, rx, rx * 0.17, h.cp ? RING_GLOW.cp : RING_GLOW.r
 }
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
+if (CROWD.fl.length) {
+const top = F - BOARD_H, sh = view.camX * 0.65;
+c.globalCompositeOperation = 'lighter';
+for (const f of CROWD.fl) {
+if (f.d > 0) continue;
+const x = f.u + sh, y = F + 0.62 * (F - top - f.y), a = Math.min(1, f.life * 8);
+if (x < x0 - 10 || x > x0 + w + 10) continue;
+softGlow(c, x, y, 8, 3.2, '214,196,255', 0.2 * a, 0);
+}
+c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+}
 drawLastLight(c);
 if (!ball.hidden) {
 const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt), near = (1 - hgt) * (1 - hgt);
 softGlow(c, bx, F + 3, sw * (1.25 + 0.6 * hgt), sw * (0.24 + 0.08 * hgt), '0,0,0', 0.3 + 0.45 * (1 - hgt), 0.25);
 softGlow(c, bx, F + 3, sw * 0.72, sw * 0.11, '0,0,0', 0.7 * near, 0.45);
 c.globalAlpha = 1;
+const gap = F - by - RV, rk = gap < RV * 4 ? 1 - clamp(gap / (RV * 4), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
+if (rk > 0.05 && !bsk.pixel) {
+const RK = 0.62, bot = RK * (F - by + RV), bw = RV * 2 + 4, K = scale * dpr;
+const cw = Math.ceil(bw * K), ch = Math.ceil(bot * K) + 1, cv = REFL.cv || (REFL.cv = document.createElement('canvas'));
+if (cv.width < cw || cv.height < ch) { cv.width = Math.max(cv.width, cw); cv.height = Math.max(cv.height, ch); }
+const g = cv.getContext('2d');
+g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cw, ch);
+g.setTransform(K, 0, 0, K, 0, 0);
+g.save(); g.translate(bw / 2, 0); g.scale(1, -RK); g.translate(0, -(F - by));
+g.fillStyle = skinGrads(g, RV, bsk).body; g.beginPath(); g.arc(0, 0, RV, 0, Math.PI * 2); g.fill();
+g.restore();
+if (!REFL.fade) { REFL.fade = g.createLinearGradient(0, 0, 0, 1); REFL.fade.addColorStop(0, 'rgba(0,0,0,1)'); REFL.fade.addColorStop(0.45, 'rgba(0,0,0,0.38)'); REFL.fade.addColorStop(1, 'rgba(0,0,0,0)'); }
+g.globalCompositeOperation = 'destination-in'; g.save(); g.scale(1, bot); g.fillStyle = REFL.fade; g.fillRect(0, 0, bw, 1); g.restore();
+c.globalAlpha = 0.24 * rk * rk;
+c.drawImage(cv, 0, 0, cw, ch, bx - bw / 2, F, cw / K, ch / K);
+c.globalAlpha = 1;
+}
 if (ball.fire > 0.03) {
 const rr = 130 * (1 - 0.45 * hgt);
 c.globalCompositeOperation = 'lighter';
@@ -9287,7 +9555,7 @@ c.lineWidth = 0.8;
 for (const [tx, ty] of [[-0.88, -0.6], [-0.74, -0.38], [-0.56, -0.18]]) { c.beginPath(); c.moveTo(-0.12 * s, -0.14 * s); c.quadraticCurveTo((tx * 0.5 - 0.06) * s, (ty * 0.5 - 0.16) * s, tx * s, ty * s); c.stroke(); }
 }
 }
-function drawWing(c, r, flap, far, wg) {
+function drawWing(c, r, flap, far, wg, lit) {
 wg = wg || eqWing();
 const s = r * (far ? 1.2 : 1.35), sh = wg.shape;
 const fold = 1 - clamp(-flap, 0, 1) * 0.22;
@@ -9312,6 +9580,11 @@ c.lineTo(-1.2 * s, -1.2 * s); c.lineTo(0.3 * s, -1.2 * s); c.closePath();
 c.fillStyle = far ? 'rgba(255,255,255,0.12)' : wg.hi; c.fill();
 wingDetail(c, s, wg, far);
 c.restore();
+if (lit && lit.a > 0.004) {
+c.save(); wingPath(c, s, sh); c.clip(); c.setTransform(lit.m);
+softGlow(c, lit.x, lit.y, lit.rr, lit.rr, lit.col, lit.a * (far ? 0.4 : 0.6), 0);
+c.restore();
+}
 wingPath(c, s, sh);
 c.strokeStyle = far ? wg.farEdge : wg.edge; c.lineWidth = 0.9; c.lineJoin = 'round'; c.stroke();
 if (wg.glow && !far) {
@@ -9320,6 +9593,7 @@ c.globalCompositeOperation = 'source-over';
 }
 c.restore();
 }
+const WLIT = { m: null, x: 0, y: 0, rr: 0, col: '', a: 0 };
 function drawBall(c, x, y) {
 const r = RV;
 const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
@@ -9327,6 +9601,8 @@ const sag = ball.rest > 0 ? ball.rest * ball.rest * (3 - 2 * ball.rest) : 0;
 const a = clamp(ball.flap, -0.95, 0.6) + glide - 0.5 * sag;
 const q = ball.sq > 0.002 ? ball.sq : 0, nx = ball.sqX, ny = ball.sqY;
 c.save(); c.translate(x - nx * r * q, y - ny * r * q);
+const wl = BLIT.a > 0.004 && !ball.hidden ? WLIT : null;
+if (wl) { wl.m = c.getTransform(); wl.x = BLIT.x * r * 0.95; wl.y = BLIT.y * r * 0.95; wl.rr = r * 2.1; wl.col = BLIT.col; wl.a = Math.min(0.42, BLIT.a); }
 if (ball.fire > 0.01) drawFlame(c, r, ball.fire, ball.nova, view.time);
 const sk = eqBall();
 if (!sk._halo) {
@@ -9334,7 +9610,7 @@ sk._halo = c.createRadialGradient(0, 0, r * 0.8, 0, 0, r * 1.9);
 sk._halo.addColorStop(0, 'rgba(' + sk.halo + ',0.13)'); sk._halo.addColorStop(1, 'rgba(' + sk.halo + ',0)');
 }
 c.fillStyle = sk._halo; c.beginPath(); c.arc(0, 0, r * 1.9, 0, Math.PI * 2); c.fill();
-c.save(); c.rotate(ball.tilt); c.translate(r * 0.18, -r * 0.55); drawWing(c, r, a * 0.9 + 0.08, true); c.restore();
+c.save(); c.rotate(ball.tilt); c.translate(r * 0.18, -r * 0.55); drawWing(c, r, a * 0.9 + 0.08, true, null, wl); c.restore();
 c.save();
 if (q) { const ang = Math.atan2(ny, nx); c.rotate(ang); c.scale(1 - q, 1 + q * 0.5); c.rotate(-ang); }
 else if (ball.st) { const st = clamp(ball.st, -0.06, 0.09); c.scale(1 - st * 0.55, 1 + st); }
@@ -9361,7 +9637,7 @@ softGlow(c, BLIT.x * r * 0.95, BLIT.y * r * 0.95, r * 1.45, r * 1.45, BLIT.col, 
 c.restore();
 }
 c.restore();
-c.save(); c.rotate(ball.tilt); c.translate(-r * 0.16, -r * 0.42); wingSmear(c, r, a, ball.flapV); drawWing(c, r, a, false); c.restore();
+c.save(); c.rotate(ball.tilt); c.translate(-r * 0.16, -r * 0.42); wingSmear(c, r, a, ball.flapV); drawWing(c, r, a, false, null, wl); c.restore();
 c.restore();
 }
 function wingSmear(c, r, a, v) {
@@ -9503,7 +9779,7 @@ for (const T of flame.T) ribbon(c, T, W * T.size, Ly[0], Ly[1], W * T.size * Ly[
 }
 }
 
-const BEHIND = [false, false, false, false, false, true, true, true, true, true, true, true, true, true];
+const BEHIND = [false, false, false, false, false, true, true, true, true, true, true, true, true, true, false];
 function drawParts(c, behind) {
 for (const p of parts) {
 if (BEHIND[p.kind] !== behind) continue;
@@ -9521,6 +9797,14 @@ softGlow(c, p.x, p.y + p.size * (1.1 + 0.5 * (1 - t)), p.w, p.size * (1.2 + 0.5 
 } else if (p.kind === 13) {
 const e = 1 - t * t;
 softGlow(c, p.x, p.y, p.size + e * (p.grow || 60), (p.size + e * (p.grow || 60)) * (p.ry || 1), p.color, (p.a || 0.4) * t * t, 0.1);
+}
+else if (p.kind === 14) {
+const age = p.max - p.life, rk = Math.sin(age * 5.2 + p.sw), L = p.size * 2.6, Wd = p.size * 0.62;
+c.globalAlpha = Math.min(1, age * 8, t * 2) * 0.8; c.save(); c.translate(p.x + rk * p.size * 1.4, p.y); c.rotate(p.rot + rk * 0.55 + 0.9);
+c.fillStyle = p.color; c.beginPath(); c.moveTo(-L / 2, 0);
+c.quadraticCurveTo(-L * 0.1, -Wd, L / 2, -Wd * 0.15); c.quadraticCurveTo(-L * 0.05, Wd * 0.7, -L / 2, 0); c.fill();
+c.strokeStyle = p.vein; c.lineWidth = Math.max(0.6, p.size * 0.12); c.beginPath(); c.moveTo(-L * 0.62, Wd * 0.08); c.lineTo(L * 0.4, -Wd * 0.18); c.stroke();
+c.restore();
 }
 else if (p.kind === 4) {
 c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); c.scale(Math.cos(p.rot), 1);
@@ -10091,7 +10375,8 @@ const sw = w > 0 && ms ? ` And ${f(ms - w)} more ${ms - w === 1 ? 'swish' : 'swi
 const bd = Array.isArray(stats.bday) && stats.bday[1] > 0 && typeof stats.bday[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.bday[0]) && ddDay(Date.parse(stats.bday[0] + 'T12:00:00Z') || 0) === stats.bday[0] ? stats.bday : null;
 const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
 const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) && Number.isFinite(+stats.dayRun[2]) ? stats.dayRun : null;
-const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}.` : '';
+const ts = dr && +dr[3] >= 3 && Number.isFinite(+dr[3]) ? Math.floor(dr[3]) : 0;
+const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}${ts ? ', the longest streak ' + ts + ' in a row' : ''}.` : '';
 const meter = (v, list, noun) => {
 const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';
 const pv = list.filter((x) => x <= v).pop() || 0, lit = Math.min(4, Math.floor(((v - pv) / (nx - pv)) * 5));

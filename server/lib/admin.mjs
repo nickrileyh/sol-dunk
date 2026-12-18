@@ -7,7 +7,7 @@ import { botScore, swishReset } from './botcheck.mjs';
 import { sharpReset } from './sharp.mjs';
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe } = ctx;
+  const { tx, db, chain, payments, CFG, log, wrap, HttpError, bankroll, settlePots, resetPauses, publicMe, marksBack } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -41,8 +41,8 @@ export function mountAdmin(app, ctx) {
       (select count(*) from withdrawals where status = 'sending')::int as w_sending,
       (select count(*) from reviews where status = 'open')::int as reviews,
       (select count(*) from unmatched_deposits where status = 'open')::int as unmatched,
-      (select count(*) from users where hold is not null)::int as held,
-      (select count(*) from users where flagged is not null)::int as limited`);
+      (select count(*) from users where jsonb_typeof(hold) = 'object')::int as held, -- a released hold is saved as JSON null (round 341)
+      (select count(*) from users where jsonb_typeof(flagged) = 'object')::int as limited`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     return { network: CFG.network, house: chain.address, cold: CFG.coldAddress || null, access: CFG.access, bankroll: b, counts, ...s };
   }));
@@ -50,7 +50,12 @@ export function mountAdmin(app, ctx) {
   r.get('/reviews', wrap(async () => {
     const q = async (sql) => (await db.pool.query(sql)).rows;
     return {
-      reviews: await q(`select * from reviews where status = 'open' order by kind = 'void', id limit 500`), // holds, flags and withdrawals ahead of voided levels
+      // Holds and limits first: the withdrawal list below already shows every withdrawal in review with its reasons, so
+      // their review rows come after, and voided levels last. Ordered by id alone, 500 cheap withdrawals of 0.01 SOL from a
+      // limited account (its own money, handed back when rejected) put a later hold off the list (round 331).
+      reviews: await q(`select * from reviews where status = 'open' order by case kind when 'hold' then 0 when 'flag' then 1 when 'void' then 3 else 2 end, id limit 500`),
+      // how many are open of each kind, so a list cut at 500 says what it left out
+      open: Object.fromEntries((await q(`select kind, count(*)::int as n from reviews where status = 'open' group by kind`)).map((x) => [x.kind, x.n])),
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
       unmatched: await q(`select * from unmatched_deposits where status = 'open' order by created_at`)
     };
@@ -106,11 +111,24 @@ export function mountAdmin(app, ctx) {
     return {
       user: { ...u, bot: botScore(u.bot) },
       ledgerCheck: (await q(`select coalesce(sum(delta), 0)::bigint as sum from ledger where address = $1`))[0].sum === u.balance,
-      ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 order by id desc limit 100`),
-      runs: (await q(`select doc from runs where address = $1 order by created_at desc limit 20`)).map((x) => { const { serverSeed, ...d } = x.doc; return { ...d, serverSeed: ['playing', 'checkpoint'].includes(d.status) ? undefined : serverSeed }; }),
-      withdrawals: await q(`select * from withdrawals where address = $1 order by created_at desc limit 50`),
+      // the newest 100 rows, plus the rows of any run a hold, limit or void review points to, and totals by kind over the
+      // whole ledger: a held player's small runs and withdrawals would otherwise put what it paid in and the payout it was
+      // held for off this page (round 338)
+      ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 and (id in (select id from ledger where address = $1 order by id desc limit 100)
+          or ref in (select ref from reviews where address = $1 and kind in ('hold', 'flag', 'void') and ref is not null order by id desc limit 50))
+        order by id desc`),
+      ledgerTotals: await q(`select kind, count(*)::int as n, sum(delta)::bigint as sum from ledger where address = $1 group by kind order by kind`),
+      // the newest 20 runs, and any run that a hold, limit or void review of the account points to: a held player could
+      // otherwise play 20 small runs after a big win to put the run it was held for off this page (round 332)
+      runs: (await q(`select doc from runs where address = $1 and (id in (select id from runs where address = $1 order by created_at desc limit 20)
+          or id::text in (select ref from reviews where address = $1 and kind in ('hold', 'flag', 'void') and ref is not null order by id desc limit 50))
+        order by created_at desc`)).map((x) => { const { serverSeed, ...d } = x.doc; return { ...d, serverSeed: ['playing', 'checkpoint'].includes(d.status) ? undefined : serverSeed }; }),
+      // every withdrawal waiting for review stays on the page, however many newer ones there are (round 338)
+      withdrawals: await q(`select * from withdrawals where address = $1 and (id in (select id from withdrawals where address = $1 order by created_at desc limit 50)
+          or id in (select id from withdrawals where address = $1 and status = 'review' order by created_at limit 500)) order by created_at desc`),
       deposits: await q(`select * from deposits where address = $1 order by created_at desc limit 50`),
-      reviews: await q(`select * from reviews where address = $1 order by id desc limit 50`)
+      // open holds and limits first, so 50 withdrawals in review made after a hold don't put it off this page (round 332)
+      reviews: await q(`select * from reviews where address = $1 order by (status = 'open' and kind in ('hold', 'flag')) desc, id desc limit 50`)
     };
   }));
   const userAction = (name, fn) => r.post('/users/:address/' + name, wrap(async (req) => tx(async (t) => {
@@ -120,10 +138,19 @@ export function mountAdmin(app, ctx) {
     await t.audit(actor(req), 'user.' + name, u.address, req.body || {});
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
-  userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${String(u.hold.reason).slice(0, 80)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
-  userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${String(u.flagged.reason).slice(0, 80)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
+  // an operator's own hold or limit on an account already held or limited keeps the earlier reasons (round 330): replacing
+  // them hid the automatic ones from the next withdrawal's review, which names every reason (round 329)
+  const addWhy = (cur, reason) => {
+    if (!cur) return { reason, at: Date.now() };
+    const all = [cur.reason, ...(Array.isArray(cur.also) ? cur.also : [])];
+    return all.includes(reason) ? cur : { ...cur, also: [...all.slice(1), reason] };
+  };
+  const whyText = (x) => [x.reason, ...(Array.isArray(x.also) ? x.also : [])].join(', ');
+  // a hold or a limit gives the account's waiting duel marks back (security round 341)
+  userAction('hold', async (t, u, b) => { u.hold = addWhy(u.hold, String(b.reason || 'manual')); if (marksBack) t.afterCommit(marksBack); });
+  userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
+  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); if (marksBack) t.afterCommit(marksBack); });
+  userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);

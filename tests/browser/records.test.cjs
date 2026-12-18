@@ -121,5 +121,8 @@ test('stats: a damaged count of today\'s runs is left out, a sound one is shown'
   for (const dr of [`["${today}",4,1e999]`, `["${today}",1e999,3]`, `["${today}","x",3]`, `["${today}",4,"x"]`, `["${today}",4,0]`, `["2001-01-01",4,3]`])
     assert.deepEqual(await line(dr), { today: null, bad: false }, dr);
   assert.deepEqual(await line(`["${today}",4,3]`), { today: 'Today: 3 runs, the best with 4 rings.', bad: false });
+  // Round 80: today's longest streak, once it's 3 or more; a damaged or small one is left out
+  assert.deepEqual(await line(`["${today}",4,3,7]`), { today: 'Today: 3 runs, the best with 4 rings, the longest streak 7 in a row.', bad: false });
+  for (const st of ['2', '"x"', '1e999']) assert.deepEqual(await line(`["${today}",4,3,${st}]`), { today: 'Today: 3 runs, the best with 4 rings.', bad: false }, st);
   assert.deepEqual(await line(`["${today}",4.7,2.9]`), { today: 'Today: 2 runs, the best with 4 rings.', bad: false }, 'whole numbers only');
 });
