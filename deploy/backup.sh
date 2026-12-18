@@ -16,10 +16,18 @@
 # Restore drill (do it before launch, on a throwaway database, never on the live one):
 #   docker compose exec backup sh /restore-check.sh /backups/<file>.dump
 set -eu
+# Dumps hold every wallet address, balance and sign-in IP: only their owner (the backup service's root) reads them.
+# The folder can be passed through but not listed, so the app (uid 1000, mounted read-only) still reads status.json by
+# name and the free disk space, but neither it nor any other user on the host reads a dump (round 114; before, every
+# dump was world-readable on the host and in the app's container).
+umask 077
 EVERY=$(( ${BACKUP_EVERY_HOURS:-24} * 3600 ))
 KEEP=${BACKUP_KEEP:-14}
 DIR=${BACKUP_DIR:-/backups}
 mkdir -p "$DIR"
+chmod 711 "$DIR" 2>/dev/null || echo "{\"level\":\"warn\",\"msg\":\"backup folder permissions can't be set: give it to root (chown root $DIR) so dumps stay private\"}"
+# dumps written before this (world-readable) are closed up too
+for old in "$DIR"/soldunk-*.dump "$DIR"/soldunk-*.dump.gpg; do [ -f "$old" ] && chmod 600 "$old"; done 2>/dev/null || true
 now() { date -u +%s; }
 # status.json, written whole and then moved into place, so a reader never sees half of it
 LAST_OK=0; LAST_FILE=""; LAST_BYTES=0; PREV_BYTES=0; COPY="none"; LAST_ERR_AT=0; LAST_ERR=""; ENC=false
@@ -42,6 +50,7 @@ fi
 status() {
   printf '{"lastOk":%s,"file":"%s","bytes":%s,"prevBytes":%s,"copy":"%s","lastErrorAt":%s,"lastError":"%s","everyHours":%s,"at":%s,"encrypted":%s}\n' \
     "$LAST_OK" "$LAST_FILE" "$LAST_BYTES" "$PREV_BYTES" "$COPY" "$LAST_ERR_AT" "$LAST_ERR" "${BACKUP_EVERY_HOURS:-24}" "$(now)" "$ENC" > "$DIR/status.json.part"
+  chmod 644 "$DIR/status.json.part"   # the one file the app reads (BACKUP_STATUS_FILE): times, sizes and names only
   mv "$DIR/status.json.part" "$DIR/status.json"
 }
 while true; do

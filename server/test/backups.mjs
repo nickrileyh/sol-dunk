@@ -49,6 +49,20 @@ try {
   st = readStatus(path.join(dir, 'status.json'));
   check(st.lastErrorAt >= good.lastOk && st.lastOk === good.lastOk && st.file === good.file, 'a failed dump is recorded, and the last good one kept: ' + JSON.stringify(st));
   check(!fs.readdirSync(dir).some((f) => f.endsWith('.part')), 'no half-written file is left behind');
+  // round 114: a dump holds every wallet, balance and sign-in IP. They were world-readable (0644) on the host and in the
+  // app's container; now only their owner reads them, the folder can't be listed, and status.json stays readable
+  const mode = (f) => fs.statSync(f).mode & 0o777;
+  const dumpModes = fs.readdirSync(dir).filter((f) => f.endsWith('.dump')).map((f) => mode(path.join(dir, f)).toString(8));
+  check(dumpModes.length >= 2 && dumpModes.every((m) => m === '600'), 'every dump is readable by its owner alone: ' + dumpModes.join(','));
+  check(mode(path.join(dir, 'status.json')) === 0o644, 'status.json stays readable for the app: ' + mode(path.join(dir, 'status.json')).toString(8));
+  check(mode(dir) === 0o711, 'the folder can be passed through but not listed: ' + mode(dir).toString(8));
+  const older = path.join(dir, 'soldunk-20200101T000000Z.dump');
+  fs.writeFileSync(older, 'x'.repeat(2000), { mode: 0o644 }); fs.chmodSync(older, 0o644);
+  fs.chmodSync(dir, 0o755);
+  await sleep(1100);
+  run({});
+  check(mode(older) === 0o600 && mode(dir) === 0o711, 'a dump written before this is closed up on the next run, and the folder too: ' + mode(older).toString(8));
+  fs.unlinkSync(older);
   // ---- encrypted copies: only <dump>.gpg leaves the server, and it opens with the private key alone
   const hasGpg = (() => { try { execFileSync('gpg', ['--version'], { stdio: 'pipe' }); return true; } catch { return false; } })();
   if (hasGpg) {
@@ -63,6 +77,7 @@ try {
     check(st.copy === 'ok' && st.encrypted === true && sent.length === 1 && sent[0] === st.file + '.gpg', 'only the encrypted dump is copied off the server: ' + JSON.stringify({ st, sent }));
     const blob = fs.readFileSync(path.join(away, sent[0]));
     check(!blob.includes('xxxxxxxx'), 'the copy holds none of the dump in the clear');
+    check((fs.statSync(path.join(ed, st.file + '.gpg')).mode & 0o777) === 0o600, 'the encrypted dump kept on the server is its owner\'s alone too');
     check(gpg(['--decrypt', path.join(away, sent[0])]).equals(fs.readFileSync(path.join(ed, st.file))), 'the private key opens it to the same dump');
     // a key the script can't use: the plain dump is not copied in its place, and the copy counts as failed
     const junk = path.join(gh, 'junk.asc'); fs.writeFileSync(junk, 'not a key');

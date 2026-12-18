@@ -116,6 +116,12 @@ Before real money:
   in one can't change the image's own files to stay on after a restart. Each also has a cap on processes (512 for the
   database, 256 for the others), so a fork loop in one can't starve the rest or the host. If you add a service, give it
   `read_only: true`, a `/tmp` tmpfs and a `pids_limit` too; `server/test/networks.mjs` checks every service.
+- **Backups are root's alone.** Each dump holds every wallet address, balance and sign-in IP. `backup.sh` writes
+  them readable by their owner only and makes the folder one that can be passed through but not listed, so neither the
+  app (which still reads `status.json` by name) nor another user on the host reads a dump. Dumps written before this are
+  closed up on its next run. Keep `deploy/backups` owned by root: if it belongs to another user, the backup service
+  (root with no capabilities) can't set this and logs a warning. Your copy command (`BACKUP_COPY_CMD`) must exist in the
+  postgres:17 image, which has no rclone, aws, curl, wget, scp or rsync, and must keep nothing in its read-only home folder.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others, so a second server could run beside the first. The server checks at start and refuses such an address, saying so (a pooler in session mode is fine). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
