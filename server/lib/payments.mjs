@@ -34,6 +34,18 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   const retired = new Set((CFG.retiredHouse || []).filter((a) => a !== house));
   const notDeposits = new Set([house, CFG.coldAddress, cold.address, ...CFG.reserveAddresses, ...retired].filter(Boolean));
   const inFlight = new Set();
+  // Sends decide one at a time (SEND_LOCK, below). They now queue here, in this process, before they take a database
+  // connection (security round 373): each used to wait for that lock holding a connection, while the one holding it read
+  // the hot wallet's balance from the RPC, so 29 withdrawals asked for at once held most of the pool and every other
+  // request waited too (about 3 s with 300 ms balance reads, 10 s with slow ones). The lock still keeps two servers apart.
+  // One that has waited its turn here for more than SEND_WAIT_MS gives up and stays queued for the loop, as one waiting
+  // for the lock did when lock_timeout ran out, so a player asking during a burst isn't kept waiting for a minute.
+  let sendGate = Promise.resolve();
+  const SEND_WAIT_MS = 5000;
+  const oneAtATime = (f) => {
+    const t0 = Date.now(), go = () => (Date.now() - t0 > SEND_WAIT_MS ? null : f());
+    const run = sendGate.then(go, go); sendGate = run.then(() => {}, () => {}); return run;
+  };
   const misses = new Map(); // signature -> { n, at }: looks that found an expired transfer gone
   const landed = (s) => !!s && !s.err && (s.status === 'finalized' || (s.status === 'confirmed' && CFG.withdrawCommitment !== 'finalized'));
 
@@ -63,7 +75,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       if (!checked.done && !urgent) return null;
       const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
       if (!bh) return null; // no second provider answered: it stays queued for the next pass
-      const job = await db.tx(async (t) => {
+      // an evacuation (urgent) doesn't queue behind withdrawals, or give up after SEND_WAIT_MS: it waits for the lock itself
+      const job = await (urgent ? (f) => f() : oneAtATime)(() => db.tx(async (t) => {
         // one send decides at a time, and reads what's on its way out after the last one committed: otherwise parallel
         // sends each saw the same balance and signed more than the hot wallet holds, leaving the extra ones failed and stuck
         await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
@@ -137,7 +150,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         const s = chain.signTransfer(table === 'withdrawals' ? w.address : w.to_address, w.lamports, bh, feeFor(recent, evac ? 10 : w.attempts, CFG));
         await set(t, table, id, { status: 'sending', signature: s.signature, last_valid: s.lastValid, attempts: w.attempts + 1, error: null });
         return s;
-      });
+      }));
       if (!job) return null;
       try { await chain.broadcast(job.raw); }
       catch (e) {
