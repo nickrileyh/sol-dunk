@@ -32,6 +32,12 @@ services:
     # the database is on the data network alone: only the app and the backup service reach it, and it reaches nothing
     # outside (a query that gets to run a program on it has nowhere to send what it reads)
     networks: [data]
+    # a query that gets to run a program here runs it as the postgres user: give it no Linux capability beyond the five
+    # the image's start-up needs (as root, to set up the data folder and step down to postgres), and no way up through the
+    # image's setuid programs (su, mount, passwd and five more) (round 112)
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soldunk -d soldunk"]
       interval: 5s
@@ -103,6 +109,9 @@ services:
       - ./backup-key:/backup-key:ro   # BACKUP_ENCRYPT_KEY=/backup-key/public.asc: only the public key goes here
     # data: the database; offsite: out to wherever BACKUP_COPY_CMD copies the backups. Caddy can't reach it.
     networks: [data, offsite]
+    # it holds the superuser's password and the copy command: no Linux capability and no way up through a setuid program
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy

@@ -5,7 +5,8 @@
 // connection to 1.1.1.1:443 went out. Now the kit has three networks: edge (Caddy and the app, with a way out), data
 // (the database, the app and the backups, internal: no way out) and offsite (the backup service's way out for its copy
 // command); and Caddy runs with only the capability to bind 80 and 443, no way up through setuid, and a read-only
-// filesystem. No Docker needed: the kit's file is read directly.
+// filesystem. Round 112: the database and backup services too run with no spare capability and no-new-privileges.
+// No Docker needed: the kit's file is read directly.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +83,18 @@ check(/^\s+read_only: true$/m.test(c), 'and a read-only filesystem');
 check(/caddy_data:\/data/.test(c) && /caddy_config:\/config/.test(c) && /^\s+- \/tmp(:|$)/m.test(c), 'keeping its certificates, its config and /tmp writable');
 const caddyfile = fs.readFileSync(path.join(deploy, 'Caddyfile'), 'utf8');
 check(/^\s*skip_install_trust\s*$/m.test(caddyfile), 'and not trying to write its own test CA into the read-only trust store');
+
+// every service, not just the app and Caddy (round 112): the database's start-up keeps the five capabilities it needs to set
+// up its data folder as root and step down to postgres, and nothing else; the backup service needs none. Before, both ran
+// with Docker's default set and could gain more through the setuid programs in the postgres image (su, mount, passwd...).
+for (const s of Object.keys(services)) {
+  check(/^\s+cap_drop: \[ALL\]$/m.test(services[s]), `${s} drops every Linux capability`);
+  check(/^\s+security_opt: \["no-new-privileges:true"\]$/m.test(services[s]), `${s} has no way up through a setuid program`);
+}
+const added = (s) => { const m = /^\s+cap_add: \[([^\]]*)\]/m.exec(services[s] || ''); return m ? m[1].split(',').map((x) => x.trim()).sort().join(',') : ''; };
+check(added('db') === 'CHOWN,DAC_OVERRIDE,FOWNER,SETGID,SETUID', 'the database keeps only what its start-up needs: ' + added('db'));
+check(added('backup') === '' && added('app') === '', 'the backup service and the app add none back');
+check(added('caddy') === 'NET_BIND_SERVICE', 'Caddy adds back only binding ports 80 and 443');
 
 if (failed()) { console.error(`networks: ${failed()} check(s) FAILED`); process.exit(1); }
 console.log('networks: all checks passed');

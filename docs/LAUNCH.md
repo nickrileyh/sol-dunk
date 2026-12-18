@@ -106,6 +106,11 @@ Before real money:
   talks to, can't connect to the database or the backups, and the database can't send anything out. Caddy also runs with
   only the capability to bind ports 80 and 443, `no-new-privileges` and a read-only filesystem (its certificates are in
   the `caddy_data` volume). If you add a service, put it only on the networks it needs; a scraper goes on `edge`.
+- **The database and backup containers.** They too run with no Linux capability they don't need and no way up through
+  a setuid program (`no-new-privileges`): the database keeps only the five its start-up uses to set up its data folder
+  as root and step down to the `postgres` user, the backup service keeps none. A query that gets to run a program on the
+  database runs it as `postgres` with nothing more to reach for. Backups, the restore drill and a real restore all run
+  this way. If you add a service, give it `cap_drop: [ALL]` and `no-new-privileges` too, and add back only what it needs.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others, so a second server could run beside the first. The server checks at start and refuses such an address, saying so (a pooler in session mode is fine). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
