@@ -9984,7 +9984,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       HS.t += dt;
       const m = multSprite(String(run.score), col), k = (84 + p * 9) / 91;
-      const ru = HS.old ? Math.min(1, HS.t / 0.2) : 1, re = 1 - Math.pow(1 - ru, 3), rh = m.h * k * 0.32;
+      const ru = HS.old ? Math.min(1, HS.t / 1.2) : 1, re = 1 - Math.pow(1 - ru, 3), rh = m.h * k * 0.32;
       if (ru >= 1) HS.old = null;
       // on a streak or a new best the number gives off a little of its light as it pulses, faint and gone in a moment
       if (col !== '255,255,255' && p > 0.02) { c.globalCompositeOperation = 'lighter'; softGlow(c, cxm, cy, m.w * k * 0.62, m.h * k * 0.6, col, 0.07 * p * fa, 0.1); c.globalCompositeOperation = 'source-over'; }
