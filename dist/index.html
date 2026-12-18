@@ -10442,7 +10442,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // about one column in three (not those holding signs), waving a little and bobbing with their column. They come
   // up with the noise and go down a little slower (CROWD.sg), far below the rings like everything in the stands.
   function drawArms(c, left, width, top, shift, e) {
-    const k = clamp((CROWD.sg - 0.18) / 0.25, 0, 1), s = k * k * (3 - 2 * k), amp = 4.2 * e;
+    const k = 1, s = 1, amp = 4.2;
     if (s < 0.02) return;
     c.globalAlpha = s; c.strokeStyle = '#0b0618'; c.lineWidth = 1.4; c.lineCap = 'round';
     c.beginPath();
@@ -10556,7 +10556,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         c.drawImage(tile, u + shift, top - STANDS_H, STANDS_W, STANDS_H);
       }
     }
-    if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
+    drawArms(c, left, width, top, shift, 1);
     if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
     if (CROWD.fl.length) { // phone cameras going off in the stands
