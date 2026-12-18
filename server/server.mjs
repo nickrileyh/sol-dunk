@@ -308,7 +308,20 @@ export async function createServer(CFG, log) {
   app.post('/api/auth/signout', limit('signout', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req);
     u.tv = (u.tv || 0) + 1;
-    return { ok: true, everywhere: true };
+    // and the player's duel marks still waiting for a rival go back in full (security round 406): a thief could post
+    // marks flown badly on purpose with the stolen token, and after the sign-out take them from their own wallet and win.
+    // A mark a rival is flying right now (matched) can't be pulled back.
+    const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
+    let marksRefunded = 0;
+    for (const row of w.rows) {
+      const run = await t.run(row.id);
+      if (!run || run.status !== 'waiting') continue;
+      await t.credit(u, run.bet, 'duel_refund', run.id);
+      run.status = 'refunded'; run.exposure = 0; run.payout = run.bet; run.settledAt = Date.now();
+      duelDay(u).last = { status: 'refunded', you: { rings: run.flight.rings, score: run.flight.score }, rival: null, payoutLamports: run.bet, t: Date.now() };
+      marksRefunded++;
+    }
+    return { ok: true, everywhere: true, marksRefunded };
   })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });

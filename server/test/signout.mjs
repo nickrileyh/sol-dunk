@@ -1,7 +1,13 @@
 // A player can end every sign-in of theirs at once (security round 403). A stolen token can't withdraw anywhere else,
 // but it could lose duels on purpose to the thief's marks and pass the player's balance on, and only an operator could
 // end it. POST /api/auth/signout ends every token of that wallet; signing in with the wallet again gives a fresh one.
+import { createRequire } from 'node:module';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs');
+const fly = (seed, salt) => { const st = E.createState(DU.generate(seed)), bot = B.createBot('pro', E.makeRng(salt)), taps = [0]; let tap = true;
+  while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); } return taps; };
 
 const SOL = 1e9;
 try {
@@ -27,6 +33,30 @@ try {
   const m2 = await A.api('/api/me');
   check(m2.address === me.address && m2.balance === SOL, 'signing in again works and keeps the balance');
   check((await stolen.api('/api/me')).status === 401, 'the old token stays dead after a new sign-in');
+
+  // round 406: marks the thief posted from the player's account (flown badly on purpose) stayed waiting after the player
+  // signed out, and the thief's own wallet took them and won. Signing out everywhere refunds the player's waiting marks.
+  const V = apiClient(srv.url); await V.signIn(); await V.api('/api/dev/faucet', { lamports: 4 * SOL });
+  const T = apiClient(srv.url); await T.signIn(); await T.api('/api/dev/faucet', { lamports: 4 * SOL });
+  const copy = apiClient(srv.url); copy.setToken(V.token);
+  const marks = [];
+  for (let i = 0; i < 3; i++) {
+    const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL });
+    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }); marks.push(m.runId); }
+  }
+  check(marks.length === 3, 'the copied token posted 3 marks of 1 SOL, flown badly');
+  const vo = await V.api('/api/auth/signout', {});
+  check(vo.ok === true && vo.marksRefunded === 3, 'signing out everywhere refunds the waiting marks: ' + JSON.stringify(vo));
+  check((await V.api('/api/me')).status === 401, 'signed out');
+  await V.signIn(V.kp);
+  check((await V.api('/api/me')).balance === 4 * SOL, 'the player has all 4 SOL back');
+  let won = 0;
+  for (let i = 0; i < 3; i++) {
+    const r = await T.api('/api/duel/start', { clientSeed: 'taker' + i, stakeLamports: SOL });
+    if (r.runId && r.rival) { const f = await T.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 't' + i) }); if (f.status === 'won') won++; }
+    else if (r.runId) await T.api('/api/duel/finish', { runId: r.runId, taps: [0] }); // a mark of its own: no rival left
+  }
+  check(won === 0, 'the thief\'s wallet finds none of them to win (' + won + ' won)');
 
   // round 404: with the rate limits on, a thief flooding the shared per-wallet count with the stolen token, or a stranger
   // using up the sign-in count of the address the player shares, can't stop the player signing out
