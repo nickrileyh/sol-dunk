@@ -1,0 +1,55 @@
+// Security round 341 (launch version: a hold already gave marks back here, launch prep round 73; a limit didn't): a hold or a limit stops an account starting duels, because losing a duel on purpose passes its
+// money to another player. But duel marks the account made before the hold stayed waiting, and another player could
+// still take them on: a mark is already flown (badly, on purpose) and its rival sees the flight, so a partner wallet
+// beat all three and took the held account's stakes. A hold or a limit now gives its waiting marks back, and a mark
+// from an account under a hold or limit isn't matched.
+import { createRequire } from 'node:module';
+import { bootServer, apiClient, admin as adminClient, stopAll, check, failed } from './lib/harness.mjs';
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs');
+const SOL = 1e9, ADMIN = 'r341-admin-token-' + 'm'.repeat(32);
+const fly = (seed, salt) => {
+  const st = E.createState(DU.generate(seed)), bot = B.createBot('pro', E.makeRng(salt)), taps = [0];
+  let tap = true;
+  while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); }
+  return taps;
+};
+let salt = 0;
+async function mark(c, st) { const m = await c.api('/api/duel/start', { clientSeed: 'r341m' + (++salt), stakeLamports: st }); return c.api('/api/duel/finish', { runId: m.runId, taps: [0] }); }
+async function take(c, st) {
+  const r = await c.api('/api/duel/start', { clientSeed: 'r341r' + (++salt), stakeLamports: st });
+  if (!r.runId) return r;
+  const f = await c.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 'f' + salt) });
+  return { matched: !!r.rival, ...f };
+}
+const s = await bootServer({ ADMIN_TOKEN: ADMIN, RATE_LIMIT: '0', SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000' });
+try {
+  const A = adminClient(s.url, ADMIN);
+  // each case at its own stake, so the partner's own unmatched flights from one case aren't marks the next case meets
+  const stakes = (await apiClient(s.url).api('/api/duel')).stakes.map((x) => x.stakeLamports);
+  for (const [k, how] of ['hold', 'flag'].entries()) {
+    const st = stakes[k];
+    const held = apiClient(s.url), partner = apiClient(s.url), h = await held.signIn(); await partner.signIn();
+    await held.api('/api/dev/faucet', { lamports: 1 * SOL }); await partner.api('/api/dev/faucet', { lamports: 1 * SOL });
+    for (let i = 0; i < 3; i++) await mark(held, st);
+    const before = (await held.api('/api/me')).balance;
+    await A(`/users/${h.address}/${how}`, { reason: 'checking' });
+    await new Promise((r) => setTimeout(r, 500));
+    const back = (await held.api('/api/me')).balance;
+    let matched = 0; const pBefore = (await partner.api('/api/me')).balance;
+    for (let i = 0; i < 3; i++) { const r = await take(partner, st); if (r.matched) matched++; else if (r.runId === undefined && r.status) break; }
+    await partner.api('/api/dev/duel/sweep', {});
+    const after = (await held.api('/api/me')).balance;
+    console.log(how, '| balance with 3 marks out', before / SOL, '| right after the', how, back / SOL, '| marks the partner took', matched, '| held account ends with', after / SOL);
+    check((await partner.api('/api/me')).balance <= pBefore, 'the partner gained nothing from them');
+    check(matched === 0, `no mark of an account under a ${how} is matched`);
+    check(back === 1 * SOL, `a ${how} gives the account's waiting marks back at once`);
+    check(after === 1 * SOL, `the account under a ${how} keeps all of its money`);
+  }
+  // the overview's counts of held and limited accounts counted every account ever saved: a released (or never set) hold
+  // is saved as JSON null, which isn't SQL null
+  const o = await A('/overview');
+  console.log('overview counts', JSON.stringify({ held: o.counts.held, limited: o.counts.limited }));
+  check(o.counts.limited === 1 && o.counts.held >= 1 && o.counts.held <= 3, 'the overview counts the one held and the one limited account, not every account');
+} catch (e) { check(false, 'threw ' + (e.stack || e)); }
+s.kill(); await stopAll(); console.log(failed() ? 'held marks: FAILED ' + failed() : 'held marks: all checks passed'); process.exit(failed() ? 1 : 0);

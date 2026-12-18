@@ -479,7 +479,7 @@ export function mountAdmin(app, ctx) {
     return pend ? { ...pend, aheadLamports: ahead, text: `${u.address} is ${ahead / 1e9} SOL ahead of what it put in. ` + pend.text } : null;
   };
   userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold, u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); /* every reason (rounds 327, 330) */ u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
-  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); });
+  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); return marksBack(t, u, 'limit'); }); // round 341
   userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged, u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); /* every reason (rounds 328, 330) */ u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');

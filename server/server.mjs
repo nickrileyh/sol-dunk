@@ -315,8 +315,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // the way a betting exchange cancels an unmatched bet when its owner self-excludes. Nor one from an account held for
   // review (round 73): the account can't start a duel itself, and a rival racing its mark (a bot under review, or the
   // other side of a pair held for feeding it) would pay a stake into an account nobody has cleared. $N is now in ms.
-  const closedSql = (n) => `exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or (jsonb_typeof(x.doc->'closed') = 'object' and (x.doc->'closed'->>'until' is null or (x.doc->'closed'->>'until')::bigint > $${n}))))`;
-  // after a hold or a closure commits: the account's waiting marks go back to it now, not at the next sweep
+  const closedSql = (n) => `exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or jsonb_typeof(x.flagged) = 'object' or (jsonb_typeof(x.doc->'closed') = 'object' and (x.doc->'closed'->>'until' is null or (x.doc->'closed'->>'until')::bigint > $${n}))))`;
+  // after a hold, a limit (security round 341: a limited account's marks could still be beaten by a partner, who sees
+  // the mark's flight) or a closure commits: the account's waiting marks go back to it now, not at the next sweep
   const marksBack = async (t, u) => {
     const r = await t.q(`select count(*)::int as n from runs where address = $1 and kind = 'duel' and status = 'waiting'`, [u.address]);
     if (r.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a hold failed', { err: e, address: u.address })));
@@ -1616,6 +1617,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
       t.afterCommit(() => log.alert('flag-' + u.address, `Account ${u.address} was limited: ${why}.`));
+      await marksBack(t, u);
       return;
     }
     // Already limited: a second reason still gets one review row (round 328). Without it a bot limited first for its
