@@ -6545,6 +6545,7 @@
     return sp;
   }
   const RING_GLOW = { ring: '153,69,255', cp: '20,241,149' };
+  const RING_OUT_T = 0.55; // how long a missed ring's light takes to die
   // a breathing ring's sprites, one per unit of width, made when its level begins rather than in a frame
   function warmRings(def) {
     for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
@@ -6590,6 +6591,14 @@
     const wn = h.pw ? Math.round(E.hoopW(h, o.t)) : h.w; // a breathing ring is drawn at its width now (to the unit; sprites made when the level begins)
     const sp = ringSprites(wn, h.st === 2 ? 'grey' : h.cp ? 'cp' : eqRim());
     const next = h === view.nextRing && h.st === 0;
+    // a missed ring's light doesn't just switch off: it flickers like a failing lamp and dies to grey (a steady
+    // fade with reduced motion). Only once the ring is missed, so play is over and nothing is harder or easier to see
+    let dying = 0;
+    if (h.st === 2) {
+      if (v.outT === undefined) v.outT = view.time;
+      const k = (view.time - v.outT) / RING_OUT_T;
+      if (k < 1) dying = (1 - k) * (REDUCED ? 1 : Math.sin(view.time * 47 + k * 9) > -0.2 ? 1 : 0.25);
+    }
     c.save();
     c.translate(x, y);
     const lf = !back && next && h.cp ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
@@ -6611,6 +6620,11 @@
       softGlow(c, 0, 0, rx * 1.75, rx * 0.95, h.cp ? RING_GLOW.cp : RING_GLOW.ring, base + 0.4 * pop, 0.3);
       c.globalCompositeOperation = 'source-over';
     }
+    if (back && dying > 0.01) {
+      c.globalCompositeOperation = 'lighter';
+      softGlow(c, 0, 0, rx * 1.75, rx * 0.95, h.cp ? RING_GLOW.cp : RING_GLOW.ring, 0.2 * dying, 0.3);
+      c.globalCompositeOperation = 'source-over';
+    }
     if (back && h.pw && h.st === 0) {
       // a breathing ring shows how wide it gets: a faint dashed outline at its widest
       const wx = (h.w + h.pw) / 2;
@@ -6620,6 +6634,11 @@
     if (pop > 0.01 && h.st === 1) c.scale(1 + 0.1 * pop, 1 + 0.1 * pop); // a passed ring only: rings in play stay at their collision size
     c.globalAlpha = h.st === 1 ? 0.32 + 0.5 * pop : o.later || 1;
     c.drawImage(back ? sp.back : sp.front, -sp.w / 2, -sp.h / 2, sp.w, sp.h);
+    if (dying > 0.01) { // its own colour over the grey, going out
+      const lit = ringSprites(wn, h.cp ? 'cp' : eqRim());
+      c.globalAlpha = dying * (o.later || 1);
+      c.drawImage(back ? lit.back : lit.front, -lit.w / 2, -lit.h / 2, lit.w, lit.h);
+    }
     c.globalAlpha = 1;
     if (v.heat > 0) {
       // a rim the burning ball just swished through glows hot for a moment
