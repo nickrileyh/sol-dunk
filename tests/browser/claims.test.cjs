@@ -48,19 +48,25 @@ test('demo claims: mission, rakeback and trophy SOL each pay what their Claim ke
     assert.ok(last.ready.length && last.rbReady > 0 && last.trCan.length, 'after ' + (k + 1) + ' runs there is mission, rakeback and trophy SOL to claim: ' + JSON.stringify(last));
     console.log('to claim after', k + 1, 'runs:', JSON.stringify({ missions: last.ready, rakeback: last.rbReady, trophies: last.trCan }));
 
-    // a mission's Claim key on the Missions tab
+    // mission SOL on the Missions tab: a ready mission of the open round has its own Claim key; once all three of a
+    // round are done the card shows the next round, and the "Unclaimed mission SOL" ticket claims everything ready
     await tab(page, 'missions');
-    const m = last.ready[0], key = page.locator(`[data-mclaim="${m.w}:${m.i}"]`);
+    await page.waitForTimeout(600);
+    let m = null;
+    for (const x of last.ready) if (await page.locator(`[data-mclaim="${x.w}:${x.i}"]`).count()) { m = x; break; }
+    const key = m ? page.locator(`[data-mclaim="${m.w}:${m.i}"]`) : page.locator('#msEarlier');
     await key.waitFor({ timeout: 10000 });
-    const mShown = await key.textContent();
+    const mShown = await (m ? key.textContent() : key.locator('em').textContent());
     let a = await snap(page);
+    const mPay = m ? m.reward : a.msReady, mGone = m ? [m] : a.ready;
     await key.click(); await page.waitForTimeout(1200);
     let b = await snap(page), tag = JSON.stringify({ m, mShown, a, b });
-    assert.ok(near(b.bal - a.bal, m.reward), 'the balance grows by the mission\'s reward: ' + tag);
-    assert.ok(near(b.missionSol - a.missionSol, m.reward), 'and so does the mission SOL total: ' + tag);
-    assert.ok(near(a.msReady - b.msReady, m.reward), 'what\'s ready to claim drops by it: ' + tag);
-    assert.ok(!b.ready.some((x) => x.w === m.w && x.i === m.i), 'the mission reads as claimed: ' + tag);
-    assert.ok(shownOk(mShown, m.reward), 'the key showed the reward: ' + tag);
+    assert.ok(mPay > 0, 'there was mission SOL to claim: ' + tag);
+    assert.ok(near(b.bal - a.bal, mPay), 'the balance grows by the mission SOL claimed: ' + tag);
+    assert.ok(near(b.missionSol - a.missionSol, mPay), 'and so does the mission SOL total: ' + tag);
+    assert.ok(near(a.msReady - b.msReady, mPay), 'what\'s ready to claim drops by it: ' + tag);
+    assert.ok(!b.ready.some((x) => mGone.some((y) => y.w === x.w && y.i === x.i)), 'the missions claimed read as claimed: ' + tag);
+    assert.ok(shownOk(mShown, mPay), 'the key showed the amount: ' + tag);
     sameRuns(a, b, 'mission claim');
     assert.ok(near(b.rbReady, a.rbReady) && near(b.trophySol, a.trophySol), 'the other rewards wait: ' + tag);
 
@@ -103,7 +109,7 @@ test('demo claims: mission, rakeback and trophy SOL each pay what their Claim ke
     const after = await snap(page); tag = JSON.stringify({ before, after });
     assert.ok(near(after.bal, before.bal), 'the balance is kept: ' + tag);
     assert.ok(near(after.missionSol, before.missionSol) && near(after.rakeback, before.rakeback) && near(after.trophySol, before.trophySol), 'the claim totals are kept: ' + tag);
-    assert.ok(!after.ready.some((x) => x.w === m.w && x.i === m.i) && near(after.rbReady, 0) && !after.trCan.some((x) => x.id === t.id), 'nothing claimed comes back to claim: ' + tag);
+    assert.ok(!after.ready.some((x) => mGone.some((y) => y.w === x.w && y.i === x.i)) && near(after.rbReady, 0) && !after.trCan.some((x) => x.id === t.id), 'nothing claimed comes back to claim: ' + tag);
     sameRuns(before, after, 'reload');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
