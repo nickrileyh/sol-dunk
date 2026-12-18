@@ -1,7 +1,8 @@
 // Small-phone wording kept whole (no number or word left alone on the next line): the mode's "· Best 169" in the
 // lobby (87fe19c), the player card's "Best streak 12 · Most rings 34" (3738be3), a special's "about 1 in 2"
 // (0fd6c19) and the pot's theme line, which ends "N rings long" after a full stop (9e8f73b); the next special's
-// name and tile labels level beside a time left (009f61e). Demo only.
+// name and tile labels level beside a time left (009f61e); Stats' where-runs-end and swish-rate-by-level card heads
+// (e38071f). Demo only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { skip, launch, close, open } = require('./lib.cjs');
@@ -65,6 +66,33 @@ test('small phones: records, chances and the pot\'s course line stay whole at 32
       assert.ok(!/ · /.test(goal), 'no dangling dot: ' + JSON.stringify(goal));
       const tl = await level(page);
       for (const t of tl) assert.ok(t.spread <= 1, 'tile labels sit level on the pot page: ' + JSON.stringify(t));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// e38071f: the Stats cards "Where runs end" and "Swish rate by level" say just the difficulty on their left, so at 320
+// the left words and the figure on the right each keep to one line and sit side by side, on Easy and on Hard
+test('small phones: the Stats cards for where runs end and swish rate by level keep their heads on one line', { skip, timeout: 60000 }, async () => {
+  const lv = '[[40,30],[30,12],[18,3],[3,0],[0,0],[0,0],[0,0],[0,0]]', sw = '[[40,30],[30,24],[20,8],[12,4],[0,0],[0,0],[0,0],[0,0]]';
+  const { ctx, page, errors } = await open(SMALL, `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.profile', '{"lv":[${lv},${lv}]}'); localStorage.setItem('soldunk.stats', '{"runs":91,"wagered":9.1,"returned":8.2,"history":[],"lvsw":[${sw},${sw}]}');`);
+  try {
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('#vPage .lvsw', { timeout: 5000 });
+    const heads = await page.evaluate(() => [...document.querySelectorAll('#vPage .ends .form-h')].filter((e) => e.offsetParent).map((h) => {
+      const one = (el) => { const r = document.createRange(); r.selectNodeContents(el); const t = [...r.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b); return t.reduce((n, x, i) => n + (i && x - t[i - 1] >= 6 ? 1 : 0), t.length ? 1 : 0); };
+      const a = h.querySelector('span'), b = h.querySelector('b'), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return { left: a.textContent, right: b.textContent, la: one(a), lb: one(b), side: rb.left >= ra.right - 1 && Math.abs(ra.top - rb.top) < 12, fits: rb.right <= document.documentElement.clientWidth + 0.5, ends: !h.closest('.lvsw') };
+    }));
+    assert.equal(heads.filter((h) => h.ends).length, 2, 'a where-runs-end card for Easy and for Hard ' + JSON.stringify(heads));
+    assert.equal(heads.filter((h) => !h.ends).length, 2, 'a swish-rate-by-level card for Easy and for Hard ' + JSON.stringify(heads));
+    for (const h of heads) {
+      assert.match(h.left, /^(Easy|Hard)$/, 'the left says just the difficulty');
+      assert.equal(h.la, 1, h.left + ' on one line');
+      assert.equal(h.lb, 1, JSON.stringify(h.right) + ' on one line');
+      assert.ok(h.side, 'the figure sits beside the difficulty ' + JSON.stringify(h));
+      assert.ok(h.fits, 'nothing runs off the screen ' + JSON.stringify(h));
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

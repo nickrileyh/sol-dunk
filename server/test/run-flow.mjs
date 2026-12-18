@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -113,6 +113,7 @@ function playTaps(seed, di, L, skill, salt) {
   const POTS = require(path.join(root, 'src/pots.cjs'));
   const DU0 = require(path.join(root, 'src/duel.cjs'));
   const srv3 = await boot(8801, { POT_THEME: 'doors', POT_ENTRY_LAMPORTS: '50000000' });
+  await clearOfMidnight(servers.get(8801).url); // in the pot's last minutes no attempt starts, so this server's day moves on past midnight
   const A = client_(8801), Bc = client_(8801), C = client_(8801);
   for (const x of [A, Bc, C]) { await x.signIn(); await x.api('/api/dev/faucet', { lamports: 1e9 }); }
   const fee = 50_000_000;

@@ -65,6 +65,16 @@ function runConfig(env) {
   // round 227: a password in RPC_URL or RPC_URL_BACKUP is refused, and the refusal doesn't print it
   const cred = loadConfig({ RPC_URL: 'https://user:RpcPass999@rpc.example.com/', RPC_URL_BACKUP: 'https://rpc.other.example/,https://u:BackPass77@rpc.third.example/' });
   check(cred.errors.some((e) => /^RPC_URL can't carry a user name or password/.test(e)) && cred.errors.some((e) => /^RPC_URL_BACKUP can't carry a user name or password/.test(e)) && !/RpcPass999|BackPass77/.test(JSON.stringify([cred.errors, cred.warnings])), 'an RPC address with a password is refused without printing it');
+  // round 236: a number that switched a protection off went through unremarked, mainnet included
+  for (const [env, re] of [[{ REQUEST_TIMEOUT_MS: '0' }, /REQUEST_TIMEOUT_MS/], [{ ALERT_WINDOW_MS: '-1' }, /ALERT_WINDOW_MS/], [{ TOKEN_DAYS: '-1' }, /TOKEN_DAYS/],
+    [{ CHECKPOINT_TIMEOUT_MS: '0' }, /CHECKPOINT_TIMEOUT_MS/], [{ PLAYING_TIMEOUT_MS: '0' }, /PLAYING_TIMEOUT_MS/]]) {
+    check(loadConfig(env).errors.some((e) => re.test(e)), 'the server refuses ' + JSON.stringify(env));
+  }
+  for (const [env, re] of [[{ BOT_SCORE_REVIEW: '80' }, /BOT_SCORE_REVIEW/], [{ BOT_SCORE_REVIEW: '0' }, /BOT_SCORE_REVIEW/], [{ TOKEN_DAYS: '3650' }, /TOKEN_DAYS/], [{ PLAYING_TIMEOUT_MS: '86400000' }, /PLAYING_TIMEOUT_MS/]]) {
+    check(loadConfig({ NETWORK: 'mainnet-beta', ...env }).errors.some((e) => re.test(e)), 'mainnet refuses ' + JSON.stringify(env));
+  }
+  check(!loadConfig({ NETWORK: 'mainnet-beta' }).errors.some((e) => /REQUEST_TIMEOUT_MS|ALERT_WINDOW_MS|TOKEN_DAYS|TIMEOUT_MS|BOT_SCORE_REVIEW/.test(e)), 'the defaults pass on mainnet');
+  check(!loadConfig({ BOT_SCORE_REVIEW: '2', PLAYING_TIMEOUT_MS: '1000', REQUEST_TIMEOUT_MS: '3000' }).errors.length, 'the test settings still pass off mainnet: ' + JSON.stringify(loadConfig({ BOT_SCORE_REVIEW: '2', PLAYING_TIMEOUT_MS: '1000', REQUEST_TIMEOUT_MS: '3000' }).errors));
   check(!loadConfig({ RPC_URL: 'https://rpc.example.com/?api-key=abc123' }).errors.some((e) => /RPC_URL/.test(e)), 'an RPC_URL with its key in the query is fine');
   const fullEnv0 = {
     NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://x', TOKEN_SECRET: '0123456789abcdef'.repeat(4), ADMIN_TOKEN: 'fedcba9876543210'.repeat(4), ADMIN_TOKENS: 'sam=' + '13579bdf02468ace'.repeat(4), HOUSE_KEY_FILE: '/run/secrets/house_key',

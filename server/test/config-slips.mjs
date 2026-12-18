@@ -53,10 +53,11 @@ check(!/SHARP_RUN_CAP/.test(err({ SHARP_RTP: '1.5', SHARP_RUN_CAP: '3' })), 'a c
 // ---- how long things last
 check(/CHECKPOINT_TIMEOUT_MS must be at least 10000/.test(err({ CHECKPOINT_TIMEOUT_MS: '0' })), 'a checkpoint timeout of 0 (cashed out before the player can choose) is refused');
 check(/TOKEN_DAYS must be above 0/.test(err({ TOKEN_DAYS: '-1' })), 'a sign-in that lasts no time is refused');
-check(/PLAYING_TIMEOUT_MS is 3600000/.test(warn({ PLAYING_TIMEOUT_MS: '3600000' })), 'an hour for an unplayed level is warned about on mainnet');
+check(/PLAYING_TIMEOUT_MS can't be above 600000 on mainnet/.test(loadConfig({ NETWORK: 'mainnet-beta', PLAYING_TIMEOUT_MS: '3600000' }).errors.join(' | ')), 'an hour for an unplayed level is refused on mainnet (security round 236; it was a warning)');
+check(/PLAYING_TIMEOUT_MS is 300000/.test(warn({ PLAYING_TIMEOUT_MS: '300000' })), 'five minutes is still warned about on mainnet');
 check(!/PLAYING_TIMEOUT_MS/.test(loadConfig({ PLAYING_TIMEOUT_MS: '3600000' }).warnings.join(' ')), '(not off mainnet, where tests and devnet set their own)');
 check(/CHECKPOINT_TIMEOUT_MS is 86400000/.test(warn({ CHECKPOINT_TIMEOUT_MS: '86400000' })), 'a day at a checkpoint is warned about on mainnet');
-check(/TOKEN_DAYS is 90/.test(warn({ TOKEN_DAYS: '90' })), 'a 90-day sign-in is warned about on mainnet');
+check(/TOKEN_DAYS can't be above 30 on mainnet/.test(loadConfig({ NETWORK: 'mainnet-beta', TOKEN_DAYS: '90' }).errors.join(' | ')), 'a 90-day sign-in is refused on mainnet (security round 236; it was a warning)');
 
 // ---- the operator can find them: each is in deploy/.env.example
 const example = fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8');

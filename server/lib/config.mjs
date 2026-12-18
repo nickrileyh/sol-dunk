@@ -351,6 +351,7 @@ export function loadConfig(env = process.env) {
   if (!(CFG.specialUnlock >= 0)) errors.push('SPECIAL_UNLOCK_LAMPORTS can\'t be below 0');
   // (the winner check's settings, launch prep round 84, are checked at the top with security round 161's stricter run cap)
   if (!(CFG.tokenDays > 0)) errors.push('TOKEN_DAYS must be above 0');
+  if (!(CFG.playingTimeoutMs > 0)) errors.push('PLAYING_TIMEOUT_MS must be above 0 (security round 236: 0 or below ended every run at once)');
   if (!(CFG.checkpointTimeoutMs >= 10_000)) errors.push('CHECKPOINT_TIMEOUT_MS must be at least 10000 (below that a run is cashed out before the player can choose)');
   if (CFG.youngProfit && !(CFG.youngDays > 0)) errors.push('YOUNG_DAYS must be above 0 while YOUNG_PROFIT_LAMPORTS is set');
   if (!(CFG.hotMin <= CFG.hotTarget && CFG.hotTarget <= CFG.hotMax)) errors.push('Need HOT_MIN_LAMPORTS <= HOT_TARGET_LAMPORTS <= HOT_MAX_LAMPORTS');
@@ -535,12 +536,16 @@ export function loadConfig(env = process.env) {
     if (!CFG.youngProfit) warnings.push('YOUNG_PROFIT_LAMPORTS is 0: one skilled player with many fresh wallets takes the edge of each until the winner check catches it, with no shared budget for new accounts');
     if (CFG.sharpRtp > 1.15) warnings.push(`SHARP_RTP is ${CFG.sharpRtp}: above 1.15 an Easy pro who cashes out at checkpoint 3 keeps about 112% and is never limited (1.08 was measured)`);
     if (CFG.sharpZ > 6 || CFG.sharpZMinRuns > 300 || CFG.sharpMinRuns > 500) warnings.push(`The winner check is set looser than was measured (SHARP_Z ${CFG.sharpZ}, SHARP_Z_MIN_RUNS ${CFG.sharpZMinRuns}, SHARP_MIN_RUNS ${CFG.sharpMinRuns}; measured at 4.5, 75 and 150): a steady winner plays much longer before it is limited`);
+    // the tap-timing score runs from 0 to 1, so BOT_SCORE_REVIEW=80 (a percent) would never hold anyone; tests set 2 to
+    // turn the check off, which a real-money server must not (security round 236: these three were warnings here)
+    if (!(CFG.botReview > 0 && CFG.botReview <= 1)) errors.push('BOT_SCORE_REVIEW must be above 0 and at most 1 on mainnet (the score runs from 0 to 1, so a higher value never holds anyone)');
     if (CFG.botReview >= 1) warnings.push('BOT_SCORE_REVIEW is 1 or more: the tap-timing check never holds anyone (scores run from 0 to 1)');
+    if (CFG.tokenDays > 30) errors.push('TOKEN_DAYS can\'t be above 30 on mainnet (a stolen sign-in works that long)');
+    if (CFG.playingTimeoutMs > 600_000) errors.push('PLAYING_TIMEOUT_MS can\'t be above 600000 on mainnet (a run left mid-level holds the house\'s cover that long)');
     // how long a run may sit unplayed or at a checkpoint, and a sign-in last: the defaults were set by security rounds
     // 135 to 142, and a slip back up reopens what they closed (launch prep round 84)
     if (CFG.playingTimeoutMs > 120_000) warnings.push(`PLAYING_TIMEOUT_MS is ${CFG.playingTimeoutMs}: a level left unplayed holds the house's cover for its whole bet that long, so a flood of tiny bets from new wallets can stop everyone else's play for less (security round 142 measured about 2.7 SOL an hour per 100 SOL of cover at 60000, the default)`);
     if (CFG.checkpointTimeoutMs > 60 * 60_000) warnings.push(`CHECKPOINT_TIMEOUT_MS is ${CFG.checkpointTimeoutMs}: a run left at a checkpoint holds cover for its cash-out that long (the default is 600000, 10 minutes)`);
-    if (CFG.tokenDays > 30) warnings.push(`TOKEN_DAYS is ${CFG.tokenDays}: a stolen sign-in keeps working that many days unless the player signs out (the default is 7)`);
     if (CFG.specialUnlock < Math.round(SP.UNLOCK * CFG.specialEntry)) warnings.push(`SPECIAL_UNLOCK_LAMPORTS is below ${Math.round(SP.UNLOCK * CFG.specialEntry)}: a strong player reaches the specials before their regular runs have raised where their levels start, so their first attempts there pay them more than about 90%`);
     if (CFG.bigWin > 5 * LAMPORTS) warnings.push(`BIG_WIN_LAMPORTS is ${CFG.bigWin / LAMPORTS} SOL: past 5 SOL a deep Easy pro takes about 67 SOL an account before a person looks (about 42 at the 3 SOL the owner chose)`);
     // A check set far past its default is as off as one set to 0, which is warned about, but it went by without a word
