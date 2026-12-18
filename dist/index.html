@@ -10651,7 +10651,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   // A swish sends a ripple of light along the LED board from under the ring, both ways, lighting its letters as it
   // passes and fading out within a second (in the floor's reflection too). Display only; none with reduced motion.
-  const BRIP = [], BRIP_T = 0.9, BRIP_V = 300;
+  const BRIP = [], BRIP_T = 2.5, BRIP_V = 120;
   function boardRipple(x) { if (!REDUCED) { if (BRIP.length >= 6) BRIP.shift(); BRIP.push({ x, t: 0 }); } }
   function drawRipples(c, left, width, top, sp, k) {
     const xs = [];
