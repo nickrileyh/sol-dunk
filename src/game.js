@@ -5773,7 +5773,7 @@
   // envelope lit along its top by the lamps, SOL DUNK down its side in the board's green, and a light at its tail
   // that blinks. It flies on slowly by itself as well as drifting with the hall, behind the banners, and ends at y 102, far above the
   // rings (no rim rises above about y 165). Drawn only; reduced motion holds it still and its light on.
-  const BLIMP_SP = 1500, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
+  const BLIMP_SP = 300, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
   let blimpEl = null, blimpK = 0;
   function blimpSprite() {
     const k = Math.max(1, Math.round(scale * dpr));
@@ -5804,7 +5804,7 @@
     const t = REDUCED ? 0 : view.time, shift = view.camX * 0.78 + t * BLIMP_V, K = scale * dpr;
     for (let u = Math.floor((left - shift - BLIMP_W) / BLIMP_SP) * BLIMP_SP; u < left - shift + width + BLIMP_W; u += BLIMP_SP) {
       const j = Math.round(u / BLIMP_SP), h = mixHash(j * 13 + 5);
-      const x = u + shift + 200 + h * 900, y = BLIMP_Y + (h * 7 % 1) * 8 + (REDUCED ? 0 : Math.sin(t * 0.5 + h * 20) * 1.2);
+      const x = u + shift + 40 + h * 200, y = BLIMP_Y + (h * 7 % 1) * 8 + (REDUCED ? 0 : Math.sin(t * 0.5 + h * 20) * 1.2);
       if (x < left - BLIMP_W || x > left + width + BLIMP_W) continue;
       c.globalAlpha = 0.8;
       c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H);
