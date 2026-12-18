@@ -66,6 +66,8 @@ const cmds = {
     for (const w of r.withdrawals) console.log(`withdrawal ${w.id}  ${sol(w.lamports)}  ${w.address}  ${w.reason || ''}`);
     for (const u of r.unmatched) console.log(`unmatched ${u.signature} from ${u.from_address}  ${sol(u.lamports)}`);
     for (const x of r.reviews) console.log(`review #${x.id} ${x.kind} ${x.address || ''} ${x.ref || ''} ${JSON.stringify(x.details)}`);
+    const open = r.open || {}, total = Object.values(open).reduce((a, n) => a + n, 0);
+    if (total > r.reviews.length) console.log(`${total - r.reviews.length} more open reviews not shown (open by kind: ${JSON.stringify(open)}); resolve some to see the rest`);
     if (!r.withdrawals.length && !r.unmatched.length && !r.reviews.length) console.log('nothing to review');
   },
   approve: async () => show(await call(`/withdrawals/${a[0]}/approve`, { note: a.slice(1).join(' ') || undefined })),
