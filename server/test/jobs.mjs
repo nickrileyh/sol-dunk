@@ -14,6 +14,15 @@ const ADM = 'jobs-test-admin-' + 'j'.repeat(40);
 try {
   // ---- the runner on its own
   check(scrub('fetch failed: https://rpc.example.com/v1?api-key=SECRET (x)') === 'fetch failed: https://rpc.example.com/v1?… (x)', 'a key in an address is cut out of error text');
+  check(scrub('Request cannot be constructed from a URL that includes credentials: https://ping:PWSECRET@hc.example/p') === 'Request cannot be constructed from a URL that includes credentials: https://hc.example/p', 'a password in an address is cut out of error text too');
+  {
+    const j2 = createJobs({ error() {}, alert() {} }, { redact: (t) => t.split('https://rpc.example/PATHKEY').join('https://rpc.example') });
+    j2.every(20, 'pathkey', async () => { throw new Error('failed to get slot: https://rpc.example/PATHKEY/ answered 503'); });
+    await sleep(120);
+    const e2 = (j2.list().find((x) => x.name === 'pathkey') || {}).lastError || '';
+    check(/rpc\.example/.test(e2) && !/PATHKEY/.test(e2), 'the list passes the error through the server\'s redactor (an RPC key in a path): ' + e2);
+    j2.stop();
+  }
   const alerts = [];
   const log = { error() {}, alert: (key, text, o) => alerts.push({ key, text, level: o && o.level }) };
   const jobs = createJobs(log, { failAlertAfter: 3, stuckMs: 250 });

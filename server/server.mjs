@@ -22,7 +22,7 @@ import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
 import { sharpAdd, sharpPvp, sharpWhy, sharpResults } from './lib/sharp.mjs';
-import { createLog, alertParts } from './lib/log.mjs';
+import { createLog, alertParts, redactor } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { oneServer } from './lib/single.mjs';
 import { streamExport } from './lib/export.mjs';
@@ -158,7 +158,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   const isPaused = async (k) => !!(await pauses())[k];
   const screen = createScreen(CFG, log, { seedFollows: true });
   // every background job runs through jobs: it alerts when one keeps failing, and the heartbeat goes quiet when one stops
-  const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs });
+  const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs, redact: redactor(CFG) });
   // the cold wallet sweeps and evacuations go to: the first COLD_ADDRESS this database ran with, until a new one is
   // confirmed through the operator API (lib/cold.mjs)
   let cold;

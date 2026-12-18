@@ -62,6 +62,13 @@ try {
   clock = Date.now() + 8.5 * 86_400_000;
   sc.reload();
   check(alerts.some((a) => /^blocked-wallets-stale: .*for 8 days/.test(a)), 'a file not updated for 8 days is raised');
+  // a listed wallet written with a note after a comma, or in quotes, blocks nobody: the operator hears which lines
+  // (security round 260: only a log line said so, and both wallets played)
+  alerts.length = 0;
+  const two = [addr(), addr()];
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + `${two[0]}, a name\n"${two[1]}"\n`);
+  const scs = createScreen({ blockedWalletsFile: file, blockedWallets: [] }, log, { now: () => clock });
+  check(!scs.has(two[0]) && !scs.has(two[1]) && alerts.some((a) => /^blocked-wallets-skipped: .*2 line\(s\) .*line \d+, \d+\)/.test(a)), 'lines that aren\'t one address alone are raised with their line numbers: ' + alerts.filter((a) => /skipped/.test(a)).join(' | ').slice(0, 200));
   alerts.length = 0;
   const sc0 = createScreen({ blockedWalletsFile: file, blockedWallets: [], blockedWalletsMaxAgeH: 0 }, log, { now: () => clock });
   check(sc0.size === 12 && !alerts.some((a) => /stale/.test(a)), 'unless the age check is off');

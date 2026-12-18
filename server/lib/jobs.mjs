@@ -6,11 +6,14 @@
 // monitor only while health() is clear, so a crashed, frozen or cut-off server goes quiet and the monitor raises it.
 
 // error text can carry an RPC or webhook address with its key in the query (?api-key=...): keep the address, drop the rest
-export const scrub = (s) => String(s == null ? '' : s).replace(/(https?:\/\/[^\s?#'"]+)[?#][^\s'"]*/g, '$1?…').slice(0, 300);
+// a key can also be a password in the address (https://user:KEY@host) or a part of its path (a provider's
+// https://host/KEY/): the password is dropped here, and the server passes its redactor, which cuts its own RPC
+// addresses to their host, so the error kept for GET /api/admin/jobs holds no key either (security round 261)
+export const scrub = (s) => String(s == null ? '' : s).replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/@"'<>]+@/gi, '$1').replace(/(https?:\/\/[^\s?#'"]+)[?#][^\s'"]*/g, '$1?…').slice(0, 300);
 
 const ago = (ms) => ms < 120_000 ? Math.round(ms / 1000) + ' s' : ms < 7_200_000 ? Math.round(ms / 60_000) + ' min' : Math.round(ms / 3_600_000) + ' h';
 
-export function createJobs(log, { failAlertAfter = 5, stuckMs = 300_000, now = () => Date.now() } = {}) {
+export function createJobs(log, { failAlertAfter = 5, stuckMs = 300_000, now = () => Date.now(), redact = (t) => t } = {}) {
   const jobs = new Map(), timers = [];
   const born = now();
 
@@ -26,7 +29,7 @@ export function createJobs(log, { failAlertAfter = 5, stuckMs = 300_000, now = (
         if (j.alerted) log.alert('job-back-' + name, `The background job "${name}" works again after ${j.fails} failure(s) in a row.`, { level: 'info', everyMs: 0 });
         j.fails = 0; j.alerted = false;
       } catch (e) {
-        j.fails++; j.lastErr = scrub(e && e.message || e); j.lastErrAt = now();
+        j.fails++; j.lastErr = scrub(redact(String(e && e.message || e))); j.lastErrAt = now();
         log.error(name + ' failed', { err: e });
         if (j.fails >= failAlertAfter && !j.alerted) {
           j.alerted = true;

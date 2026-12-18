@@ -13,13 +13,15 @@ const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export function parseList(text) {
   const out = new Set();
-  let skipped = 0;
+  let skipped = 0, n = 0;
+  const lines = []; // the first few skipped lines' numbers, for the alert
   for (const line of String(text).split(/\r?\n/)) {
+    n++;
     const a = line.replace(/#.*/, '').trim();
     if (!a) continue;
-    if (ADDRESS.test(a)) out.add(a); else skipped++;
+    if (ADDRESS.test(a)) out.add(a); else { skipped++; if (lines.length < 5) lines.push(n); }
   }
-  return { set: out, skipped };
+  return { set: out, skipped, lines };
 }
 
 // A list only grows by much in one update; a big drop is nearly always a broken update (a download that wrote an
@@ -47,8 +49,12 @@ export function createScreen(CFG, log, opts = {}) {
     }
     sha = crypto.createHash('sha256').update(text).digest('hex');
     fileAt = st.mtimeMs;
-    const { set: next, skipped } = parseList(text);
-    if (skipped) log.warn('blocked wallets: lines that are not Solana addresses were skipped', { skipped });
+    const { set: next, skipped, lines } = parseList(text);
+    if (skipped) log.warn('blocked wallets: lines that are not Solana addresses were skipped', { skipped, lines });
+    // A skipped line may be a listed wallet written another way ("<address>, <name>", in quotes, a CSV column), and that
+    // wallet then plays unscreened: with only the log line above nobody heard of it (security round 260). Only the
+    // operator can say what the line meant, so it is raised, not guessed at. (An all-junk file is raised below too.)
+    if (skipped && next.size) log.alert('blocked-wallets-skipped', `BLOCKED_WALLETS_FILE has ${skipped} line(s) that aren't one Solana address (line ${lines.join(', ')}${skipped > lines.length ? ', ...' : ''}), so those lines block nobody. If any of them names a wallet (with a note after it, in quotes, or as a CSV column), write it as the address alone, one a line; a note goes after #.`, { level: 'error', everyMs: 6 * 60 * 60 * 1000 });
     const removed = [...good].filter((a) => !next.has(a));
     const prev = set;
     let out;
