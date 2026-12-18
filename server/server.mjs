@@ -215,6 +215,11 @@ export async function createServer(CFG, log) {
   // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
   // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
   app.use('/api', limit('ip', 600, 60_000, who));
+  // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
+  // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
+  // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
+  const anon48 = limit('ip48', 3000, 60_000, (req) => net48Key(req.ip));
+  app.use('/api', (req, res, next) => (net48Key(req.ip) && who(req).startsWith('ip:') ? anon48(req, res, next) : next()));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     const status = e.status || 500;
@@ -250,7 +255,10 @@ export async function createServer(CFG, log) {
 
   // ---------------------------------------------------------------- sign-in: sign a one-time message with the wallet
   const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
-  app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
+  // A /48 as a whole asks at most 240 a minute (security round 243): counted by /64 alone, one free tunnel /48 is 65,536
+  // /64s, and asks for made-up addresses from all of them filled the table every sign-in reads. IPv4 counts as before.
+  const auth48 = limit('auth48', 240, 60_000, (req) => net48Key(req.ip) || netKey(req.ip));
+  app.post('/api/auth/nonce', limit('auth', 30, 60_000), auth48, wrap(async (req) => {
     const { address } = req.body || {};
     if (!validAddress(address)) throw bad('Invalid wallet address');
     return tx(async (t) => {
