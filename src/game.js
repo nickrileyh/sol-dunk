@@ -6217,7 +6217,7 @@
     }
     if (!xs.length) return;
     c.globalCompositeOperation = 'lighter';
-    for (const f of xs) if (f.x > left - 50 && f.x < left + width + 50) softGlow(c, f.x, top + BOARD_H / 2, 60, BOARD_H * 3, '20,241,149', 1.5 * f.a * k, 0);
+    for (const f of xs) if (f.x > left - 50 && f.x < left + width + 50) softGlow(c, f.x, top + BOARD_H / 2, 34, BOARD_H * 0.8, '20,241,149', 0.42 * f.a * k, 0);
     for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) {
       let n = 0; // a front passing over a word lights it
       for (const f of xs) n = Math.max(n, (1 - Math.abs(x - f.x) / 60) * f.a);
