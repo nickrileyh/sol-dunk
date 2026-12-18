@@ -8185,7 +8185,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The tip-off: the first tap of a run sends a ring of violet light out from the ball (the rings' own violet: a paler
   // tint read grey-lavender on the dark court), a bar of light runs along the LED board and the crowd stirs, with a
   // few phone flashes. Drawn only; none with reduced motion.
-  function tipOff(x, y) { boardSay("2 perfect in a row");
+  function tipOff(x, y) {
     if (REDUCED) return;
     spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.46, color: '#b28aff' });
     spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '190,150,255' });
@@ -10326,7 +10326,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The LED board says what just happened: a new level's name, On fire, Supernova, a perfect level, a medal, what a
   // win came to. Its words fade over to the moment's for a couple of seconds and back to SOL DUNK (in the floor's
   // reflection too). It's on the board, under the court's edge, far below every ring. Display only.
-  const BMSG = { s: '', t: -1 }, BMSG_T = 40;
+  const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
   const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
   function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); } // made here, not while a frame is drawn
   const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4); // how far over to the moment's words
