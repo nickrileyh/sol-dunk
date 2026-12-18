@@ -1,6 +1,7 @@
 // Security round 322: one player's daily pot flight handed in again from more wallets (on other networks, so the
 // same-network hold doesn't see them) tied for first and took every paid place. A copy, or a copy cut short, now has
-// no place; honest flights keep theirs. A copy moved past that check but tied ring for ring is held (round 323).
+// no place; honest flights keep theirs. A copy moved past that check but tied ring for ring is held (round 323),
+// short flights included (round 325).
 import pg from 'pg';
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
@@ -63,5 +64,23 @@ try {
   check(!q1, 'the first of the tied flights is not held');
   check(q2 && q2.reason === 'pot places tie ring for ring', 'the later of two paid places tied ring for ring waits for a person');
   check(!q3, 'the honest place is not held');
+  // Round 325: a short flight (7 rings) moved the same way. On a quiet day of new players the best flight can be
+  // under 10 rings, and round 323's tie check only looked at 10 rings or more. Found by scripts/r325-launder-short.cjs
+  // on course S108 (lungs).
+  const S = { seed: "S108", theme: "lungs", orig: [0,76,219,298,373,428,472,490,568,681,724,819,860,902,948,1064,1144,1233,1276,1340,1442,1524,1635], laundered: [0,76,219,294,373,428,472,490,565,684,727,819,863,905,945,1061,1147,1230,1273,1337,1445,1527,1638] };
+  const day3 = (await A.api('/api/pot', null)).key;
+  await db.query(`update pots set doc = doc || $2::jsonb where day = $1`, [day3, JSON.stringify({ seed: S.seed, theme: S.theme })]);
+  const S1 = await mk(), S2 = await mk(), S3 = await mk();
+  console.log('round 325 original', JSON.stringify(await enter(S1, S.orig)));
+  console.log('round 325 moved copy', JSON.stringify(await enter(S2, S.laundered)));
+  console.log('round 325 honest', JSON.stringify(await enter(S3, fly(POTS.course(S.seed, S.theme), 'novice', 'h325'))));
+  await A.api('/api/dev/pot/advance', {});
+  const e3 = (await db.query(`select address, doc from pot_entries where day = $1`, [day3])).rows;
+  check(e3.every((e) => !e.doc.copied), 'the short moved copy passes the copy check (no entry marked copied)');
+  const r1 = await hd(S1), r2 = await hd(S2), r3 = await hd(S3);
+  console.log('holds (round 325):', JSON.stringify([r1 && r1.reason, r2 && r2.reason, r3 && r3.reason]));
+  check(!r1, 'the first of the short tied flights is not held');
+  check(r2 && r2.reason === 'pot places tie ring for ring', 'the later of two short paid places tied ring for ring waits for a person');
+  check(!r3, 'the honest short place is not held');
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
 await db.end(); s.kill(); await stopAll(); console.log(failed() ? 'pot copies: FAILED ' + failed() : 'pot copies: all checks passed'); process.exit(failed() ? 1 : 0);
