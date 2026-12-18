@@ -8350,7 +8350,7 @@
     const sk = (profile.tot && profile.tot.streak) || 0, rr = stats.ringRun || 0;
     if (sk >= 2) parts.push(`<span class="nw">Best streak <b class="num">${sk}</b></span>`);
     if (rr >= 1) parts.push(`<span class="nw">Most rings <b class="num">${rr}</b></span>`);
-    return parts.length ? `<span class="pbest">${ICON.flame}<span>${parts.join('\u00a0· ')}</span></span>` : ''; // each record kept whole, so a narrow card breaks at the dot, not inside "Most rings"
+    return parts.length ? `<span class="pbest">${ICON.flame}<span class="pbw"><span class="pbl">${parts.map((x, i) => `<span class="pbi">${i ? '<i class="pbs">\u00a0·\u00a0</i>' : ''}${x}</span>`).join('')}</span></span></span>` : ''; // each record kept whole; on a narrow card the second drops to its own line and its dot is clipped off the start of that line, so no dot hangs at the end of the first
   }
   function renderProfileView() {
     const v = lvlOf(profile.xp), T = TITLE_BY[profile.card.title] || TITLES[0];
