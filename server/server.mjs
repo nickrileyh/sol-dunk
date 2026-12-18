@@ -1333,12 +1333,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         const e0 = tb || !p || p.settled ? null : await t.potEntry(run.day, u.address);
         const cp = !tb && p && !p.settled && POTS.better(f, e0 && e0.best) ? await potCopy(t, run.day, u.address, taps) : null;
         if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
-          run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+          run.flag = tb.why; await voidReview(t, u.address, run.id, tb);
           rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
           f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks }; voided = 'timing';
         } else if (cp) { // another account's best, handed in again: it counts for nothing
           run.flag = 'repeats another account\'s pot flight';
-          await t.addReview('void', u.address, run.id, { why: run.flag, other: cp.other, matched: cp.matched, of: cp.of, share: cp.share });
+          await voidReview(t, u.address, run.id, { why: run.flag, other: cp.other, matched: cp.matched, of: cp.of, share: cp.share });
           t.afterCommit(() => log.alert('pot-copy-' + u.address, `Account ${u.address} handed in a pot flight for ${run.day} that repeats the best flight of account ${cp.other} (${cp.matched} of ${cp.of} taps the same). It doesn't count. Two accounts flying the same taps are usually one person, or friends passing a flight round: look at both accounts (admin reviews).`, { level: 'warn' }));
           rakePay(u, 'pot', run.bet);
           f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks }; voided = 'copy';
@@ -1505,6 +1505,17 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
       t.afterCommit(() => log.alert('flag-' + u.address, `Account ${u.address} was limited: ${why}.`));
     }
+  }
+  // A player's voided levels share one open review, counted up, with the latest few runs: each void costs only a minimum
+  // bet, so one review apiece let one wallet bury the operator's list (round 250: 520 voids in 4 s for 0.52 SOL hid
+  // every review that came after them, since the list shows the first 500).
+  async function voidReview(t, address, ref, details) {
+    const open = await t.q(`select id, details from reviews where kind = 'void' and address = $1 and status = 'open' order by id limit 1`, [address]);
+    if (!open.rowCount) return t.addReview('void', address, ref, details);
+    const d = open.rows[0].details || {};
+    const recent = [...(d.recent || []), { ref: String(ref), ...details }].slice(-10);
+    await t.q(`update reviews set details = $2::jsonb where id = $1`, [open.rows[0].id, JSON.stringify({ ...d, count: (d.count || 1) + 1, recent })]);
+    return open.rows[0].id;
   }
   async function hold(t, u, reason, details) {
     if (u.hold) return;
@@ -1723,7 +1734,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         const tb = badTiming(r.ticks * E.DT * 1000, run);
         if (tb) {
           run.flag = tb.why; await settle(t, u, run, 'void');
-          await t.addReview('void', u.address, run.id, tb);
+          await voidReview(t, u.address, run.id, tb);
           // the void and its review are committed; the player gets the refusal
           t.afterCommit(() => log.warn('run voided: level ' + tb.why, { address: u.address, run: run.id }));
           return { __refuse: timingText(tb, 'Level') + ' The run was voided.' };
@@ -1921,7 +1932,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         const tb = badTiming(r.ticks * E.DT * 1000, run);
         if (tb) {
           run.flag = tb.why; await settle(t, u, run, 'void');
-          await t.addReview('void', u.address, run.id, tb);
+          await voidReview(t, u.address, run.id, tb);
           return { __refuse: timingText(tb, 'Level') + ' The attempt was voided.' };
         }
         const won = r.result === 'clear';
@@ -2127,11 +2138,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         // the mark's flight was handed over as the ghost: a rival flight that replays it counts for nothing (DU.copied)
         const mk = run.mark ? await t.run(run.mark) : null, cp = mk ? DU.copied(mk.taps, taps) : null;
         if (tb) { // faster than real time, or slowed down: the flight counts for nothing
-          run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+          run.flag = tb.why; await voidReview(t, u.address, run.id, tb);
           f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
         } else if (cp && cp.copy) {
           run.flag = 'copied the rival\'s flight';
-          await t.addReview('void', u.address, run.id, { why: run.flag, matched: cp.matched, of: cp.of, share: Math.round(cp.share * 100) / 100, mark: mk.id });
+          await voidReview(t, u.address, run.id, { why: run.flag, matched: cp.matched, of: cp.of, share: Math.round(cp.share * 100) / 100, mark: mk.id });
           f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
         } else {
           u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;

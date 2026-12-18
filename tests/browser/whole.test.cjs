@@ -2,7 +2,8 @@
 // lobby (87fe19c), the player card's "Best streak 12 · Most rings 34" (3738be3), a special's "about 1 in 2"
 // (0fd6c19) and the pot's theme line, which ends "N rings long" after a full stop (9e8f73b); the next special's
 // name and tile labels level beside a time left (009f61e); Stats' where-runs-end and swish-rate-by-level card heads
-// (e38071f). Demo only.
+// (e38071f); Stats' recent runs, whose amounts read like the Wallet's so a cash-out's title stays on one line (c9dd607).
+// Demo only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { skip, launch, close, open } = require('./lib.cjs');
@@ -93,6 +94,47 @@ test('small phones: the Stats cards for where runs end and swish rate by level k
       assert.equal(h.lb, 1, JSON.stringify(h.right) + ' on one line');
       assert.ok(h.side, 'the figure sits beside the difficulty ' + JSON.stringify(h));
       assert.ok(h.fits, 'nothing runs off the screen ' + JSON.stringify(h));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// c9dd607: Stats' recent runs give each run's gain or loss as the Wallet does (−0.10, 0.00, +1.134), at least two
+// decimals and no more than it needs. Beside an even cash-out (0.00) and a loss (−0.10) the title keeps to one line
+// at 320, and the line of mode, bet and time wraps whole if at all. Beside a win's wider amount the style may balance them over two lines
+// ("Cashed out / at 12.3×", never "Cashed out at" over "12.3×" alone); the amount is always one line and nothing
+// runs off the side
+test('small phones: Stats\' recent runs keep each amount on one line, and an even or lost run\'s title too, at 320', { skip, timeout: 60000 }, async () => {
+  const now = Date.now(), H = [
+    { t: now - 60e3, di: 1, bet: 0.25, payout: 22.155, mult: 88.62, result: 'cashout', level: 8 },
+    { t: now - 120e3, di: 0, bet: 0.1, payout: 1.234, mult: 12.34, result: 'cashout', level: 6 },
+    { t: now - 180e3, di: 0, bet: 0.1, payout: 0.1, mult: 1, result: 'cashout', level: 2 },
+    { t: now - 3 * 3600e3, di: 1, bet: 0.1, payout: 0, mult: 0, result: 'bust', level: 3 },
+  ];
+  const { ctx, page, errors } = await open(SMALL, `localStorage.setItem('soldunk.prefs', '{"tour":1}'); localStorage.setItem('soldunk.stats', ${JSON.stringify(JSON.stringify({ runs: 4, wagered: 0.55, returned: 23.489, history: H }))});`);
+  try {
+    await page.click('#tabbar [data-tab="profile"]');
+    await page.click('.menu-list button:has-text("Stats")');
+    await page.waitForSelector('#vPage .runs .rr', { timeout: 5000 });
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#vPage .runs .rr')].map((r) => {
+      // lines by vertical overlap (the amount's small "SOL" sits in another font, some pixels lower on the same line),
+      // with each line's width
+      const one = (el) => { const g = document.createRange(); g.selectNodeContents(el); const rs = [...g.getClientRects()].filter((x) => x.width > 0).sort((a, b) => a.top - b.top); const ls = []; let bottom = -Infinity; for (const x of rs) { if (x.top >= bottom - 1) { ls.push({ l: x.left, r: x.right }); bottom = x.bottom; } else { const c = ls[ls.length - 1]; c.l = Math.min(c.l, x.left); c.r = Math.max(c.r, x.right); bottom = Math.max(bottom, x.bottom); } } return ls.map((x) => x.r - x.l); };
+      const b = r.querySelector('.rr-t b'), sub = r.querySelector('.rr-t > span'), v = r.querySelector('.rr-v'), rv = v.getBoundingClientRect();
+      return { title: b.textContent, sub: sub.textContent, amt: v.textContent.replace(/\s+/g, ''), lt: one(b), ls: one(sub), lv: one(v).length, fits: rv.right <= document.documentElement.clientWidth + 0.5 && r.scrollWidth <= r.clientWidth + 1 };
+    }));
+    assert.equal(rows.length, 4, JSON.stringify(rows));
+    assert.deepEqual(rows.map((r) => r.amt), ['+21.905SOL', '+1.134SOL', '0.00SOL', '−0.10SOL'], 'amounts read like the Wallet\'s');
+    for (const r of rows) {
+      const win = r.amt.startsWith('+'), why = JSON.stringify(r);
+      assert.equal(r.lv, 1, r.amt + ' on one line');
+      assert.ok(r.fits, 'nothing runs off the side ' + why);
+      assert.ok(r.lt.length <= (win ? 2 : 1), 'the title on ' + (win ? 'two lines at most' : 'one line') + ' ' + why);
+      if (r.lt.length === 2) assert.ok(Math.min(...r.lt) / Math.max(...r.lt) >= 0.5, 'the title balanced over its two lines, the multiplier not alone ' + why);
+      // the line of mode, bet and time may wrap on any row, and only whole ("Easy · 0.1 SOL" / "3 h ago", as the style
+      // says): its only plain spaces are the ones after a "·", every other space is a non-breaking one
+      assert.ok(r.ls.length <= 2, 'the line on two lines at most ' + why);
+      assert.doesNotMatch(r.sub.replace(/· /g, ''), / /, 'the line breaks only between its parts ' + JSON.stringify(r.sub));
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

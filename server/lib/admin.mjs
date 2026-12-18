@@ -250,7 +250,7 @@ export function mountAdmin(app, ctx) {
   r.get('/reviews', wrap(async () => {
     const q = async (sql) => (await db.pool.query(sql)).rows;
     return {
-      reviews: await q(`select * from reviews where status = 'open' order by id limit 500`),
+      reviews: await q(`select * from reviews where status = 'open' order by kind = 'void', id limit 500`), // holds, flags and withdrawals ahead of voided levels
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
       unmatched: await q(`select d.*, (select coalesce(array_agg(c.address order by c.created_at), '{}') from deposit_claims c where c.signature = d.signature and c.from_address = d.from_address) as claims from unmatched_deposits d where d.status = 'open' order by d.created_at`),
       frozen: await q(`select * from unmatched_deposits where status = 'frozen' order by created_at`)
