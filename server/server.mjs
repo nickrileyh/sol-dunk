@@ -1698,7 +1698,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     Object.assign(run, { status: 'refunded', endedAt: Date.now(), exposure: 0, total: 1, payout: run.bet }); coverBack(t); // the refunded bet's cover is free again at once (security round 198)
     await t.credit(u, run.bet, 'payout', run.id);
     u.returned += run.bet;
-    rakePay(u, run.kind === 'special' ? 'special' : 'run', run.bet);
+    // A stake handed back was never at risk, so it isn't play (security round 309). Its bet went into u.wagered at the
+    // start; u.cp1 holds bets that came back whole, which the trophy SOL and new-account sums leave out. A special's
+    // entry also counted as play the moment it was paid (rakeback volume, mission SOL): both are taken back. A regular
+    // run's bet only counts as play when it settles (pc), so there is nothing to take back, and a payout booked against
+    // it would cut the player's rakeback on their real losses; a run from before that rule counted at its start.
+    u.cp1 = (u.cp1 || 0) + run.bet;
+    if (run.kind === 'special') {
+      u.rb = LV.add(u.rb, 'special', -run.bet);
+      const now = potNow(); // only from the window it went into: a new day or week has started its own count
+      if (u.ms && u.ms.day === MS.dayKey(now)) u.ms.dp = Math.max(0, (u.ms.dp || 0) - run.bet);
+      if (u.ms && u.ms.week === MS.weekKey(now)) u.ms.wp = Math.max(0, (u.ms.wp || 0) - run.bet);
+    } else if (!run.pc) rakePay(u, 'run', run.bet);
   }
   // what a player has bet in regular runs (special entries aside); the specials open at CFG.specialUnlock
   // (u.runCounted: bets of regular runs that are over and counted as play; it replaced u.runPlayed, which counted every
