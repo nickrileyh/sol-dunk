@@ -6297,7 +6297,7 @@
         if (f.d > 0) continue;
         const x = f.u + sh, y = F + 0.62 * (F - top - f.y), a = Math.min(1, f.life * 8);
         if (x < x0 - 10 || x > x0 + w + 10) continue;
-        softGlow(c, x, y, 8, 3.2, '214,196,255', 0.2 * a, 0);
+        softGlow(c, x, y, 16, 6, '20,241,149', 1 * a, 0);
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
