@@ -5428,7 +5428,7 @@
       p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
       if (p.kind === 1 && !p.land && p.y > W.FLOOR + 2) {
         // confetti that reaches the boards lands and lies there flat a moment before it fades (drawn only)
-        p.land = 1; p.y = W.FLOOR + 2 + Math.random() * 9; p.vx = p.vy = p.vr = 0; p.g = 0; p.drag = 0; p.life = Math.max(p.life, 1.1);
+        p.land = 1; p.y = W.FLOOR + 2 + Math.random() * 9; p.vx = p.vy = p.vr = 0; p.g = 0; p.drag = 0; p.life = 8; p.max = 8;
       }
       parts[live++] = p;
     }
