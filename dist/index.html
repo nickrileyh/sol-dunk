@@ -10725,19 +10725,6 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
-    if (CROWD.fl.length) {
-      // the phone flashes in the stands catch in the polished boards too: each one mirrored and squashed like the
-      // board's reflection, so it lands a little way out on the floor, far below every ring
-      const top = F - BOARD_H, sh = view.camX * 0.65;
-      c.globalCompositeOperation = 'lighter';
-      for (const f of CROWD.fl) {
-        if (f.d > 0) continue;
-        const x = f.u + sh, y = F + 0.62 * (F - top - f.y), a = Math.min(1, f.life * 8);
-        if (x < x0 - 10 || x > x0 + w + 10) continue;
-        softGlow(c, x, y, 16, 6, '20,241,149', 1 * a, 0);
-      }
-      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
-    }
     drawLastLight(c);
     if (!ball.hidden) {
       // the ball's shadow on the boards is soft: high up it spreads into a faint blur, and as the ball comes
