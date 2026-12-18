@@ -1,0 +1,73 @@
+// 82b1346 (security round 310): the demo opens the special levels on the same play as the server. A regular run's bet
+// counts toward the specials when the run is over, and not when it was cashed out at checkpoint 1; a run lost on its
+// first level counts in full. Seen through the specials card's unlock row on the Challenges tab, and after a reload.
+// Demo only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { skip, PHONE, launch, close, open, playRun } = require('./lib.cjs');
+
+test.before(launch);
+test.after(close);
+
+const PREFS = `if (!localStorage.getItem('soldunk.prefs')) localStorage.setItem('soldunk.prefs', '{"tour":1,"di":0,"bet":0.1}');`;
+const back = async (page) => { await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 }); };
+// the unlock row on the Challenges tab, as the player reads it: "Bet 0.5 SOL in regular runs to unlock" and "0.1 / 0.5 SOL"
+async function row(page) {
+  await page.click('#tabbar [data-tab="challenges"]');
+  await page.waitForSelector('.sp-unlock .mn-h b', { state: 'visible', timeout: 15000 });
+  const r = await page.evaluate(() => {
+    const b = document.querySelector('.sp-unlock .mn-h b'), bar = document.querySelector('.sp-unlock .bar i');
+    const m = b.textContent.match(/([\d.]+)\s*\/\s*([\d.]+)\s*SOL/);
+    return { text: b.textContent, shown: m ? +m[1] : NaN, need: m ? +m[2] : NaN, width: parseFloat(bar.style.width), played: __solDunk.stats.runPlayed || 0, cp1: __solDunk.stats.cp1 || 0 };
+  });
+  await page.click('#tabbar [data-tab="play"]');
+  await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+  return r;
+}
+
+test('specials unlock: a checkpoint 1 cash-out leaves it where it was, a lost run counts its bet, and both stay after a reload', { skip, timeout: 300000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE, PREFS);
+  try {
+    const r0 = await row(page);
+    assert.equal(r0.shown, 0, 'a new player has bet nothing toward the specials: ' + r0.text);
+    assert.ok(r0.need > 0 && r0.width === 0, 'the row asks for a bet and the bar is empty ' + JSON.stringify(r0));
+
+    // Easy with the perfect bot, cashed out at checkpoint 1 (a miss before it is tried again)
+    let r = null;
+    for (let i = 0; i < 4 && !(r && r.run.level === 1 && !r.run.lost); i++) {
+      if (i) await back(page);
+      r = await playRun(page, 0, 'perfect', 1);
+    }
+    assert.ok(r && r.run.level === 1 && !r.run.lost, 'a run was cashed out at checkpoint 1 ' + JSON.stringify(r && r.run));
+    const bet = r.run.bet;
+    await back(page);
+    const r1 = await row(page);
+    assert.equal(r1.played, r0.played, 'a checkpoint 1 cash-out adds nothing toward the specials ' + JSON.stringify({ r0, r1 }));
+    assert.equal(r1.shown, r0.shown, 'and the row still reads the same: ' + r1.text);
+    assert.equal(r1.width, r0.width, 'and the bar hasn\'t moved');
+    assert.ok(Math.abs(r1.cp1 - r0.cp1 - bet) < 1e-9, 'its bet is kept apart instead ' + JSON.stringify({ r0, r1, bet }));
+
+    // the same bet lost on level 1: one tap and a fall
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => __solDunk.tap());
+    await page.waitForFunction(() => __solDunk.phase() === 'over', null, { timeout: 30000 });
+    await page.waitForTimeout(400);
+    const lost = await page.evaluate(() => ({ lost: __solDunk.run.lost, bet: __solDunk.run.bet }));
+    assert.ok(lost.lost, 'one tap and a fall is a miss');
+    await back(page);
+    const r2 = await row(page);
+    assert.ok(Math.abs(r2.played - r1.played - lost.bet) < 1e-9, 'a lost run counts its whole bet ' + JSON.stringify({ r1, r2, bet: lost.bet }));
+    assert.ok(Math.abs(r2.shown - Math.floor(r2.played * 100 + 1e-6) / 100) < 1e-9, 'the row reads what was played: ' + r2.text);
+    assert.ok(Math.abs(r2.width - Math.min(100, r2.played / r2.need * 100)) < 0.11, 'and the bar matches it ' + JSON.stringify(r2));
+    assert.ok(Math.abs(r2.cp1 - r1.cp1) < 1e-9, 'a lost run isn\'t kept apart');
+
+    // a reload keeps both
+    await page.reload();
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    const r3 = await row(page);
+    assert.ok(Math.abs(r3.played - r2.played) < 1e-9 && r3.shown === r2.shown, 'the unlock progress is kept after a reload ' + JSON.stringify({ r2, r3 }));
+    assert.ok(Math.abs(r3.cp1 - r2.cp1) < 1e-9, 'and so is the bet kept apart');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
