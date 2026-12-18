@@ -5532,17 +5532,35 @@
     if (phase !== 'lobby' && run.st && run.score > 0 && run.mode !== 'pot') {
       const p = view.pulse, best = profile.best[run.di], cy = offY + 205 * scale, cxm = (runL + runR) / 2, fa = view.scoreA;
       const col = run.newBest ? '20,241,149' : run.streak >= 5 ? heatText(1) : run.streak >= 3 ? heatText(0) : run.streak === 2 ? '226,212,255' : '255,255,255'; // a new best in Solana green (it was an off-palette gold), a 2-swish streak pale violet like the meter
+      // a new score rolls in from below as the last one rolls up and out, like a scoreboard's digits (a fifth of a
+      // second; held still with reduced motion). The last number's stamp is copied aside before the new one is
+      // stamped over it, so nothing new is drawn with a font mid-frame. Drawn only.
+      const HS = view.hs || (view.hs = { s: 0, old: null, t: 1 });
+      if (HS.s !== run.score) {
+        HS.old = null;
+        if (HS.s > 0 && !REDUCED && mult.el && mult.key.startsWith(HS.s + '|')) {
+          const oc = HS.oc || (HS.oc = document.createElement('canvas'));
+          oc.width = mult.el.width; oc.height = mult.el.height; oc.getContext('2d').drawImage(mult.el, 0, 0);
+          HS.old = { el: oc, w: mult.w, h: mult.h };
+        }
+        HS.s = run.score; HS.t = 0;
+      }
+      HS.t += dt;
       const m = multSprite(String(run.score), col), k = (84 + p * 9) / 91;
+      const ru = HS.old ? Math.min(1, HS.t / 0.2) : 1, re = 1 - Math.pow(1 - ru, 3), rh = m.h * k * 0.32;
+      if (ru >= 1) HS.old = null;
       // on a streak or a new best the number gives off a little of its light as it pulses, faint and gone in a moment
       if (col !== '255,255,255' && p > 0.02) { c.globalCompositeOperation = 'lighter'; softGlow(c, cxm, cy, m.w * k * 0.62, m.h * k * 0.6, col, 0.07 * p * fa, 0.1); c.globalCompositeOperation = 'source-over'; }
-      c.globalAlpha = Math.min(1, 0.09 + p * 0.26) * fa;
-      c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2, m.w * k, m.h * k);
+      const sa = Math.min(1, 0.09 + p * 0.26) * fa;
+      if (HS.old) { const o = HS.old; c.globalAlpha = sa * (1 - re); c.drawImage(o.el, cxm - o.w * k / 2, cy - o.h * k / 2 - rh * re, o.w * k, o.h * k); }
+      c.globalAlpha = sa * re;
+      c.drawImage(m.el, cxm - m.w * k / 2, cy - m.h * k / 2 + rh * (1 - re), m.w * k, m.h * k);
       if (best > 0) {
         c.globalAlpha = (run.newBest ? 0.55 : 0.26) * fa;
         drawText(c, textSprite(run.newBest ? 'New best' : 'Best ' + best, 600, 15 * scale * dpr, FONT_DISPLAY, run.newBest ? '#14f195' : '#ffffff'), cxm, cy + 48 * scale, dpr);
       }
       c.globalAlpha = 1;
-    }
+    } else if (view.hs) view.hs.s = 0; // a new run's first point comes in plain, not rolling over the last run's score
 
     // shake: smooth, decaying wobble rather than per-frame noise
     const sh = REDUCED ? 0 : view.shake, tt = view.time;
