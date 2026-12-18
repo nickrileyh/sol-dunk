@@ -1324,9 +1324,14 @@ export async function createServer(CFG, log) {
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
       // never a mark of an account under a hold or a limit (security round 341): it was flown before the hold, badly on
       // purpose if need be, and its rival sees the flight, so a partner could beat it and take the held account's stake.
-      // A lookup per mark by the users key, not a scan of every account: 0.02 ms against 24 ms at 300,000 accounts (round 344)
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2
-        and not exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or jsonb_typeof(x.flagged) = 'object')) order by created_at limit 1 for update skip locked`, [u.address, stake]);
+      // A join on the users key, not a scan of every account: 0.02 ms against 24 ms at 300,000 accounts (round 344)
+      // The mark's account row is share-locked with the mark, skipping one that another transaction holds (round 345): a
+      // hold being set right now locks that row, and without this the start waited on it and then took the mark its
+      // snapshot had read as clear. Skipping, not waiting, also keeps two players who take each other's marks at the same
+      // moment from waiting on each other's rows.
+      const m = await t.q(`select runs.id from runs join users x on x.address = runs.address where runs.kind = 'duel' and runs.status = 'waiting'
+        and runs.address <> $1 and runs.bet = $2 and jsonb_typeof(x.hold) is distinct from 'object' and jsonb_typeof(x.flagged) is distinct from 'object'
+        order by runs.created_at limit 1 for update of runs skip locked for share of x skip locked`, [u.address, stake]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
