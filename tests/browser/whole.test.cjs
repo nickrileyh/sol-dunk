@@ -115,7 +115,9 @@ test('small phones: Stats\' recent runs keep each amount, and an everyday title,
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('#vPage .runs .rr', { timeout: 5000 });
     const rows = await page.evaluate(() => [...document.querySelectorAll('#vPage .runs .rr')].map((r) => {
-      const one = (el) => { const g = document.createRange(); g.selectNodeContents(el); const t = [...g.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b); return t.reduce((n, x, i) => n + (i && x - t[i - 1] >= 6 ? 1 : 0), t.length ? 1 : 0); };
+      // lines by vertical overlap: the amount's small "SOL" sits in another font and size beside its figure, so its box
+      // starts some pixels lower on the same line; a new line starts only below the bottom of the one before
+      const one = (el) => { const g = document.createRange(); g.selectNodeContents(el); const rs = [...g.getClientRects()].filter((x) => x.width > 0).sort((a, b) => a.top - b.top); let n = 0, bottom = -Infinity; for (const x of rs) { if (x.top >= bottom - 1) { n++; bottom = x.bottom; } else bottom = Math.max(bottom, x.bottom); } return n; };
       const b = r.querySelector('.rr-t b'), sub = r.querySelector('.rr-t > span'), v = r.querySelector('.rr-v'), rv = v.getBoundingClientRect();
       return { title: b.textContent, sub: sub.textContent, amt: v.textContent.replace(/\s+/g, ''), lt: one(b), ls: one(sub), lv: one(v), fits: rv.right <= document.documentElement.clientWidth + 0.5 && r.scrollWidth <= r.clientWidth + 1 };
     }));
