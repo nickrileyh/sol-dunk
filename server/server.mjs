@@ -441,6 +441,13 @@ export async function createServer(CFG, log) {
         t.afterCommit(() => log.alert('circuit-breaker', `Automatic withdrawals have reached today's limit of ${solText(CFG.withdrawDayTotal)} SOL. New ones wait for review. ${solText(breaker)} SOL of today's was beyond what those players had put in; the rest was their own deposits going back.`));
       }
       if (youngAlert) t.afterCommit(() => log.alert('young-profit', youngAlert));
+      // A few withdrawals waiting for a person at once is plenty for anyone; with no limit, a limited account put 510 of
+      // 0.01 SOL in review (its own money, handed back on reject) to bury other players' holds on the review page and
+      // use up the alerts (rounds 331, 333). Nothing has been taken from the balance yet when this refuses.
+      if (reasons.length && CFG.withdrawReviewOpen > 0) {
+        const open = (await t.q(`select count(*)::int as n from withdrawals where address = $1 and status = 'review'`, [u.address])).rows[0].n;
+        if (open >= CFG.withdrawReviewOpen) throw bad(`You have ${open} withdrawals waiting for review. Once one has been looked at you can ask for another.`);
+      }
       const id = crypto.randomUUID(), status = reasons.length ? 'review' : 'queued';
       await t.credit(u, -lamports, 'withdraw', id);
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null });

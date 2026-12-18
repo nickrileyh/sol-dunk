@@ -5861,6 +5861,22 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (let x = Math.floor(x0 / step) * step; x < x0 + w + step; x += step) { c.moveTo(x, F); c.lineTo(mid + (x - mid) * (spread || 2.4), F + 120); }
     c.stroke();
   }
+  // the court's painted lines on the boards, scrolling with the court: a faint green sideline just past the
+  // board's reflection, and every COURT_SP a half-court line receding toward you through a centre circle (seen
+  // flat, so only a thin ellipse). All of it on the floor, far below every ring, and under the floor's fade.
+  const COURT_SP = 720, COURT_CR = 62;
+  function courtLines(c, x0, w, F, S, mid) {
+    c.fillStyle = 'rgba(20,241,149,0.13)'; c.fillRect(x0, F + 13, w, 1.1 / S + 0.35);
+    c.lineWidth = 1.2 / S; c.strokeStyle = 'rgba(176,138,255,0.16)';
+    for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
+      const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26;
+      c.beginPath();
+      c.moveTo(cx, F + 13); c.lineTo(mid + (cx - mid) * 2.4, F + 120);
+      const ex = cx + (cx - mid) * 1.4 * (13 / 107); // where the receding line crosses the circle's middle
+      c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+  }
   const COURT_ART = {
     arena: {
       light: '153,69,255', edge: 'rgba(255,255,255,0.32)',
@@ -5887,6 +5903,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       floor(c, x0, w, F, S, mid, width) {
         floorBase(c, x0, w, F, this.light, 0.34, 'rgba(20,12,38,0.98)');
         recede(c, x0, w, F, mid, 34, 'rgba(190,160,255,0.085)', S);
+        courtLines(c, x0, w, F, S, mid);
         floorFade(c, x0, w, F);
         // the spotlight's reflection on the polished boards, under the middle of the view
         c.save(); c.beginPath(); c.rect(x0, F, w, 200); c.clip();
@@ -10187,11 +10204,56 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     raftK = k;
     return (raftEl = el);
   }
+  // Banners hang from the roof, far off in the haze: tall dark pennants with a green band and a star, here and there
+  // along the hall, swaying a little, with the lamps' shafts falling over them. They end above y 120, far above the
+  // rings (no rim rises above about y 165). Drawn only; reduced motion holds them still.
+  const BANNER_SP = 170, BANNER_W = 20, BANNER_H = 54, BANNER_Y = 66;
+  let bannerEl = null, bannerK = 0;
+  function bannerSprite() {
+    const k = Math.max(1, Math.round(scale * dpr));
+    if (bannerEl && bannerK === k) return bannerEl;
+    const w = BANNER_W, h = BANNER_H, el = bannerEl || document.createElement('canvas');
+    el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
+    const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+    const shape = () => { g.beginPath(); g.moveTo(0.5, 0); g.lineTo(w - 0.5, 0); g.lineTo(w - 0.5, h - 9); g.lineTo(w / 2, h - 0.5); g.lineTo(0.5, h - 9); g.closePath(); };
+    const body = g.createLinearGradient(0, 0, 0, h);
+    body.addColorStop(0, '#22133f'); body.addColorStop(1, '#120a25');
+    shape(); g.fillStyle = body; g.fill();
+    g.save(); shape(); g.clip();
+    g.fillStyle = 'rgba(20,241,149,0.55)'; g.fillRect(0, 5, w, 2.2);
+    g.fillStyle = 'rgba(153,69,255,0.5)'; g.fillRect(0, h - 17, w, 1.2);
+    const lit = g.createLinearGradient(0, 0, w, 0); // the lamps light the near edge
+    lit.addColorStop(0, 'rgba(196,170,255,0.18)'); lit.addColorStop(0.35, 'rgba(196,170,255,0)');
+    g.fillStyle = lit; g.fillRect(0, 0, w, h);
+    g.restore();
+    g.beginPath(); // a five-pointed star
+    for (let i = 0; i < 10; i++) { const r = i & 1 ? 1.9 : 4.4, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(w / 2 + Math.cos(a) * r, 19 + Math.sin(a) * r); }
+    g.closePath(); g.fillStyle = 'rgba(214,196,255,0.55)'; g.fill();
+    shape(); g.strokeStyle = 'rgba(153,69,255,0.4)'; g.lineWidth = 0.8; g.stroke();
+    bannerK = k;
+    return (bannerEl = el);
+  }
+  function drawBanners(c, left, width) {
+    const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time;
+    c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
+    for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
+      const j = Math.round(u / BANNER_SP), h = mixHash(j * 7 + 3);
+      if (h < 0.35) continue; // a gap here and there
+      const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018;
+      c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
+      c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
+      c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
+      c.restore();
+    }
+    c.globalAlpha = 1;
+  }
   function drawRafters(c, left, width) {
+    drawBanners(c, left, width);
     const tile = raftersTile(), shift = view.camX * 0.82;
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
+    if (LASER.a > 0.01) drawLasers(c, left, width, shift);
     const e = CROWD.e;
     if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
     if (CROWD.up.length) { // phone cameras going off up there too
@@ -10205,6 +10267,41 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
+  }
+  // A light show for a long streak: from ten swishes in a row, thin beams of light rise from the upper deck and sweep
+  // slowly to and fro, purple and green by turns, and they fade out when the streak ends. They start on the deck
+  // (y 116) and only go up from there, so they never reach the rings (no rim rises above about y 165). Drawn only.
+  // Reduced motion holds them still.
+  const LASER = { a: 0, t: 0 }, LASER_SP = 150, LASER_L = 150, LASER_FROM = 10, LASER_SPR = {};
+  function laserSprite(rgb) {
+    let el = LASER_SPR[rgb];
+    if (el) return el;
+    const k = 2, w = 10, h = LASER_L;
+    el = LASER_SPR[rgb] = document.createElement('canvas'); el.width = w * k; el.height = h * k;
+    const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
+    const hz = g.createLinearGradient(0, 0, w, 0);
+    hz.addColorStop(0, 'rgba(' + rgb + ',0)'); hz.addColorStop(0.5, 'rgba(' + rgb + ',0.3)'); hz.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = hz; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(' + rgb + ',0.9)'; g.fillRect(w / 2 - 0.6, 0, 1.2, h);
+    g.globalCompositeOperation = 'destination-in';
+    const vt = g.createLinearGradient(0, 0, 0, h);
+    vt.addColorStop(0, 'rgba(0,0,0,0)'); vt.addColorStop(0.7, 'rgba(0,0,0,0.6)'); vt.addColorStop(1, 'rgba(0,0,0,1)');
+    g.fillStyle = vt; g.fillRect(0, 0, w, h);
+    return el;
+  }
+  function drawLasers(c, left, width, shift) {
+    const a = LASER.a, y = DECK_Y - 4;
+    c.globalCompositeOperation = 'lighter';
+    for (let u = Math.floor((left - shift - 80) / LASER_SP) * LASER_SP; u < left - shift + width + 80; u += LASER_SP) {
+      const j = Math.round(u / LASER_SP), x = u + shift + 40, rgb = j & 1 ? '20,241,149' : '153,69,255', spr = laserSprite(rgb);
+      for (let f = -1; f <= 1; f += 2) {
+        const th = f * (0.22 + 0.45 * (0.5 + 0.5 * Math.sin(LASER.t * (0.7 + (j & 3) * 0.08) + j * 1.7 + (f > 0 ? 0 : 2.1))));
+        c.save(); c.translate(x, y); c.rotate(th); c.globalAlpha = 0.5 * a;
+        c.drawImage(spr, -5, -LASER_L, 10, LASER_L); c.restore();
+      }
+      softGlow(c, x, y, 5, 3, rgb, 0.35 * a, 0);
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   // a soft horizontal band of light (no edge), centred on y, in world space
   const BANDS = new Map();
@@ -10408,6 +10505,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
     if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
     BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
+    { const on = phase === 'play' && !run.lost && !ball.hidden && run.streak >= LASER_FROM ? 1 : 0; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
@@ -10624,6 +10722,19 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         if (a < 0.01) continue;
         const y = E.hoopY(h, o.t), d = clamp((F - y) / 700, 0, 1), rx = (h.v ? h.w / 2 * RING_RY : E.hoopW(h, o.t) / 2) * (0.9 - 0.25 * d);
         softGlow(c, o.off + h.x, F + 5, rx, rx * 0.17, h.cp ? RING_GLOW.cp : RING_GLOW.ring, a * (1 - 0.45 * d), 0);
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    }
+    if (CROWD.fl.length) {
+      // the phone flashes in the stands catch in the polished boards too: each one mirrored and squashed like the
+      // board's reflection, so it lands a little way out on the floor, far below every ring
+      const top = F - BOARD_H, sh = view.camX * 0.65;
+      c.globalCompositeOperation = 'lighter';
+      for (const f of CROWD.fl) {
+        if (f.d > 0) continue;
+        const x = f.u + sh, y = F + 0.62 * (F - top - f.y), a = Math.min(1, f.life * 8);
+        if (x < x0 - 10 || x > x0 + w + 10) continue;
+        softGlow(c, x, y, 8, 3.2, '214,196,255', 0.2 * a, 0);
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
