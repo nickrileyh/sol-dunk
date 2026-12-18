@@ -6,6 +6,7 @@
 //   hold      accept it and land it only when told (lands late)
 //   lag       answer status lookups like a node far behind the chain (nothing found, an old slot)
 //   skew      answer getBlockTime this many seconds off the real time (a server whose clock is wrong sees the same)
+//   hide      answer getTransaction with nothing for these signatures (a node that lists a transaction it can't serve yet)
 // POST /ctl { airdrop: { address, lamports } | drop: n | lose: n | hold: n | land: true | advance: blocks }
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -21,7 +22,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
   const txs = new Map();                     // signature -> record
   const byAddress = new Map();               // address -> [signature...] oldest first
   const held = [];                           // accepted, not landed
-  const fault = { drop: 0, lose: 0, hold: 0, lag: false, genesis, skew: 0 };
+  const fault = { drop: 0, lose: 0, hold: 0, lag: false, genesis, skew: 0, hide: new Set() };
   let recentFees = [];                       // what getRecentPrioritizationFees answers (set with ctl { fees })
   let currentHash = null;
   const timer = setInterval(() => { height++; }, blockMs);
@@ -135,7 +136,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
     }),
     getTransaction: ([sig, opts]) => {
       const r = txs.get(sig);
-      if (!r) return null;
+      if (!r || fault.hide.has(sig)) return null;
       if (opts && opts.commitment === 'finalized' && status(r) !== 'finalized') return null;
       const vtx = VersionedTransaction.deserialize(r.raw), m = vtx.message;
       return {
@@ -180,6 +181,7 @@ export async function startSvmRpc({ blockMs = 50, finalizeAfter = 2, validBlocks
         if (typeof msg.genesis === 'string') fault.genesis = msg.genesis;
         if (typeof msg.skew === 'number') fault.skew = msg.skew;
         if (Array.isArray(msg.fees)) recentFees = msg.fees.slice();
+        if (Array.isArray(msg.hide)) fault.hide = new Set(msg.hide);
         if (msg.advance) height += msg.advance;
         const landed = [];
         if (msg.land) {

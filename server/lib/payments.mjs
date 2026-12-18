@@ -48,7 +48,11 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   };
 
   // ---- sign, record, broadcast one queued transfer
-  async function send(table, id) {
+  // urgent: an evacuation, which goes without waiting for the start check (below). The check keeps a restored backup from
+  // paying a withdrawal twice; an evacuation only goes to COLD_ADDRESS, the operator's own wallet, so it can't, and the
+  // check can take a while, or keep failing, just when it matters: a key in someone else's hands means transactions
+  // the database doesn't know, and a node that lists one it can't serve yet holds the check back (launch prep round 106)
+  async function send(table, id, { urgent = false } = {}) {
     if (!TABLES.has(table) || inFlight.has(table + id)) return null;
     inFlight.add(table + id);
     try {
@@ -56,7 +60,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       // the pool when many withdrawals send at once, and every request then waits forever (found by test/load.mjs)
       if (table === 'withdrawals' && await isPaused('withdrawals')) return null;
       // nothing is signed until the start check has compared the database with the chain (startCheck, below)
-      if (!checked.done) return null;
+      if (!checked.done && !urgent) return null;
       const [bh, recent] = await Promise.all([chain.latestBlockhash(), chain.recentFees()]);
       if (!bh) return null; // no second provider answered: it stays queued for the next pass
       const job = await db.tx(async (t) => {
@@ -65,6 +69,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         await t.q(`select pg_advisory_xact_lock(${SEND_LOCK})`);
         const w = (await t.q(`select * from ${table} where id = $1 for update`, [id])).rows[0];
         if (!w || w.status !== 'queued') return null;
+        if (!checked.done && !(table === 'transfers' && w.kind === 'evacuate')) return null; // only an evacuation skips the start check
         // the pause again, read on this transaction's own connection (no second one from the pool) and fresh, not from
         // the cache: an operator who pauses withdrawals while this one was on its way here still stops it. For share
         // waits for a pause being written right now and makes a pause wait for this send.
@@ -220,8 +225,8 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
   async function processQueue() {
     for (const table of TABLES) {
       if (table === 'withdrawals' && await isPaused('withdrawals')) continue;
-      const ids = (await db.pool.query(`select id from ${table} where status = 'queued' order by created_at limit 20`)).rows.map((r) => r.id);
-      for (const id of ids) await send(table, id);
+      const rows = (await db.pool.query(`select id, ${table === 'transfers' ? 'kind' : 'null as kind'} from ${table} where status = 'queued' order by created_at limit 20`)).rows;
+      for (const r of rows) await send(table, r.id, { urgent: r.kind === 'evacuate' });
     }
   }
 
@@ -652,7 +657,7 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
       return { id, again: false };
     });
     if (!r.again) log.alert('evacuate-' + r.id, `Moving everything in the hot wallet to the cold wallet (${coldTo()}) now${why ? ': ' + why : ''}. Deposits and withdrawals are paused, and won't resume on this key: make a new hot wallet key, restart with it and top it up from the cold wallet.`, { level: 'error', everyMs: 0 });
-    await send('transfers', r.id);
+    await send('transfers', r.id, { urgent: true });
     const row = (await db.pool.query(`select id, status, lamports, signature, error from transfers where id = $1`, [r.id])).rows[0];
     return { transfer: row.id, status: row.status, lamports: Number(row.lamports), signature: row.signature, error: row.error, ...(toks ? { tokens: toks } : {}) };
   }
