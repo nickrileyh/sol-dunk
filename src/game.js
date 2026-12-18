@@ -5922,7 +5922,7 @@
     const shift = view.camX * 0.65, span = VIEW_W * 1.6;
     for (let i = 0; i < n && CROWD.fl.length < 24; i++) {
       // in the stands' own coordinates, so a flash drifts with the crowd; some wait a moment, like a crowd does
-      CROWD.fl.push({ u: view.camX - shift - 40 + Math.random() * span, y: -STANDS_H + 8 + Math.random() * (STANDS_H - 14), d: Math.random() * 0.7 * a, life: 2.6 + Math.random() * 0.14 });
+      CROWD.fl.push({ u: view.camX - shift - 40 + Math.random() * span, y: -STANDS_H + 8 + Math.random() * (STANDS_H - 14), d: Math.random() * 0.7 * a, life: 0.16 + Math.random() * 0.14 });
     }
     // and a few far up in the upper deck, smaller, later and slower to fade
     const up = view.camX * 0.82;
