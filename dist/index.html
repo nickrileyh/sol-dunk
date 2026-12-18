@@ -9863,6 +9863,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       p.vy += p.g * dt;
       if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; }
       p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      if (p.kind === 1 && !p.land && p.y > W.FLOOR + 2) {
+        // confetti that reaches the boards lands and lies there flat a moment before it fades (drawn only)
+        p.land = 1; p.y = W.FLOOR + 2 + Math.random() * 9; p.vx = p.vy = p.vr = 0; p.g = 0; p.drag = 0; p.life = Math.max(p.life, 1.1);
+      }
       parts[live++] = p;
     }
     parts.length = live;
@@ -11438,7 +11442,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const add = p.kind === 0 || p.kind === 3 || p.kind === 5 || p.kind === 12 || p.kind === 13 || (p.kind === 6 && p.burst);
       c.globalCompositeOperation = add ? 'lighter' : 'source-over';
       if (p.kind === 0) { c.globalAlpha = t; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (0.5 + t * 0.5), 0, Math.PI * 2); c.fill(); }
-      else if (p.kind === 1) { c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); c.restore(); }
+      else if (p.kind === 1) { c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); if (p.land) c.scale(1, 0.32); c.rotate(p.rot); c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); c.restore(); }
       else if (p.kind === 3) { // a ripple: it eases out as it spreads (grow) and thins as it fades (lw)
         const e = 1 - t * t, rr = p.size + e * (p.grow || 28);
         c.globalAlpha = t * (p.a || 0.6); c.strokeStyle = p.color; c.lineWidth = (p.lw || 2) * t + 0.5; c.beginPath(); c.ellipse(p.x, p.y, rr, rr * (p.ry || RING_RY), p.rot || 0, 0, Math.PI * 2); c.stroke();
