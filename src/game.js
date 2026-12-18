@@ -5808,7 +5808,9 @@
       if (x < left - BLIMP_W || x > left + width + BLIMP_W) continue;
       c.globalAlpha = 0.8;
       c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H);
-      c.globalAlpha = 0.7;
+      const e = CROWD.e; // a cheer lights its belly green from the crowd below, and its letters with it
+      if (e > 0.01) { c.globalAlpha = 1; c.globalCompositeOperation = 'lighter'; softGlow(c, x + 3, y + 3, BLIMP_W * 0.36, 6, '20,241,149', 0.2 * e, 0); c.globalCompositeOperation = 'source-over'; }
+      c.globalAlpha = 0.7 + 0.3 * Math.min(1, e);
       drawText(c, textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), x + 3, y, K);
       const on = REDUCED || (t + h * 3) % 1.6 < 0.18;
       c.globalAlpha = 1;
