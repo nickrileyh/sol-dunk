@@ -4870,6 +4870,19 @@ const ex = cx + (cx - mid) * 1.4 * (13 / 107);
 c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
 c.stroke();
 }
+if (ball.fire > 0.02 && !ball.hidden) {
+const nv = ball.nova, a = 0.2 * ball.fire;
+const rgb = Math.round(153 - 133 * nv) + ',' + Math.round(69 + 172 * nv) + ',' + Math.round(255 - 106 * nv);
+c.globalCompositeOperation = 'lighter';
+c.fillStyle = 'rgba(' + rgb + ',' + a.toFixed(3) + ')'; c.fillRect(x0, F + 13 - 0.3 / S, w, 1.7 / S + 0.35);
+c.strokeStyle = 'rgba(' + rgb + ',' + (a * 0.55).toFixed(3) + ')';
+for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
+const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26, ex = cx + (cx - mid) * 1.4 * (13 / 107);
+c.beginPath(); c.moveTo(cx, F + 13); c.lineTo(mid + (cx - mid) * 2.4, F + 120);
+c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2); c.stroke();
+}
+c.globalCompositeOperation = 'source-over';
+}
 }
 const COURT_ART = {
 arena: {
