@@ -10381,7 +10381,7 @@ if (all < 3) return '';
 let w = 0; for (let k = 1; k < NL; k++) if (miss[k] > miss[w]) w = k;
 const top = miss[w], tries = lv[w][0];
 const bars = miss.map((m, k) => `<i${k === w ? ' class="on"' : m ? ' class="has"' : ''} style="--h:${(m / top).toFixed(3)}"></i>`).join('');
-return `<div class="form ends"><div class="form-h"><span>${D.name} · where runs end</span><b>Most at level ${w + 1}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${miss.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${top} of ${tries} ${tries === 1 ? 'try' : 'tries'} at level ${w + 1} ended there. <button class="link ends-go" data-di="${di}" data-l="${w + 1}">Practice level ${w + 1} free</button></p></div>`;
+return `<div class="form ends"><div class="form-h"><span>${D.name}</span><b>Most at level ${w + 1}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${miss.map((_, k) => `<i>${k + 1}</i>`).join('')}</span><p class="ends-l">${top} of ${tries} ${tries === 1 ? 'try' : 'tries'} at level ${w + 1} ended there. <button class="link ends-go" data-di="${di}" data-l="${w + 1}">Practice level ${w + 1} free</button></p></div>`;
 }).join('');
 return out ? `<div class="sec-h"><h3>Where runs end</h3></div>${out}` : '';
 }
@@ -10404,7 +10404,7 @@ if (ok.length < 3) return '';
 const lo = ok.reduce((a, r) => (r.p < a.p ? r : a)), hi = ok.reduce((a, r) => (r.p > a.p ? r : a)), gap = Math.round((hi.p - lo.p) * 100);
 const bars = L.map((r) => `<i${r.n >= 10 ? (r === lo && gap >= 10 ? ' class="on"' : ' class="has"') : ''} style="--h:${r.n >= 10 ? r.p.toFixed(3) : 0}"></i>`).join('');
 const line = gap >= 10 ? `Level ${lo.l} is your hardest to swish: ${pc(lo.p)}, against ${pc(hi.p)} on level ${hi.l}. <button class="link ends-go" data-di="${di}" data-l="${lo.l}">Practice level ${lo.l} free</button>` : 'You swish every level about as often.';
-return `<div class="form ends lvsw"><div class="form-h"><span>${D.name} · swish rate by level</span><b>Best: level ${hi.l}, ${pc(hi.p)}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${L.map((r) => `<i>${r.l}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
+return `<div class="form ends lvsw"><div class="form-h"><span>${D.name}</span><b>Best: level ${hi.l}, ${pc(hi.p)}</b></div><span class="ends-bars" aria-hidden="true">${bars}</span><span class="ends-ax" aria-hidden="true">${L.map((r) => `<i>${r.l}</i>`).join('')}</span><p class="ends-l">${line}</p></div>`;
 }).join('');
 return out ? `<div class="sec-h"><h3>Swish rate by level</h3></div>${out}` : '';
 }
