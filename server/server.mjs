@@ -1354,7 +1354,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         if (staleRules(run)) { // begun under other rules: its course isn't the one this release would judge it on
           const p0 = await t.pot(run.day, { lock: true }), e = await t.potEntry(run.day, u.address);
           await t.credit(u, run.bet, 'pot_refund', run.day);
-          u.returned += run.bet; rakePay(u, 'pot', run.bet); sharpPvp(u, 0, run.bet);
+          u.returned += run.bet; unPlay(u, 'pot', run.bet); sharpPvp(u, 0, run.bet); // no rakeback volume or mission play for it (security round 311)
           if (p0 && !p0.settled) { await t.addToPot(run.day, 'paidIn', -run.bet); await t.addToPot(run.day, 'attempts', -1); }
           if (e && e.attempts > 0) { e.attempts--; await t.putPotEntry(run.day, u.address, e); }
           Object.assign(run, { status: 'void', flag: 'game updated', voidReason: 'game updated', payout: run.bet, endedAt: Date.now() });
@@ -1704,12 +1704,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // run's bet only counts as play when it settles (pc), so there is nothing to take back, and a payout booked against
     // it would cut the player's rakeback on their real losses; a run from before that rule counted at its start.
     u.cp1 = (u.cp1 || 0) + run.bet;
-    if (run.kind === 'special') {
-      u.rb = LV.add(u.rb, 'special', -run.bet);
-      const now = potNow(); // only from the window it went into: a new day or week has started its own count
-      if (u.ms && u.ms.day === MS.dayKey(now)) u.ms.dp = Math.max(0, (u.ms.dp || 0) - run.bet);
-      if (u.ms && u.ms.week === MS.weekKey(now)) u.ms.wp = Math.max(0, (u.ms.wp || 0) - run.bet);
-    } else if (!run.pc) rakePay(u, 'run', run.bet);
+    if (run.kind === 'special') unPlay(u, 'special', run.bet);
+    else if (!run.pc) rakePay(u, 'run', run.bet);
+  }
+  // an entry that counted as play when it was paid (a special's or a pot attempt's) is handed back: its rakeback volume
+  // and mission play go too, the mission play only from the day and week it went into (a new one has its own count)
+  function unPlay(u, kind, lamports) {
+    u.rb = LV.add(u.rb, kind, -lamports);
+    const now = potNow();
+    if (u.ms && u.ms.day === MS.dayKey(now)) u.ms.dp = Math.max(0, (u.ms.dp || 0) - lamports);
+    if (u.ms && u.ms.week === MS.weekKey(now)) u.ms.wp = Math.max(0, (u.ms.wp || 0) - lamports);
   }
   // what a player has bet in regular runs (special entries aside); the specials open at CFG.specialUnlock
   // (u.runCounted: bets of regular runs that are over and counted as play; it replaced u.runPlayed, which counted every

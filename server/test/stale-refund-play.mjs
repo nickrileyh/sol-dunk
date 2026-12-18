@@ -2,10 +2,11 @@
 // round 309: such a refund left the bet in u.wagered (the trophy SOL base and the new-account sum), and a special's entry
 // kept the rakeback volume and mission play it got when paid; a refunded regular run also booked its bet as a payout
 // against the player's run losses, cutting their rakeback. Anyone with stakes open across an update got all that free.
+// Round 311: a pot attempt refunded the same way kept its mission play and rakeback volume too.
 import pg from 'pg';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 const SOL = 1e9, OLD = '0ld0ld0ld0ld';
-const srv = await bootServer({ SPECIAL_UNLOCK_LAMPORTS: '10000000', LOG_LEVEL: 'error' });
+const srv = await bootServer({ SPECIAL_UNLOCK_LAMPORTS: '10000000', POT_ENTRY_LAMPORTS: '50000000', LOG_LEVEL: 'error' });
 const db = new pg.Client({ connectionString: srv.dbUrl }); db.on('error', () => {}); await db.connect();
 const age = (id) => db.query(`update runs set doc = jsonb_set(doc, '{rules}', '"${OLD}"') where id = $1`, [id]);
 const P = apiClient(srv.url); P.address = (await P.signIn()).address; await P.api('/api/dev/faucet', { lamports: 3 * SOL });
@@ -34,6 +35,17 @@ try {
     check(f.status === 400 && /entry was returned/.test(f.error || ''), 'the attempt is refunded: ' + f.error);
   }
   const v2 = view(await ud());
+  for (let i = 0; i < 3; i++) {
+    const s = await P.api('/api/pot/start', {});
+    check(s.status === 200, 'pot attempt starts: ' + s.error);
+    await age(s.runId);
+    const f = await P.api('/api/pot/finish', { runId: s.runId, taps: [0] });
+    check(f.status === 400 && /entry was returned/.test(f.error || ''), 'the pot attempt is refunded: ' + f.error);
+  }
+  const v3 = view(await ud());
+  check(v3.bal === v2.bal, 'pot entries came back whole');
+  check(v3.dp === v2.dp, 'refunded pot attempts earn no mission play: +' + (v3.dp - v2.dp));
+  check(v3.vol === v2.vol && v3.w === v2.w, 'nor rakeback volume, and its loss record is unchanged: ' + v2.w + ' -> ' + v3.w);
   check(v1.bal === v0.bal && v2.bal === v1.bal, 'every stake came back whole');
   check(v1.trBase === v0.trBase, 'refunded runs leave the trophy SOL base alone: +' + (v1.trBase - v0.trBase));
   check(v1.young === v0.young, 'refunded runs don\'t work off the new-account limit: +' + (v1.young - v0.young));
