@@ -5150,6 +5150,8 @@
   function confetti(x, y, n) {
     const cols = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf'];
     for (let i = 0; i < n; i++) spawn({ x: x + rnd(-30, 30), y: y + rnd(-10, 10), vx: rnd(-260, 260), vy: rnd(-520, -160), g: 900, drag: 1.2, life: rnd(1.1, 1.8), max: 1.8, size: rnd(4, 7), color: cols[i % cols.length], kind: 1, rot: rnd(0, 6), vr: rnd(-12, 12), fl: rnd(0, 6.28), vf: rnd(7, 15) });
+    // and a few streamers among it, in purple and green, slower to fall
+    for (let i = 0, m = Math.floor(n / 9); i < m; i++) spawn({ x: x + rnd(-24, 24), y: y + rnd(-8, 8), vx: rnd(-180, 180), vy: rnd(-460, -200), g: 560, drag: 1.7, life: rnd(1.4, 2.0), max: 2.0, size: rnd(18, 26), color: i % 2 ? '#14f195' : '#b48aff', kind: 15, rot: rnd(0, 6.28), vr: rnd(-3, 3), ph: rnd(0, 6.28) });
   }
   // celebrations: a burst of flat confetti over the cards (wins, level-ups, special clears, pot wins)
   const FX_COLS = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf', '#9945ff', '#14f195']; // Solana purple and green, and white
@@ -5883,6 +5885,53 @@
     raftK = k;
     return (raftEl = el);
   }
+  // Now and then a small blimp drifts through the top of the hall, far off in the haze among the banners: a dark
+  // envelope lit along its top by the lamps, SOL DUNK down its side in the board's green, and a light at its tail
+  // that blinks. It flies on slowly by itself as well as drifting with the hall, behind the banners, and ends above y 108, far above the
+  // rings (no rim rises above about y 165). Drawn only; reduced motion holds it still and its light on.
+  const BLIMP_SP = 1500, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
+  let blimpEl = null, blimpK = 0;
+  function blimpSprite() {
+    const k = Math.max(1, Math.round(scale * dpr));
+    if (blimpEl && blimpK === k) return blimpEl;
+    const w = BLIMP_W, h = BLIMP_H, el = blimpEl || document.createElement('canvas');
+    el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
+    const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+    const cx = w / 2 + 3, cy = 10, rx = w / 2 - 8, ry = 9;
+    g.fillStyle = '#170d2e'; // the fins at its tail
+    g.beginPath(); g.moveTo(12, cy - 2); g.lineTo(3, cy - 9); g.lineTo(8, cy - 9); g.lineTo(19, cy - 3.5); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(12, cy + 2); g.lineTo(3, cy + 9); g.lineTo(8, cy + 9); g.lineTo(19, cy + 3.5); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(153,69,255,0.4)'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(3, cy - 9); g.lineTo(8, cy - 9); g.moveTo(3, cy + 9); g.lineTo(8, cy + 9); g.stroke();
+    g.fillStyle = '#120a25'; g.beginPath(); g.moveTo(cx - 5, cy + ry - 1); g.lineTo(cx + 6, cy + ry - 1); g.lineTo(cx + 4.5, cy + ry + 3.2); g.lineTo(cx - 3.5, cy + ry + 3.2); g.closePath(); g.fill(); // the gondola
+    const body = g.createLinearGradient(0, cy - ry, 0, cy + ry);
+    body.addColorStop(0, '#34205a'); body.addColorStop(0.45, '#1e1239'); body.addColorStop(1, '#0d071b');
+    g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.fillStyle = body; g.fill();
+    g.save(); g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
+    g.strokeStyle = 'rgba(206,184,255,0.5)'; g.lineWidth = 1.2; // the lamps catch its top
+    g.beginPath(); g.ellipse(cx, cy + 0.9, rx - 0.6, ry, 0, Math.PI * 1.12, Math.PI * 1.88); g.stroke();
+    g.fillStyle = 'rgba(153,69,255,0.12)'; g.fillRect(cx - rx, cy + ry - 2.5, rx * 2, 2.5); // the haze lights its underside
+    g.restore();
+    g.strokeStyle = 'rgba(153,69,255,0.5)'; g.lineWidth = 0.8;
+    g.beginPath(); g.ellipse(cx, cy, rx - 0.35, ry - 0.35, 0, 0, Math.PI * 2); g.stroke();
+    blimpK = k;
+    return (blimpEl = el);
+  }
+  function drawBlimps(c, left, width) {
+    const t = REDUCED ? 0 : view.time, shift = view.camX * 0.78 + t * BLIMP_V, K = scale * dpr;
+    for (let u = Math.floor((left - shift - BLIMP_W) / BLIMP_SP) * BLIMP_SP; u < left - shift + width + BLIMP_W; u += BLIMP_SP) {
+      const j = Math.round(u / BLIMP_SP), h = mixHash(j * 13 + 5);
+      const x = u + shift + 200 + h * 900, y = BLIMP_Y + (h * 7 % 1) * 8 + (REDUCED ? 0 : Math.sin(t * 0.5 + h * 20) * 1.2);
+      if (x < left - BLIMP_W || x > left + width + BLIMP_W) continue;
+      c.globalAlpha = 0.8;
+      c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H);
+      c.globalAlpha = 0.7;
+      drawText(c, textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), x + 3, y, K);
+      const on = REDUCED || (t + h * 3) % 1.6 < 0.18;
+      c.globalAlpha = 1;
+      if (on) { c.globalCompositeOperation = 'lighter'; softGlow(c, x - BLIMP_W / 2 + 6, y - 9, 2.4, 2.4, '20,241,149', 0.5, 0.4); c.globalCompositeOperation = 'source-over'; }
+    }
+    c.globalAlpha = 1;
+  }
   // Banners hang from the roof, far off in the haze: tall dark pennants with a green band and a star, here and there
   // along the hall, swaying a little, with the lamps' shafts falling over them. They end above y 120, far above the
   // rings (no rim rises above about y 165). Drawn only; reduced motion holds them still.
@@ -5983,6 +6032,7 @@
     c.globalCompositeOperation = 'source-over';
   }
   function drawRafters(c, left, width) {
+    drawBlimps(c, left, width);
     drawBanners(c, left, width);
     const tile = raftersTile(), shift = view.camX * 0.82;
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
@@ -7210,6 +7260,13 @@
       } else if (p.kind === 13) { // a bloom: a soft flash of light that swells and fades
         const e = 1 - t * t;
         softGlow(c, p.x, p.y, p.size + e * (p.grow || 60), (p.size + e * (p.grow || 60)) * (p.ry || 1), p.color, (p.a || 0.4) * t * t, 0.1);
+      }
+      else if (p.kind === 15) { // a streamer: a long ribbon that ripples as it turns and drifts down with the confetti
+        const age = p.max - p.life, L = p.size, w = REDUCED ? 0 : age * 9;
+        c.globalAlpha = Math.min(1, t * 2) * 0.9; c.save(); c.translate(p.x, p.y); c.rotate(p.rot);
+        c.strokeStyle = p.color; c.lineWidth = 2.2; c.lineCap = 'round'; c.beginPath();
+        for (let k = 0; k <= 10; k++) { const px = -L / 2 + (L * k) / 10, py = Math.sin(k * 0.75 + p.ph + w) * L * 0.13; if (k) c.lineTo(px, py); else c.moveTo(px, py); }
+        c.stroke(); c.restore();
       }
       else if (p.kind === 14) { // a feather off the wings: it rocks side to side as it drifts down, like a leaf
         const age = p.max - p.life, rk = Math.sin(age * 5.2 + p.sw), L = p.size * 2.6, Wd = p.size * 0.62;

@@ -1760,6 +1760,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && (run.level === 1 || payout <= run.bet);
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
+    // and the winner check's return line leaves them out too (security round 355): at about 100% back, 40 of them pulled a
+    // planning bot's return back under SHARP_RTP. Counted from here on (u.cpx), so older cash-outs, whose payouts weren't
+    // kept, can't make an account's return look higher than it is
+    if (cp1) { const x = u.cpx || (u.cpx = { b: 0, r: 0, n: 0 }); x.b += run.bet; x.r += payout; x.n++; if (payout > run.bet) x.e = (x.e || 0) + 1; }
     if (!cp1) sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
     else if (payout > run.bet) sharpAdd(u, run.bet, payout, true, CFG, true);
     // the specials open on play that was at risk (security round 306): a cash-out at checkpoint 1 paid the bet back at
