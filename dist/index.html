@@ -924,8 +924,9 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .rr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 62px; padding: 10px 16px; }
 .rr + .rr { box-shadow: inset 0 1px 0 var(--sep); }
 .rr-t { min-width: 0; }
-.rr-t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); }
+.rr-t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); text-wrap: balance; } /* "Cashed out / at 1.00×" on a small phone, not "Cashed out at" over "1.00×" alone */
 .rr-t span { display: block; margin-top: 2px; font-size: 13px; color: var(--label-2); text-wrap: balance; } /* wraps whole on a small phone ("Easy · 0.1 SOL" / "12 min ago"), never "Easy · 0.1 SOL · J…" */
+/* what a run paid, as the Wallet does: "−0.10", "+0.1186", not "−0.1000" (four places pushed the title onto two lines at 320) */
 .rr-v { font-family: var(--font-round); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* the player card editor (a panel) */
@@ -12062,7 +12063,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       : h.result === 'bust' ? 'Out on level ' + h.level : h.result === 'maxwin' ? 'Max win · ' + fmtMult(h.mult) : h.result === 'final' ? 'All ' + NL + ' levels · ' + fmtMult(h.mult) : 'Cashed out at ' + fmtMult(h.mult));
     return `<div class="runs">${stats.history.map((h) => {
         const p = h.payout - h.bet;
-        return `<div class="rr"><i class="rr-i${p > 1e-9 ? ' win' : ''}" aria-hidden="true">${p > 1e-9 ? ICON.check : p < -1e-9 ? RUN_X : RUN_EVEN}</i><span class="rr-t"><b>${what(h)}</b><span>${h.kind === 'pot' ? 'Daily pot' : h.kind === 'duel' ? 'Duel' : h.kind === 'special' ? 'Special level' : E.DIFFS[h.di].name}\u00a0· ${fmtBet(h.bet)}\u00a0SOL\u00a0· ${agoText(h.t).replace(/ /g, '\u00a0')}</span></span><span class="rr-v num ${p > 1e-9 ? 'pos' : p < -1e-9 ? 'neg' : ''}">${p > 1e-9 ? '+' : p < -1e-9 ? '−' : ''}${fmtSol(Math.abs(p))}<span class="unit">SOL</span></span></div>`;
+        return `<div class="rr"><i class="rr-i${p > 1e-9 ? ' win' : ''}" aria-hidden="true">${p > 1e-9 ? ICON.check : p < -1e-9 ? RUN_X : RUN_EVEN}</i><span class="rr-t"><b>${what(h)}</b><span>${h.kind === 'pot' ? 'Daily pot' : h.kind === 'duel' ? 'Duel' : h.kind === 'special' ? 'Special level' : E.DIFFS[h.di].name}\u00a0· ${fmtBet(h.bet)}\u00a0SOL\u00a0· ${agoText(h.t).replace(/ /g, '\u00a0')}</span></span><span class="rr-v num ${p > 1e-9 ? 'pos' : p < -1e-9 ? 'neg' : ''}">${p > 1e-9 ? '+' : p < -1e-9 ? '−' : ''}${fmtAmt(Math.abs(p))}<span class="unit">SOL</span></span></div>`;
       }).join('')}</div>`;
   }
   function wirePanel(kind) {

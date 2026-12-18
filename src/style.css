@@ -913,8 +913,9 @@ body.page-open .view:not(.page):not(.hide) { transform: translateX(-36px); }
 .rr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 62px; padding: 10px 16px; }
 .rr + .rr { box-shadow: inset 0 1px 0 var(--sep); }
 .rr-t { min-width: 0; }
-.rr-t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); }
+.rr-t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--label); text-wrap: balance; } /* "Cashed out / at 1.00×" on a small phone, not "Cashed out at" over "1.00×" alone */
 .rr-t span { display: block; margin-top: 2px; font-size: 13px; color: var(--label-2); text-wrap: balance; } /* wraps whole on a small phone ("Easy · 0.1 SOL" / "12 min ago"), never "Easy · 0.1 SOL · J…" */
+/* what a run paid, as the Wallet does: "−0.10", "+0.1186", not "−0.1000" (four places pushed the title onto two lines at 320) */
 .rr-v { font-family: var(--font-round); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* the player card editor (a panel) */
