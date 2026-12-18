@@ -926,11 +926,15 @@ export async function createServer(CFG, log) {
     // check's record, all at no risk. Nor does any cash-out that pays back no more than the bet (Easy's levels 1 and 2 pay
     // 1x a hoop, so a player who never misses there cashes out at checkpoint 2 with the bet back exactly; round 26). A
     // voided run counts for nothing either. The bets of these cash-outs add up in u.cp1, which the trophy SOL and
-    // new-account sums leave out.
+    // new-account sums leave out. One that paid more than its bet (Hard's level 1 pays 1.001x a hoop or more) still goes
+    // to the winner check's evidence, though not to its count of results: a player who clears Hard's level 1 every time
+    // and cashes out gets about 101.9% back at no risk, and leaving these runs out of the check entirely (rounds 24 to 26)
+    // hid that edge from it (payouts round 27).
     const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && (run.level === 1 || payout <= run.bet);
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
-    else sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    if (!cp1) sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    else if (payout > run.bet) sharpAdd(u, run.bet, payout, true, CFG, true);
     // the specials open on play that was at risk (security round 306): a cash-out at checkpoint 1 paid the bet back at
     // no risk, so a strong player could open them with one top bet before their regular runs had shown their skill,
     // and start every special near SP.START (a pro got back about 146% over their first ten tries at each prize, against

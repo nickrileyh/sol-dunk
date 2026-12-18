@@ -17,14 +17,17 @@ const LAMPORTS = 1_000_000_000;
 
 const state = (u) => u.sharp || (u.sharp = { n: 0, dev: 0, sq: 0, over: 0, pb: 0, pw: 0 });
 
-// one settled run or special: bet and payout in lamports; regular = a regular run (its win is capped for the line)
-export function sharpAdd(u, bet, payout, regular, cfg) {
+// one settled run or special: bet and payout in lamports; regular = a regular run (its win is capped for the line).
+// evidenceOnly = a cash-out at checkpoint 1 that paid more than its bet (payouts round 27): it counts toward the
+// 'steady winner' evidence (n, dev, sq) but not toward sharpResults, so these runs still can't work off a new
+// account's results (round 24) while a player who wins at checkpoint 1 every time is no longer hidden from the check
+export function sharpAdd(u, bet, payout, regular, cfg, evidenceOnly = false) {
   const s = state(u);
   const d = (payout - bet) / LAMPORTS;
   // stakes too, for sharpResults: an account from before this is taken to have bet the same on every result so far
   if (s.bs == null) { const b0 = bet / LAMPORTS; s.bs = s.n * b0; s.bq = s.n * b0 * b0; }
   s.n++; s.dev += d; s.sq += d * d;
-  s.bs += bet / LAMPORTS; s.bq += (bet / LAMPORTS) ** 2;
+  if (!evidenceOnly) { s.bs += bet / LAMPORTS; s.bq += (bet / LAMPORTS) ** 2; }
   if (regular && payout > cfg.sharpRunCap * bet) s.over += payout - cfg.sharpRunCap * bet;
   return s;
 }
