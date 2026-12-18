@@ -277,7 +277,9 @@ export async function createServer(CFG, log) {
   }));
   app.post('/api/auth/verify', limit('auth', 30, 60_000), wrap(async (req) => {
     const { address, signature } = req.body || {};
-    if (!validAddress(address) || typeof signature !== 'string') throw bad('Invalid sign-in');
+    // a signature is 64 bytes, at most 88 characters of base58; base58 decoding takes time growing with the square of the
+    // length, so a long one could hold the whole server for seconds (security round 264)
+    if (!validAddress(address) || typeof signature !== 'string' || signature.length > 100) throw bad('Invalid sign-in');
     return tx(async (t) => {
       // the newest message, or the one it replaced while that one lasts (a stranger can ask for a new one; round 220)
       const live = (await t.peekNonces(address)).filter((x) => x.exp >= Date.now());
