@@ -1758,8 +1758,8 @@
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
   const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
-    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
-  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, vsUsual: null, beat: null };
+    score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, dayStreak: null, vsUsual: null, beat: null };
+  const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, dayStreak: null, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
   // navigation: which tab is open, the page pushed over it (if any), which page Challenges shows (ch), and what the
   // locker's live preview should show (fx: force a flame streak)
@@ -4023,15 +4023,19 @@
   // The first moving ring and the first tilted rim a player ever gets through are called out once each, closing the
   // loop on the first-meeting line (NEW_KINDS): those rings end far more tries than still ones (casual bot: 15% and 22%
   // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
+  // A swish through that first ring in a regular run usually earns its trophy too (Moving target, Angles): the trophy
+  // rides on this callout (" · new trophy +15 XP"), so the same moment isn't said again as a notice a beat later.
   const FIRST_GOT = [
-    ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim'] // an upright ring's tilt is its standing up, not a raised side
+    ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring', 'moving'],
+    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim', 'tilted'] // an upright ring's tilt is its standing up, not a raised side
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
-    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
+    for (const [k, has, t, s, tro] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
       GOT_PENDING[k] = 1; // spent once it is on screen, not when queued
-      callout(t, s, 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
+      const trophy = run.mode === 'run' && run.told && run.streak > 0 && !profile.ach[tro] && !run.told[tro]; // run.streak > 0: this ring was a swish
+      if (trophy) run.told[tro] = 1;
+      callout(t, s + (trophy ? ' · new trophy +' + ACH_BY[tro].xp + ' XP' : ''), 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
       return;
     }
   }
@@ -4483,7 +4487,11 @@
     // it, says so among its highlights; a new rings record says it on its ticket instead. Display only
     const nn = (x) => { x = +x; return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0; }, dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() ? stats.dayRun : [ddDay(), 0, 0], hh = run.hoops || 0;
     run.dayBest = run.mode === 'run' && nn(dr[2]) >= 2 && hh > nn(dr[1]) && hh >= 5 && hh <= was.rings ? [hh, nn(dr[1]), nn(dr[2]) + 1] : null;
-    stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1];
+    // the longest swish streak in a regular run today, the same way: a run that beats today's earlier longest (3 or more),
+    // with two runs or more before it and short of the all-time streak (a record or a tie says so on its own), says so
+    const bs = run.best || 0;
+    run.dayStreak = run.mode === 'run' && nn(dr[2]) >= 2 && bs > nn(dr[3]) && bs >= 3 && bs < was.streak ? [bs, nn(dr[3]), nn(dr[2]) + 1] : null;
+    stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1, Math.max(nn(dr[3]), bs)];
     if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
     if ((run.perfect || 0) > was.perf) { stats.perfRun = run.perfect; recDay('p'); } // the most perfect levels in one regular run
     stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
@@ -4708,6 +4716,7 @@
     if (run.rattles) out.push(n(run.rattles, 'rattled in', 'rattled in'));
     if (run.shaves) out.push(n(run.shaves, 'close shave', 'close shaves'));
     if (run.dayBest && !run.near && !practicing() && run.mode === 'run') out.unshift('Best of today’s ' + run.dayBest[2] + ' runs: ' + ringsText(run.dayBest[0]) + ', up from ' + run.dayBest[1]);
+    else if (run.dayStreak && !run.near && !practicing() && run.mode === 'run') out.unshift('Longest streak of today’s ' + run.dayStreak[2] + ' runs: ' + run.dayStreak[0] + ' in a row, up from ' + run.dayStreak[1]);
     if (run.near && !practicing() && run.mode === 'run') out.unshift(run.near);
     if (run.bday && !practicing()) out.unshift('Best day yet: ' + ringsText(run.bday) + ' today');
     if (run.smile && !practicing()) out.unshift('Your ' + run.smile.toLocaleString('en-US') + 'th swish');
@@ -6159,6 +6168,7 @@
     if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, sp, 0.45);
     c.restore();
   }
+  const REFL = { cv: null, fade: null }; // the ball's reflection in the floor (drawCourt)
   function drawCourt(c, left, width, S, bx, by, rings) {
     const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
     A.floor(c, x0, w, F, S, left + width / 2, width);
@@ -6194,6 +6204,28 @@
       softGlow(c, bx, F + 3, sw * (1.25 + 0.6 * hgt), sw * (0.24 + 0.08 * hgt), '0,0,0', 0.3 + 0.45 * (1 - hgt), 0.25);
       softGlow(c, bx, F + 3, sw * 0.72, sw * 0.11, '0,0,0', 0.7 * near, 0.45);
       c.globalAlpha = 1;
+      // the ball seen again in the polished boards once it comes down near them: a faint copy of its body, mirrored
+      // and squashed like the board's reflection, only within a few ball widths of the floor (far below every ring),
+      // stronger the closer it gets and fading away from the floor's edge, so a ball that lands, or
+      // rests after a loss, sits on a floor that shines
+      const gap = F - by - RV, rk = gap < RV * 4 ? 1 - clamp(gap / (RV * 4), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
+      if (rk > 0.05 && !bsk.pixel) {
+        // drawn on a small canvas of its own and faded there, so the fade never touches the floor under it
+        const RK = 0.62, bot = RK * (F - by + RV), bw = RV * 2 + 4, K = scale * dpr;
+        const cw = Math.ceil(bw * K), ch = Math.ceil(bot * K) + 1, cv = REFL.cv || (REFL.cv = document.createElement('canvas'));
+        if (cv.width < cw || cv.height < ch) { cv.width = Math.max(cv.width, cw); cv.height = Math.max(cv.height, ch); }
+        const g = cv.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cw, ch);
+        g.setTransform(K, 0, 0, K, 0, 0);
+        g.save(); g.translate(bw / 2, 0); g.scale(1, -RK); g.translate(0, -(F - by));
+        g.fillStyle = skinGrads(g, RV, bsk).body; g.beginPath(); g.arc(0, 0, RV, 0, Math.PI * 2); g.fill();
+        g.restore();
+        if (!REFL.fade) { REFL.fade = g.createLinearGradient(0, 0, 0, 1); REFL.fade.addColorStop(0, 'rgba(0,0,0,1)'); REFL.fade.addColorStop(0.45, 'rgba(0,0,0,0.38)'); REFL.fade.addColorStop(1, 'rgba(0,0,0,0)'); }
+        g.globalCompositeOperation = 'destination-in'; g.save(); g.scale(1, bot); g.fillStyle = REFL.fade; g.fillRect(0, 0, bw, 1); g.restore();
+        c.globalAlpha = 0.24 * rk * rk;
+        c.drawImage(cv, 0, 0, cw, ch, bx - bw / 2, F, cw / K, ch / K);
+        c.globalAlpha = 1;
+      }
       if (ball.fire > 0.03) {
         const rr = 130 * (1 - 0.45 * hgt);
         c.globalCompositeOperation = 'lighter';
@@ -7601,7 +7633,8 @@
     const day = bd ? ` Your best day was ${bd[0] === ddDay() ? 'today' : new Date(bd[0] + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}, with ${ringsText(bd[1])}.` : '';
     // today's regular runs (UTC) and the most rings in one of them (stats.dayRun, kept by record())
     const dr = Array.isArray(stats.dayRun) && stats.dayRun[0] === ddDay() && stats.dayRun[2] >= 1 && Number.isFinite(+stats.dayRun[1]) && Number.isFinite(+stats.dayRun[2]) ? stats.dayRun : null; // a damaged count is left out
-    const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}.` : '';
+    const ts = dr && +dr[3] >= 3 && Number.isFinite(+dr[3]) ? Math.floor(dr[3]) : 0; // today's longest swish streak, once it's 3 or more
+    const tod = dr ? ` Today: ${dr[2] === 1 ? '1 run' : Math.floor(dr[2]) + ' runs'}, the best with ${ringsText(Math.max(0, Math.floor(dr[1])))}${ts ? ', the longest streak ' + ts + ' in a row' : ''}.` : '';
     // a meter a milestone: how far from the last round number to the next, in five lit segments like the trophies'
     const meter = (v, list, noun) => {
       const nx = list.find((x) => x > v); if (!(v > 0) || !nx) return '';

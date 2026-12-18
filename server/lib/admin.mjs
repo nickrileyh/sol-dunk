@@ -271,13 +271,15 @@ export function mountAdmin(app, ctx) {
   const REVIEW_FIRST = ['hold', 'flag', 'withdrawal', 'unknown_send', 'deposit_claim', 'moved_wallet_deposit', 'blocked_wallet_deposit', 'blocked_wallet_token'].map((k) => `'${k}'`).join(', ');
   r.get('/reviews', wrap(async () => {
     const q = async (sql) => (await db.pool.query(sql)).rows;
+    const counts = Object.fromEntries((await q(`select kind, count(*)::int as n from reviews where status = 'open' group by kind order by kind`)).map((x) => [x.kind, x.n]));
     return {
-      // the list holds 500. Holds, flags, withdrawals and the like come first, then everything else oldest first, then voided
-      // levels: by age alone, 510 wallets that each paid in 0.01 SOL and sent one unit of a made-up token filled all 500
-      // places and a later hold on a cheating account wasn't listed at all (security round 295). counts says how many
-      // of each kind are open, so a kind past the 500 still shows
-      reviews: await q(`select * from reviews where status = 'open' order by case when kind in (${REVIEW_FIRST}) then 0 when kind = 'void' then 2 else 1 end, id limit 500`),
-      counts: Object.fromEntries((await q(`select kind, count(*)::int as n from reviews where status = 'open' group by kind order by kind`)).map((x) => [x.kind, x.n])),
+      // the list holds 500. Holds come first, then limits, then the other kinds a person must act on (withdrawals,
+      // unknown sends and the like, which also have lists of their own), then everything else oldest first, voided levels
+      // last: by age alone, 510 wallets that each sent one unit of a made-up token filled all 500 places and a later hold
+      // on a cheating account wasn't listed (security round 295), and withdrawals in review could do the same to a hold
+      // (round 331). counts (open, as main calls it) says how many of each kind are open, so a kind past the 500 still shows
+      reviews: await q(`select * from reviews where status = 'open' order by case when kind = 'hold' then 0 when kind = 'flag' then 1 when kind in (${REVIEW_FIRST}) then 2 when kind = 'void' then 4 else 3 end, id limit 500`),
+      counts, open: counts,
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
       unmatched: await q(`select d.*, (select coalesce(array_agg(c.address order by c.created_at), '{}') from deposit_claims c where c.signature = d.signature and c.from_address = d.from_address) as claims from unmatched_deposits d where d.status = 'open' order by d.created_at`),
       frozen: await q(`select * from unmatched_deposits where status = 'frozen' order by created_at`)
