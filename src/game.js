@@ -6007,7 +6007,7 @@
     if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
     if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
     BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
-    { const on = phase === 'play' && !run.lost && !ball.hidden && run.streak >= LASER_FROM ? 1 : 0; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
+    { const on = 1; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
