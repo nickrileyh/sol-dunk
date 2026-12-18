@@ -601,6 +601,21 @@ function runConfig(env) {
       check(rel.length >= 2 && rel[rel.length - 1].ok, 'the owner\'s alert of an admin release lands after the webhook refused it once: ' + JSON.stringify(rel.map((g) => g.ok)));
       check(holds === 10 && got.some((g) => /^SOL DUNK \(devnet\): 25 more holds/.test(g.t)), '35 player-caused holds send 10 alerts and one count of the other 25: ' + holds + ' sent, ' + JSON.stringify(got.filter((g) => /more holds/.test(g.t)).map((g) => g.t.slice(0, 40))));
     }
+    // round 333: one budget for every player-caused alert let a limited account's cheap withdrawals in review (its own
+    // 0.01 SOL, one a minute) use it all, so a cheater's hold or limit after them came only as part of the count
+    {
+      const got = [];
+      const hook = http.createServer((q, s) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { got.push(JSON.parse(b).text); s.writeHead(204); s.end(); }); });
+      await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+      const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertWindowMs: 1500 });
+      for (let i = 0; i < 12; i++) L.alert('review-w' + i, 'Withdrawal of 0.01 SOL by SPAM is waiting for review (limited account: manual).');
+      L.alert('hold-CHEATbig win', 'Withdrawals by CHEAT are held for review: big win');
+      L.alert('flag-CHEAT2', 'Account CHEAT2 was limited: superhuman swish rate.');
+      await new Promise((r) => setTimeout(r, 2500));
+      hook.close();
+      check(got.some((t) => /CHEAT are held/.test(t)) && got.some((t) => /CHEAT2 was limited/.test(t)), 'a hold and a limit after 12 withdrawal review alerts are still sent one by one');
+      check(got.some((t) => /: 2 more withdrawal reviews or deposits to check/.test(t)), 'the withdrawal reviews past the budget come as one count: ' + JSON.stringify(got.filter((t) => / more /.test(t))));
+    }
     // round 234: a redirect from ADMIN_URL used to be followed: fetch dropped the token on a move to another host but
     // sent ORIGIN_SECRET there, and a 307 sent the action again. Now the tool stops at the redirect
     {

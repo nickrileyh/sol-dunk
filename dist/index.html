@@ -9314,6 +9314,12 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     ball.stV += 1.7;     // ...stretch up a touch...
     ball.rv -= 4.2;      // ...and a little back-spin
   }
+  function feathers(n, nx) {
+    const wg = eqWing();
+    if (REDUCED || wg.shape) return; // bat, butterfly and mech wings have no feathers
+    ball.lastFeather = view.time;
+    for (let i = 0; i < n; i++) { const lf = rnd(1.2, 1.6); spawn({ x: ball.x - RV * rnd(0.3, 0.7), y: ball.y - RV * rnd(0.5, 0.9), vx: rnd(-40, 25) - nx * 30, vy: rnd(-70, -30), g: 150, drag: 2.4, life: lf, max: lf, size: RV * rnd(0.3, 0.38), kind: 14, rot: rnd(-0.6, 0.6), sw: rnd(0, 6.28), color: wg.near[1], vein: wg.vein }); }
+  }
   function rimFx(h, st) {
     const p = st.impact;
     // contact normal from the nearer rim end, so the squash flattens the ball against that end
@@ -9334,6 +9340,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (let i = 0; i < 6; i++) spawn({ x: cx + rnd(-3, 3), y: cy + rnd(-3, 3), vx: nx * rnd(40, 140) + rnd(-60, 60), vy: ny * rnd(40, 140) - rnd(20, 90), g: 900, life: 0.32, max: 0.32, size: 1.7, color: i % 2 ? '#ffffff' : sc, kind: 0 });
     if (!REDUCED) spawn({ x: cx, y: cy, kind: 13, life: 0.26, max: 0.26, size: 3, grow: 16 + clamp(p / 60, 0, 12), a: clamp(p / 1200, 0.18, 0.42), color: h.cp ? RING_GLOW.cp : '214,196,255' });
     if (!REDUCED) view.shake = Math.max(view.shake, clamp(p / 260, 0.5, 1.3));
+    // a hard knock shakes a feather or two loose from feathered wings: they rock and drift down in the wing's own
+    // colours, small and faint, and are gone in a second and a half. Drawn only; none with reduced motion.
+    if (p > 200 && view.time - (ball.lastFeather || -9) > 1.2) feathers(p > 300 ? 2 : 1, nx);
     Sound.rim(p); buzz(8);
   }
   function scoreFx(o, h, st, m, streak, pts) {
@@ -9574,7 +9583,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // the LED board says how big it was: a bar of light runs along it once for a win, twice from 5×, three times
     // from 20× (the Daily Dunk's medal language; none for the bet back, none with reduced motion)
     const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
-    if (bars) { sweep(bars); boardSay(fmtMult(run.total)); }
+    if (bars) { sweep(bars); boardSay(fmtMult(run.total)); pyro(bars - 1); }
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -10379,6 +10388,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
+    if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
     BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
@@ -10422,6 +10432,31 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296; // fixed per wisp
       const x = j * WISP_SP + shift + h * 90, y = top - STANDS_H - 7 + (h2 - 0.5) * 26 + Math.sin(t * 0.3 + h * 6.28) * 3;
       softGlow(c, x, y, 70 + h * 70, 8 + h2 * 6, '190,160,255', 0.09 * (0.45 + 0.55 * Math.sin(t * 0.45 + h2 * 6.28)), 0); // apart, so each reads as a wisp, not one band
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
+  // Pyro for a big win: jets of flame shoot up from behind the LED board, once at 5× and twice from 20×, purple and then
+  // green (Solana's flame). They rise no higher than PYRO_H over the board, far below the lowest ring (152 over
+  // the floor), and only once the run is over. None with reduced motion. Display only.
+  const PYRO = { t: -1, n: 0 }, PYRO_T = 0.95, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9], PYRO_AT2 = [0.23, 0.5, 0.77];
+  function pyro(n) { if (REDUCED || !(n > 0)) return; PYRO.t = 0; PYRO.n = n; }
+  function drawPyro(c, left, width, top) {
+    c.globalCompositeOperation = 'lighter';
+    for (let b = 0; b < PYRO.n; b++) {
+      const u = PYRO.t - b * PYRO_GAP;
+      if (u < 0 || u > PYRO_T) continue;
+      const up = 1 - Math.pow(1 - Math.min(1, u / 0.16), 3), a = u < 0.16 ? 1 : Math.max(0, 1 - (u - 0.16) / (PYRO_T - 0.16));
+      const h = PYRO_H * up * (1 + 0.12 * (u > 0.16 ? (u - 0.16) / (PYRO_T - 0.16) : 0)); // keeps lifting a touch as it burns off
+      const hot = b > 0, pl = hot ? '20,241,149' : '153,69,255', tg = hot ? '110,248,180' : '190,150,255'; // the second goes up green, like the flame at full heat
+      (hot ? PYRO_AT2 : PYRO_AT).forEach((f, j) => { // in between the first's, so the two never mix into another colour
+        const x = left + f * width, fl = (k) => 1 + 0.14 * Math.sin(u * 42 + j * 1.7 + k * 2.3);
+        softGlow(c, x, top - h * 0.5, 20 * fl(0), h * 0.55 + 8, pl, 0.3 * a, 0); // the plume
+        for (let k = 0; k < 8; k++) { // tongues up the column, overlapping into one flame, narrowing as they rise
+          const y = top - h * (k + 0.5) / 8, r = (10 - k * 1.0) * fl(k);
+          softGlow(c, x, y, r, h / 8 * 1.3 + 3, tg, (0.42 - k * 0.04) * a, 0.2);
+        }
+        softGlow(c, x, top - 2, 6, 4, '240,255,249', 0.7 * a, 0.4); // white-hot at the nozzle
+      });
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
@@ -10495,6 +10530,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
     drawWisps(c, left, width, top);
+    if (PYRO.t >= 0) drawPyro(c, left, width, top);
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
@@ -11242,7 +11278,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }
   }
 
-  const BEHIND = [false, false, false, false, false, true, true, true, true, true, true, true, true, true]; // embers, flame licks, smoke, air puffs and trail bits sit behind the ball
+  const BEHIND = [false, false, false, false, false, true, true, true, true, true, true, true, true, true, false]; // embers, flame licks, smoke, air puffs and trail bits sit behind the ball
   function drawParts(c, behind) {
     for (const p of parts) {
       if (BEHIND[p.kind] !== behind) continue;
@@ -11260,6 +11296,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       } else if (p.kind === 13) { // a bloom: a soft flash of light that swells and fades
         const e = 1 - t * t;
         softGlow(c, p.x, p.y, p.size + e * (p.grow || 60), (p.size + e * (p.grow || 60)) * (p.ry || 1), p.color, (p.a || 0.4) * t * t, 0.1);
+      }
+      else if (p.kind === 14) { // a feather off the wings: it rocks side to side as it drifts down, like a leaf
+        const age = p.max - p.life, rk = Math.sin(age * 5.2 + p.sw), L = p.size * 2.6, Wd = p.size * 0.62;
+        c.globalAlpha = Math.min(1, age * 8, t * 2) * 0.8; c.save(); c.translate(p.x + rk * p.size * 1.4, p.y); c.rotate(p.rot + rk * 0.55 + 0.9);
+        c.fillStyle = p.color; c.beginPath(); c.moveTo(-L / 2, 0);
+        c.quadraticCurveTo(-L * 0.1, -Wd, L / 2, -Wd * 0.15); c.quadraticCurveTo(-L * 0.05, Wd * 0.7, -L / 2, 0); c.fill();
+        c.strokeStyle = p.vein; c.lineWidth = Math.max(0.6, p.size * 0.12); c.beginPath(); c.moveTo(-L * 0.62, Wd * 0.08); c.lineTo(L * 0.4, -Wd * 0.18); c.stroke();
+        c.restore();
       }
       else if (p.kind === 4) {
         c.globalAlpha = Math.min(1, t * 2); c.save(); c.translate(p.x, p.y); c.scale(Math.cos(p.rot), 1);
