@@ -818,6 +818,19 @@ export async function createServer(CFG, log) {
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
       t.afterCommit(() => log.alert('flag-' + u.address, `Account ${u.address} was limited: ${why}.`));
+      return;
+    }
+    // Already limited: a second reason still gets one review row (round 328). Without it a bot limited first for its
+    // return could swish nearly every ring while limited, the person lifting the limit saw only the first reason, and
+    // lifting it reset the swish count, so the evidence was gone.
+    if (u.flagged) {
+      const also = Array.isArray(u.flagged.also) ? u.flagged.also : [];
+      for (const w of [swishWhy(u), sharpWhy(u, CFG)]) {
+        if (!w || w === u.flagged.reason || also.includes(w)) continue;
+        also.push(w); u.flagged = { ...u.flagged, also: [...also] };
+        await t.addReview('flag', u.address, null, { reason: w, wagered: u.wagered, returned: u.returned, runs: u.runs, limitedFor: u.flagged.reason });
+        t.afterCommit(() => log.alert('flag-' + u.address + w, `Account ${u.address}, already limited (${u.flagged.reason}), also shows: ${w}.`));
+      }
     }
   }
   // A player's voided levels share one open review, counted up, with the latest few runs: each void costs only a minimum
@@ -832,8 +845,14 @@ export async function createServer(CFG, log) {
     return open.rows[0].id;
   }
   async function hold(t, u, reason, details) {
-    if (u.hold) return;
-    u.hold = { reason, at: Date.now() };
+    // An account already held still gets a review row for each new reason, once (round 327): the big-win hold comes
+    // first in a pot's settle, so a moved copy's 'pot places tie ring for ring' was dropped and whoever released the
+    // big win never saw it. One row per reason, so a held account can't fill the queue by repeating one.
+    if (u.hold) {
+      const also = Array.isArray(u.hold.also) ? u.hold.also : [];
+      if (reason === u.hold.reason || also.includes(reason)) return;
+      u.hold = { ...u.hold, also: [...also, reason] };
+    } else u.hold = { reason, at: Date.now() };
     await t.addReview('hold', u.address, details.ref || null, { reason, ...details });
     t.afterCommit(() => log.alert('hold-' + u.address + reason, `Withdrawals by ${u.address} are held for review: ${reason} (${JSON.stringify(details)}).`));
   }
