@@ -400,9 +400,13 @@ export class Tx {
       [run.id, run.address, run.kind || 'run', run.status, run.bet, run.exposure || 0, j(run)]);
     this.runs.set(run.id, run);
   }
+  // what counts toward the special levels' unlock: regular runs that are over, less voided or refunded ones and the
+  // cash-outs that settle() doesn't count as play (checkpoint 1, or back no more than the bet; security round 306)
   async runBets(address) {
-    const r = await this.q(`select coalesce(sum(bet), 0)::bigint as s from runs where address = $1 and kind = 'run'`, [address]);
-    return r.rows[0].s;
+    const r = await this.q(`select coalesce(sum(bet), 0)::bigint as s from runs where address = $1 and kind = 'run'
+      and status not in ('playing', 'checkpoint', 'void', 'refunded')
+      and not (doc ? 'pc' and status = 'cashout' and (coalesce((doc->>'level')::int, 0) = 1 or coalesce((doc->>'payout')::bigint, 0) <= bet))`, [address]);
+    return Number(r.rows[0].s);
   }
   async recentRuns(address, limit = 20) {
     const r = await this.q(`select doc from runs where address = $1 order by created_at desc limit $2`, [address, limit]);
