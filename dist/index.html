@@ -10215,7 +10215,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // envelope lit along its top by the lamps, SOL DUNK down its side in the board's green, and a light at its tail
   // that blinks. It flies on slowly by itself as well as drifting with the hall, behind the banners, and ends above y 108, far above the
   // rings (no rim rises above about y 165). Drawn only; reduced motion holds it still and its light on.
-  const BLIMP_SP = 1500, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
+  const BLIMP_SP = 420, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
   let blimpEl = null, blimpK = 0;
   function blimpSprite() {
     const k = Math.max(1, Math.round(scale * dpr));
@@ -10250,7 +10250,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (x < left - BLIMP_W || x > left + width + BLIMP_W) continue;
       c.globalAlpha = 0.8;
       c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H);
-      const e = CROWD.e; // a cheer lights its belly green from the crowd below, and its letters with it
+      const e = 1; // a cheer lights its belly green from the crowd below, and its letters with it
       if (e > 0.01) { c.globalAlpha = 1; c.globalCompositeOperation = 'lighter'; softGlow(c, x + 3, y + 3, BLIMP_W * 0.36, 6, '20,241,149', 0.2 * e, 0); c.globalCompositeOperation = 'source-over'; }
       c.globalAlpha = 0.7 + 0.3 * Math.min(1, e);
       drawText(c, textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), x + 3, y, K);
