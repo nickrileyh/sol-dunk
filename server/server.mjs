@@ -756,17 +756,30 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     for (const l of rows.slice(0, n)) lines.push(await statementLine(t, l));
     return { lines, more, next: more ? lines[lines.length - 1].id : null };
   })));
+  // Each page is read in its own short transaction, and only a few statements are built at once (security round 239):
+  // the whole statement in one transaction held a database connection for seconds, so a few wallets with long histories
+  // asking at once (6 a minute each) took every connection and an ordinary player's request waited 12 s
+  const CSV_AT_ONCE = 3;
+  let csvBuilding = 0;
   app.get('/api/statement.csv', limit('statement-csv', 6, 60_000, who), wrap(async (req, res) => {
-    const out = await tx(async (t) => {
-      const u = await auth(t, req, { lock: false }), lines = [];
+    const u = await tx((t) => auth(t, req, { lock: false }));
+    if (csvBuilding >= CSV_AT_ONCE) { res.set('retry-after', '10'); throw new HttpError(429, 'Statements are busy just now. Try again in a few seconds.'); }
+    csvBuilding++;
+    let out;
+    try {
+      const lines = [];
       for (let before = null; lines.length < 100_000;) {
-        const rows = await t.ledgerPage(u.address, before, 1000);
-        for (const l of rows) lines.push(await statementLine(t, l));
+        const { rows, got } = await tx(async (t) => {
+          const page = await t.ledgerPage(u.address, before, 1000), got = [];
+          for (const l of page) got.push(await statementLine(t, l));
+          return { rows: page, got };
+        });
+        lines.push(...got);
         if (rows.length < 1000) break;
         before = rows[rows.length - 1].id;
       }
-      return { address: u.address, lines };
-    });
+      out = { address: u.address, lines };
+    } finally { csvBuilding--; }
     const sol = (l) => (l < 0 ? '-' : '') + (Math.abs(l) / 1e9).toFixed(9);
     // every field is a date, a fixed word, a number, base58 or a run id, so nothing needs quoting and nothing reads as a formula
     const csv = ['date (UTC),what,amount (SOL),balance after (SOL),transaction,run']

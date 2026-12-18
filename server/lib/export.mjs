@@ -88,12 +88,21 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
       await field('account', cut({ address: acct.address, balance: acct.balance, kyc: acct.kyc, created_at: acct.created_at, ...Object.fromEntries(OWN_DOC.filter(([k]) => doc[k] !== undefined).map(([k, name]) => [name, doc[k]])) }));
     }
     const counts = {};
-    counts.ledger = await list('ledger', (o) => q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 order by id ${P(o)}`));
+    // the two lists that grow with play are read after the last row seen, not by offset (security round 240): an offset
+    // reads every row before it again, so a 200,000-line history took over a minute and grew with the square of its length
+    let ledgerAfter = 0;
+    counts.ledger = await list('ledger', async () => {
+      const rows = await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 and id > $2 order by id limit ${EXPORT_PAGE}`, [a, ledgerAfter]);
+      if (rows.length) ledgerAfter = rows[rows.length - 1].id;
+      return rows;
+    });
     counts.deposits = await list('deposits', (o) => q(`select signature, lamports, slot, source, created_at from deposits where address = $1 order by created_at, signature ${P(o)}`));
     if (full) counts.depositsSetAside = await list('depositsSetAside', (o) => q(`select signature, lamports, slot, status, note, created_at from unmatched_deposits where from_address = $1 order by created_at, signature ${P(o)}`));
     counts.withdrawals = await list('withdrawals', (o) => q(`select id, lamports, status, ${full ? 'reason, ' : ''}signature, history, ${full ? 'error, ' : ''}created_at, sent_at, updated_at from withdrawals where address = $1 order by created_at, id ${P(o)}`));
-    counts.runs = await list('runs', async (o) => {
-      const rows = await q(`select id, kind, status, bet, doc, created_at from runs where address = $1 order by created_at, id ${P(o)}`);
+    let runsAfter = ['-infinity', '00000000-0000-0000-0000-000000000000']; // created_at as text keeps its microseconds
+    counts.runs = await list('runs', async () => {
+      const rows = await q(`select id, kind, status, bet, doc, created_at, created_at::text as after from runs where address = $1 and (created_at, id) > ($2::timestamptz, $3::uuid) order by created_at, id limit ${EXPORT_PAGE}`, [a, ...runsAfter]);
+      if (rows.length) runsAfter = [rows[rows.length - 1].after, rows[rows.length - 1].id];
       const taps = rows.length ? await q(`select run_id, level, taps, stop, created_at from run_taps where run_id = any($1::uuid[]) order by run_id, level`, [rows.map((x) => x.id)]) : [];
       return rows.map((x) => {
         const { serverSeed, reply, ...doc } = x.doc || {};
