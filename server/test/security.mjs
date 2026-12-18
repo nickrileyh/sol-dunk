@@ -73,7 +73,7 @@ function runConfig(env) {
   check(!loadConfig({ NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://u:9f86d081884c7d659a2feaa0@h/x' }).errors.some((e) => /database password/.test(e)), 'a random database password is fine');
   // round 236: a number that switched a protection off went through unremarked, mainnet included
   for (const [env, re] of [[{ REQUEST_TIMEOUT_MS: '0' }, /REQUEST_TIMEOUT_MS/], [{ ALERT_WINDOW_MS: '-1' }, /ALERT_WINDOW_MS/], [{ TOKEN_DAYS: '-1' }, /TOKEN_DAYS/],
-    [{ CHECKPOINT_TIMEOUT_MS: '-5' }, /CHECKPOINT_TIMEOUT_MS/], [{ PLAYING_TIMEOUT_MS: '0' }, /PLAYING_TIMEOUT_MS/]]) {
+    [{ CHECKPOINT_TIMEOUT_MS: '0' }, /CHECKPOINT_TIMEOUT_MS/], [{ PLAYING_TIMEOUT_MS: '0' }, /PLAYING_TIMEOUT_MS/]]) {
     check(loadConfig(env).errors.some((e) => re.test(e)), 'the server refuses ' + JSON.stringify(env));
   }
   for (const [env, re] of [[{ BOT_SCORE_REVIEW: '80' }, /BOT_SCORE_REVIEW/], [{ BOT_SCORE_REVIEW: '0' }, /BOT_SCORE_REVIEW/], [{ TOKEN_DAYS: '3650' }, /TOKEN_DAYS/], [{ PLAYING_TIMEOUT_MS: '86400000' }, /PLAYING_TIMEOUT_MS/]]) {
