@@ -765,6 +765,13 @@ export async function rolePowers(c) {
     const what = { pg_execute_server_program: 'run programs on the database server (pg_execute_server_program)', pg_read_server_files: 'read the database server\'s files (pg_read_server_files)', pg_write_server_files: 'write the database server\'s files (pg_write_server_files)' };
     for (const x of r.roles) list.push(what[x]);
   }
+  // A role it may become (SET ROLE) lends it that role's powers: superuser, CREATEROLE and REPLICATION aren't inherited,
+  // so the row above showed none of them, yet one SET ROLE to a superuser it was granted ran COPY ... TO PROGRAM and the
+  // check let it start (security round 253). Any such role, granted directly or through another, is named.
+  const up = (await c.query(`select b.rolname as name, b.rolsuper as super, b.rolcreaterole as createrole, b.rolreplication as replication
+    from pg_roles b where b.rolname <> current_user and pg_has_role(current_user, b.oid, 'member') and (b.rolsuper or b.rolcreaterole or b.rolreplication)
+    order by b.rolname`)).rows;
+  for (const b of up) list.push(`become ${b.name} (SET ROLE), which ${b.super ? 'is a superuser' : b.createrole ? 'may make and change roles' : 'may stream the whole database'}`);
   return { name: r.name, list };
 }
 

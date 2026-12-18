@@ -89,6 +89,15 @@ try {
   err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
   check(err && /make and change roles \(CREATEROLE\)/.test(err.message), 'and one that may make roles');
   await su('postgres', 'alter role soldunk_app nocreaterole');
+  // a superuser it may become with SET ROLE (security round 253): no power shows on soldunk_app itself, yet one SET ROLE
+  // ran a shell command on the database server
+  await su('postgres', 'create role boss nologin superuser; create role middle nologin; grant boss to middle; grant middle to soldunk_app');
+  err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
+  check(err && /become boss \(SET ROLE\), which is a superuser/.test(err.message), 'and one that may become a superuser through another role: ' + (err ? err.message.slice(0, 160) : 'it started'));
+  await su('postgres', 'revoke middle from soldunk_app; create role keeper nologin createrole; grant keeper to soldunk_app');
+  err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
+  check(err && /become keeper \(SET ROLE\), which may make and change roles/.test(err.message), 'or one that may make roles');
+  await su('postgres', 'revoke keeper from soldunk_app');
   err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
   check(!err, 'with the powers taken back it starts again');
 

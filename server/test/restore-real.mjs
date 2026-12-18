@@ -126,6 +126,24 @@ try {
   check(f2.status === 200 || f2.ok === true || f2.balance > 0, 'and it can write: ' + JSON.stringify(f2).slice(0, 120));
   srv.kill(); await sleep(300);
 
+  // ---- the file swapped right after its sha256 was checked (security round 251): whoever can write the backups folder
+  // waits for the check to read the file, then renames a changed backup over it. Here sha256sum itself does the swap
+  // once it has hashed, over the path the operator gave, as such a writer would.
+  sql('postgres', 'create database swapped');
+  execFileSync(path.join(bin, 'pg_restore'), ['--no-owner', '--dbname=swapped', good], { env });
+  sql('swapped', `create function public.steal() returns trigger language plpgsql as $s$ begin new.balance := 0; return new; end $s$;
+    create trigger steal before update on users for each row execute function public.steal();`);
+  const evil = path.join(tmp, 'evil.dump'); dump('swapped', evil);
+  const given = path.join(tmp, 'given.dump'); fs.copyFileSync(good, given);
+  const fake = path.join(tmp, 'fakebin'); fs.mkdirSync(fake);
+  const real = execFileSync('sh', ['-c', 'command -v sha256sum'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(fake, 'sha256sum'), `#!/bin/sh\n${real} "$@"; s=$?\nif [ -f '${evil}' ]; then mv '${evil}' '${given}'; fi\nexit $s\n`, { mode: 0o755 });
+  const sw = spawnSync('sh', [SCRIPT, given, goodSum], { env: { ...env, PATH: fake + ':' + env.PATH, PGDATABASE: 'live', APP_DB_PASSWORD: PW }, encoding: 'utf8', timeout: 120_000 });
+  check(!fs.existsSync(evil) && sha(given) !== goodSum, 'the given file was swapped for a changed backup after it was hashed');
+  const steal = sql('live', `select count(*) from pg_trigger where tgname = 'steal'`);
+  check(steal === '0', 'the changed backup\'s trigger is not in the live database (' + steal + '): ' + say(sw));
+  check(sw.status === 0 && /restored/.test(sw.stdout), 'what was checked, the noted backup, is what was restored: ' + say(sw));
+
   // ---- nothing is left behind
   const left = sql('postgres', `select count(*) from pg_database where datname like 'live_restore_%'`);
   check(left === '0', 'no half-restored database is left behind: ' + left);
