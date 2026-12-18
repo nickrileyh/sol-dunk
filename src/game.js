@@ -5035,7 +5035,7 @@
     const cols = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf'];
     for (let i = 0; i < n; i++) spawn({ x: x + rnd(-30, 30), y: y + rnd(-10, 10), vx: rnd(-260, 260), vy: rnd(-520, -160), g: 900, drag: 1.2, life: rnd(1.1, 1.8), max: 1.8, size: rnd(4, 7), color: cols[i % cols.length], kind: 1, rot: rnd(0, 6), vr: rnd(-12, 12), fl: rnd(0, 6.28), vf: rnd(7, 15) });
     // and a few streamers among it, in purple and green, slower to fall
-    for (let i = 0, m = Math.floor(n / 3); i < m; i++) spawn({ x: x + rnd(-24, 24), y: y + rnd(-8, 8), vx: rnd(-180, 180), vy: rnd(-460, -200), g: 120, drag: 1.7, life: rnd(6, 8), max: 8, size: rnd(18, 26), color: i % 2 ? '#14f195' : '#b48aff', kind: 15, rot: rnd(0, 6.28), vr: rnd(-3, 3), ph: rnd(0, 6.28) });
+    for (let i = 0, m = Math.floor(n / 9); i < m; i++) spawn({ x: x + rnd(-24, 24), y: y + rnd(-8, 8), vx: rnd(-180, 180), vy: rnd(-460, -200), g: 560, drag: 1.7, life: rnd(1.4, 2.0), max: 2.0, size: rnd(18, 26), color: i % 2 ? '#14f195' : '#b48aff', kind: 15, rot: rnd(0, 6.28), vr: rnd(-3, 3), ph: rnd(0, 6.28) });
   }
   // celebrations: a burst of flat confetti over the cards (wins, level-ups, special clears, pot wins)
   const FX_COLS = ['#9945ff', '#14f195', '#ffffff', '#c39bff', '#8dffcf', '#9945ff', '#14f195']; // Solana purple and green, and white
