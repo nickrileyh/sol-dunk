@@ -1439,6 +1439,21 @@
       c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
       c.stroke();
     }
+    if (ball.fire > 0.02 && !ball.hidden) {
+      // a streak lights the painted lines too, faintly in the flame's colour: purple on fire, green at supernova,
+      // going out with the flame (on the floor only, far below every ring)
+      const nv = ball.nova, a = 0.2 * ball.fire;
+      const rgb = Math.round(153 - 133 * nv) + ',' + Math.round(69 + 172 * nv) + ',' + Math.round(255 - 106 * nv);
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = 'rgba(' + rgb + ',' + a.toFixed(3) + ')'; c.fillRect(x0, F + 13 - 0.3 / S, w, 1.7 / S + 0.35);
+      c.strokeStyle = 'rgba(' + rgb + ',' + (a * 0.55).toFixed(3) + ')';
+      for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
+        const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26, ex = cx + (cx - mid) * 1.4 * (13 / 107);
+        c.beginPath(); c.moveTo(cx, F + 13); c.lineTo(mid + (cx - mid) * 2.4, F + 120);
+        c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2); c.stroke();
+      }
+      c.globalCompositeOperation = 'source-over';
+    }
   }
   const COURT_ART = {
     arena: {
@@ -4999,6 +5014,7 @@
         else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
       }
       cheer(streak >= 10 ? 1 : streak >= 5 ? 0.85 : streak >= 3 ? 0.6 : 0.18 * streak, streak >= 3 ? null : 0);
+      boardRipple(hx);
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
@@ -6056,6 +6072,22 @@
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
+  // the light show's crowd: from ten swishes in a row, fans hold their phones' lights up and sway them slowly, fading
+  // in and out with the beams (drawn only, low in the stands; held still with reduced motion)
+  function drawTorches(c, left, width, top, shift) {
+    const a0 = LASER.a, t = view.time;
+    c.globalCompositeOperation = 'lighter';
+    for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
+      for (let i = 0; i < SCREENS.length; i += 2) {
+        const s = SCREENS[i], sway = REDUCED ? 0 : 3.2 * Math.sin(t * 1.7 + s.ph * 2.2);
+        const x = u0 + shift + s.u + sway, y = top - s.y - 3;
+        if (x < left - 10 || x > left + width + 10) continue;
+        softGlow(c, x, y, 8, 8, '232,224,255', 0.22 * a0, 0);
+        c.globalAlpha = 0.75 * a0; c.fillStyle = '#f2edff'; c.fillRect(x - 0.9, y - 0.9, 1.8, 1.8);
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   // a stadium wave across the stands for the big moments (the first supernova of a run, every fifth swish from ten in a
   // row, a perfect level): one at a time, and none with reduced motion
   function crowdWave() { if (!REDUCED && CROWD.wv < 0) CROWD.wv = 0; }
@@ -6212,7 +6244,28 @@
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
+  // A swish sends a ripple of light along the LED board from under the ring, both ways, lighting its letters as it
+  // passes and fading out within a second (in the floor's reflection too). Display only; none with reduced motion.
+  const BRIP = [], BRIP_T = 0.9, BRIP_V = 300;
+  function boardRipple(x) { if (!REDUCED) { if (BRIP.length >= 6) BRIP.shift(); BRIP.push({ x, t: 0 }); } }
+  function drawRipples(c, left, width, top, sp, k) {
+    const xs = [];
+    for (const r of BRIP) {
+      const q = r.t / BRIP_T, a = (1 - q) * (1 - q) * Math.min(1, r.t * 12), d = r.t * BRIP_V;
+      if (a > 0.01) xs.push({ x: r.x - d, a }, { x: r.x + d, a });
+    }
+    if (!xs.length) return;
+    c.globalCompositeOperation = 'lighter';
+    for (const f of xs) if (f.x > left - 50 && f.x < left + width + 50) softGlow(c, f.x, top + BOARD_H / 2, 44, BOARD_H * 0.9, '20,241,149', 0.55 * f.a * k, 0);
+    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) {
+      let n = 0; // a front passing over a word lights it
+      for (const f of xs) n = Math.max(n, (1 - Math.abs(x - f.x) / 60) * f.a);
+      if (n > 0) { c.globalAlpha = 0.8 * n * n * k; drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr); }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   function crowdTick(dt) {
+    for (let i = BRIP.length - 1; i >= 0; i--) if ((BRIP[i].t += dt) > BRIP_T) BRIP.splice(i, 1);
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
@@ -6374,6 +6427,7 @@
     if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
     if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
+    if (LASER.a > 0.02) drawTorches(c, left, width, top, shift);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
       for (const f of CROWD.fl) {
@@ -6398,7 +6452,12 @@
       boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
       c.globalAlpha = 1;
     }
-    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, boardSprite(sp), 1); c.restore(); }
+    if (BSWEEP.t >= 0 || BRIP.length) {
+      c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip();
+      if (BSWEEP.t >= 0) drawSweep(c, left, width, top, boardSprite(sp), 1);
+      if (BRIP.length) drawRipples(c, left, width, top, boardSprite(sp), 1);
+      c.restore();
+    }
   }
   // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
   // edge, squashed and faint, flaring with the crowd like the board itself
@@ -6412,6 +6471,7 @@
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
     c.globalAlpha = 1;
     if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
+    if (BRIP.length) drawRipples(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
     c.restore();
   }
   const REFL = { cv: null, fade: null }; // the ball's reflection in the floor (drawCourt)
