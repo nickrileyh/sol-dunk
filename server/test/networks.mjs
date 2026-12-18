@@ -108,6 +108,15 @@ for (const s of Object.keys(services)) {
   check(pidsOf(s) > 0 && pidsOf(s) <= 1024, `${s} has a cap on processes: ${pidsOf(s) || 'none'}`);
   check(tmpfsOf(s).includes('/tmp'), `${s} keeps /tmp writable (in memory): ${tmpfsOf(s).join(', ') || 'none'}`);
 }
+// security round 292: restore.sh copies the whole backup first, and in the backup service's 64 MB /tmp a backup past
+// about 150,000 runs didn't fit, so a restore failed when it was needed. Its copy goes to a volume on disk instead
+{
+  const b = services.backup || '';
+  const work = (/^ {6}RESTORE_WORK: (\S+)/m.exec(b) || [])[1];
+  check(!!work && !tmpfsOf('backup').includes(work) && !/^\/tmp(\/|$)/.test(work), 'the backup service gives restore.sh a work folder that isn\'t in memory: ' + (work || 'none'));
+  const vol = (new RegExp('^ {6}- ([A-Za-z0-9_-]+):' + (work || '#none#').replace(/[/]/g, '\\/') + '\\s*$', 'm').exec(b) || [])[1];
+  check(!!vol && new RegExp('^ {2}' + vol + ':', 'm').test(compose.split(/^volumes:/m)[1] || ''), 'and it is a named volume, not a folder on the host: ' + (vol || 'none'));
+}
 check(tmpfsOf('db').includes('/var/run/postgresql'), 'the database keeps its socket folder writable (Postgres won\'t start without it)');
 check(pidsOf('db') >= 300, 'the database\'s cap leaves room for its 100 connections and its own workers: ' + pidsOf('db'));
 // nothing that undoes all of the above (security round 285): privileged: true gives a service every capability and the

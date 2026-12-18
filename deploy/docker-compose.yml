@@ -112,12 +112,17 @@ services:
       BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}
       BACKUP_ENCRYPT_KEY: ${BACKUP_ENCRYPT_KEY:-}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}   # restore.sh loads a backup as the app's role
+      RESTORE_WORK: /restore-work   # restore.sh's own copy of the backup it restores (security round 292)
     volumes:
       - ./backup.sh:/backup.sh:ro
       - ./restore-check.sh:/restore-check.sh:ro
       - ./restore.sh:/restore.sh:ro   # the real restore: docs/LAUNCH.md, Backups
       - ./backups:/backups
       - ./backup-key:/backup-key:ro   # BACKUP_ENCRYPT_KEY=/backup-key/public.asc: only the public key goes here
+      # restore.sh copies the whole backup before checking and loading it. In the 64 MB /tmp a backup past about
+      # 150,000 runs didn't fit, so the restore was refused just when it was needed (security round 292); this volume is
+      # on disk, and only Docker on the host can reach it (not the ./backups folder anyone with that folder can write)
+      - restore-work:/restore-work
     # data: the database; offsite: out to wherever BACKUP_COPY_CMD copies the backups. Caddy can't reach it.
     networks: [data, offsite]
     # it holds the superuser's password and the copy command: no Linux capability, no way up through a setuid program,
@@ -174,5 +179,6 @@ secrets:
 
 volumes:
   pgdata: {}
+  restore-work: {}
   caddy_data: {}
   caddy_config: {}

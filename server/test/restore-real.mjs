@@ -45,7 +45,9 @@ try {
   const sql = (db, q) => execFileSync(path.join(bin, 'psql'), ['-v', 'ON_ERROR_STOP=1', '-qAt', '-d', db, '-c', q], { env, encoding: 'utf8' }).trim();
   const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
   const dump = (db, f) => execFileSync(path.join(bin, 'pg_dump'), ['--format=custom', '--no-owner', '-f', f, db], { env });
-  const restore = (file, sum) => spawnSync('sh', [SCRIPT, file, sum], { env: { ...env, PGDATABASE: 'live', APP_DB_PASSWORD: PW }, encoding: 'utf8', timeout: 120_000 });
+  // the copy of the backup goes in RESTORE_WORK, as the backup service sets it (security round 292)
+  const work = path.join(tmp, 'restore-work'); fs.mkdirSync(work);
+  const restore = (file, sum) => spawnSync('sh', [SCRIPT, file, sum], { env: { ...env, PGDATABASE: 'live', APP_DB_PASSWORD: PW, RESTORE_WORK: work }, encoding: 'utf8', timeout: 120_000 });
   const say = (r) => (r.status + ' ' + (r.stdout + r.stderr).trim().split('\n').slice(-2).join(' | ')).slice(0, 300);
   const before = () => sql('postgres', `select count(*) from pg_database where datname like 'live_before_%'`);
   const appUrl = (db) => `postgres://soldunk_app:${PW}@127.0.0.1:${port}/${db}`;
@@ -154,9 +156,20 @@ try {
   check(steal === '0', 'the changed backup\'s trigger is not in the live database (' + steal + '): ' + say(sw));
   check(sw.status === 0 && /restored/.test(sw.stdout), 'what was checked, the noted backup, is what was restored: ' + say(sw));
 
+  // ---- security round 292: a backup that can't fit where its copy goes is refused up front, saying why. In the backup
+  // service's 64 MB /tmp a backup past about 150,000 runs failed halfway through the copy; here df reports 1 MB free
+  const tiny = path.join(tmp, 'tinydf'); fs.mkdirSync(tiny);
+  fs.writeFileSync(path.join(tiny, 'df'), `#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted'\necho 'tmpfs 1024 0 1024 0% /restore-work'\n`, { mode: 0o755 });
+  const kept = before(), liveNow = sql('live', 'select count(*) || \':\' || coalesce(sum(balance), 0) from users');
+  const big = path.join(tmp, 'big.dump'); fs.writeFileSync(big, Buffer.concat([fs.readFileSync(good), Buffer.alloc(2 << 20)]));
+  const sp = spawnSync('sh', [SCRIPT, big, sha(big)], { env: { ...env, PATH: tiny + ':' + env.PATH, PGDATABASE: 'live', APP_DB_PASSWORD: PW, RESTORE_WORK: work }, encoding: 'utf8', timeout: 120_000 });
+  check(sp.status !== 0 && /REFUSED/.test(sp.stdout + sp.stderr) && /free/.test(sp.stdout + sp.stderr), 'a backup bigger than the room where its copy goes is refused, saying so: ' + say(sp));
+  check(before() === kept && sql('live', 'select count(*) || \':\' || coalesce(sum(balance), 0) from users') === liveNow, 'and nothing about the live database changes');
+
   // ---- nothing is left behind
   const left = sql('postgres', `select count(*) from pg_database where datname like 'live_restore_%'`);
   check(left === '0', 'no half-restored database is left behind: ' + left);
+  check(fs.readdirSync(work).length === 0, 'and no copy of a backup is left in the work folder: ' + fs.readdirSync(work).join(', '));
 } catch (e) {
   console.error(e);
   check(false, 'restore-real test threw: ' + (e && e.message));

@@ -19,7 +19,14 @@ app=${APP_ROLE:-soldunk_app}
 # The file is read once, into a folder only this script can read, and that copy is both checked and restored: whoever
 # can write the backups folder could otherwise swap the file between the check and the restore (security round 251).
 [ -f "$f" ] || { echo "REFUSED: no file $f"; exit 1; }
-work=$(mktemp -d)
+# the copy goes in RESTORE_WORK (a volume on disk in deploy/docker-compose.yml), not the backup service's /tmp, which is
+# 64 MB of memory: a backup past about 150,000 runs didn't fit there and the restore failed (security round 292). And it
+# is refused up front, saying why, when the copy can't fit where it goes
+base=${RESTORE_WORK:-${TMPDIR:-/tmp}}
+need=$(wc -c < "$f")
+free=$(df -Pk "$base" | awk 'NR == 2 { print $4 * 1024 }')
+if [ "$need" -ge "${free:-0}" ]; then echo "REFUSED: the backup is $need bytes and $base has only ${free:-0} free. Free some space there or set RESTORE_WORK to a folder with room."; exit 1; fi
+work=$(mktemp -d -p "$base")
 chmod 700 "$work"
 cleanup() { rm -f "$work/backup.dump"; rmdir "$work" 2>/dev/null || true; }
 trap cleanup EXIT
