@@ -5751,9 +5751,9 @@
     return (raftEl = el);
   }
   // Banners hang from the roof, far off in the haze: tall dark pennants with a green band and a star, here and there
-  // along the hall, swaying a little, with the lamps' shafts falling over them. They end above y 90, far above the
+  // along the hall, swaying a little, with the lamps' shafts falling over them. They end above y 120, far above the
   // rings (no rim rises above about y 165). Drawn only; reduced motion holds them still.
-  const BANNER_SP = 170, BANNER_W = 20, BANNER_H = 54, BANNER_Y = 38;
+  const BANNER_SP = 170, BANNER_W = 20, BANNER_H = 54, BANNER_Y = 66;
   let bannerEl = null, bannerK = 0;
   function bannerSprite() {
     const k = Math.max(1, Math.round(scale * dpr));
