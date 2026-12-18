@@ -482,8 +482,9 @@ export async function createServer(CFG, log) {
   const shortAddr = (a) => a.slice(0, 4) + '…' + a.slice(-4);
   const potCourse = (p) => POTS.course(p.seed, p.theme);
   // the day's standings: everyone with an attempt in, best first
-  async function potStandings(t, day) {
-    const es = (await t.potEntries(day)).filter((e) => e.best && !e.copied); // a flight copied from another entrant has no place (dropPotCopies)
+  async function potStandings(t, day) { return potStandingsOf(await t.potEntries(day)); }
+  function potStandingsOf(entries) {
+    const es = entries.filter((e) => e.best && !e.copied); // a flight copied from another entrant has no place (dropPotCopies)
     return POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at, taps: e.best.taps, attempts: e.attempts || 0, won: e.won, place0: e.place })));
   }
   // One flight handed in again from more wallets ties itself for first: three copies of the best flight took every paid
@@ -497,8 +498,9 @@ export async function createServer(CFG, log) {
   // into a paid place unchecked.
   const POT_COPY_TOP = 20;
   const POT_TIE_RINGS = 5; // paid places tied ring for ring from this many rings wait for a person (rounds 323, 325)
-  async function dropPotCopies(t, day) {
-    const dropped = new Map(), all = (await t.potEntries(day)).filter((e) => e.best && !e.copied); // read once (round 324)
+  // entries: the pot's entries as read once by the settle; each dropped copy is marked copied there too (speed round 73)
+  async function dropPotCopies(t, day, entries) {
+    const dropped = new Map(), all = entries.filter((e) => e.best && !e.copied); // read once (round 324)
     for (;;) { // each pass drops at least one, so this ends; a pass drops every copy it finds among the best (round 324)
       const top = POTS.standings(all.filter((e) => !dropped.has(e.address)).map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at || 0, taps: Array.isArray(e.best.taps) ? e.best.taps : [], runId: e.best.runId, raw: e }))).slice(0, POT_COPY_TOP);
       const before = dropped.size;
@@ -515,6 +517,7 @@ export async function createServer(CFG, log) {
     for (const { copy, details } of dropped.values()) {
       const { address, ...doc } = copy.raw;
       await t.putPotEntry(day, address, { ...doc, copied: details });
+      copy.raw.copied = details;
       await voidReview(t, address, copy.runId || 'pot:' + day, details);
     }
     return dropped.size;
@@ -544,8 +547,11 @@ export async function createServer(CFG, log) {
           if (p.carryIn) { const next = POTS.dayKey(POTS.closesAt(p.day)); await potFor(t, next); await t.addToPot(next, 'carryIn', p.carryIn); }
           return true;
         }
-        await dropPotCopies(t, p.day);
-        const list = await potStandings(t, p.day), r = POTS.settle(p.paidIn, p.carryIn, list, true);
+        // the entries are read once and the places written back together: reading and writing each entrant on its own
+        // took about 13 s at 20,000 entrants, inside the lock on the pot, on the first request after midnight (speed round 73)
+        const entries = await t.potEntries(p.day), raws = new Map(entries.map((e) => [e.address, e])), out = [];
+        await dropPotCopies(t, p.day, entries);
+        const list = potStandingsOf(entries), r = POTS.settle(p.paidIn, p.carryIn, list, true);
         const paidNets = new Set(); // networks of the better paid places so far
         // Paid places tied ring for ring (round 323): a copy whose taps a script moved 3 ticks or more, keeping every
         // ring's outcome, can pass dropPotCopies and still tie (a simple search managed it on 1 course in 30). Honest
@@ -555,7 +561,7 @@ export async function createServer(CFG, log) {
         // count too. Honest paid places tied that way in 2 of 3,200 simulated pots (none in fields of 25).
         const paidFlights = new Map(), potDef = potCourse(p); // flight ring by ring -> the paid place that handed it in first
         for (const e of list) {
-          const won = r.pays[e.id] || 0, raw = await t.potEntry(p.day, e.id);
+          const won = r.pays[e.id] || 0, raw = raws.get(e.id);
           if (won) {
             const u = await t.user(e.id);
             await t.credit(u, won, 'pot_win', p.day);
@@ -575,8 +581,9 @@ export async function createServer(CFG, log) {
               if (later === first.e) paidFlights.set(sig, { at: e.at || 0, e });
             } else if (sig) paidFlights.set(sig, { at: e.at || 0, e });
           }
-          await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
+          out.push([e.id, won, e.place]);
         }
+        await t.markPotEntries(p.day, out);
         p.results = list.slice(0, POTS.PLACES.length).map((e) => ({ who: shortAddr(e.id), rings: e.rings, score: e.score, place: e.place, wonLamports: r.pays[e.id] || 0 }));
         Object.assign(p, { settled: true, settledAt: Date.now(), entrants: list.length, rake: r.rake, carryOut: r.carry });
         await t.putPot(p);
@@ -926,11 +933,15 @@ export async function createServer(CFG, log) {
     // check's record, all at no risk. Nor does any cash-out that pays back no more than the bet (Easy's levels 1 and 2 pay
     // 1x a hoop, so a player who never misses there cashes out at checkpoint 2 with the bet back exactly; round 26). A
     // voided run counts for nothing either. The bets of these cash-outs add up in u.cp1, which the trophy SOL and
-    // new-account sums leave out.
+    // new-account sums leave out. One that paid more than its bet (Hard's level 1 pays 1.001x a hoop or more) still goes
+    // to the winner check's evidence, though not to its count of results: a player who clears Hard's level 1 every time
+    // and cashes out gets about 101.9% back at no risk, and leaving these runs out of the check entirely (rounds 24 to 26)
+    // hid that edge from it (payouts round 27).
     const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && (run.level === 1 || payout <= run.bet);
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
-    else sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    if (!cp1) sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    else if (payout > run.bet) sharpAdd(u, run.bet, payout, true, CFG, true);
     // the specials open on play that was at risk (security round 306): a cash-out at checkpoint 1 paid the bet back at
     // no risk, so a strong player could open them with one top bet before their regular runs had shown their skill,
     // and start every special near SP.START (a pro got back about 146% over their first ten tries at each prize, against
