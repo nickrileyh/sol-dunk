@@ -10240,13 +10240,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   function drawBanners(c, left, width) {
     const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
+    const stir = REDUCED ? 0 : CROWD.sg; // the noise of a cheer stirs them: a quicker sway that settles as the crowd does
     jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
       const j = Math.round(u / BANNER_SP), h = mixHash(j * 7 + 3);
       if (((j % JUMBO_EVERY) + JUMBO_EVERY) % JUMBO_EVERY === 3) { jumbos.push(u + shift + BANNER_SP / 2); continue; } // the scoreboard hangs here
       if (h < 0.35) continue; // a gap here and there
-      const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018;
+      const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018 + stir * Math.sin(t * (2.4 + h * 1.3) + h * 17) * 0.034;
       c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
       c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
       c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
