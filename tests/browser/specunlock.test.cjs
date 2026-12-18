@@ -62,7 +62,15 @@ test('specials unlock: a checkpoint 1 cash-out leaves it where it was, a lost ru
     assert.ok(Math.abs(r2.width - Math.min(100, r2.played / r2.need * 100)) < 0.11, 'and the bar matches it ' + JSON.stringify(r2));
     assert.ok(Math.abs(r2.cp1 - r1.cp1) < 1e-9, 'a lost run isn\'t kept apart');
 
-    // a reload keeps both
+    // a reload keeps both. The stats must be in storage first: a count that never shows there is a save bug in the game.
+    // Chromium on a file:// page can lose a localStorage write made just before a reload (dunk.test.cjs saw it Dec 11-12,
+    // and this test on Dec 18: the reload read back an empty save). That is the test browser, not the game, so the saved
+    // stats ride across the reload in window.name and go back before the game boots; the reload then checks that the
+    // game reads back what it saved and draws the row from it.
+    await page.waitForFunction((w) => { try { const s = JSON.parse(localStorage.getItem('soldunk.stats')); return Math.abs(s.runPlayed - w.played) < 1e-9 && Math.abs(s.cp1 - w.cp1) < 1e-9; } catch (e) { return false; } }, { played: r2.played, cp1: r2.cp1 }, { timeout: 3000 })
+      .catch(async () => assert.fail('the unlock progress was never saved: ' + await page.evaluate(() => localStorage.getItem('soldunk.stats'))));
+    await page.evaluate(() => { window.name = 'soldunk.stats=' + localStorage.getItem('soldunk.stats'); });
+    await ctx.addInitScript(() => { if (window.name.startsWith('soldunk.stats=')) { localStorage.setItem('soldunk.stats', window.name.slice(14)); window.name = ''; } });
     await page.reload();
     await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
     const r3 = await row(page);

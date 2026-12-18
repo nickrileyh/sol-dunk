@@ -1226,6 +1226,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         await dropPotCopies(t, p.day);
         const list = await potStandings(t, p.day), r = POTS.settle(paidIn, p.carryIn, list, true);
         const paidNets = new Set(); // networks of the better paid places so far
+        // Paid places tied ring for ring (round 323): a copy whose taps a script moved 3 ticks or more, keeping every
+        // ring's outcome, can pass dropPotCopies and still tie (a simple search managed it on 1 course in 30). Honest
+        // flights of 10 rings or more never tied ring for ring (0 of 16,560 simulated pairs; 14 short ones did), so
+        // such a tie waits for a person, as a shared network does.
+        const paidFlights = new Map(), potDef = potCourse(p); // flight ring by ring -> the paid place that handed it in first
         for (const e of list) {
           const won = r.pays[e.id] || 0, raw = await t.potEntry(p.day, e.id);
           if (won) {
@@ -1240,6 +1245,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
             const nets = raw.pnets || [];
             if (nets.some((n) => paidNets.has(n))) await hold(t, u, 'pot places share a network', { ref: 'pot:' + p.day, place: e.place, payoutLamports: won });
             for (const n of nets) paidNets.add(n);
+            const fl = Array.isArray(e.taps) ? DU.fly(potDef, e.taps) : null, sig = fl && fl.rings >= 10 ? fl.rings + '|' + fl.score + '|' + fl.outcomes.join('') : null;
+            if (sig && paidFlights.has(sig)) { // the one handed in later waits (a tie's order in the list is arbitrary)
+              const first = paidFlights.get(sig), later = (e.at || 0) >= first.at ? e : first.e;
+              await hold(t, await t.user(later.id), 'pot places tie ring for ring', { ref: 'pot:' + p.day, place: later.place, rings: fl.rings, score: fl.score, payoutLamports: r.pays[later.id] || 0 });
+              if (later === first.e) paidFlights.set(sig, { at: e.at || 0, e });
+            } else if (sig) paidFlights.set(sig, { at: e.at || 0, e });
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
