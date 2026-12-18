@@ -631,6 +631,9 @@ export async function createServer(CFG, log) {
       if (i >= 0) rows.splice(i, 1);
       if (e && e.best && !e.copied) rows.push({ id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at });
     }
+    // among a tie the earlier hand-in comes first, so every reader sees the same leader (security round 358: two flights
+    // tied for first each saw the other as the leader, so the real leader lost their own "you lead")
+    rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return POTS.standings(rows);
   }
   async function potViewOf(t, p, u, list, entrants) {
