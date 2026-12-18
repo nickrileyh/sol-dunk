@@ -32,6 +32,10 @@ now() { date -u +%s; }
 # status.json, written whole and then moved into place, so a reader never sees half of it
 LAST_OK=0; LAST_FILE=""; LAST_BYTES=0; PREV_BYTES=0; COPY="none"; LAST_ERR_AT=0; LAST_ERR=""; ENC=false
 KEY=${BACKUP_ENCRYPT_KEY:-}
+# the longest a copy off the server may take: a copy that never returns (a stalled network, a prompt nobody answers)
+# would otherwise stop every later backup and leave status.json saying nothing (security round 316)
+COPY_LIMIT=${BACKUP_COPY_TIMEOUT_SECONDS:-3600}
+case "$COPY_LIMIT" in ''|*[!0-9]*|0) echo "{\"level\":\"warn\",\"msg\":\"BACKUP_COPY_TIMEOUT_SECONDS must be a whole number of seconds above 0; using 3600\"}"; COPY_LIMIT=3600;; esac
 # the dump encrypted to the public key in $KEY, as $1.gpg; fails unless the result really is an encrypted file
 encrypt() {
   g=$(mktemp -d); chmod 700 "$g"
@@ -68,7 +72,9 @@ while true; do
     fi
     if [ -n "${BACKUP_COPY_CMD:-}" ]; then
       # never hand over the plain dump when encryption was asked for and failed
-      if [ -n "$out" ] && sh -c "$BACKUP_COPY_CMD \"$out\""; then COPY="ok"; else COPY="failed"; echo "{\"level\":\"error\",\"msg\":\"backup copy failed\",\"file\":\"$f\"}"; fi
+      # the new backup is recorded before the copy starts, so the app sees it even while the copy runs
+      COPY="copying"; status
+      if [ -n "$out" ] && timeout -k 30 "$COPY_LIMIT" sh -c "$BACKUP_COPY_CMD \"$out\""; then COPY="ok"; else COPY="failed"; echo "{\"level\":\"error\",\"msg\":\"backup copy failed or ran past BACKUP_COPY_TIMEOUT_SECONDS\",\"file\":\"$f\"}"; fi
     else COPY="none"; fi
     ls -1t "$DIR"/soldunk-*.dump 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
     ls -1t "$DIR"/soldunk-*.dump.gpg 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f

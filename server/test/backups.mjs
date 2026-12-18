@@ -1,7 +1,7 @@
 // Backups and disk. deploy/backup.sh writes status.json after every try (a good dump, a failed one, a copy off the
 // server that worked or not), keeping the last good backup across a failure; the app reads it and alerts when backups
 // stop, a copy fails or a dump shrinks by half, and when the disk is nearly full. The operator's overview shows it all.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,6 +44,18 @@ try {
   await sleep(1100);
   check(run({ BACKUP_COPY_CMD: 'true' }), 'and one that works');
   check(readStatus(path.join(dir, 'status.json')).copy === 'ok', 'is recorded too');
+  // a copy that never returns (security round 316): before, the script waited on it for ever, wrote no status.json and
+  // made no more backups. Now the backup is recorded before the copy starts, and the copy is stopped at its time limit.
+  {
+    const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-bk-hang-'));
+    const p = spawn('sh', [SCRIPT], { env: { ...pgEnv, BACKUP_DIR: d3, PATH: bin + ':' + process.env.PATH, BACKUP_COPY_CMD: 'sleep 600; true', BACKUP_COPY_TIMEOUT_SECONDS: '3' }, stdio: 'ignore' });
+    const t0 = Date.now(); let code = null; p.on('exit', (c) => { code = c; });
+    check(await until(() => { const x = readStatus(path.join(d3, 'status.json')); return x.copy === 'copying' && x.lastOk > 0; }, 10000), 'while a copy runs, the new backup is already recorded, marked as copying');
+    check(await until(() => code !== null, 60000), 'a copy that never returns is stopped at BACKUP_COPY_TIMEOUT_SECONDS: ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+    const x = readStatus(path.join(d3, 'status.json'));
+    check(code === 0 && x.copy === 'failed' && x.lastOk > 0, 'and counts as a failed copy, so the app alerts: ' + JSON.stringify(x));
+    if (code === null) p.kill('SIGKILL');
+  }
   const good = readStatus(path.join(dir, 'status.json'));
   check(run({ PGHOST: '127.0.0.1', PGPORT: '1' }), 'a database it can\'t reach doesn\'t stop the script');
   st = readStatus(path.join(dir, 'status.json'));
@@ -117,6 +129,12 @@ try {
   await w.check();
   check(alerts.length === 1 && alerts[0].key === 'backup-copy' && /b\.dump/.test(alerts[0].text), 'a failed copy off the server raises one');
   alerts.length = 0;
+  write(sf, { lastOk: sec(t - 5 * H), at: sec(t - 5 * H), file: 'h.dump', bytes: 5000, prevBytes: 5000, copy: 'copying' });
+  alerts.length = 0; await w.check();
+  check(alerts.length === 1 && alerts[0].key === 'backup-copy' && /h\.dump/.test(alerts[0].text), 'a copy still running hours later raises one (security round 316)');
+  write(sf, { lastOk: sec(t), at: sec(t), file: 'h.dump', bytes: 5000, prevBytes: 5000, copy: 'copying' });
+  alerts.length = 0; await w.check();
+  check(alerts.length === 0, 'and one that just started raises nothing');
   write(sf, { lastOk: sec(t - H), file: 'c.dump', bytes: 2000, prevBytes: 5000, copy: 'ok' });
   await w.check();
   check(alerts.length === 1 && alerts[0].key === 'backup-shrank-c.dump', 'a dump less than half the one before raises one');

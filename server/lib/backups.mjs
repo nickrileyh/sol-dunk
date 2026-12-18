@@ -16,7 +16,7 @@ export function readStatus(file) {
     const s = JSON.parse(raw);
     const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
     return { lastOk: n(s.lastOk) * 1000, file: String(s.file || '').slice(0, 120), bytes: n(s.bytes), prevBytes: n(s.prevBytes),
-      copy: ['ok', 'failed', 'none'].includes(s.copy) ? s.copy : 'none', lastErrorAt: n(s.lastErrorAt) * 1000, everyHours: n(s.everyHours) || 24, at: n(s.at) * 1000, encrypted: s.encrypted === true };
+      copy: ['ok', 'failed', 'none', 'copying'].includes(s.copy) ? s.copy : 'none', lastErrorAt: n(s.lastErrorAt) * 1000, everyHours: n(s.everyHours) || 24, at: n(s.at) * 1000, encrypted: s.encrypted === true };
   } catch { return { missing: false, unreadable: true }; }
 }
 
@@ -55,6 +55,9 @@ export function createBackupWatch(CFG, log, { now = () => Date.now(), started = 
     } else if (now() - b.lastOk > maxAge) {
       log.alert('backup-stale', `The last good database backup is ${hours(now() - b.lastOk)} old${b.lastErrorAt > b.lastOk ? ', and the latest try failed' : ''}. Check the backup service: docker compose logs backup.`, { level: 'error', everyMs: 6 * H });
     }
+    // the script records a backup before copying it and gives the copy BACKUP_COPY_TIMEOUT_SECONDS: still "copying" hours
+    // later means the backup service stopped in the middle of it (security round 316)
+    if (b.lastOk && b.copy === 'copying' && b.at && now() - b.at > 3 * H) log.alert('backup-copy', `The latest backup (${b.file}) started copying off the server ${hours(now() - b.at)} ago and hasn't finished. Check the backup service: docker compose logs backup.`, { level: 'error', everyMs: 12 * H });
     if (b.lastOk && b.copy === 'failed') log.alert('backup-copy', `The latest backup (${b.file}) wasn't copied off the server: BACKUP_COPY_CMD failed. A backup only on this disk is lost with the disk.`, { level: 'error', everyMs: 12 * H });
     // a copy off the server holds every wallet address, balance and IP: on mainnet it should leave encrypted
     if (CFG.mainnet && b.lastOk && b.copy === 'ok' && !b.encrypted) log.alert('backup-plain', 'Database backups are copied off the server unencrypted: anyone who reads the copies (a leaked bucket, a stolen laptop) sees every wallet address, balance and IP. Set BACKUP_ENCRYPT_KEY to a GnuPG public key whose private key you keep off the server.', { level: 'warn', everyMs: 24 * H });

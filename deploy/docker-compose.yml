@@ -122,6 +122,7 @@ services:
       BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}
+      BACKUP_COPY_TIMEOUT_SECONDS: ${BACKUP_COPY_TIMEOUT_SECONDS:-3600}
       BACKUP_ENCRYPT_KEY: ${BACKUP_ENCRYPT_KEY:-}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}   # restore.sh loads a backup as the app's role
       RESTORE_WORK: /restore-work   # restore.sh's own copy of the backup it restores (security round 292)
