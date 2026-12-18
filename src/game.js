@@ -6545,7 +6545,7 @@
     return sp;
   }
   const RING_GLOW = { ring: '153,69,255', cp: '20,241,149' };
-  const RING_OUT_T = 0.55; // how long a missed ring's light takes to die
+  const RING_OUT_T = 6; // how long a missed ring's light takes to die
   // a breathing ring's sprites, one per unit of width, made when its level begins rather than in a frame
   function warmRings(def) {
     for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
