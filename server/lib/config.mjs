@@ -202,12 +202,13 @@ export function loadConfig(env = process.env) {
   { let u = null; try { u = new URL(CFG.rpc); } catch { errors.push('RPC_URL is not a valid web address'); }
     if (u && (u.username || u.password)) errors.push('RPC_URL can\'t carry a user name or password: put the provider\'s key in its path or query, as the provider shows it'); }
   // a number that switches a protection off without saying so (security round 236): REQUEST_TIMEOUT_MS=0 held a dripping
-  // request open for good, ALERT_WINDOW_MS below 0 sent every player-caused alert again, and a time of 0 or below
-  // ended every sign-in or run at once
+  // request open for good, ALERT_WINDOW_MS below 0 sent every player-caused alert again, TOKEN_DAYS of 0 or below ended
+  // every sign-in at once, and CHECKPOINT_TIMEOUT_MS below 10 s cashed a run out before the player could choose
   if (!(CFG.requestTimeoutMs >= 1000 && CFG.requestTimeoutMs <= 600_000)) errors.push('REQUEST_TIMEOUT_MS must be from 1000 to 600000 (0 would let a slow sender hold a connection for good)');
   if (!(CFG.alertWindowMs >= 1000 && CFG.alertWindowMs <= 86_400_000)) errors.push('ALERT_WINDOW_MS must be from 1000 to 86400000');
   if (!(CFG.tokenDays > 0)) errors.push('TOKEN_DAYS must be above 0');
-  if (!(CFG.playingTimeoutMs > 0) || !(CFG.checkpointTimeoutMs > 0)) errors.push('PLAYING_TIMEOUT_MS and CHECKPOINT_TIMEOUT_MS must be above 0');
+  if (!(CFG.playingTimeoutMs > 0)) errors.push('PLAYING_TIMEOUT_MS must be above 0');
+  if (!(CFG.checkpointTimeoutMs >= 10_000)) errors.push('CHECKPOINT_TIMEOUT_MS must be at least 10000 (below that a run is cashed out before the player can choose)');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (mainnet) {
