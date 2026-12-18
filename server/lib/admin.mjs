@@ -111,13 +111,21 @@ export function mountAdmin(app, ctx) {
     return {
       user: { ...u, bot: botScore(u.bot) },
       ledgerCheck: (await q(`select coalesce(sum(delta), 0)::bigint as sum from ledger where address = $1`))[0].sum === u.balance,
-      ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 order by id desc limit 100`),
+      // the newest 100 rows, plus the rows of any run a hold, limit or void review points to, and totals by kind over the
+      // whole ledger: a held player's small runs and withdrawals would otherwise put what it paid in and the payout it was
+      // held for off this page (round 338)
+      ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 and (id in (select id from ledger where address = $1 order by id desc limit 100)
+          or ref in (select ref from reviews where address = $1 and kind in ('hold', 'flag', 'void') and ref is not null order by id desc limit 50))
+        order by id desc`),
+      ledgerTotals: await q(`select kind, count(*)::int as n, sum(delta)::bigint as sum from ledger where address = $1 group by kind order by kind`),
       // the newest 20 runs, and any run that a hold, limit or void review of the account points to: a held player could
       // otherwise play 20 small runs after a big win to put the run it was held for off this page (round 332)
       runs: (await q(`select doc from runs where address = $1 and (id in (select id from runs where address = $1 order by created_at desc limit 20)
           or id::text in (select ref from reviews where address = $1 and kind in ('hold', 'flag', 'void') and ref is not null order by id desc limit 50))
         order by created_at desc`)).map((x) => { const { serverSeed, ...d } = x.doc; return { ...d, serverSeed: ['playing', 'checkpoint'].includes(d.status) ? undefined : serverSeed }; }),
-      withdrawals: await q(`select * from withdrawals where address = $1 order by created_at desc limit 50`),
+      // every withdrawal waiting for review stays on the page, however many newer ones there are (round 338)
+      withdrawals: await q(`select * from withdrawals where address = $1 and (id in (select id from withdrawals where address = $1 order by created_at desc limit 50)
+          or id in (select id from withdrawals where address = $1 and status = 'review' order by created_at limit 500)) order by created_at desc`),
       deposits: await q(`select * from deposits where address = $1 order by created_at desc limit 50`),
       // open holds and limits first, so 50 withdrawals in review made after a hold don't put it off this page (round 332)
       reviews: await q(`select * from reviews where address = $1 order by (status = 'open' and kind in ('hold', 'flag')) desc, id desc limit 50`)
