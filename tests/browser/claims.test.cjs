@@ -1,4 +1,4 @@
-// Demo claims pay what they show, once. Easy runs cashed out at checkpoint 2 earn mission SOL, a level up's rakeback
+// Demo claims pay what they show, once. Easy runs cashed out at checkpoint 3 earn mission SOL, a level up's rakeback
 // and trophy SOL; none of it touches the balance until it's claimed. Then a tap on each Claim key (a mission on the
 // Missions tab, rakeback on Profile, a trophy on the Trophies page) adds exactly that reward to the balance and to its
 // Stats total, near what the key said, and nothing else moves: no run, no bet. After a reload the claims are still
@@ -29,15 +29,16 @@ const sameRuns = (a, b, tag) => {
 };
 const tab = async (page, t) => { await page.click(`#tabbar [data-tab=${t}]`); await page.waitForTimeout(500); };
 
-test('demo claims: mission, rakeback and trophy SOL each pay what their Claim key shows, once, and nothing else moves', { skip, timeout: 600000 }, async () => {
+test('demo claims: mission, rakeback and trophy SOL each pay what their Claim key shows, once, and nothing else moves', { skip, timeout: 900000 }, async () => {
   const { ctx, page, errors } = await open(PHONE, PREFS);
   try {
-    // earn: Easy runs with the perfect bot, cashed out at checkpoint 2 (checkpoint 1 cash-outs earn nothing)
+    // earn: Easy runs with the perfect bot, cashed out at checkpoint 3. Easy's levels 1 and 2 pay 1x a ring, so a cash-out
+    // at checkpoint 1 or 2 returns just the bet and, by design, counts as no play: no mission, rakeback or trophy SOL.
     const s0 = await snap(page);
     assert.ok(near(s0.msReady, 0) && near(s0.rbReady, 0) && s0.trCan.length === 0, 'a fresh player has nothing to claim: ' + JSON.stringify(s0));
     let k = 0, last = s0;
-    for (; k < 14; k++) {
-      const a = await snap(page), r = await playRun(page, 0, 'perfect', 2), b = await snap(page), payout = b.returned - a.returned;
+    for (; k < 12; k++) {
+      const a = await snap(page), r = await playRun(page, 0, 'perfect', 3), b = await snap(page), payout = b.returned - a.returned;
       assert.ok(near(b.bal - a.bal, payout - r.run.bet), 'a run moves the balance by payout − bet only, whatever it earned: ' + JSON.stringify({ a, b, r }));
       assert.ok(near(b.missionSol, a.missionSol) && near(b.rakeback, a.rakeback) && near(b.trophySol, a.trophySol), 'nothing is claimed by a run');
       await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
