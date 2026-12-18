@@ -129,11 +129,12 @@ test('small phones: Stats\' recent runs keep each amount on one line, and an eve
       const win = r.amt.startsWith('+'), why = JSON.stringify(r);
       assert.equal(r.lv, 1, r.amt + ' on one line');
       assert.ok(r.fits, 'nothing runs off the side ' + why);
-      // the line of mode, bet and time may wrap whole on any row ("Easy · 0.1 SOL" / "3 min ago", as the style says)
-      for (const [w, k, most] of [[r.lt, 'title', win ? 2 : 1], [r.ls, 'line', 2]]) {
-        assert.ok(w.length <= most, 'the ' + k + ' on ' + (most === 2 ? 'two lines at most' : 'one line') + ' ' + why);
-        if (w.length === 2) assert.ok(Math.min(...w) / Math.max(...w) >= 0.5, 'the ' + k + ' balanced over its two lines, no word left alone ' + why);
-      }
+      assert.ok(r.lt.length <= (win ? 2 : 1), 'the title on ' + (win ? 'two lines at most' : 'one line') + ' ' + why);
+      if (r.lt.length === 2) assert.ok(Math.min(...r.lt) / Math.max(...r.lt) >= 0.5, 'the title balanced over its two lines, the multiplier not alone ' + why);
+      // the line of mode, bet and time may wrap on any row, and only whole ("Easy · 0.1 SOL" / "3 h ago", as the style
+      // says): its only plain spaces are the ones after a "·", every other space is a non-breaking one
+      assert.ok(r.ls.length <= 2, 'the line on two lines at most ' + why);
+      assert.doesNotMatch(r.sub.replace(/· /g, ''), / /, 'the line breaks only between its parts ' + JSON.stringify(r.sub));
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
