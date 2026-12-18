@@ -5998,7 +5998,7 @@
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
-  const CROWD_BOB = 2.6; // how far the stands bob on each kick of the streak groove, in world units
+  const CROWD_BOB = 9; // how far the stands bob on each kick of the streak groove, in world units
   const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
@@ -6308,7 +6308,7 @@
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    const bob = BEAT.v; // the stands bob to the streak groove's kick, those who dance a little more
+    const bob = Math.max(BEAT.v, run && run.streak >= 3 && phase === "play" ? Math.exp(-((view.time * 2.2) % 1) * 7) : 0); // the stands bob to the streak groove's kick, those who dance a little more
     if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0 || bob > 0.02) {
       // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
       // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time

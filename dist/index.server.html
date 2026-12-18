@@ -8848,7 +8848,7 @@ c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, a); c.fillSt
 c.restore();
 }
 const ARENA_G = { glow: null, bd: null };
-const CROWD_BOB = 2.6;
+const CROWD_BOB = 9;
 const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6;
 const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 24; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
 function screensLit() {
@@ -9107,7 +9107,7 @@ if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * 
 }
 drawCpShow(c);
 const tile = standsTile(), shift = view.camX * 0.65;
-const bob = BEAT.v;
+const bob = Math.max(BEAT.v, run && run.streak >= 3 && phase === "play" ? Math.exp(-((view.time * 2.2) % 1) * 7) : 0);
 if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0 || bob > 0.02) {
 const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
 const liftOf = (j) => {
