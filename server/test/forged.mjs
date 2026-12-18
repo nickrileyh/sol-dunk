@@ -84,6 +84,25 @@ try {
   check(Array.isArray(rec.s) && Array.isArray(rec.e) && rec.e.length === 1 && !rec.s.some((x) => x.h === rec.e[0].h), 'and the ended sign-in is off the list, noted as ended');
   await db.end();
   s.kill();
+
+  // security round 277: past 50 sign-ins the oldest end, and past 50 ended ones the oldest fall off that list too. One
+  // that fell off was still ours, so using it raised the leaked-secret alert: any player could raise it at will with 101
+  // sign-ins of their own wallet, and the alert says to change TOKEN_SECRET, which signs everyone out
+  const s3 = await bootServer({ TOKEN_SECRET: SECRET, LOG_LEVEL: 'warn', RATE_LIMIT: '0' });
+  const many = apiClient(s3.url), mkp = nacl.sign.keyPair();
+  const { address: M } = await many.signIn(mkp); const firstTok = many.token;
+  for (let i = 1; i < 101; i++) await many.signIn(mkp);
+  const lastTok = many.token, a3 = alerts(s3);
+  many.setToken(firstTok);
+  check((await many.api('/api/me')).status === 401 && alerts(s3) === a3, 'a player\'s 1st of 101 sign-ins is refused without the leaked-secret alert');
+  many.setToken(lastTok);
+  check((await many.api('/api/me')).status === 200, 'and their newest sign-in works');
+  const th4 = apiClient(s3.url); th4.setToken(forge(SECRET, M, { exp: Date.now() + 7 * 86400_000 + 3_600_000 }));
+  check((await th4.api('/api/me')).status === 401 && alerts(s3) === a3 + 1, 'a forged token for that player expiring later than any that fell off still raises it');
+  const quiet = apiClient(s3.url); const { address: Q } = await quiet.signIn();
+  const th5 = apiClient(s3.url); th5.setToken(forge(SECRET, Q));
+  check((await th5.api('/api/me')).status === 401 && alerts(s3) === a3 + 2, 'and so does one for a player who signed in once');
+  s3.kill();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
 console.log(failed() || process.exitCode ? `forged: ${failed()} FAILED` : 'forged: all checks passed');

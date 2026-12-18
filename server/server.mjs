@@ -228,11 +228,20 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // dormant ones included, and lose its balance to themselves in duels or the pot. Now they would also need an id the
   // server gave out, which never leaves the player's browser: the record holds only its hash.
   const SIDS_MAX = 50; // sign-ins kept per player; past it the oldest one ends (that device signs in again)
+  // ended sign-ins are kept as a list of SIDS_MAX too. One that falls off it was still ours, so the latest expiry that
+  // fell off is kept: a refused token expiring by then could be one of those, not a forged one. Without it a player who
+  // signed in 101 times and used their first token raised the "TOKEN_SECRET is known to someone else" alert, at will
+  // (security round 277); the alert says to change the secret, which signs every player out
+  function keepEnded(u, more, now) {
+    const all = [...(Array.isArray(u.ended) ? u.ended : []).filter((x) => x && x.e > now), ...more];
+    for (const x of all.slice(0, Math.max(0, all.length - SIDS_MAX))) if (x && x.e > (u.dropped || 0)) u.dropped = x.e;
+    u.ended = all.slice(-SIDS_MAX);
+  }
   const sidOf = (id) => crypto.createHash('sha256').update('sid:' + id).digest('base64url').slice(0, 22);
   function makeToken(u) {
     const id = crypto.randomBytes(12).toString('base64url'), exp = Date.now() + CFG.tokenDays * 86400_000, now = Date.now();
     const all = [...(Array.isArray(u.sids) ? u.sids : []).filter((x) => x && x.e > now), { h: sidOf(id), e: exp }];
-    if (all.length > SIDS_MAX) u.ended = [...(Array.isArray(u.ended) ? u.ended : []).filter((x) => x && x.e > now), ...all.slice(0, all.length - SIDS_MAX)].slice(-SIDS_MAX);
+    if (all.length > SIDS_MAX) keepEnded(u, all.slice(0, all.length - SIDS_MAX), now);
     u.sids = all.slice(-SIDS_MAX);
     const body = `${u.address}.${exp}.${u.tv || 0}.${id}`;
     return Buffer.from(`${body}.${hmacHex(TOKEN_SECRET, body)}`).toString('base64url');
@@ -264,7 +273,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!Array.isArray(u.sids) || !u.sids.some((x) => x && x.h === sidOf(tk.id))) {
       // given out (by its expiry) after sign-ins started being kept, and not one the player signed out (then it was ours)
       const h = sidOf(tk.id);
-      if (tk.exp - CFG.tokenDays * 86400_000 >= SIDS_SINCE - 60_000 && !(Array.isArray(u.ended) && u.ended.some((x) => x && x.h === h)) && !(Array.isArray(u.out) && u.out.some((o) => o.j === tk.id))) forgedToken(tk);
+      if (tk.exp - CFG.tokenDays * 86400_000 >= SIDS_SINCE - 60_000 && !(Array.isArray(u.ended) && u.ended.some((x) => x && x.h === h)) && !(Array.isArray(u.out) && u.out.some((o) => o.j === tk.id))) {
+        if (tk.exp <= (u.dropped || 0)) log.warn('sign-in: an old sign-in past the kept list was refused (this player has signed in many times)', { address: tk.address });
+        else forgedToken(tk);
+      }
       throw new HttpError(401, 'Sign in with your wallet again');
     }
     if (screen.has(u.address)) throw new HttpError(403, BLOCKED_TEXT);
@@ -731,7 +743,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // that's refused from now on isn't mistaken for a forged one
     const sid = sidOf(tk.id), had = (Array.isArray(u.sids) ? u.sids : []).find((x) => x && x.h === sid);
     u.sids = (Array.isArray(u.sids) ? u.sids : []).filter((x) => x && x.e > now && x.h !== sid);
-    if (had) u.ended = [...(Array.isArray(u.ended) ? u.ended : []).filter((x) => x && x.e > now), { h: sid, e: had.e }].slice(-SIDS_MAX);
+    if (had) keepEnded(u, [{ h: sid, e: had.e }], now);
     delete u.out;
     return { ok: true, everywhere: false };
   })));
