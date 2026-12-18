@@ -7033,14 +7033,16 @@ liveGoals();
 return false;
 }
 const FIRST_GOT = [
-['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim']
+['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring', 'moving'],
+['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim', 'tilted']
 ];
 function firstGot(h) {
 const got = prefs.got || (prefs.got = {});
-for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
+for (const [k, has, t, s, tro] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
 GOT_PENDING[k] = 1;
-callout(t, s, 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
+const trophy = run.mode === 'run' && run.told && run.streak > 0 && !profile.ach[tro] && !run.told[tro];
+if (trophy) run.told[tro] = 1;
+callout(t, s + (trophy ? ' · new trophy +' + ACH_BY[tro].xp + ' XP' : ''), 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
 return;
 }
 }

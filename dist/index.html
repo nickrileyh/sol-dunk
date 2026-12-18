@@ -8344,15 +8344,19 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // The first moving ring and the first tilted rim a player ever gets through are called out once each, closing the
   // loop on the first-meeting line (NEW_KINDS): those rings end far more tries than still ones (casual bot: 15% and 22%
   // of moving and tilted rings reached, against 6%), so getting one is worth a moment. Display and sound only.
+  // A swish through that first ring in a regular run usually earns its trophy too (Moving target, Angles): the trophy
+  // rides on this callout (" · new trophy +15 XP"), so the same moment isn't said again as a notice a beat later.
   const FIRST_GOT = [
-    ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring'],
-    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim'] // an upright ring's tilt is its standing up, not a raised side
+    ['mov', (h) => h.amp > 0, 'Timed it', 'Your first moving ring', 'moving'],
+    ['tilt', (h) => !!h.tilt && !h.v, 'Over the high side', 'Your first tilted rim', 'tilted'] // an upright ring's tilt is its standing up, not a raised side
   ];
   function firstGot(h) {
     const got = prefs.got || (prefs.got = {});
-    for (const [k, has, t, s] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
+    for (const [k, has, t, s, tro] of FIRST_GOT) if (!got[k] && !GOT_PENDING[k] && has(h)) {
       GOT_PENDING[k] = 1; // spent once it is on screen, not when queued
-      callout(t, s, 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
+      const trophy = run.mode === 'run' && run.told && run.streak > 0 && !profile.ach[tro] && !run.told[tro]; // run.streak > 0: this ring was a swish
+      if (trophy) run.told[tro] = 1;
+      callout(t, s + (trophy ? ' · new trophy +' + ACH_BY[tro].xp + ' XP' : ''), 'gold', () => { delete GOT_PENDING[k]; got[k] = 1; saveAll(); Sound.cheer(0.3); buzz([8, 30, 8]); });
       return;
     }
   }
