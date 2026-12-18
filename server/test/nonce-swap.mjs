@@ -69,6 +69,21 @@ try {
   await db.end();
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
 try {
+  // security round 264: base58 decoding is quadratic, and the signature's length wasn't checked. One sign-in with a
+  // 60,000-character signature (well inside the 64 KB body limit) held the whole server for about 2.5 s; three at once
+  // for 8 s. A signature is 64 bytes, at most 88 characters of base58: anything longer is refused before decoding.
+  const srv = await bootServer({ LOG_LEVEL: 'warn' });
+  const p2 = (path, b) => fetch(srv.url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
+  const k = nacl.sign.keyPair(), ka = bs58.encode(k.publicKey);
+  const km = (await p2('/api/auth/nonce', { address: ka })).message;
+  const t0 = performance.now();
+  const big = await p2('/api/auth/verify', { address: ka, signature: '2'.repeat(60000) });
+  const took = performance.now() - t0;
+  check(big.status === 400 && !big.token && took < 1000, 'a 60,000-character signature is refused at once: ' + JSON.stringify([big.status, big.error, Math.round(took)]));
+  const sig = bs58.encode(nacl.sign.detached(new TextEncoder().encode(km), k.secretKey));
+  check(!!(await p2('/api/auth/verify', { address: ka, signature: sig })).token, 'the wallet still signs in with its real signature after it');
+} catch (e) { check(false, 'error: ' + (e.stack || e)); }
+try {
   // security round 243: asks for made-up addresses from one free tunnel /48 (65,536 /64s, 30 a minute each) filled the
   // table and every ask cleared it, waiting on each other (deadlocks, sign-ins hung up to 29 s). A /48 now asks at most
   // 240 a minute in all, and expired messages are cleared at most every 10 s (that part is in security.mjs).

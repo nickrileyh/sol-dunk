@@ -660,7 +660,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // needs a message, and asking for those stays counted by address; new wallets stay at 15 a minute (newWalletOk).
   app.post('/api/auth/verify', limit('signin', 30, 60_000, (req) => netKey(req.ip) + '|' + String((req.body || {}).address || '').slice(0, 64)), wrap(async (req) => {
     const { address, signature, signedTx, signedMessage } = req.body || {};
+    // a signature is 64 bytes, at most 88 characters of base58; base58 decoding takes time growing with the square of the
+    // length, so a long one could hold the whole server for seconds (security round 264)
     if (!validAddress(address) || (typeof signature !== 'string' && typeof signedTx !== 'string') || (signedTx && signedTx.length > 2000) ||
+      (typeof signature === 'string' && signature.length > 100) ||
       (signedMessage != null && (typeof signedMessage !== 'string' || signedMessage.length > 2000 || typeof signature !== 'string'))) throw bad('Invalid sign-in');
     return tx(async (t) => {
       // the newest message, or the one it replaced while that one lasts (anyone can ask for a new one; security round 220)
