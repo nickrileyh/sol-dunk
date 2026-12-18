@@ -5817,7 +5817,7 @@
   // from the side, its screen saying what the LED board says, in its green, and a lit strip round its foot. It drifts
   // with the banners and lifts in green with a cheer. It ends at y 104, above the banners' lowest point and far
   // above the ring band (no rim rises above about y 165). Drawn only.
-  const JUMBO_EVERY = 4, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
+  const JUMBO_EVERY = 2, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
   let jumboEl = null, jumboK = 0;
   function jumboSprite() {
     const k = Math.max(1, Math.round(scale * dpr));
