@@ -44,7 +44,7 @@ f.onload = () => setTimeout(() => {
     if (ph !== 'checkpoint') cpSeen = 0;
     if (ph !== 'over') overSeen = 0;
     else if (rest && !overSeen) { overSeen = 1; busy = Date.now() + rest * 1000; return; }
-    else if (hold && !cpSeen) { cpSeen = 1; busy = Date.now() + hold * 1000; return; }
+    if (ph === 'checkpoint' && hold && !cpSeen) { cpSeen = 1; busy = Date.now() + hold * 1000; return; }
     if (ph === 'checkpoint') { const b = d.getElementById('goBtn'); b && b.click(); setTimeout(() => SD.tap(), 300); }
     else if (ph === 'over') { busy = Date.now() + 2000; setTimeout(() => { const b = d.getElementById('againBtn'); if (b) b.click(); fly(); }, 900); }
     else if (ph === 'ready') SD.tap();
