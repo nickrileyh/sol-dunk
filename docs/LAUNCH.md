@@ -111,6 +111,11 @@ Before real money:
   as root and step down to the `postgres` user, the backup service keeps none. A query that gets to run a program on the
   database runs it as `postgres` with nothing more to reach for. Backups, the restore drill and a real restore all run
   this way. If you add a service, give it `cap_drop: [ALL]` and `no-new-privileges` too, and add back only what it needs.
+- **Read-only images and a cap on processes.** Every service runs with a read-only filesystem: the database writes only
+  its data volume, its socket folder and `/tmp`, the backups only `./backups` and `/tmp`, so a program that gets to run
+  in one can't change the image's own files to stay on after a restart. Each also has a cap on processes (512 for the
+  database, 256 for the others), so a fork loop in one can't starve the rest or the host. If you add a service, give it
+  `read_only: true`, a `/tmp` tmpfs and a `pids_limit` too; `server/test/networks.mjs` checks every service.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others, so a second server could run beside the first. The server checks at start and refuses such an address, saying so (a pooler in session mode is fine). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24

@@ -38,6 +38,14 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
+    # nothing written outside the data volume, the socket folder and /tmp, so a program that gets to run here can't
+    # change the image's own files (its start-up scripts, psql, the shared libraries) to stay on after a restart; and at
+    # most 512 processes, so a fork loop can't starve the app, Caddy and the host of processes (round 113)
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql:size=1m
+      - /tmp:size=64m
+    pids_limit: 512
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soldunk -d soldunk"]
       interval: 5s
@@ -83,6 +91,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=64m
+    # at most 256 processes and threads (the server uses about 20), so a fork loop in code that gets to run here can't
+    # starve the database and the host (round 113)
+    pids_limit: 256
 
   # nightly database backups to ./backups (deploy/backup.sh); copy them off the server too (BACKUP_COPY_CMD).
   # Restore drill: docker compose exec backup sh /restore-check.sh /backups/<file>.dump
@@ -109,9 +120,14 @@ services:
       - ./backup-key:/backup-key:ro   # BACKUP_ENCRYPT_KEY=/backup-key/public.asc: only the public key goes here
     # data: the database; offsite: out to wherever BACKUP_COPY_CMD copies the backups. Caddy can't reach it.
     networks: [data, offsite]
-    # it holds the superuser's password and the copy command: no Linux capability and no way up through a setuid program
+    # it holds the superuser's password and the copy command: no Linux capability, no way up through a setuid program,
+    # nothing written outside /backups and /tmp (GnuPG's and restore.sh's work folders), and at most 256 processes (round 113)
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    pids_limit: 256
     depends_on:
       db:
         condition: service_healthy
@@ -140,6 +156,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=16m
+    pids_limit: 256
     depends_on:
       - app
 

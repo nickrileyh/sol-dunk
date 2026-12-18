@@ -96,5 +96,19 @@ check(added('db') === 'CHOWN,DAC_OVERRIDE,FOWNER,SETGID,SETUID', 'the database k
 check(added('backup') === '' && added('app') === '', 'the backup service and the app add none back');
 check(added('caddy') === 'NET_BIND_SERVICE', 'Caddy adds back only binding ports 80 and 443');
 
+// Round 113: every service has a read-only filesystem (the database and backups wrote anywhere in their images before,
+// so a program that got to run there could change psql, the start-up scripts or the shared libraries and stay on after a
+// restart) and a cap on processes (none had one: a fork loop in any of them could starve the others and the host).
+const tmpfsOf = (s) => { const t = services[s] || ''; const at = t.split('\n').findIndex((l) => /^ {4}tmpfs:\s*$/.test(l)); if (at < 0) return [];
+  const out = []; for (const l of t.split('\n').slice(at + 1)) { const m = /^ {6}- ([^:\s]+)/.exec(l); if (!m) break; out.push(m[1]); } return out; };
+const pidsOf = (s) => { const m = /^ {4}pids_limit: (\d+)\s*$/m.exec(services[s] || ''); return m ? Number(m[1]) : 0; };
+for (const s of Object.keys(services)) {
+  check(/^ {4}read_only: true$/m.test(services[s]), `${s} has a read-only filesystem`);
+  check(pidsOf(s) > 0 && pidsOf(s) <= 1024, `${s} has a cap on processes: ${pidsOf(s) || 'none'}`);
+  check(tmpfsOf(s).includes('/tmp'), `${s} keeps /tmp writable (in memory): ${tmpfsOf(s).join(', ') || 'none'}`);
+}
+check(tmpfsOf('db').includes('/var/run/postgresql'), 'the database keeps its socket folder writable (Postgres won\'t start without it)');
+check(pidsOf('db') >= 300, 'the database\'s cap leaves room for its 100 connections and its own workers: ' + pidsOf('db'));
+
 if (failed()) { console.error(`networks: ${failed()} check(s) FAILED`); process.exit(1); }
 console.log('networks: all checks passed');
