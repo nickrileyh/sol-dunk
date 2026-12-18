@@ -12,6 +12,21 @@ import { confirmCold, confirmReserves } from './cold.mjs';
 import { createRequire } from 'node:module';
 const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
 
+// refusals in the last windowMs, kept as a count per slotMs slot: the same work and memory however many arrive (round 287)
+export function refusedCounter(windowMs = 10 * 60_000, slotMs = 10_000) {
+  const slots = new Map();
+  return {
+    hit(now) {
+      const slot = Math.floor(now / slotMs), keep = Math.ceil(windowMs / slotMs);
+      slots.set(slot, (slots.get(slot) || 0) + 1);
+      let n = 0;
+      for (const [k, v] of slots) if (k <= slot - keep) slots.delete(k); else n += v;
+      return n;
+    },
+    get slots() { return slots.size; }
+  };
+}
+
 export function mountAdmin(app, ctx) {
   const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels = async () => {}, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings = [], restarts = null } = ctx;
   const bad = (m) => new HttpError(400, m);
@@ -23,11 +38,14 @@ export function mountAdmin(app, ctx) {
   // of them raise an alert (someone guessing, or an old token still in a script). Without ADMIN_IPS, the first time a
   // token is used from an address it hasn't used before raises an alert naming the token and the address; the
   // addresses each token has used are kept in the database, so a restart doesn't make them new again.
-  let refused = [];
+  // Counted in 10-second slots, not one entry each (security round 287): every refusal filtered a list of all the
+  // refusals of the last 10 minutes, so wrong tokens sent as fast as the server took them grew the list to 97,000
+  // entries in 90 s, the server's pace fell from 2,700 to 650 a second and a player's balance took 1 s instead of 3 ms.
+  const refusedCount = refusedCounter();
   const refusedHit = (ip) => {
-    const now = Date.now(); refused = refused.filter((t) => now - t < 10 * 60_000); refused.push(now);
-    if (refused.length >= CFG.adminRefusedAlert) {
-      log.alert('admin-refused', `The operator API refused ${refused.length} sign-ins in the last 10 minutes (the last from ${ip}). Someone may be guessing tokens, or a script is using a token that was taken out. Set ADMIN_IPS if it isn't set.`, { level: 'error', everyMs: 30 * 60_000 });
+    const n = refusedCount.hit(Date.now());
+    if (n >= CFG.adminRefusedAlert) {
+      log.alert('admin-refused', `The operator API refused ${n} sign-ins in the last 10 minutes (the last from ${ip}). Someone may be guessing tokens, or a script is using a token that was taken out. Set ADMIN_IPS if it isn't set.`, { level: 'error', everyMs: 30 * 60_000 });
     }
   };
   let seen = null; // name -> Set of addresses

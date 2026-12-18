@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { refusedCounter } from '../lib/admin.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const T = (c) => c.repeat(40);
@@ -61,6 +62,13 @@ try {
   check(!/admin-refused/.test(s3.output()), 'two refused sign-ins are only logged');
   await from('198.51.100.9', T('y'));
   check(/"alert":"admin-refused"/.test(s3.output()) && /refused 3 sign-ins in the last 10 minutes \(the last from 198\.51\.100\.9\)/.test(s3.output()), 'a third one in ten minutes raises an alert');
+  // a flood of wrong tokens (security round 287): every refusal used to filter a list of all the refusals of the last
+  // 10 minutes, so 97,000 in 90 s slowed every player's request to about 1 s. Now they're counted in 10-second slots.
+  const rc = refusedCounter(), t0 = 1_800_000_000_000;
+  let last = 0;
+  for (let i = 0; i < 100_000; i++) last = rc.hit(t0 + i * 6); // 100,000 in 600 s
+  check(last === 100_000 && rc.slots <= 60, 'a hundred thousand refusals take at most 60 slots and count the last 10 minutes: ' + last + ' in ' + rc.slots);
+  check(rc.hit(t0 + 1_300_000) === 1 && rc.slots === 1, 'and ten minutes later only the new one counts');
   check((await from('203.0.113.7', T('b'))).status === 200, 'alice signs in from her address');
   const newIp = () => (s3.output().match(/Operator token \\"alice\\" was used from an address it hasn't used before: 203\.0\.113\.7/g) || []).length;
   check(newIp() === 1, 'the first use from an address raises an alert naming the token and the address');
