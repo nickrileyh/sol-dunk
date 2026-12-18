@@ -1312,9 +1312,17 @@ export async function createServer(CFG, log) {
   }
   async function sweepRuns() {
     const now = Date.now();
-    const r = await db.pool.query(`select id, address from runs where (status = 'checkpoint' and (doc->>'updatedAt')::bigint < $1) or (status = 'playing' and (doc->>'levelStartedAt')::bigint < $2) limit 200`,
-      [now - CFG.checkpointTimeoutMs, now - CFG.playingTimeoutMs]);
-    for (const row of r.rows) {
+    // Each kind of row gets its own page, oldest first. A level the player may still hand in is left open (sweepDue),
+    // and in one shared, unordered page of 200 such levels kept every run that was due out of it for as long as there
+    // were 200 of them (round 249: 205 runs started from fresh wallets and left alone held a player's checkpoint
+    // cash-out past 70 s, and anyone flying a long pot, duel or special course past the first minute is such a level).
+    // A regular level is only picked once no hand-in can still count, and the oldest long courses come first, so a run
+    // that is due waits at most until the longest course could still be handed in.
+    const plainDue = now - Math.max(CFG.playingTimeoutMs, E.MAX_TICKS * E.DT * 1000 * (1 + CFG.lateRatio) + CFG.maxLateMs + 30_000);
+    const parked = await db.pool.query(`select id, address from runs where status = 'checkpoint' and (doc->>'updatedAt')::bigint < $1 order by (doc->>'updatedAt')::bigint limit 200`, [now - CFG.checkpointTimeoutMs]);
+    const left = await db.pool.query(`select id, address from runs where status = 'playing' and (doc->>'levelStartedAt')::bigint < $1 and (kind <> 'run' or (doc->>'levelStartedAt')::bigint < $2) order by (doc->>'levelStartedAt')::bigint limit 200`,
+      [now - CFG.playingTimeoutMs, plainDue]);
+    for (const row of [...parked.rows, ...left.rows]) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
         if (!run) return;
