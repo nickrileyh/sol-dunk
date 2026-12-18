@@ -9318,7 +9318,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const wg = eqWing();
     if (REDUCED || wg.shape) return; // bat, butterfly and mech wings have no feathers
     ball.lastFeather = view.time;
-    for (let i = 0; i < n; i++) { const lf = rnd(1.2, 1.6); spawn({ x: ball.x - RV * rnd(0.3, 0.7), y: ball.y - RV * rnd(0.5, 0.9), vx: rnd(-40, 25) - nx * 30, vy: rnd(-70, -30), g: 150, drag: 2.4, life: lf, max: lf, size: RV * rnd(0.3, 0.38), kind: 14, rot: rnd(-0.6, 0.6), sw: rnd(0, 6.28), color: wg.near[1], vein: wg.vein }); }
+    for (let i = 0; i < n; i++) { const lf = rnd(5, 6); spawn({ x: ball.x - RV * rnd(0.3, 0.7), y: ball.y - RV * rnd(0.5, 0.9), vx: rnd(-40, 25) - nx * 30, vy: rnd(-70, -30), g: 150, drag: 2.4, life: lf, max: lf, size: RV * rnd(0.3, 0.38), kind: 14, rot: rnd(-0.6, 0.6), sw: rnd(0, 6.28), color: wg.near[1], vein: wg.vein }); }
   }
   function rimFx(h, st) {
     const p = st.impact;
