@@ -49,7 +49,9 @@ while true; do
   if pg_dump --format=custom --compress=6 --no-owner --file="$f.part" && pg_restore --list "$f.part" > /dev/null; then
     mv "$f.part" "$f"
     PREV_BYTES=$LAST_BYTES; LAST_BYTES=$(wc -c < "$f" | tr -d ' '); LAST_OK=$(now); LAST_FILE=$(basename "$f")
-    echo "{\"t\":\"$(date -u +%FT%TZ)\",\"level\":\"info\",\"msg\":\"backup written\",\"file\":\"$f\",\"bytes\":$LAST_BYTES}"
+    # its sha256, for the operator to note somewhere off this server: restore.sh loads only a backup whose sha256 you give it
+    SUM=$(sha256sum "$f" | cut -d' ' -f1)
+    echo "{\"t\":\"$(date -u +%FT%TZ)\",\"level\":\"info\",\"msg\":\"backup written\",\"file\":\"$f\",\"bytes\":$LAST_BYTES,\"sha256\":\"$SUM\"}"
     out="$f"; ENC=false
     if [ -n "$KEY" ]; then
       if encrypt "$f"; then out="$f.gpg"; ENC=true

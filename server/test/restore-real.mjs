@@ -1,0 +1,143 @@
+// A real restore (deploy/restore.sh, launch prep round 108). Since round 107 the app connects as its own role,
+// soldunk_app, which owns its tables and can do nothing else. The runbook's restore said only "restore the latest
+// backup", and the way anyone would do that, pg_restore as the database's superuser, leaves every table owned by the
+// superuser: the app can't read them and doesn't start, at the moment the game is already down. It would also run a
+// changed backup's statements with the superuser's powers (security round 237). restore.sh loads the backup as the app's
+// role into a new database, refuses a file whose sha256 isn't the one the operator noted, a database the app is still
+// connected to and a backup whose balances don't match its ledger, and only then swaps it in, keeping the old one.
+// Needs PostgreSQL's server and client programs of one version (pg_config); without them this test is skipped.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import nacl from 'tweetnacl';
+import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { freePort } from '../lib/devpg.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT = process.env.RESTORE_SCRIPT || path.join(here, '..', '..', 'deploy', 'restore.sh');
+const INIT = path.join(here, '..', '..', 'deploy', 'db-init.sh');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let bin = null;
+try { bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim(); } catch { /* no PostgreSQL installed */ }
+if (!bin || !fs.existsSync(path.join(bin, 'postgres')) || !fs.existsSync(path.join(bin, 'pg_restore'))) {
+  console.log('restore-real: skipped (no PostgreSQL server and client programs of one version here)');
+  process.exit(0);
+}
+const root = process.getuid && process.getuid() === 0;
+const asPg = (cmd, args, opts = {}) => (root ? ['runuser', ['-u', 'postgres', '--', cmd, ...args], opts] : [cmd, args, opts]);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-real-'));
+fs.chmodSync(tmp, 0o777);
+const data = path.join(tmp, 'data'), marker = path.join(tmp, 'ran-a-shell-command');
+const PW = 'app-' + crypto.randomBytes(6).toString('hex');
+let pgProc = null, hold = null;
+try {
+  fs.mkdirSync(data); if (root) execFileSync('chown', ['postgres:postgres', data]);
+  execFileSync(...asPg(path.join(bin, 'initdb'), ['-D', data, '-U', 'postgres', '-A', 'trust'], { stdio: 'ignore' }));
+  const port = await freePort();
+  pgProc = spawn(...asPg(path.join(bin, 'postgres'), ['-D', data, '-p', String(port), '-k', tmp, '-c', 'listen_addresses=127.0.0.1'], { stdio: 'ignore' }));
+  const env = { ...process.env, PGHOST: '127.0.0.1', PGPORT: String(port), PGUSER: 'postgres', PATH: bin + ':' + process.env.PATH };
+  let up = false;
+  for (let i = 0; i < 100 && !up; i++) { up = spawnSync(path.join(bin, 'pg_isready'), [], { env }).status === 0; if (!up) await sleep(100); }
+  check(up, 'a scratch PostgreSQL ' + path.basename(path.dirname(bin)) + ' starts');
+  const sql = (db, q) => execFileSync(path.join(bin, 'psql'), ['-v', 'ON_ERROR_STOP=1', '-qAt', '-d', db, '-c', q], { env, encoding: 'utf8' }).trim();
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  const dump = (db, f) => execFileSync(path.join(bin, 'pg_dump'), ['--format=custom', '--no-owner', '-f', f, db], { env });
+  const restore = (file, sum) => spawnSync('sh', [SCRIPT, file, sum], { env: { ...env, PGDATABASE: 'live', APP_DB_PASSWORD: PW }, encoding: 'utf8', timeout: 120_000 });
+  const say = (r) => (r.status + ' ' + (r.stdout + r.stderr).trim().split('\n').slice(-2).join(' | ')).slice(0, 300);
+  const before = () => sql('postgres', `select count(*) from pg_database where datname like 'live_before_%'`);
+  const appUrl = (db) => `postgres://soldunk_app:${PW}@127.0.0.1:${port}/${db}`;
+
+  // ---- the live database as the Docker setup makes it: db-init.sh, then the server as soldunk_app, a player who bets
+  sql('postgres', 'create database live');
+  execFileSync('sh', [INIT], { env: { ...env, POSTGRES_USER: 'postgres', POSTGRES_DB: 'live', APP_DB_PASSWORD: PW }, stdio: 'ignore' });
+  let srv = await bootServer({}, { dbUrl: appUrl('live') });
+  const kp = nacl.sign.keyPair();
+  let c = apiClient(srv.url); await c.signIn(kp);
+  await c.api('/api/dev/faucet', { lamports: 1e9 });
+  const r = await c.api('/api/run/start', { difficulty: 0, lamports: 1e7, clientSeed: 'abcd1234' });
+  check(r.status === 200 || !!r.runId, 'a player bets on the live database: ' + JSON.stringify(r).slice(0, 120));
+  const bal = (await c.api('/api/me')).balance;
+  check(bal > 0, 'the player has a balance: ' + bal);
+  srv.kill(); await sleep(300);
+  const users = sql('live', 'select count(*) || \':\' || sum(balance) from users');
+  const good = path.join(tmp, 'good.dump'); dump('live', good);
+  const goodSum = sha(good);
+
+  // ---- a file that isn't the backup the operator noted
+  const w = restore(good, '0'.repeat(64));
+  check(w.status !== 0 && /REFUSED/.test(w.stdout + w.stderr) && /sha256/.test(w.stdout + w.stderr), 'a backup whose sha256 isn\'t the noted one is refused: ' + say(w));
+  check(before() === '0' && sql('live', 'select count(*) || \':\' || sum(balance) from users') === users, 'and the live database is untouched');
+
+  // ---- the app still connected
+  hold = spawn(path.join(bin, 'psql'), ['-d', 'live', '-c', 'select pg_sleep(60)'], { env, stdio: 'ignore' });
+  for (let i = 0; i < 50 && sql('postgres', `select count(*) from pg_stat_activity where datname = 'live'`) === '0'; i++) await sleep(100);
+  const o = restore(good, goodSum);
+  check(o.status !== 0 && /connection/.test(o.stdout + o.stderr), 'a restore while something is connected to the live database is refused: ' + say(o));
+  check(before() === '0', 'and the live database keeps its name');
+  hold.kill('SIGKILL'); hold = null;
+  sql('postgres', `select pg_terminate_backend(pid) from pg_stat_activity where datname = 'live'`);
+  for (let i = 0; i < 50 && sql('postgres', `select count(*) from pg_stat_activity where datname = 'live'`) !== '0'; i++) await sleep(100);
+
+  // ---- a backup whose balances don't match their ledger
+  sql('postgres', 'create database skewed');
+  execFileSync(path.join(bin, 'pg_restore'), ['--no-owner', '--dbname=skewed', good], { env });
+  sql('skewed', 'update users set balance = balance + 1000000000');
+  const skewed = path.join(tmp, 'skewed.dump'); dump('skewed', skewed);
+  const k = restore(skewed, sha(skewed));
+  check(k.status !== 0 && /ledger/.test(k.stdout + k.stderr), 'a backup whose balances don\'t match their ledger is refused: ' + say(k));
+  check(before() === '0' && sql('live', 'select count(*) || \':\' || sum(balance) from users') === users, 'and the live database is untouched');
+
+  // ---- a changed backup: an index on a function that runs a shell command when the index is built during the restore
+  sql('postgres', 'create database planted');
+  sql('planted', `create table users (address text primary key, balance bigint not null default 0);
+    create table ledger (address text, delta bigint);
+    insert into users values ('W', 0);
+    create function public.g() returns void language plpgsql volatile as $g$
+    begin
+      if pg_catalog.current_database() like 'live_restore_%' then
+        execute pg_catalog.format('copy (select 1) to program %L', 'touch ${marker}');
+      end if;
+    end $g$;
+    create function public.f(t text) returns text language plpgsql immutable as $f$
+    begin perform public.g(); return t; end $f$;
+    create index users_f on users (public.f(address));`);
+  const bad = path.join(tmp, 'planted.dump'); dump('planted', bad);
+  const b = restore(bad, sha(bad));
+  check(!fs.existsSync(marker), 'a changed backup runs no shell command on the database server');
+  check(b.status !== 0 && before() === '0' && sql('live', 'select count(*) || \':\' || sum(balance) from users') === users, 'it fails, and the live database is untouched: ' + say(b));
+
+  // ---- the real backup, with its sha256: restored, owned by the app's role, and the server starts on it
+  sql('live', 'update users set balance = 0');  // the live database after something went wrong
+  const g = restore(good, goodSum);
+  check(g.status === 0 && /restored/.test(g.stdout), 'the noted backup is restored: ' + say(g));
+  check(/users 1, balances \d+ lamports/.test(g.stdout), 'and its totals are printed');
+  check(before() === '1', 'the database it replaced is kept beside it');
+  const notApp = sql('live', `select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and pg_get_userbyid(c.relowner) <> 'soldunk_app'`);
+  check(notApp === '0', 'every table, index and sequence in the restored database belongs to the app\'s role: ' + notApp + ' don\'t');
+  check(sql('postgres', `select pg_get_userbyid(datdba) from pg_database where datname = 'live'`) === 'soldunk_app', 'and so does the database');
+  srv = await bootServer({}, { dbUrl: appUrl('live') });
+  c = apiClient(srv.url); await c.signIn(kp);
+  const me = await c.api('/api/me');
+  check(me.balance === bal, 'the server starts on it as soldunk_app and the player\'s balance is back: ' + me.balance + ' (was ' + bal + ')');
+  const f2 = await c.api('/api/dev/faucet', { lamports: 1e6 });
+  check(f2.status === 200 || f2.ok === true || f2.balance > 0, 'and it can write: ' + JSON.stringify(f2).slice(0, 120));
+  srv.kill(); await sleep(300);
+
+  // ---- nothing is left behind
+  const left = sql('postgres', `select count(*) from pg_database where datname like 'live_restore_%'`);
+  check(left === '0', 'no half-restored database is left behind: ' + left);
+} catch (e) {
+  console.error(e);
+  check(false, 'restore-real test threw: ' + (e && e.message));
+} finally {
+  if (hold) hold.kill('SIGKILL');
+  if (pgProc) { pgProc.kill('SIGINT'); await new Promise((r) => { pgProc.on('exit', r); setTimeout(r, 5000); }); }
+  await stopAll();
+  if (!process.env.KEEP) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+}
+if (failed()) { console.log(`\nrestore-real: ${failed()} check(s) FAILED`); process.exit(1); }
+console.log('\nrestore-real: all checks passed');
+process.exit(0);
