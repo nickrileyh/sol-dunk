@@ -388,8 +388,11 @@ export async function createServer(CFG, log) {
       }
       const reasons = [];
       if (lamports >= CFG.withdrawReview) reasons.push('large withdrawal');
-      if (u.flagged) reasons.push('limited account: ' + u.flagged.reason);
-      if (u.hold) reasons.push('hold: ' + u.hold.reason);
+      // every reason, not only the first: approving a withdrawal doesn't need a hold released or a limit lifted, so the
+      // person approving it reads these (round 329; the later reasons are kept since rounds 327 and 328)
+      const allWhy = (x) => [x.reason, ...(Array.isArray(x.also) ? x.also : [])].join(', ');
+      if (u.flagged) reasons.push('limited account: ' + allWhy(u.flagged));
+      if (u.hold) reasons.push('hold: ' + allWhy(u.hold));
       // the tap check needs ~80 rings before it can judge a player, and the winner check (SHARP_Z_MIN_RUNS) a few dozen
       // results, so until both can, a new account that would take out more than CFG.newWinReview beyond what it put in
       // waits for a person to look (a bot cashing out early). A bot that plans each level from its seed, picking the
@@ -480,8 +483,41 @@ export async function createServer(CFG, log) {
   const potCourse = (p) => POTS.course(p.seed, p.theme);
   // the day's standings: everyone with an attempt in, best first
   async function potStandings(t, day) {
-    const es = (await t.potEntries(day)).filter((e) => e.best);
+    const es = (await t.potEntries(day)).filter((e) => e.best && !e.copied); // a flight copied from another entrant has no place (dropPotCopies)
     return POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at, taps: e.best.taps, attempts: e.attempts || 0, won: e.won, place0: e.place })));
+  }
+  // One flight handed in again from more wallets ties itself for first: three copies of the best flight took every paid
+  // place (round 322; the same-network hold below misses wallets on other networks, and a small pot is no big win).
+  // The course is the same for everyone and a flight is its taps, so a copy replays to the same rings and score, and a
+  // copy cut short (to land second and third) keeps the start of the taps. Before a pot is settled, its best flights
+  // are compared two by two (DU.copied, each way round, so a shortened copy is caught too): of a pair that matches,
+  // the flight handed in later has no place, its entry stays in the pot and a person sees it. Honest flights of one
+  // course share at most about 41% of the shorter flight's taps (sim: 15,660 pairs over 60 courses, none matched);
+  // a copy shares all of them. Only the best POT_COPY_TOP are compared, again after each drop, so a copy can't move
+  // into a paid place unchecked.
+  const POT_COPY_TOP = 20;
+  const POT_TIE_RINGS = 5; // paid places tied ring for ring from this many rings wait for a person (rounds 323, 325)
+  async function dropPotCopies(t, day) {
+    const dropped = new Map(), all = (await t.potEntries(day)).filter((e) => e.best && !e.copied); // read once (round 324)
+    for (;;) { // each pass drops at least one, so this ends; a pass drops every copy it finds among the best (round 324)
+      const top = POTS.standings(all.filter((e) => !dropped.has(e.address)).map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at || 0, taps: Array.isArray(e.best.taps) ? e.best.taps : [], runId: e.best.runId, raw: e }))).slice(0, POT_COPY_TOP);
+      const before = dropped.size;
+      for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) {
+        const a = top[i], b = top[j];
+        if (dropped.has(a.id) || dropped.has(b.id)) continue;
+        const x = DU.copied(a.taps, b.taps), y = DU.copied(b.taps, a.taps);
+        if (!x.copy && !y.copy) continue;
+        const [orig, copy] = (a.at < b.at || (a.at === b.at && a.id < b.id)) ? [a, b] : [b, a];
+        dropped.set(copy.id, { copy, details: { why: 'copied another entrant\'s pot flight', pot: day, of: orig.id, matched: Math.max(x.matched, y.matched), share: Math.round(Math.max(x.share, y.share) * 100) / 100 } });
+      }
+      if (dropped.size === before) break;
+    }
+    for (const { copy, details } of dropped.values()) {
+      const { address, ...doc } = copy.raw;
+      await t.putPotEntry(day, address, { ...doc, copied: details });
+      await voidReview(t, address, copy.runId || 'pot:' + day, details);
+    }
+    return dropped.size;
   }
   // close every pot whose day is over, oldest first, so a rollover can roll on through quiet days. A pot closes
   // POT_GRACE_MS after its day ends: on mainnet's widest timing settings (LATE_RATIO 0.5, MAX_LATE_MS 30000) the
@@ -508,8 +544,16 @@ export async function createServer(CFG, log) {
           if (p.carryIn) { const next = POTS.dayKey(POTS.closesAt(p.day)); await potFor(t, next); await t.addToPot(next, 'carryIn', p.carryIn); }
           return true;
         }
+        await dropPotCopies(t, p.day);
         const list = await potStandings(t, p.day), r = POTS.settle(p.paidIn, p.carryIn, list, true);
         const paidNets = new Set(); // networks of the better paid places so far
+        // Paid places tied ring for ring (round 323): a copy whose taps a script moved 3 ticks or more, keeping every
+        // ring's outcome, can pass dropPotCopies and still tie (a simple search managed it on 1 course in 30). Honest
+        // flights of 10 rings or more never tied ring for ring (0 of 16,560 simulated pairs; 14 short ones did), so
+        // such a tie waits for a person, as a shared network does. Round 325: short flights move far more easily (3 in
+        // 4 of 4 to 9 rings), and a quiet day of new players can be won with one, so ties from POT_TIE_RINGS rings
+        // count too. Honest paid places tied that way in 2 of 3,200 simulated pots (none in fields of 25).
+        const paidFlights = new Map(), potDef = potCourse(p); // flight ring by ring -> the paid place that handed it in first
         for (const e of list) {
           const won = r.pays[e.id] || 0, raw = await t.potEntry(p.day, e.id);
           if (won) {
@@ -524,6 +568,12 @@ export async function createServer(CFG, log) {
             const nets = raw.nets || [];
             if (nets.some((n) => paidNets.has(n))) await hold(t, u, 'pot places share a network', { ref: 'pot:' + p.day, place: e.place, payoutLamports: won });
             for (const n of nets) paidNets.add(n);
+            const fl = Array.isArray(e.taps) ? DU.fly(potDef, e.taps) : null, sig = fl && fl.rings >= POT_TIE_RINGS ? fl.rings + '|' + fl.score + '|' + fl.outcomes.join('') : null;
+            if (sig && paidFlights.has(sig)) { // the one handed in later waits (a tie's order in the list is arbitrary)
+              const first = paidFlights.get(sig), later = (e.at || 0) >= first.at ? e : first.e;
+              await hold(t, await t.user(later.id), 'pot places tie ring for ring', { ref: 'pot:' + p.day, place: later.place, rings: fl.rings, score: fl.score, payoutLamports: r.pays[later.id] || 0 });
+              if (later === first.e) paidFlights.set(sig, { at: e.at || 0, e });
+            } else if (sig) paidFlights.set(sig, { at: e.at || 0, e });
           }
           await t.putPotEntry(p.day, e.id, { ...raw, won, place: e.place });
         }
@@ -771,6 +821,19 @@ export async function createServer(CFG, log) {
       u.flagged = { reason: why, at: Date.now() };
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
       t.afterCommit(() => log.alert('flag-' + u.address, `Account ${u.address} was limited: ${why}.`));
+      return;
+    }
+    // Already limited: a second reason still gets one review row (round 328). Without it a bot limited first for its
+    // return could swish nearly every ring while limited, the person lifting the limit saw only the first reason, and
+    // lifting it reset the swish count, so the evidence was gone.
+    if (u.flagged) {
+      const also = Array.isArray(u.flagged.also) ? u.flagged.also : [];
+      for (const w of [swishWhy(u), sharpWhy(u, CFG)]) {
+        if (!w || w === u.flagged.reason || also.includes(w)) continue;
+        also.push(w); u.flagged = { ...u.flagged, also: [...also] };
+        await t.addReview('flag', u.address, null, { reason: w, wagered: u.wagered, returned: u.returned, runs: u.runs, limitedFor: u.flagged.reason });
+        t.afterCommit(() => log.alert('flag-' + u.address + w, `Account ${u.address}, already limited (${u.flagged.reason}), also shows: ${w}.`));
+      }
     }
   }
   // A player's voided levels share one open review, counted up, with the latest few runs: each void costs only a minimum
@@ -785,8 +848,14 @@ export async function createServer(CFG, log) {
     return open.rows[0].id;
   }
   async function hold(t, u, reason, details) {
-    if (u.hold) return;
-    u.hold = { reason, at: Date.now() };
+    // An account already held still gets a review row for each new reason, once (round 327): the big-win hold comes
+    // first in a pot's settle, so a moved copy's 'pot places tie ring for ring' was dropped and whoever released the
+    // big win never saw it. One row per reason, so a held account can't fill the queue by repeating one.
+    if (u.hold) {
+      const also = Array.isArray(u.hold.also) ? u.hold.also : [];
+      if (reason === u.hold.reason || also.includes(reason)) return;
+      u.hold = { ...u.hold, also: [...also, reason] };
+    } else u.hold = { reason, at: Date.now() };
     await t.addReview('hold', u.address, details.ref || null, { reason, ...details });
     t.afterCommit(() => log.alert('hold-' + u.address + reason, `Withdrawals by ${u.address} are held for review: ${reason} (${JSON.stringify(details)}).`));
   }
