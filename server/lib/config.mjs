@@ -201,6 +201,13 @@ export function loadConfig(env = process.env) {
   // address, password included, in the logs (security round 227). Neither message here repeats the address
   { let u = null; try { u = new URL(CFG.rpc); } catch { errors.push('RPC_URL is not a valid web address'); }
     if (u && (u.username || u.password)) errors.push('RPC_URL can\'t carry a user name or password: put the provider\'s key in its path or query, as the provider shows it'); }
+  // a number that switches a protection off without saying so (security round 236): REQUEST_TIMEOUT_MS=0 held a dripping
+  // request open for good, ALERT_WINDOW_MS below 0 sent every player-caused alert again, and a time of 0 or below
+  // ended every sign-in or run at once
+  if (!(CFG.requestTimeoutMs >= 1000 && CFG.requestTimeoutMs <= 600_000)) errors.push('REQUEST_TIMEOUT_MS must be from 1000 to 600000 (0 would let a slow sender hold a connection for good)');
+  if (!(CFG.alertWindowMs >= 1000 && CFG.alertWindowMs <= 86_400_000)) errors.push('ALERT_WINDOW_MS must be from 1000 to 86400000');
+  if (!(CFG.tokenDays > 0)) errors.push('TOKEN_DAYS must be above 0');
+  if (!(CFG.playingTimeoutMs > 0) || !(CFG.checkpointTimeoutMs > 0)) errors.push('PLAYING_TIMEOUT_MS and CHECKPOINT_TIMEOUT_MS must be above 0');
   if (CFG.adminToken && CFG.adminToken.length < 32) errors.push('ADMIN_TOKEN must be at least 32 characters');
   if (CFG.tokenSecret && CFG.tokenSecret.length < 32) errors.push('TOKEN_SECRET must be at least 32 characters');
   if (mainnet) {
@@ -215,6 +222,13 @@ export function loadConfig(env = process.env) {
         errors.push('The database password in DATABASE_URL (POSTGRES_PASSWORD in the deploy kit) is the example\'s or guessable: make it with openssl rand -hex 24'); }
     if (!CFG.tokenSecret) errors.push('TOKEN_SECRET is required on mainnet (at least 32 random characters)');
     if (!CFG.adminToken) errors.push('ADMIN_TOKEN is required on mainnet (at least 32 random characters)');
+    // the tap-timing score runs from 0 to 1, so BOT_SCORE_REVIEW=80 (a percent) would never hold anyone; tests set 2 to
+    // turn the check off, which a real-money server must not (security round 236)
+    if (!(CFG.botReview > 0 && CFG.botReview <= 1)) errors.push('BOT_SCORE_REVIEW must be above 0 and at most 1 on mainnet (the score runs from 0 to 1, so a higher value never holds anyone)');
+    // a sign-in token works until it runs out: a stolen one for TOKEN_DAYS
+    if (CFG.tokenDays > 30) errors.push('TOKEN_DAYS can\'t be above 30 on mainnet (a stolen sign-in works that long)');
+    // a run left mid-level holds its full cover until PLAYING_TIMEOUT_MS (security rounds 135 and 141)
+    if (CFG.playingTimeoutMs > 600_000) errors.push('PLAYING_TIMEOUT_MS can\'t be above 600000 on mainnet (a run left mid-level holds the house\'s cover that long)');
     // a long secret can still be guessable ("aaaa…", a word repeated); random hex of 32+ has far more than 10 different characters
     for (const [k, v] of [['TOKEN_SECRET', CFG.tokenSecret], ['ADMIN_TOKEN', CFG.adminToken], ['ORIGIN_SECRET', CFG.originSecret]]) {
       if (v && new Set(v).size < 10) errors.push(k + ' looks guessable (fewer than 10 different characters): make it with openssl rand -hex 32');
