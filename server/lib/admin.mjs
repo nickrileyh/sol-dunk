@@ -295,6 +295,23 @@ export function mountAdmin(app, ctx) {
   })));
 
   // ---- withdrawals waiting for review
+  // What the first admin saw when asking (round 339; round 343 for withdrawal approvals): a request keeps the account's
+  // reasons and how far ahead it was, and the second admin's confirm is refused when a reason has been added since or
+  // the account is TWO_PERSON_LAMPORTS further ahead, so nothing new goes through on a request made before it.
+  const whyAll = (u) => !u ? [] : [...(u.hold ? [u.hold.reason, ...(Array.isArray(u.hold.also) ? u.hold.also : [])] : []),
+    ...(u.flagged ? [u.flagged.reason, ...(Array.isArray(u.flagged.also) ? u.flagged.also : [])].map((x) => 'limit: ' + x) : [])];
+  async function seenGuard(t, req, action, target, reasons, ahead) {
+    const b = req.body || {};
+    if (b.approval == null) return;
+    const a = (await t.q(`select requested_by, body from approvals where id = $1 and action = $2 and target = $3 and status = 'pending'`, [Number(b.approval), action, String(target)])).rows[0];
+    const seen = a && a.body && a.body.seenAtRequest;
+    if (!seen) return;
+    const fresh = reasons.filter((x) => !(seen.reasons || []).includes(x)), grew = ahead - Number(seen.aheadLamports || 0);
+    if (fresh.length || grew >= CFG.twoPersonLamports) {
+      throw bad(`Since ${a.requested_by} asked for this, ${[fresh.length ? 'the account has a new reason (' + fresh.join(', ') + ')' : '', grew >= CFG.twoPersonLamports ? `it has gone ${grew / 1e9} SOL further ahead (now ${ahead / 1e9} SOL ahead of what it put in)` : ''].filter(Boolean).join(' and ')}. Look at it, then ask again, so both of you have seen it.`);
+    }
+  }
+  const seenKeep = (t, pend, reasons, ahead) => t.q(`update approvals set body = body || $2::jsonb where id = $1`, [pend.approval, JSON.stringify({ seenAtRequest: { reasons, aheadLamports: ahead } })]);
   r.post('/withdrawals/:id/approve', wrap(async (req) => {
     const id = req.params.id;
     let pend = null;
@@ -308,9 +325,11 @@ export function mountAdmin(app, ctx) {
       // with the hold still on, must too, however small: one admin could otherwise pay it out alone under the line
       const u = await t.user(w.address, { create: false });
       const held = !!u && !!(u.hold || u.flagged || /new account|far ahead of deposits/.test(w.reason || ''));
-      const ahead = held ? Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
+      const ahead = u ? Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
       const guarded = held && ahead >= CFG.twoPersonLamports;
+      await seenGuard(t, req, 'withdrawal.approve', id, whyAll(u), ahead);
       pend = await second(t, req, { action: 'withdrawal.approve', target: id, lamports: Number(w.lamports), threshold: CFG.twoPersonWithdrawLamports, always: guarded });
+      if (pend) await seenKeep(t, pend, whyAll(u), ahead);
       if (pend && guarded) pend = { ...pend, aheadLamports: ahead, text: `${w.address} is ${ahead / 1e9} SOL ahead of what it put in and was held (${String(w.reason || '').slice(0, 80)}). ` + pend.text };
       if (pend) return;
       await t.setWithdrawal(id, { status: 'queued', reviewed_by: actor(req), auto: false });
@@ -463,19 +482,9 @@ export function mountAdmin(app, ctx) {
     const ahead = Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address));
     if (ahead < CFG.twoPersonLamports) return null;
     const reasons = mark ? [mark.reason, ...(Array.isArray(mark.also) ? mark.also : [])] : [];
-    const b = req.body || {};
-    if (b.approval != null) {
-      const a = (await t.q(`select requested_by, body from approvals where id = $1 and action = $2 and target = $3 and status = 'pending'`, [Number(b.approval), action, u.address])).rows[0];
-      const seen = a && a.body && a.body.seenAtRequest;
-      if (seen) {
-        const fresh = reasons.filter((x) => !(seen.reasons || []).includes(x)), grew = ahead - Number(seen.aheadLamports || 0);
-        if (fresh.length || grew >= CFG.twoPersonLamports) {
-          throw bad(`Since ${a.requested_by} asked for this, ${[fresh.length ? 'the account has a new reason (' + fresh.join(', ') + ')' : '', grew >= CFG.twoPersonLamports ? `it has gone ${grew / 1e9} SOL further ahead (now ${ahead / 1e9} SOL ahead of what it put in)` : ''].filter(Boolean).join(' and ')}. Look at it, then ask again, so both of you have seen it.`);
-        }
-      }
-    }
+    await seenGuard(t, req, action, u.address, reasons, ahead);
     const pend = await second(t, req, { action, target: u.address, lamports: 0, always: true });
-    if (pend) await t.q(`update approvals set body = body || $2::jsonb where id = $1`, [pend.approval, JSON.stringify({ seenAtRequest: { reasons, aheadLamports: ahead } })]);
+    if (pend) await seenKeep(t, pend, reasons, ahead);
     return pend ? { ...pend, aheadLamports: ahead, text: `${u.address} is ${ahead / 1e9} SOL ahead of what it put in. ` + pend.text } : null;
   };
   userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold, u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); /* every reason (rounds 327, 330) */ u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
