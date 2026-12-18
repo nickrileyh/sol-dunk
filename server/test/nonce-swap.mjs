@@ -67,6 +67,17 @@ try {
   const good = await post('/api/auth/verify', { address: xa, signature: sign(x, xm) });
   check(!bad1.token && bad1.status === 401 && !!good.token, 'a stranger\'s signature is refused and the owner still signs in: ' + JSON.stringify([bad1.status, good.status]));
   await db.end();
-} finally { stopAll(); }
+} catch (e) { check(false, 'error: ' + (e.stack || e)); }
+try {
+  // security round 243: asks for made-up addresses from one free tunnel /48 (65,536 /64s, 30 a minute each) filled the
+  // table and every ask cleared it, waiting on each other (deadlocks, sign-ins hung up to 29 s). A /48 now asks at most
+  // 240 a minute in all, and expired messages are cleared at most every 10 s (that part is in security.mjs).
+  const srv = await bootServer({ LOG_LEVEL: 'warn', RATE_LIMIT: '1', IP_HEADER: 'x-real-ip' });
+  const ask = (ip) => fetch(srv.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': ip }, body: JSON.stringify({ address: bs58.encode(nacl.sign.keyPair().publicKey) }) }).then((r) => r.status);
+  let made = 0, refused = 0;
+  for (let n = 1; n <= 40; n++) for (let i = 0; i < 7; i++) { const st = await ask(`2001:db8:dd:${n}::1`); if (st === 200) made++; else if (st === 429) refused++; }
+  check(made === 240 && refused === 40, 'one /48 over 40 of its /64s gets 240 messages a minute, not 280: ' + JSON.stringify([made, refused]));
+  check(await ask('2001:db8:ee:1::1') === 200 && await ask('198.51.100.9') === 200, 'another /48 and an IPv4 address still get theirs');
+} catch (e) { check(false, 'error: ' + (e.stack || e)); } finally { stopAll(); }
 if (failed()) { console.log(`nonce swap: ${failed()} check(s) failed`); process.exit(1); }
 console.log('nonce swap: ok');

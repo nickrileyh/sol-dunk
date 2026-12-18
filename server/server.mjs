@@ -215,6 +215,11 @@ export async function createServer(CFG, log) {
   // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
   // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
   app.use('/api', limit('ip', 600, 60_000, who));
+  // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
+  // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
+  // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
+  const anon48 = limit('ip48', 3000, 60_000, (req) => net48Key(req.ip));
+  app.use('/api', (req, res, next) => (net48Key(req.ip) && who(req).startsWith('ip:') ? anon48(req, res, next) : next()));
   const geo = geoGate(CFG);
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).then((out) => { if (!res.headersSent) res.json(out); }).catch((e) => {
     const status = e.status || 500;
@@ -250,7 +255,10 @@ export async function createServer(CFG, log) {
 
   // ---------------------------------------------------------------- sign-in: sign a one-time message with the wallet
   const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
-  app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
+  // A /48 as a whole asks at most 240 a minute (security round 243): counted by /64 alone, one free tunnel /48 is 65,536
+  // /64s, and asks for made-up addresses from all of them filled the table every sign-in reads. IPv4 counts as before.
+  const auth48 = limit('auth48', 240, 60_000, (req) => net48Key(req.ip) || netKey(req.ip));
+  app.post('/api/auth/nonce', limit('auth', 30, 60_000), auth48, wrap(async (req) => {
     const { address } = req.body || {};
     if (!validAddress(address)) throw bad('Invalid wallet address');
     return tx(async (t) => {
@@ -634,7 +642,7 @@ export async function createServer(CFG, log) {
       let f = DU.fly(def, taps);
       const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
       if (tb) { // faster than real time, or slowed down: the attempt counts for nothing
-        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+        run.flag = tb.why; await voidReview(t, u.address, run.id, tb);
         rakePay(u, 'pot', run.bet); // a voided attempt is no loss to pay back
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
@@ -762,6 +770,17 @@ export async function createServer(CFG, log) {
       await t.addReview('flag', u.address, null, { reason: why, wagered: u.wagered, returned: u.returned, runs: u.runs });
       t.afterCommit(() => log.alert('flag-' + u.address, `Account ${u.address} was limited: ${why}.`));
     }
+  }
+  // A player's voided levels share one open review, counted up, with the latest few runs: each void costs only a minimum
+  // bet, so one review apiece let one wallet bury the operator's list (round 250: 520 voids in 4 s for 0.52 SOL hid
+  // every review that came after them, since the list shows the first 500).
+  async function voidReview(t, address, ref, details) {
+    const open = await t.q(`select id, details from reviews where kind = 'void' and address = $1 and status = 'open' order by id limit 1`, [address]);
+    if (!open.rowCount) return t.addReview('void', address, ref, details);
+    const d = open.rows[0].details || {};
+    const recent = [...(d.recent || []), { ref: String(ref), ...details }].slice(-10);
+    await t.q(`update reviews set details = $2::jsonb where id = $1`, [open.rows[0].id, JSON.stringify({ ...d, count: (d.count || 1) + 1, recent })]);
+    return open.rows[0].id;
   }
   async function hold(t, u, reason, details) {
     if (u.hold) return;
@@ -925,7 +944,7 @@ export async function createServer(CFG, log) {
       const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
       if (tb) {
         run.flag = tb.why; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, tb);
+        await voidReview(t, u.address, run.id, tb);
         // the void and its review are committed; the player gets the refusal
         t.afterCommit(() => log.warn('run voided: level ' + tb.why, { address: u.address, run: run.id }));
         return { __refuse: timingText(tb, 'Level') + ' The run was voided.' };
@@ -1103,7 +1122,7 @@ export async function createServer(CFG, log) {
       const tb = badTiming(r.ticks * E.DT * 1000, run.levelStartedAt);
       if (tb) {
         run.flag = tb.why; await settle(t, u, run, 'void');
-        await t.addReview('void', u.address, run.id, tb);
+        await voidReview(t, u.address, run.id, tb);
         return { __refuse: timingText(tb, 'Level') + ' The attempt was voided.' };
       }
       const won = r.result === 'clear';
@@ -1240,11 +1259,11 @@ export async function createServer(CFG, log) {
       // the mark's flight was handed over as the ghost: a rival flight that replays it counts for nothing (DU.copied)
       const mk = run.mark ? await t.run(run.mark) : null, cp = mk ? DU.copied(mk.taps, taps) : null;
       if (tb) { // faster than real time, or slowed down: the flight counts for nothing
-        run.flag = tb.why; await t.addReview('void', u.address, run.id, tb);
+        run.flag = tb.why; await voidReview(t, u.address, run.id, tb);
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else if (cp && cp.copy) {
         run.flag = 'copied the rival\'s flight';
-        await t.addReview('void', u.address, run.id, { why: run.flag, matched: cp.matched, of: cp.of, share: Math.round(cp.share * 100) / 100, mark: mk.id });
+        await voidReview(t, u.address, run.id, { why: run.flag, matched: cp.matched, of: cp.of, share: Math.round(cp.share * 100) / 100, mark: mk.id });
         f = { rings: 0, score: 0, cleared: false, outcomes: [], result: 'void', ticks: f.ticks };
       } else {
         u.hoops += f.rings; u.swishes += f.outcomes.filter((o) => o === 'S').length;
@@ -1304,9 +1323,17 @@ export async function createServer(CFG, log) {
   }
   async function sweepRuns() {
     const now = Date.now();
-    const r = await db.pool.query(`select id, address from runs where (status = 'checkpoint' and (doc->>'updatedAt')::bigint < $1) or (status = 'playing' and (doc->>'levelStartedAt')::bigint < $2) limit 200`,
-      [now - CFG.checkpointTimeoutMs, now - CFG.playingTimeoutMs]);
-    for (const row of r.rows) {
+    // Each kind of row gets its own page, oldest first. A level the player may still hand in is left open (sweepDue),
+    // and in one shared, unordered page of 200 such levels kept every run that was due out of it for as long as there
+    // were 200 of them (round 249: 205 runs started from fresh wallets and left alone held a player's checkpoint
+    // cash-out past 70 s, and anyone flying a long pot, duel or special course past the first minute is such a level).
+    // A regular level is only picked once no hand-in can still count, and the oldest long courses come first, so a run
+    // that is due waits at most until the longest course could still be handed in.
+    const plainDue = now - Math.max(CFG.playingTimeoutMs, E.MAX_TICKS * E.DT * 1000 * (1 + CFG.lateRatio) + CFG.maxLateMs + 30_000);
+    const parked = await db.pool.query(`select id, address from runs where status = 'checkpoint' and (doc->>'updatedAt')::bigint < $1 order by (doc->>'updatedAt')::bigint limit 200`, [now - CFG.checkpointTimeoutMs]);
+    const left = await db.pool.query(`select id, address from runs where status = 'playing' and (doc->>'levelStartedAt')::bigint < $1 and (kind <> 'run' or (doc->>'levelStartedAt')::bigint < $2) order by (doc->>'levelStartedAt')::bigint limit 200`,
+      [now - CFG.playingTimeoutMs, plainDue]);
+    for (const row of [...parked.rows, ...left.rows]) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
         if (!run) return;

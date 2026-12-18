@@ -677,6 +677,8 @@ function runConfig(env) {
     // expired sign-in messages are cleared: anyone can ask for a message for any address, so they mustn't pile up
     const pg = (await import('pg')).default, db = new pg.Client({ connectionString: s9.dbUrl }); await db.connect();
     for (let i = 0; i < 5; i++) await db.query('insert into nonces (address, message, exp) values ($1, $2, $3)', [kp(), 'old', Date.now() - 60 * 60_000]);
+    // ...at most every 10 s, so a flood of asks doesn't spend its time clearing (security round 243)
+    await new Promise((r) => setTimeout(r, 10_500));
     check(await nonce('203.0.113.77') === 200, 'a sign-in message is handed out');
     const old = (await db.query(`select count(*)::int as n from nonces where message = 'old'`)).rows[0].n;
     check(old === 0, 'expired sign-in messages are cleared as new ones are handed out: ' + old + ' left');
