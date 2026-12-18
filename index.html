@@ -9310,7 +9310,7 @@ ringCache.set(key, sp);
 return sp;
 }
 const RING_GLOW = { ring: '153,69,255', cp: '20,241,149' };
-const RING_OUT_T = 6;
+const RING_OUT_T = 0.55;
 function warmRings(def) {
 for (const h of def.hoops) if (h.pw) for (let w = Math.round(h.w - h.pw) - 1; w <= Math.round(h.w + h.pw) + 1; w++) ringSprites(w, h.cp ? 'cp' : eqRim());
 }
