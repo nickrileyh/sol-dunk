@@ -297,6 +297,15 @@ export class Tx {
   putPotEntry(day, address, e) {
     return this.q(`insert into pot_entries (day, address, doc) values ($1, $2, $3::jsonb) on conflict (day, address) do update set doc = excluded.doc`, [day, address, j(e)]);
   }
+  // a settled pot's places and winnings, added to many entries in one statement per 2,000 (speed round 73: writing each
+  // entrant's whole entry back on its own took about 13 s at 20,000 entrants). rows: [address, won, place]
+  async markPotEntries(day, rows) {
+    for (let i = 0; i < rows.length; i += 2000) {
+      const part = rows.slice(i, i + 2000);
+      await this.q(`update pot_entries e set doc = e.doc || jsonb_build_object('won', x.w, 'place', x.p) from unnest($2::text[], $3::bigint[], $4::int[]) as x(a, w, p) where e.day = $1 and e.address = x.a`,
+        [day, part.map((r) => r[0]), part.map((r) => r[1]), part.map((r) => r[2])]);
+    }
+  }
   async potEntries(day) {
     const r = await this.q(`select address, doc from pot_entries where day = $1`, [day]);
     return r.rows.map((x) => ({ address: x.address, ...x.doc }));
