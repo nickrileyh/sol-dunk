@@ -1544,7 +1544,33 @@
       c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
       c.stroke();
     }
+    if (CSWEEP.t >= 0) {
+      // a perfect level sends a bar of green light along the sideline, left to right, like the board's sweep
+      const q = CSWEEP.t / CSWEEP_T, a = Math.sin(Math.PI * q), x = x0 + q * w;
+      c.globalCompositeOperation = 'lighter';
+      softGlow(c, x, F + 13.5, 90, 4, '20,241,149', 0.6 * a, 0);
+      c.globalAlpha = 0.5 * a; c.fillStyle = '#7dffc8'; c.fillRect(x - 36, F + 13, 72, 1.1 / S + 0.35); c.globalAlpha = 1;
+      c.globalCompositeOperation = 'source-over';
+    }
+    if (ball.fire > 0.02 && !ball.hidden) {
+      // a streak lights the painted lines too, faintly in the flame's colour: purple on fire, green at supernova,
+      // going out with the flame (on the floor only, far below every ring)
+      const nv = ball.nova, a = 0.2 * ball.fire;
+      const rgb = Math.round(153 - 133 * nv) + ',' + Math.round(69 + 172 * nv) + ',' + Math.round(255 - 106 * nv);
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = 'rgba(' + rgb + ',' + a.toFixed(3) + ')'; c.fillRect(x0, F + 13 - 0.3 / S, w, 1.7 / S + 0.35);
+      c.strokeStyle = 'rgba(' + rgb + ',' + (a * 0.55).toFixed(3) + ')';
+      for (let j = Math.floor((x0 - COURT_CR * 2.4) / COURT_SP); j * COURT_SP < x0 + w + COURT_CR * 2.4; j++) {
+        const cx = j * COURT_SP + COURT_SP / 2, cy = F + 26, ex = cx + (cx - mid) * 1.4 * (13 / 107);
+        c.beginPath(); c.moveTo(cx, F + 13); c.lineTo(mid + (cx - mid) * 2.4, F + 120);
+        c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2); c.stroke();
+      }
+      c.globalCompositeOperation = 'source-over';
+    }
   }
+  // a perfect level's bar of light along the court's sideline (courtLines); none with reduced motion
+  const CSWEEP = { t: -1 }, CSWEEP_T = 0.9;
+  function courtSweep() { if (!REDUCED) CSWEEP.t = 0; }
   const COURT_ART = {
     arena: {
       light: '153,69,255', edge: 'rgba(255,255,255,0.32)',
@@ -2335,13 +2361,18 @@
   const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const ringsText = (n) => n + (n === 1 ? ' ring' : ' rings');
   const pointsText = (n) => n + (n === 1 ? ' point' : ' points');
+  // the points that would put a flight in the top three: past the lowest entry that holds a paying place
+  function potTop3Gap(best, marks) {
+    const third = marks.filter((o) => POTS.placeOf(o, marks) <= 3).reduce((a, o) => (!a || POTS.cmp(o, a) > 0 ? o : a), null);
+    return third && POTS.cmp(third, best) < 0 ? third.score - best.score + 1 : 0;
+  }
   // the pot page: how far your best is from the next place up, or from the paying places (fun round 61)
   function potGapText(best, p) {
     const marks = (p.marks || []).map(([rings, score]) => ({ rings, score })), place = p.me && p.me.place;
     if (!best || !place || place === 1) return place === 1 && marks.length > 1 ? ' You lead the board.' : '';
     const c = POTS.chase(best, marks);
     if (!c) return '';
-    if (place > 3) { const third = marks.filter((o) => POTS.placeOf(o, marks) <= 3).reduce((a, o) => (!a || POTS.cmp(o, a) > 0 ? o : a), null); if (third) return ' ' + pointsText(third.score - best.score + 1) + ' more puts you in the top three and a share of the pot.'; }
+    if (place > 3) { const n = potTop3Gap(best, marks); if (n) return ' ' + pointsText(n) + ' more puts you in the top three and a share of the pot.'; }
     return ' ' + pointsText(c.points) + ' more takes ' + ordinal(c.place) + '.';
   }
   async function refreshPot() {
@@ -2476,10 +2507,13 @@
     }).catch(netFail);
   }
   // the result line: where your best stands on the live board and the points to the next place up (fun round 61)
+  const POT_CLOSE = 5;
   function potSub(r, you, best) {
     if (!r.place || !best) return '';
     const marks = ((r.pot && r.pot.marks) || []).map(([rings, score]) => ({ rings, score })), c = r.place > 1 ? POTS.chase(best, marks) : null;
-    const gap = c ? pointsText(c.points) + ' to ' + ordinal(c.place) : '';
+    // a flight that ends within a few points of first or of the paying places says how close it came (fun round 62)
+    const t3 = r.place > 3 ? potTop3Gap(best, marks) : 0;
+    const gap = t3 && t3 <= POT_CLOSE ? pointsText(t3) + ' short of the top three' : c && c.points <= POT_CLOSE && c.place <= 3 ? pointsText(c.points) + ' short of ' + ordinal(c.place) : c ? pointsText(c.points) + ' to ' + ordinal(c.place) : '';
     if (r.improved) return r.place === 1 ? '1st place on today’s board · ' + ringsText(you.rings) : ordinal(r.place) + ' place' + (gap ? ' · ' + gap : '');
     return r.place === 1 ? 'Your best of ' + pointsText(best.score) + ' still leads' : 'Your best is ' + ordinal(r.place) + (gap ? ' · ' + gap : '');
   }
@@ -4144,7 +4178,7 @@
       if (ptro) run.told.perfect = 1;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); courtSweep(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
       pipWave();
     }
     if (run.level < NL) liveGoals();
@@ -5988,6 +6022,7 @@
     const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
     const stir = REDUCED ? 0 : CROWD.sg; // the noise of a cheer stirs them: a quicker sway that settles as the crowd does
     const burn = ball.hidden ? 0 : ball.fire, nv = ball.nova; // while the ball burns their stars catch the flame's light
+    const kick = 1 + 0.9 * BEAT.v; // and flare on each kick of the streak groove as it's heard
     jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
@@ -6000,8 +6035,8 @@
       c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
       if (burn > 0.02) {
         c.globalCompositeOperation = 'lighter';
-        if (nv < 0.99) softGlow(c, 0, 19, 7, 7, '153,69,255', 0.5 * burn * (1 - nv), 0.3);
-        if (nv > 0.01) softGlow(c, 0, 19, 7, 7, '20,241,149', 0.5 * burn * nv, 0.3);
+        if (nv < 0.99) softGlow(c, 0, 19, 7, 7, '153,69,255', Math.min(1, 0.5 * burn * kick) * (1 - nv), 0.3);
+        if (nv > 0.01) softGlow(c, 0, 19, 7, 7, '20,241,149', Math.min(1, 0.5 * burn * kick) * nv, 0.3);
         c.globalCompositeOperation = 'source-over';
       }
       c.restore();
@@ -6161,6 +6196,22 @@
         if (a < 0.03 || x < left - 8 || x > left + width + 8) continue;
         softGlow(c, x, y, 6, 6, '214,196,255', 0.16 * a, 0);
         c.globalAlpha = 0.6 * a; c.fillStyle = '#e8e0ff'; c.fillRect(x - 0.7, y - 1, 1.4, 2);
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
+  // the light show's crowd: from ten swishes in a row, fans hold their phones' lights up and sway them slowly, fading
+  // in and out with the beams (drawn only, low in the stands; held still with reduced motion)
+  function drawTorches(c, left, width, top, shift) {
+    const a0 = LASER.a, t = view.time;
+    c.globalCompositeOperation = 'lighter';
+    for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
+      for (let i = 0; i < SCREENS.length; i += 2) {
+        const s = SCREENS[i], sway = REDUCED ? 0 : 3.2 * Math.sin(t * 1.7 + s.ph * 2.2);
+        const x = u0 + shift + s.u + sway, y = top - s.y - 3;
+        if (x < left - 10 || x > left + width + 10) continue;
+        softGlow(c, x, y, 8, 8, '232,224,255', 0.22 * a0, 0);
+        c.globalAlpha = 0.75 * a0; c.fillStyle = '#f2edff'; c.fillRect(x - 0.9, y - 0.9, 1.8, 1.8);
       }
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
@@ -6343,6 +6394,7 @@
   }
   function crowdTick(dt) {
     for (let i = BRIP.length - 1; i >= 0; i--) if ((BRIP[i].t += dt) > BRIP_T) BRIP.splice(i, 1);
+    if (CSWEEP.t >= 0 && (CSWEEP.t += dt) > CSWEEP_T) CSWEEP.t = -1;
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
@@ -6504,6 +6556,7 @@
     if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
     if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
+    if (LASER.a > 0.02) drawTorches(c, left, width, top, shift);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
       for (const f of CROWD.fl) {
