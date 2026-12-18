@@ -60,7 +60,7 @@ export async function createServer(CFG, log) {
     dbUrl = await devPg.createDb('soldunk');
     log.info('using a local Postgres (set DATABASE_URL for a real one)', { port: devPg.port });
   }
-  const db = await openDb(dbUrl, log);
+  const db = await openDb(dbUrl, log, { max: CFG.dbPoolMax, waitMs: CFG.dbWaitMs });
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
   for (const a of CFG.allowlist) if (validAddress(a)) await db.pool.query(`insert into allowlist (address, note) values ($1, 'ALLOWLIST') on conflict do nothing`, [a]);
@@ -534,7 +534,16 @@ export async function createServer(CFG, log) {
   // longest flight started at the entry cutoff may be handed in right at the end of the day, and the grace lets that
   // hand-in reach the database before the standings are read (otherwise a valid last best could be left out).
   const POT_GRACE_MS = 30_000;
-  async function settlePots() {
+  // One settle at a time in this process; requests that come while it runs wait for it with no connection of their own
+  // (security round 378). Each used to open a transaction and wait for the pot's lock inside it, so at midnight the pot
+  // readers held the pool for as long as the settle took (about 1.6 s at 20,000 entrants, longer with many copies to
+  // drop) and every other request waited too.
+  let settling = null;
+  function settlePots() {
+    if (!settling) settling = settlePotsNow().finally(() => { settling = null; });
+    return settling;
+  }
+  async function settlePotsNow() {
     for (let guard = 0; guard < 400; guard++) {
       const did = await tx(async (t) => {
         const due = (await t.unsettledPots()).filter((p) => POTS.closesAt(p.day) + POT_GRACE_MS <= potNow());
@@ -625,26 +634,36 @@ export async function createServer(CFG, log) {
     // still roll back; if the shared read fails, a waiter reads for itself.
     const read = () => t.q(`select address, (doc->'best'->>'rings')::int as rings, (doc->'best'->>'score')::float8 as score, (doc->'best'->>'at')::float8 as at
         from pot_entries where day = $1 and has_best and doc->'copied' is null`, [day]).then((r) => r.rows);
-    let c = openBoard.get(day), got;
-    if (c && Date.now() - c.at <= 1000) got = await c.rows.catch(() => read());
+    // The standings built from a shared read are kept with it (security round 392): building them sorts every entry, about
+    // 4 ms of the server's time at 20,000 entrants on each read, so a few blocks of addresses reading the pot page with no
+    // sign-in (3,000 a minute each) could keep a core busy. A reader whose own best is as the shared read has it gets
+    // the kept standings; one whose transaction sees another (a hand-in not yet in the shared read) gets their own.
+    let c = openBoard.get(day), got, shared = false;
+    if (c && Date.now() - c.at <= 1000) { try { got = await c.rows; shared = true; } catch { got = await read(); } }
     else if (t.potWrote) got = await read();
     else {
       for (const k of openBoard.keys()) if (k !== day) openBoard.delete(k);
       const p = read();
       c = { at: Date.now(), rows: p }; openBoard.set(day, c);
       p.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
-      got = await p;
-    }
-    const rows = got.map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
-    if (u) { // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
-      const e = await t.potEntry(day, u.address), i = rows.findIndex((x) => x.id === u.address);
-      if (i >= 0) rows.splice(i, 1);
-      if (e && e.best && !e.copied) rows.push({ id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at });
+      got = await p; shared = true;
     }
     // among a tie the earlier hand-in comes first, so every reader sees the same leader (security round 358: two flights
     // tied for first each saw the other as the leader, so the real leader lost their own "you lead")
-    rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return POTS.standings(rows);
+    const build = (who, mine) => {
+      const rows = got.map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
+      if (who) { const i = rows.findIndex((x) => x.id === who); if (i >= 0) rows.splice(i, 1); if (mine) rows.push(mine); }
+      rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return POTS.standings(rows);
+    };
+    // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
+    const own = async () => { const e = await t.potEntry(day, u.address); return e && e.best && !e.copied ? { id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at } : null; };
+    if (!shared) return u ? build(u.address, await own()) : build();
+    if (!c.list) c.list = build();
+    if (!u) return c.list;
+    const mine = await own(), kept = c.list.find((x) => x.id === u.address);
+    if (mine ? kept && kept.rings === mine.rings && kept.score === mine.score && (kept.at || 0) === (mine.at || 0) : !kept) return c.list;
+    return build(u.address, mine);
   }
   async function potViewOf(t, p, u, list, entrants) {
     const pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
@@ -767,7 +786,7 @@ export async function createServer(CFG, log) {
       const ms = Math.floor(Number((req.body || {}).ms)); // tests: a smaller step than a day
       potClock += ms > 0 && ms <= POTS.DAY_MS ? ms : POTS.DAY_MS;
       await tx((t) => t.putSetting('potClock', potClock));
-      await settlePots();
+      await settlePots(); await settlePots(); // a settle already under way read the clock before it moved
       return { ok: true, houseRake: Number(await tx((t) => t.setting('houseRake', 0))) };
     }));
   }
