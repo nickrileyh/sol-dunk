@@ -4,7 +4,8 @@
 // other settings at 0 or below flag every account that is ahead at all. No server needed.
 import { check, failed } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
-import { sharpAdd, sharpWhy } from '../lib/sharp.mjs';
+import { createRequire } from 'node:module';
+import { sharpAdd, sharpWhy, sharpResults } from '../lib/sharp.mjs';
 
 const SOL = 1e9;
 const err = (env) => loadConfig(env).errors.join(' | ');
@@ -30,6 +31,33 @@ const flagAt = (env) => {
 };
 check(flagAt({}) === 'high return', 'a steady 114% player is flagged by the line at the default cap: ' + flagAt({}));
 check(flagAt({ SHARP_RUN_CAP: '1' }) !== 'high return', 'at a cap of 1 the line never flags them (why the cap must be above the line)');
+
+// payouts round 27: a cash-out at checkpoint 1 that pays more than its bet counts as the winner check's evidence but
+// not as a result for the new-account review. Hard's level 1, flown by the engine's own bots and cashed out (or lost)
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), PAY = require('../../src/paytable.cjs');
+const HARD = E.DIFFS.length - 1;
+const cp1Run = (skill, i) => {
+  const st = E.createState(E.generateLevel('cp1w' + i, HARD, 1)), bot = B.createBot(skill, E.makeRng('cp1b' + i));
+  let tap = true;
+  while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); }
+  return st.result === 'clear' ? E.applyLevel(PAY.PAYTABLE[HARD][0], st.outcomes, 1, E.DIFFS[HARD].maxWin, 0).total : 0;
+};
+const cp1Play = (skill, runs) => {
+  const { CFG } = loadConfig({}), u = { wagered: 0, returned: 0, runs: 0 }, bet = 0.1 * SOL;
+  for (let i = 0; i < runs; i++) {
+    const pay = Math.floor(bet * cp1Run(skill, i));
+    u.wagered += bet; u.returned += pay; u.runs++;
+    if (pay > bet) sharpAdd(u, bet, pay, true, CFG, true); else if (pay < bet) sharpAdd(u, bet, pay, true, CFG);
+    const why = sharpWhy(u, CFG); if (why) return { why, at: i + 1, results: sharpResults(u) };
+  }
+  return { why: null, at: runs, results: sharpResults(u), back: u.returned / u.wagered };
+};
+const bot = cp1Play('perfect', 300);
+check(bot.why === 'steady winner' && bot.at === 75, 'a bot that cashes out every Hard level 1 it clears is limited as a steady winner at 75 results: ' + JSON.stringify(bot));
+check(bot.results === 0, '... and none of those runs counted as results for the new-account review: ' + bot.results);
+const pro = cp1Play('pro', 1500);
+check(pro.why === null, 'a pro who always cashes out at Hard checkpoint 1 is not limited over 1500 runs: ' + JSON.stringify(pro));
 
 console.log(failed() ? 'sharp slips: FAILED' : 'sharp slips: all checks passed');
 process.exit(failed() ? 1 : 0);

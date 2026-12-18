@@ -472,7 +472,8 @@ test('runs: passing your best day of rings leads to "Best day yet" on the result
     await page.click('#tabbar [data-tab="profile"]');
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('.recs', { timeout: 5000 });
-    const full = await page.textContent('.mile-l'), today = ' Today: 1 run, the best with ' + rings + (rings === 1 ? ' ring.' : ' rings.'), line = full.slice(0, full.length - today.length);
+    const ts = await page.evaluate(() => __solDunk.stats.dayRun[3]); // Round 80: today's longest streak, once it's 3 or more
+    const full = await page.textContent('.mile-l'), today = ' Today: 1 run, the best with ' + rings + (rings === 1 ? ' ring' : ' rings') + (ts >= 3 ? ', the longest streak ' + ts + ' in a row' : '') + '.', line = full.slice(0, full.length - today.length);
     assert.ok(full.endsWith(today), full); // Round 78: today's runs end the line
     assert.ok(line.endsWith(t > 21 ? 'Your best day was today, with ' + t + ' rings.' : ', with 21 rings.'), line);
     assert.deepEqual(errors, []);
@@ -525,7 +526,8 @@ test('runs: passing the 100th career ring leads the result card\'s highlights', 
     const recs = await page.$$eval('.recs .rec', (es) => es.map((e) => e.textContent));
     assert.equal(recs.length, 6);
     assert.equal(recs[4], (rings > 1 ? String(rings) + 'Most rings in a runSet today' : '1Most rings in a run'));
-    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : '') + ' Today: 1 run, the best with ' + rings + (rings === 1 ? ' ring.' : ' rings.'));
+    const ts = await page.evaluate(() => __solDunk.stats.dayRun[3]);
+    assert.equal(await page.textContent('.mile-l'), (m - h) + ' more ' + (m - h === 1 ? 'ring' : 'rings') + ' to your ' + m + 'th, with ' + h + ' so far. And ' + (ms - w) + ' more ' + (ms - w === 1 ? 'swish' : 'swishes') + ' to your ' + ms + 'th swish.' + (rings > 0 ? ' Your best day was today, with ' + rings + (rings === 1 ? ' ring.' : ' rings.') : '') + ' Today: 1 run, the best with ' + rings + (rings === 1 ? ' ring' : ' rings') + (ts >= 3 ? ', the longest streak ' + ts + ' in a row' : '') + '.');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -721,7 +723,35 @@ test('result: a run that beats today\'s best run says so', OPTS, async () => {
     const r = await page.evaluate(() => ({ hl: [...document.querySelectorAll('#resHl > *')].map((e) => e.textContent), rings: __solDunk.run.hoops, day: __solDunk.stats.dayRun }));
     assert.ok(r.rings >= 5, 'the run passed rings ' + r.rings);
     assert.equal(r.hl[0], 'Best of today’s 3 runs: ' + r.rings + ' rings, up from 3');
-    assert.deepEqual(r.day.slice(1), [r.rings, 3]);
+    assert.deepEqual(r.day.slice(1, 3), [r.rings, 3]);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+// Round 79: a regular run that beats today's longest streak (after two runs today), short of the all-time one, says so
+test('result: a run that beats today\'s longest streak says so', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { const day = new Date().toISOString().slice(0, 10); localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 100, ringRun: 50, dayRun: [day, 60, 2, 1] })); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 99, rbest: 99 } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    for (let i = 0; i < 1200; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { await page.waitForTimeout(500); await page.click('#cashBtn'); }
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    const r = await page.evaluate(() => ({ hl: [...document.querySelectorAll('#resHl > *')].map((e) => e.textContent), best: __solDunk.run.best, day: __solDunk.stats.dayRun }));
+    assert.ok(r.best >= 3, 'the run swished ' + r.best + ' in a row');
+    assert.equal(r.hl[0], 'Longest streak of today’s 3 runs: ' + r.best + ' in a row, up from 1');
+    assert.deepEqual(r.day.slice(2), [3, r.best]);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });

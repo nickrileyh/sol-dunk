@@ -50,7 +50,12 @@ export function mountAdmin(app, ctx) {
   r.get('/reviews', wrap(async () => {
     const q = async (sql) => (await db.pool.query(sql)).rows;
     return {
-      reviews: await q(`select * from reviews where status = 'open' order by kind = 'void', id limit 500`), // holds, flags and withdrawals ahead of voided levels
+      // Holds and limits first: the withdrawal list below already shows every withdrawal in review with its reasons, so
+      // their review rows come after, and voided levels last. Ordered by id alone, 500 cheap withdrawals of 0.01 SOL from a
+      // limited account (its own money, handed back when rejected) put a later hold off the list (round 331).
+      reviews: await q(`select * from reviews where status = 'open' order by case kind when 'hold' then 0 when 'flag' then 1 when 'void' then 3 else 2 end, id limit 500`),
+      // how many are open of each kind, so a list cut at 500 says what it left out
+      open: Object.fromEntries((await q(`select kind, count(*)::int as n from reviews where status = 'open' group by kind`)).map((x) => [x.kind, x.n])),
       withdrawals: await q(`select w.*, u.balance, u.flagged, u.hold, u.kyc from withdrawals w join users u on u.address = w.address where w.status = 'review' order by w.created_at`),
       unmatched: await q(`select * from unmatched_deposits where status = 'open' order by created_at`)
     };
@@ -107,10 +112,15 @@ export function mountAdmin(app, ctx) {
       user: { ...u, bot: botScore(u.bot) },
       ledgerCheck: (await q(`select coalesce(sum(delta), 0)::bigint as sum from ledger where address = $1`))[0].sum === u.balance,
       ledger: await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 order by id desc limit 100`),
-      runs: (await q(`select doc from runs where address = $1 order by created_at desc limit 20`)).map((x) => { const { serverSeed, ...d } = x.doc; return { ...d, serverSeed: ['playing', 'checkpoint'].includes(d.status) ? undefined : serverSeed }; }),
+      // the newest 20 runs, and any run that a hold, limit or void review of the account points to: a held player could
+      // otherwise play 20 small runs after a big win to put the run it was held for off this page (round 332)
+      runs: (await q(`select doc from runs where address = $1 and (id in (select id from runs where address = $1 order by created_at desc limit 20)
+          or id::text in (select ref from reviews where address = $1 and kind in ('hold', 'flag', 'void') and ref is not null order by id desc limit 50))
+        order by created_at desc`)).map((x) => { const { serverSeed, ...d } = x.doc; return { ...d, serverSeed: ['playing', 'checkpoint'].includes(d.status) ? undefined : serverSeed }; }),
       withdrawals: await q(`select * from withdrawals where address = $1 order by created_at desc limit 50`),
       deposits: await q(`select * from deposits where address = $1 order by created_at desc limit 50`),
-      reviews: await q(`select * from reviews where address = $1 order by id desc limit 50`)
+      // open holds and limits first, so 50 withdrawals in review made after a hold don't put it off this page (round 332)
+      reviews: await q(`select * from reviews where address = $1 order by (status = 'open' and kind in ('hold', 'flag')) desc, id desc limit 50`)
     };
   }));
   const userAction = (name, fn) => r.post('/users/:address/' + name, wrap(async (req) => tx(async (t) => {
