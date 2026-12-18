@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, apiClient, admin, stopAll, check, failed, skip } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -29,7 +29,7 @@ try { commit = git('rev-parse', '--verify', '--quiet', from + '^{commit}'); } ca
 if (!commit && from === 'origin/main') { // a shallow CI checkout has no main: fetch just its tip
   try { git('fetch', '--quiet', '--depth=1', 'origin', 'main:refs/remotes/origin/main'); commit = git('rev-parse', '--verify', 'origin/main^{commit}'); } catch { /* offline */ }
 }
-if (!commit) { console.log(`upgrade: SKIPPED, can't find ${from} (set UPGRADE_FROM to the release that's running)`); process.exit(0); }
+if (!commit) skip('upgrade', `can't find ${from} (set UPGRADE_FROM to the release that's running)`);
 const MAX_MIGRATION = (fs.readFileSync(path.join(repo, 'server/lib/db.mjs'), 'utf8').match(/^ {2}\/\/ (\d+): /gm) || []).length;
 
 // the older release, unpacked beside this one with this one's installed packages
@@ -166,4 +166,4 @@ await stopAll();
 fs.rmSync(old, { recursive: true, force: true });
 if (failed()) { console.log('upgrade: FAILED'); process.exit(1); }
 console.log('upgrade: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);

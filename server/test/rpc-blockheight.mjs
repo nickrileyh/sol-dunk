@@ -147,4 +147,4 @@ try {
 }
 if (failed()) { console.log(`rpc blockheight: ${failed()} check(s) failed`); process.exit(1); }
 console.log('rpc blockheight: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);

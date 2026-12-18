@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { check, failed } from './lib/harness.mjs';
+import { check, failed, skip } from './lib/harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
@@ -23,7 +23,7 @@ const migrationsOf = (src) => {
 const text = (m) => (typeof m === 'string' ? m : String(m.run)).replace(/\s+/g, ' ').trim();
 let mainSrc = null;
 try { mainSrc = git('show', `${from}:server/lib/db.mjs`); } catch { /* no main here */ }
-if (!mainSrc) { console.log(`migrations against main: SKIPPED, can't read ${from}`); process.exit(0); }
+if (!mainSrc) skip('migrations against main', `can't read ${from}`);
 try {
   const ours = migrationsOf(fs.readFileSync(path.join(repo, 'server/lib/db.mjs'), 'utf8'));
   const theirs = migrationsOf(mainSrc);

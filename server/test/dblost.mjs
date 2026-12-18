@@ -117,4 +117,4 @@ try {
 await stopAll();
 if (failed()) { console.log('dblost: FAILED'); process.exit(1); }
 console.log('dblost: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);

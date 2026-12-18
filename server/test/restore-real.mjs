@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import nacl from 'tweetnacl';
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, apiClient, stopAll, check, failed, skip } from './lib/harness.mjs';
 import { freePort } from '../lib/devpg.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,8 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let bin = null;
 try { bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim(); } catch { /* no PostgreSQL installed */ }
 if (!bin || !fs.existsSync(path.join(bin, 'postgres')) || !fs.existsSync(path.join(bin, 'pg_restore'))) {
-  console.log('restore-real: skipped (no PostgreSQL server and client programs of one version here)');
-  process.exit(0);
+  skip('restore-real', 'no PostgreSQL server and client programs of one version here');
 }
 const root = process.getuid && process.getuid() === 0;
 const asPg = (cmd, args, opts = {}) => (root ? ['runuser', ['-u', 'postgres', '--', cmd, ...args], opts] : [cmd, args, opts]);
@@ -181,4 +180,4 @@ try {
 }
 if (failed()) { console.log(`\nrestore-real: ${failed()} check(s) FAILED`); process.exit(1); }
 console.log('\nrestore-real: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);

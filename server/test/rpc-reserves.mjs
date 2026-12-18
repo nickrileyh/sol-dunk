@@ -132,4 +132,4 @@ try {
 }
 if (failed()) { console.log(`rpc reserves: ${failed()} check(s) failed`); process.exit(1); }
 console.log('rpc reserves: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);

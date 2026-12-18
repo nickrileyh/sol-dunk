@@ -121,4 +121,4 @@ try {
 await stopAll();
 if (failed()) { console.log('replay: FAILED'); process.exit(1); }
 console.log('replay: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);

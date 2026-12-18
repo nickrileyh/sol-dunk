@@ -96,3 +96,10 @@ export function admin(base, adminToken) {
 let failures = 0;
 export const check = (cond, msg) => { if (!cond) { failures++; console.log('  FAIL', msg); } else if (process.env.VERBOSE) console.log('  ok  ', msg); };
 export const failed = () => failures;
+// A suite that can't run here says why and stops. That fails the run unless ALLOW_SKIP=1 is set, so a release check
+// never reads as passed when the restore drill or the upgrade test didn't run (launch round 117).
+export function skip(name, why) {
+  const ok = process.env.ALLOW_SKIP === '1';
+  console.log(`${name}: SKIPPED, ${why}${ok ? ' (allowed by ALLOW_SKIP=1)' : '. Set ALLOW_SKIP=1 to let a skipped suite pass.'}`);
+  process.exit(ok ? 0 : 1);
+}

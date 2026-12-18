@@ -14,8 +14,10 @@ test('the server test script lists its files', () => assert.ok(files.length >= 1
 for (const f of files) {
   test(`server ${f} fails the run when a check fails`, () => {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
-    const ok = /failed\(\)\s*\?\s*1\s*:\s*0/.test(src) || /if\s*\(failed\(\)\)[^\n]*(process\.exit\(1\)|process\.exitCode\s*=\s*1)/.test(src);
+    // failed(), or failed() || process.exitCode (a suite whose catch sets exitCode), turned into 1
+    const ok = /failed\(\)(\s*\|\|\s*process\.exitCode)?\s*\?\s*1\s*:\s*0/.test(src) || /if\s*\(failed\(\)(\s*\|\|\s*process\.exitCode)?\)[^\n]*(process\.exit\(1\)|process\.exitCode\s*=\s*1)/.test(src);
     assert.ok(ok, f + ' never turns a failed check into exit code 1');
     assert.ok(!/process\.exit\(0\)/.test(src), f + ' exits 0 outright somewhere, which hides failed checks');
+    assert.ok(!/SKIPPED|skipped \(/.test(src) || /\bskip\(/.test(src), f + ' skips without the harness\'s skip(), which passes a suite that never ran');
   });
 }

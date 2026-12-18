@@ -18,11 +18,15 @@ lawyer has told you where you may operate. Settings are in `deploy/.env.example`
 
 ```
 cd server && npm install
-npm test                 # game logic, money on a real Solana runtime, the protections (about 40 s)
+npm test                 # game logic, money on a real Solana runtime, the protections (about 30 minutes)
 npm run dev              # mock chain; open http://localhost:8787, "Connect wallet" needs Phantom or Solflare
 ```
 
 `npm test` starts its own throwaway Postgres and a local Solana runtime (LiteSVM), so it needs nothing installed.
+A few suites need more than that: the restore drills need PostgreSQL's server and `pg_restore` of one version, and
+the upgrade checks need the release that's running (`UPGRADE_FROM`, `origin/main` by default). Where they can't run,
+they say SKIPPED and fail the run, so a skipped drill never reads as passed. `ALLOW_SKIP=1` lets them pass on a
+laptop; never set it on the release check.
 `python3 tools/server_flow.py` (from the repo root) plays the real-SOL page in a browser against the server.
 
 Exit check: both pass.

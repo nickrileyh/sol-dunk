@@ -42,4 +42,4 @@ try {
 }
 if (failed()) { console.log(`\npooler: ${failed()} check(s) FAILED`); process.exit(1); }
 console.log('\npooler: all checks passed');
-process.exit(0);
+process.exit(failed() ? 1 : 0);
