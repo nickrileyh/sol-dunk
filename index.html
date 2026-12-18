@@ -8741,13 +8741,19 @@ c.restore();
 }
 const ARENA_G = { glow: null, bd: null };
 const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6;
-const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 9; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
+const SCREENS = (() => { const r = E.makeRng('screens'), out = []; for (let i = 0; i < 24; i++) out.push({ u: r() * STANDS_W, y: 7 + r() * 10, ph: r(), per: 6 + r() * 7 }); return out; })();
+function screensLit() {
+const inRun = phase === 'play' || phase === 'ready' || phase === 'clearing' || phase === 'checkpoint';
+return inRun && run && run.level > 1 ? Math.min(SCREENS.length, 9 + Math.round((run.level - 1) * 2.2)) : 9;
+}
 function drawScreens(c, left, width, top, shift, e) {
 const t = view.time, fade = 1 - Math.min(1, e * 1.6);
 if (fade <= 0) return;
+const lit = screensLit();
 c.globalCompositeOperation = 'lighter';
 for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
-for (const s of SCREENS) {
+for (let i = 0; i < lit; i++) {
+const s = SCREENS[i];
 const q = REDUCED ? (s.ph < 0.35 ? 0.15 : 1) : (t / s.per + s.ph) % 1;
 if (q >= 0.3) continue;
 const a = Math.sin(Math.PI * q / 0.3) * fade, x = u0 + shift + s.u, y = top - s.y;
