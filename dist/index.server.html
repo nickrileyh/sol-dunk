@@ -9107,7 +9107,7 @@ if (nv > 0.01) softBand(c, x0 - 20, w + 40, cy, HAZE_H * 0.8, '20,241,149', a * 
 }
 drawCpShow(c);
 const tile = standsTile(), shift = view.camX * 0.65;
-const bob = Math.max(BEAT.v, run && run.streak >= 3 && phase === "play" ? Math.exp(-((view.time * 2.2) % 1) * 7) : 0);
+const bob = Math.max(BEAT.v, phase === "play" ? Math.exp(-((view.time * 2.2) % 1) * 7) : 0);
 if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0 || bob > 0.02) {
 const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
 const liftOf = (j) => {
