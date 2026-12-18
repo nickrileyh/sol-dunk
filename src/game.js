@@ -5797,10 +5797,12 @@
     return (bannerEl = el);
   }
   function drawBanners(c, left, width) {
-    const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time;
+    const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
+    jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
       const j = Math.round(u / BANNER_SP), h = mixHash(j * 7 + 3);
+      if (((j % JUMBO_EVERY) + JUMBO_EVERY) % JUMBO_EVERY === 3) { jumbos.push(u + shift + BANNER_SP / 2); continue; } // the scoreboard hangs here
       if (h < 0.35) continue; // a gap here and there
       const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018;
       c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
@@ -5809,6 +5811,54 @@
       c.restore();
     }
     c.globalAlpha = 1;
+    for (const x of jumbos) drawJumbo(c, x);
+  }
+  // A scoreboard hangs from the roof now and then among the banners, far off in the haze: a dark box seen a little
+  // from the side, its screen showing the game's name in the board's green and a lit strip round its foot. It drifts
+  // with the banners and lifts in green with a cheer. It ends at y 104, above the banners' lowest point and far
+  // above the ring band (no rim rises above about y 165). Drawn only.
+  const JUMBO_EVERY = 7, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
+  let jumboEl = null, jumboK = 0;
+  function jumboSprite() {
+    const k = Math.max(1, Math.round(scale * dpr));
+    if (jumboEl && jumboK === k) return jumboEl;
+    const w = JUMBO_W + JUMBO_SIDE, h = JUMBO_H, el = document.createElement('canvas');
+    el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
+    const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
+    const F = JUMBO_W, S = JUMBO_SIDE;
+    // the side face, turned away and darker (the far end leans in a little)
+    g.beginPath(); g.moveTo(F, 0); g.lineTo(F + S, 3); g.lineTo(F + S, h - 3); g.lineTo(F, h); g.closePath();
+    g.fillStyle = '#0d0719'; g.fill();
+    g.beginPath(); g.moveTo(F + 1.5, 9); g.lineTo(F + S - 1.5, 10.5); g.lineTo(F + S - 1.5, h - 12.5); g.lineTo(F + 1.5, h - 13); g.closePath();
+    g.fillStyle = 'rgba(20,241,149,0.07)'; g.fill();
+    // the front face
+    const body = g.createLinearGradient(0, 0, 0, h);
+    body.addColorStop(0, '#1d1135'); body.addColorStop(1, '#110a22');
+    g.fillStyle = body; g.fillRect(0, 0, F, h);
+    g.fillStyle = 'rgba(196,170,255,0.16)'; g.fillRect(0, 0, F, 1); // the lamps catch its top edge
+    g.fillStyle = '#07040e'; g.fillRect(3, 7, F - 6, h - 19); // the screen
+    g.fillStyle = 'rgba(153,69,255,0.07)'; g.fillRect(3, 7, F - 6, h - 19);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; for (let y = 8; y < h - 12; y += 2) g.fillRect(3, y, F - 6, 0.6); // scan lines
+    g.fillStyle = 'rgba(153,69,255,0.55)'; g.fillRect(0, h - 8, F, 2.2); // the lit strip round its foot
+    g.fillStyle = 'rgba(153,69,255,0.3)'; g.fillRect(F, h - 8, S, 1.8);
+    g.strokeStyle = 'rgba(153,69,255,0.35)'; g.lineWidth = 0.7; g.strokeRect(0.35, 0.35, F - 0.7, h - 0.7);
+    jumboK = k;
+    return (jumboEl = el);
+  }
+  function drawJumbo(c, x) {
+    const spr = jumboSprite(), w = JUMBO_W + JUMBO_SIDE, x0 = x - w / 2, y0 = JUMBO_TOP;
+    c.globalAlpha = 0.62;
+    c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
+    c.beginPath(); c.moveTo(x0 + 6, y0); c.lineTo(x0 + 6, -230); c.moveTo(x0 + JUMBO_W - 6, y0); c.lineTo(x0 + JUMBO_W - 6, -230); c.stroke();
+    c.drawImage(spr, x0, y0, w, JUMBO_H);
+    const sp = textSprite('SOL DUNK', 700, 6 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.75)');
+    drawText(c, sp, x0 + JUMBO_W / 2, y0 + 7 + (JUMBO_H - 19) / 2, scale * dpr);
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'lighter';
+    softGlow(c, x0 + JUMBO_W / 2, y0 + JUMBO_H - 7, JUMBO_W * 0.6, 5, '153,69,255', 0.12, 0); // its strip lights the haze under it
+    const e = CROWD.e;
+    if (e > 0.01) softGlow(c, x0 + JUMBO_W / 2, y0 + 20, JUMBO_W * 0.45, 12, '20,241,149', 0.16 * e, 0); // lifts with a cheer
+    c.globalCompositeOperation = 'source-over';
   }
   function drawRafters(c, left, width) {
     drawBanners(c, left, width);
