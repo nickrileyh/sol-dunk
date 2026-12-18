@@ -520,8 +520,8 @@ export class Tx {
   }
 }
 
-export async function openDb(url, log) {
-  const pool = new pg.Pool({ connectionString: url, max: 20, idleTimeoutMillis: 30_000 });
+export async function openDb(url, log, { max = 20 } = {}) {
+  const pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000 });
   pool.on('error', (e) => log.error('postgres pool error', { err: e }));
   // migrations, one server at a time
   const c = await pool.connect();
