@@ -6679,13 +6679,18 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const ringsText = (n) => n + (n === 1 ? ' ring' : ' rings');
   const pointsText = (n) => n + (n === 1 ? ' point' : ' points');
+  // the points that would put a flight in the top three: past the lowest entry that holds a paying place
+  function potTop3Gap(best, marks) {
+    const third = marks.filter((o) => POTS.placeOf(o, marks) <= 3).reduce((a, o) => (!a || POTS.cmp(o, a) > 0 ? o : a), null);
+    return third && POTS.cmp(third, best) < 0 ? third.score - best.score + 1 : 0;
+  }
   // the pot page: how far your best is from the next place up, or from the paying places (fun round 61)
   function potGapText(best, p) {
     const marks = (p.marks || []).map(([rings, score]) => ({ rings, score })), place = p.me && p.me.place;
     if (!best || !place || place === 1) return place === 1 && marks.length > 1 ? ' You lead the board.' : '';
     const c = POTS.chase(best, marks);
     if (!c) return '';
-    if (place > 3) { const third = marks.filter((o) => POTS.placeOf(o, marks) <= 3).reduce((a, o) => (!a || POTS.cmp(o, a) > 0 ? o : a), null); if (third) return ' ' + pointsText(third.score - best.score + 1) + ' more puts you in the top three and a share of the pot.'; }
+    if (place > 3) { const n = potTop3Gap(best, marks); if (n) return ' ' + pointsText(n) + ' more puts you in the top three and a share of the pot.'; }
     return ' ' + pointsText(c.points) + ' more takes ' + ordinal(c.place) + '.';
   }
   async function refreshPot() {
@@ -6820,10 +6825,13 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     }).catch(netFail);
   }
   // the result line: where your best stands on the live board and the points to the next place up (fun round 61)
+  const POT_CLOSE = 5;
   function potSub(r, you, best) {
     if (!r.place || !best) return '';
     const marks = ((r.pot && r.pot.marks) || []).map(([rings, score]) => ({ rings, score })), c = r.place > 1 ? POTS.chase(best, marks) : null;
-    const gap = c ? pointsText(c.points) + ' to ' + ordinal(c.place) : '';
+    // a flight that ends within a few points of first or of the paying places says how close it came (fun round 62)
+    const t3 = r.place > 3 ? potTop3Gap(best, marks) : 0;
+    const gap = t3 && t3 <= POT_CLOSE ? pointsText(t3) + ' short of the top three' : c && c.points <= POT_CLOSE && c.place <= 3 ? pointsText(c.points) + ' short of ' + ordinal(c.place) : c ? pointsText(c.points) + ' to ' + ordinal(c.place) : '';
     if (r.improved) return r.place === 1 ? '1st place on today’s board · ' + ringsText(you.rings) : ordinal(r.place) + ' place' + (gap ? ' · ' + gap : '');
     return r.place === 1 ? 'Your best of ' + pointsText(best.score) + ' still leads' : 'Your best is ' + ordinal(r.place) + (gap ? ' · ' + gap : '');
   }

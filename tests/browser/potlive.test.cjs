@@ -1,7 +1,8 @@
 // The daily pot's board is live while the pot is open (fun round 61, Nick: "i want the leaders exact score too"), in the
 // demo as on the server: everyone sees the board with exact scores, the leader's score and their own place, the HUD
 // says your place and the points to the next place up, and the result line does the same. Closing the pot (the demo's
-// "Close this pot now") shows the results, and the next pot opens with its board live too.
+// "Close this pot now") shows the results (a flight within 5 points of 1st or the top three says how short it came,
+// fun round 62), and the next pot opens with its board live too.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { skip, PHONE, launch, close, open } = require('./lib.cjs');
@@ -47,7 +48,7 @@ test('daily pot: the board is live, with the leader\'s score, your place and the
     assert.ok(r.v.me && r.v.me.best && r.v.me.place >= 1, 'your own place shows while the pot is open: ' + JSON.stringify(r.v.me));
     const pl = r.v.me.place;
     if (pl === 1) assert.match(r.sub, /^1st place on today’s board · |still leads$/, r.sub);
-    else assert.match(r.sub, new RegExp('^(' + ORD + ' place|Your best is ' + ORD + ')( · ' + PTS + ' to ' + ORD + ')?$'), r.sub);
+    else assert.match(r.sub, new RegExp('^(' + ORD + ' place|Your best is ' + ORD + ')( · ' + PTS + ' (to ' + ORD + '|short of (' + ORD + '|the top three)))?$'), r.sub);
     if (r.rings > 0) assert.match(r.hud, new RegExp('^(' + ORD + ' place|' + ORD + ' · \\d+ to ' + ORD + ')$'), 'the HUD says your place and the gap: ' + r.hud);
 
     // the pot page: the board, your place and how far the next place is
