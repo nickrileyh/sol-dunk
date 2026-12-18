@@ -1163,6 +1163,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const big = others.reduce((m, e) => (!m || paid(e) > paid(m) ? e : m), null);
       const near = others.find((e) => (e.attempts || 0) >= 3 && (pays[e.address] || 0) < paid(e) && (e.nets || []).some((n) => (w.nets || []).includes(n)));
       const byShare = big && paid(big) / total >= CFG.potPairShare && gain >= CFG.potPairNet;
+      // many accounts each paying in and flying nothing (launch prep round 128, from security round 399): 4 wallets each
+      // entering 30 times with one flap paid 6 SOL of a pot one winner took 2.72 SOL of, under the share any one of them
+      // paid. A winner whose pot came mostly from entries that never passed a ring waits for a person.
+      const empty = others.filter((e) => !e.best || !(e.best.rings > 0)), emptyPaid = empty.reduce((n, e) => n + paid(e), 0);
+      if (!byShare && !near && empty.length >= 2 && emptyPaid / total >= CFG.potFanInShare && gain >= CFG.potPairNet) {
+        const u = await t.user(w.address);
+        const details = { day: p.day, emptyEntrants: empty.length, emptyEntries: empty.reduce((n, e) => n + (e.attempts || 0), 0), emptyShare: Math.round(emptyPaid / total * 100) / 100, wonPastEntriesLamports: gain, entrants: es.length };
+        await t.addReview('pot-fan-in', w.address, 'pot:' + p.day, details);
+        await hold(t, u, 'pot paid for by entries that flew nothing', { ref: 'pot:' + p.day, ...details });
+        t.afterCommit(() => log.alert('pot-fan-in-' + p.day + w.address, `${w.address} won ${solText(gain)} SOL past its own entries in the ${p.day} pot, and ${Math.round(details.emptyShare * 100)}% of that pot came from ${empty.length} accounts whose ${details.emptyEntries} entries never passed a ring (${es.length} players in all). That can be one person passing SOL from many accounts to one. ${w.address} is held: look at it and those accounts (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
+        continue;
+      }
       if (!byShare && !near) continue;
       const from = byShare ? big : near, u = await t.user(w.address);
       const details = { day: p.day, with: from.address, theirEntries: from.attempts || 0, theirShare: Math.round(paid(from) / total * 100) / 100, wonPastEntriesLamports: gain, entrants: es.length, sameNetwork: !!near && near.address === from.address };
@@ -2237,6 +2249,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       if (amount) await bigWin(t, u, run, amount);
     }
     await duelPair(t, a, ua, b, ub);
+    if (cmp) await duelFanIn(t, cmp > 0 ? a : b, cmp > 0 ? ua : ub, cmp > 0 ? b : a);
   }
   // Duels move money from one player to another, so two accounts run by one person (or two people working together)
   // could pass SOL between them: one loses on purpose, the other wins, and only the rake is lost. That carries money
@@ -2271,6 +2284,32 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     await t.addReview('duel-pair', up.address, key, details);
     await hold(t, up, 'duels with one account', { ref: key, ...details });
     t.afterCommit(() => log.alert('duel-pair-' + key, `Accounts ${up.address} and ${down.address} have settled ${n} duels against each other${same ? ' from the same network' : ''}, and ${up.address} is up ${solText(net)} SOL from these duels (${firstRing} of the losing flights went out at the first ring). That can be one person passing SOL from one account to another. ${up.address} is held: look at both accounts (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
+  }
+  // Many wallets each losing a little to one (launch prep round 128, from security round 398): the pair check above looks
+  // at two accounts at a time (DUEL_PAIR_MIN duels, DUEL_PAIR_NET_LAMPORTS), so feeders each giving a winner two duels
+  // of 1 SOL slip under it, and a winner with 75 results behind it withdrew 9.9 SOL with no review. So the winner's duels
+  // since DUEL_PAIR_DAYS ago (or since an operator last cleared it) are summed over every rival: once it is up
+  // DUEL_FANIN_LAMPORTS from duels whose rival went out at the first ring, from two rivals or more, and that is most of
+  // what it won in duels, it is held. Honest rivals rarely go out at the first ring (bots: novices 8%, average 1.5%,
+  // good players never), so a strong player's wins come from rivals who flew.
+  async function duelFanIn(t, run, u, other) {
+    const ref = 'fan-in:' + u.address;
+    if ((await t.q(`select 1 from reviews where kind = 'duel-fan-in' and ref = $1 and status = 'open' limit 1`, [ref])).rowCount) return;
+    const cleared = (await t.q(`select max(resolved_at) as at from reviews where kind = 'duel-fan-in' and ref = $1 and status = 'resolved'`, [ref])).rows[0].at;
+    const from = Math.max(Date.now() - CFG.duelPairDays * 86_400_000, cleared ? new Date(cleared).getTime() + 1 : 0);
+    // this duel isn't written yet (its runs still read as playing or matched), so it's added below
+    const rows = (await t.q(`select r.bet, coalesce((r.doc->>'payout')::bigint, 0) as payout, coalesce((o.doc->'flight'->>'rings')::int, 0) as orings, o.address as rival
+      from runs r join runs o on o.id = (r.doc->>'rival')::uuid
+      where r.kind = 'duel' and r.address = $1 and r.status = 'won' and (r.doc->>'settledAt')::bigint >= $2`, [u.address, from])).rows
+      .map((x) => ({ gain: Number(x.payout) - Number(x.bet), first: x.orings === 0, rival: x.rival }));
+    rows.push({ gain: (run.payout || 0) - run.bet, first: other.flight.rings === 0, rival: other.address });
+    const won = rows.reduce((n, x) => n + Math.max(0, x.gain), 0), dump = rows.filter((x) => x.first && x.gain > 0);
+    const fed = dump.reduce((n, x) => n + x.gain, 0), rivals = new Set(dump.map((x) => x.rival)).size;
+    if (!(fed >= CFG.duelFanInNet && rivals >= 2 && fed * 2 >= won)) return;
+    const details = { rivals, duels: dump.length, fedLamports: fed, wonLamports: won, sinceDays: CFG.duelPairDays };
+    await t.addReview('duel-fan-in', u.address, ref, details);
+    await hold(t, u, 'duel wins from rivals out at the first ring', { ref, ...details });
+    t.afterCommit(() => log.alert('duel-fan-in-' + u.address, `${u.address} is up ${solText(fed)} SOL from ${dump.length} duels against ${rivals} rivals whose flights went out at the first ring (of ${solText(won)} SOL it won in duels in ${CFG.duelPairDays} days). That can be one person passing SOL from many accounts to one. It is held: look at the account and its rivals (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
   }
   // one flight is over: a mark waits for a rival, a rival's flight settles the duel
   async function duelFinish(t, u, run, f, taps) {

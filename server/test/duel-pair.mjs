@@ -48,7 +48,8 @@ try {
   check(/DUEL_PAIR_DAYS/.test(cfg({ DUEL_PAIR_DAYS: '0' })), 'a window of no days is refused');
 
   // ---- two accounts on one network (one person on one computer): the second duel that moves money holds the winner
-  let srv = await bootServer({ ADMIN_TOKEN: ADM, ALERT_WEBHOOK_URL: hookUrl, LOG_LEVEL: 'warn' });
+  // the fan-in check (launch prep round 128, test/fan-in.mjs) is set out of reach here: these duels test the pair rule alone
+  let srv = await bootServer({ ADMIN_TOKEN: ADM, DUEL_FANIN_LAMPORTS: String(1000 * SOL), ALERT_WEBHOOK_URL: hookUrl, LOG_LEVEL: 'warn' });
   let A = admin(srv.url, ADM);
   const S = apiClient(srv.url), R = apiClient(srv.url);
   const sAddr = (await S.signIn()).address, rAddr = (await R.signIn()).address;
@@ -94,7 +95,7 @@ try {
   srv.kill();
 
   // ---- different networks (no network known): DUEL_PAIR_MIN duels with one side up DUEL_PAIR_NET_LAMPORTS
-  srv = await bootServer({ ADMIN_TOKEN: ADM, NET_COVER_SHARE: '0', DUEL_PAIR_MIN: '3', DUEL_PAIR_NET_LAMPORTS: String(1.5 * SOL) });
+  srv = await bootServer({ ADMIN_TOKEN: ADM, DUEL_FANIN_LAMPORTS: String(1000 * SOL), NET_COVER_SHARE: '0', DUEL_PAIR_MIN: '3', DUEL_PAIR_NET_LAMPORTS: String(1.5 * SOL) });
   A = admin(srv.url, ADM);
   const [P, Q, C, D, X, Y, Z] = Array.from({ length: 7 }, () => apiClient(srv.url));
   const addr = {};

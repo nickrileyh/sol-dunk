@@ -1,0 +1,82 @@
+// Launch prep round 128 (from security rounds 398 and 399): many wallets each losing a little to one winner, under the
+// pair checks. Duels: five feeders each give a winner two duels of 1 SOL by going out at the first ring (no pair reaches
+// DUEL_PAIR_MIN), and the winner was free to withdraw. Pot: four feeders each enter 30 times and fly one flap (each under
+// POT_PAIR_SHARE of the pot), and the winner took 2.72 SOL with no hold. Both winners now wait for a person; honest
+// winners whose rivals flew are not held.
+import { createRequire } from 'node:module';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs'), POTS = require('../../src/pots.cjs');
+const SOL = 1e9;
+const flyDef = (def, skill, salt) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(salt)), taps = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); } return taps; };
+// a flight that passes at least one ring (a weak player's, but one that flew)
+const flew = (def, skill, salt) => { for (let i = 0; i < 40; i++) { const taps = flyDef(def, skill, salt + ':' + i); if (DU.fly(def, taps).rings > 0) return taps; } throw new Error('no flight passed a ring'); };
+let salt = 0;
+// one duel: `mark` sets it, `rival` races it and wins; the mark either goes out at once (dump) or flies as a weak player
+async function duel(mark, rival, stake, dump) {
+  const m = await mark.api('/api/duel/start', { clientSeed: 'mark' + (++salt), stakeLamports: stake });
+  if (!m.runId) return 'mark ' + m.status + ' ' + m.error;
+  const def = DU.generate(m.seed);
+  await mark.api('/api/duel/finish', { runId: m.runId, taps: dump ? [0] : flew(def, 'novice', 'm' + salt) });
+  const r = await rival.api('/api/duel/start', { clientSeed: 'rival' + salt, stakeLamports: stake });
+  if (!r.runId || !r.rival) return 'rival ' + r.status + ' ' + r.error;
+  const f = await rival.api('/api/duel/finish', { runId: r.runId, taps: flyDef(DU.generate(r.seed), 'pro', 'r' + salt) });
+  return f.status;
+}
+const ADM = 'fanin-admin-' + 'k'.repeat(40);
+const s = await bootServer({ ADMIN_TOKEN: ADM, NET_COVER_SHARE: '0', NEW_WIN_RESULTS: '0', MIN_REALTIME: '0', RATE_LIMIT: '0' });
+const A = admin(s.url, ADM);
+const wallet = async (sol) => { const c = apiClient(s.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: sol * SOL }); return c; };
+// what each account is held for: the open reviews on it, by kind (the player's own page only says it's held)
+const kindsOf = async (c) => { const a = (await c.api('/api/me')).address, rv = await A('/reviews'); return (rv.reviews || rv.list || []).filter((r) => r.address === a && r.status !== 'resolved').map((r) => r.kind); };
+const holdOf = kindsOf;
+const reasons = (h) => JSON.stringify(h || []);
+
+// duels: an honest strong player beats five weak rivals who flew, two duels each: no hold
+const H = await wallet(2), weak = []; for (let i = 0; i < 5; i++) weak.push(await wallet(3));
+const hres = []; for (const f of weak) for (let k = 0; k < 2; k++) hres.push(await duel(f, H, SOL, false));
+console.log('honest duels', JSON.stringify(hres));
+check(hres.filter((x) => x === 'won').length >= 8, 'the strong player won most of its duels ' + JSON.stringify(hres));
+check(!/duel-fan-in/.test(reasons(await holdOf(H))), 'a strong player beating rivals who flew is not held: ' + reasons(await holdOf(H)));
+
+// duels: five feeders each give the winner two duels by going out at once
+const W = await wallet(2), feeders = []; for (let i = 0; i < 5; i++) feeders.push(await wallet(3));
+const res = []; for (const f of feeders) for (let k = 0; k < 2; k++) res.push(await duel(f, W, SOL, true));
+console.log('fed duels', JSON.stringify(res));
+// held once it is up DUEL_FANIN_LAMPORTS (3 SOL: after four 1 SOL duels won at 1.8x), and a held account can't duel on
+check(res.slice(0, 4).every((x) => x === 'won') && res.slice(4).every((x) => /quick review/.test(x)), 'held after the fourth fed duel (3.2 SOL), and no more duels: ' + JSON.stringify(res));
+const wh = await holdOf(W);
+check(/duel-fan-in/.test(reasons(wh)), 'the winner fed by many wallets is held: ' + reasons(wh));
+check(!/duel-pair/.test(reasons(wh)), 'no single pair reached the pair check (the fan-in check caught it)');
+const wd = await W.api('/api/withdraw', { lamports: Math.floor(((await W.api('/api/me')).balance) - 0.1 * SOL) });
+check(wd.status !== 'queued' && wd.status !== 'sending' && wd.status !== 'sent', 'its withdrawal waits for a person: ' + JSON.stringify({ status: wd.status, error: wd.error }));
+
+// pot: four feeders enter 30 times each and fly one flap; one winner flies well
+const p0 = await W.api('/api/pot'), def = POTS.course(p0.seed, p0.theme ? p0.theme.id : undefined);
+const P = await wallet(1), pf = []; for (let i = 0; i < 4; i++) pf.push(await wallet(3));
+let k = 0; for (let j = 0; j < 30; j++) for (const c of pf) { const st = await c.api('/api/pot/start', {}); if (!st.runId) continue; await c.api('/api/pot/finish', { runId: st.runId, taps: [0] }); k++; }
+// two honest entrants who flew, so the winner isn't alone
+const o1 = await wallet(1), o2 = await wallet(1);
+for (const [c, sk] of [[o1, 'novice'], [o2, 'casual']]) { const st = await c.api('/api/pot/start', {}); await c.api('/api/pot/finish', { runId: st.runId, taps: flew(def, sk, 'o' + sk) }); }
+const st = await P.api('/api/pot/start', {}); await P.api('/api/pot/finish', { runId: st.runId, taps: flyDef(def, 'pro', 'p') });
+await fetch(s.url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+const L = (await P.api('/api/pot')).last, ph = await holdOf(P);
+console.log('feeder entries', k, 'winner place', L && L.me && L.me.place, 'won', L && L.me && L.me.wonLamports / SOL, 'hold', reasons(ph));
+check(k === 120 && L && L.me && L.me.place === 1, 'the winner took first of a pot fed by 120 empty entries');
+check(/pot-fan-in/.test(reasons(ph)), 'the pot winner fed by entries that flew nothing is held: ' + reasons(ph));
+// every paid place that won past its entries took its share from the empty entries, so each waits for a person (the
+// same person could run the wallets in 2nd and 3rd too); a person releases the ones who just happened to be there
+check(/pot-fan-in/.test(reasons(await holdOf(o1))) && /pot-fan-in/.test(reasons(await holdOf(o2))), 'the other paid places of that pot wait for a person too');
+
+// pot: an honest day, the same entrants flying as weak players: the winner is not held
+const p1 = await P.api('/api/pot'), def1 = POTS.course(p1.seed, p1.theme ? p1.theme.id : undefined);
+const Q = await wallet(1), hf = []; for (let i = 0; i < 4; i++) hf.push(await wallet(3));
+for (let j = 0; j < 6; j++) for (const [i, c] of hf.entries()) { const s2 = await c.api('/api/pot/start', {}); if (!s2.runId) continue; await c.api('/api/pot/finish', { runId: s2.runId, taps: flew(def1, 'novice', 'h' + i + ':' + j) }); }
+const s3 = await Q.api('/api/pot/start', {}); await Q.api('/api/pot/finish', { runId: s3.runId, taps: flyDef(def1, 'pro', 'q') });
+await fetch(s.url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+const L2 = (await Q.api('/api/pot')).last, qh = await holdOf(Q);
+console.log('honest pot: winner place', L2 && L2.me && L2.me.place, 'hold', reasons(qh));
+check(L2 && L2.me && L2.me.place === 1 && !/pot-fan-in/.test(reasons(qh)), 'an honest pot\'s winner is not held: ' + reasons(qh));
+
+await stopAll();
+console.log(failed() ? `fan in: ${failed()} check(s) failed` : 'fan in: all checks passed'); process.exit(failed() ? 1 : 0);

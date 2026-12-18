@@ -139,7 +139,7 @@ export function createLog(CFG) {
   // retired-house too (security round 279: 20 strangers each sending the minimum deposit to a retired hot wallet sent 20
   // alerts one by one; at the current hot wallet the same is already counted, as unmatched)
   // pot-copy too (security round 278: 20 wallets each handing in one account's best pot flight sent 20 alerts one by one)
-  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over|over-balance|deposit-claim|unexplained|pot-pair|pot-copy|duel-pair|retired-house)-|^token-(?=[1-9A-HJ-NP-Za-km-z]{80})/;
+  const PLAYER_KEY = /^(flag|hold|review|unmatched|deposit-over|over-balance|deposit-claim|unexplained|pot-pair|pot-copy|duel-pair|duel-fan-in|pot-fan-in|retired-house)-|^token-(?=[1-9A-HJ-NP-Za-km-z]{80})/;
   // Holds and limits have a budget of their own (security round 333): with one budget, a limited account making one 0.01
   // SOL withdrawal in review a minute (its own money) used it all, so every hold or limit after it came only as part of
   // the count. Raising a hold or limit takes cheating that the server catches, not a withdrawal.

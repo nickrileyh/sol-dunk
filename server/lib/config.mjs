@@ -321,6 +321,12 @@ export function loadConfig(env = process.env) {
     duelPairDays: num('DUEL_PAIR_DAYS', 7),
     potPairShare: num('POT_PAIR_SHARE', 0.5),             // one other account paid this share of a pot the winner took ...
     potPairNet: num('POT_PAIR_NET_LAMPORTS', 500_000_000), // ... this much from, past its own entries: held for review
+    // many wallets each losing a little to one (launch prep round 128, from security rounds 398 and 399), under the pair checks:
+    // a duel winner up DUEL_FANIN_LAMPORTS in DUEL_PAIR_DAYS from rivals whose flights went out at the first ring, most of
+    // what it won there, is held; so is a pot winner whose pot came mostly (POT_FANIN_SHARE) from entries that never
+    // passed a ring, once it won POT_PAIR_NET_LAMPORTS past its own entries
+    duelFanInNet: num('DUEL_FANIN_LAMPORTS', 3_000_000_000),
+    potFanInShare: num('POT_FANIN_SHARE', 0.5),
     duelWaitMs: num('DUEL_WAIT_MS', DU.WAIT_MS),           // a mark nobody takes on is refunded after this long
     specialDayTries: num('SPECIAL_DAY_TRIES', 0),          // attempts at each special per player per day (0 = no limit)
     missionNeed: { day: num('MISSION_DAY_LAMPORTS', sol(MS.NEED.day)), week: num('MISSION_WEEK_LAMPORTS', sol(MS.NEED.week)) },
@@ -401,6 +407,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.duelPairDays > 0 && CFG.duelPairDays <= 90)) errors.push('DUEL_PAIR_DAYS must be between 1 and 90');
   if (!(CFG.potPairShare > 0 && CFG.potPairShare <= 1)) errors.push('POT_PAIR_SHARE must be more than 0 and at most 1');
   if (!(CFG.potPairNet > 0)) errors.push('POT_PAIR_NET_LAMPORTS must be more than 0');
+  if (!(CFG.duelFanInNet > 0)) errors.push('DUEL_FANIN_LAMPORTS must be more than 0');
+  if (!(CFG.potFanInShare > 0 && CFG.potFanInShare <= 1)) errors.push('POT_FANIN_SHARE must be more than 0 and at most 1');
   if (!(Number.isInteger(CFG.blockedWalletsMaxDrop) && CFG.blockedWalletsMaxDrop >= 0)) errors.push('BLOCKED_WALLETS_MAX_DROP must be a whole number, 0 or more');
   if (!(CFG.blockedWalletsMaxAgeH >= 0)) errors.push('BLOCKED_WALLETS_MAX_AGE_H must be 0 or more');
   if (CFG.heartbeatUrl && !/^https?:\/\/[^\s]+$/.test(CFG.heartbeatUrl)) errors.push('HEARTBEAT_URL must be an http(s) address');
@@ -610,6 +618,7 @@ export function loadConfig(env = process.env) {
       ['DUEL_PAIR_MIN', CFG.duelPairMin, 30, 'how many duels two wallets play each other before the pair is looked at'],
       ['DUEL_PAIR_NET_LAMPORTS', CFG.duelPairNet, sol(10), 'how much one wallet may win from another in duels before the pair is looked at'],
       ['POT_PAIR_NET_LAMPORTS', CFG.potPairNet, sol(5), 'how much one wallet may win from another in pots before the pair is looked at'],
+      ['DUEL_FANIN_LAMPORTS', CFG.duelFanInNet, sol(30), 'how much one wallet may win in duels from rivals who went out at the first ring before it is looked at'],
       ['BLOCKED_WALLETS_MAX_DROP', CFG.blockedWalletsMaxDrop, 50, 'how many addresses a new blocked wallets list may drop without a person accepting it'],
       ['ADMIN_REFUSED_ALERT', CFG.adminRefusedAlert, 100, 'how many refused operator sign-ins raise an alert']
     ]) if (v > max) warnings.push(`${k} is ${v}, more than ten times its default: it sets ${what}, so it may never apply`);
