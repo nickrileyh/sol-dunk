@@ -419,6 +419,14 @@ export function mountAdmin(app, ctx) {
     await t.audit(actor(req), 'user.' + name, u.address, req.body || {});
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
+  // an operator's own hold or limit on an account already held or limited keeps the earlier reasons (round 330): replacing
+  // them hid the automatic ones from the next withdrawal's review, which names every reason (round 329)
+  const addWhy = (cur, reason) => {
+    if (!cur) return { reason, at: Date.now() };
+    const all = [cur.reason, ...(Array.isArray(cur.also) ? cur.also : [])];
+    return all.includes(reason) ? cur : { ...cur, also: [...all.slice(1), reason] };
+  };
+  const whyText = (x) => [x.reason, ...(Array.isArray(x.also) ? x.also : [])].join(', ');
   // a hold also sends the account's duel marks still waiting for a rival back to it, and nobody is matched with them
   // while it stands (launch prep round 73): a rival's stake would otherwise go into an account under review
   const marksBack = async (t, u, why) => {
@@ -426,7 +434,7 @@ export function mountAdmin(app, ctx) {
     if (m.rows[0].n) t.afterCommit(() => sweepDuels().catch((e) => log.error('duel refund after a ' + why + ' failed', { err: e, address: u.address })));
     return { marksRefunded: m.rows[0].n, marksRefundedLamports: Number(m.rows[0].l) };
   };
-  userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; return marksBack(t, u, 'hold'); });
+  userAction('hold', async (t, u, b) => { u.hold = addWhy(u.hold, String(b.reason || 'manual')); return marksBack(t, u, 'hold'); });
   // lifting a hold or a limit is what lets a held win go out with no review (withdrawals under WITHDRAW_REVIEW_LAMPORTS
   // send by themselves), so on an account ahead by TWO_PERSON_LAMPORTS or more (taken out and still in it, past what it
   // put in) it takes a second admin, like a credit that size
@@ -438,9 +446,9 @@ export function mountAdmin(app, ctx) {
     const pend = await second(t, req, { action, target: u.address, lamports: 0, always: true });
     return pend ? { ...pend, aheadLamports: ahead, text: `${u.address} is ${ahead / 1e9} SOL ahead of what it put in. ` + pend.text } : null;
   };
-  userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${[u.hold.reason, ...(Array.isArray(u.hold.also) ? u.hold.also : [])].map((x) => String(x).slice(0, 80)).join('; ')}) released for ${u.address}`); /* every reason, round 327's u.hold.also */ u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
-  userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${[u.flagged.reason, ...(Array.isArray(u.flagged.also) ? u.flagged.also : [])].map((x) => String(x).slice(0, 80)).join('; ')}) lifted for ${u.address}`); /* every reason, round 328's u.flagged.also */ u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
+  userAction('release', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.release', !!u.hold); if (pend) return pend; if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); /* every reason (rounds 327, 330) */ u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind in ('hold', 'duel-pair', 'pot-pair') and status = 'open'`, [u.address, actor(req)]); });
+  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); });
+  userAction('unflag', async (t, u, b, req) => { const pend = await liftCheck(t, u, req, 'user.unflag', !!u.flagged); if (pend) return pend; if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); /* every reason (rounds 328, 330) */ u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     // marking an identity verified opens withdrawals past KYC_WITHDRAW_LAMPORTS, so on an account well ahead of what it

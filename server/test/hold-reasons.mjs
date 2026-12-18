@@ -3,14 +3,15 @@
 // hold comes first, so a moved copy that tied a paid place ring for ring (rounds 323, 325) and won 3 SOL or more was
 // held only as "big win": the reviewer saw a large pot win with nothing to say it tied another wallet's flight.
 // Now every distinct reason gets its own review row while the account is held (once per reason), and a withdrawal
-// waiting for review names them all (round 329).
+// waiting for review names them all (round 329), also after an operator's own hold (round 330).
 import pg from 'pg';
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, apiClient, admin as adminClient, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url); const POTS = require('../../src/pots.cjs'), E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs');
 const SOL = 1e9;
 // a small big-win line stands in for a large pot: the tied places each win more than it
-const s = await bootServer({ POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0', BIG_WIN_LAMPORTS: '10000000', ADMIN_TOKEN: 'a'.repeat(40), LOG_LEVEL: 'warn' });
+const ADMIN = 'hold-reasons-test-admin-token-' + 'h'.repeat(32);
+const s = await bootServer({ ADMIN_TOKEN: ADMIN, POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0', BIG_WIN_LAMPORTS: '10000000', LOG_LEVEL: 'warn' });
 const db = new pg.Client({ connectionString: s.dbUrl }); await db.connect();
 const mk = async () => { const c = apiClient(s.url); c.address = (await c.signIn()).address; await c.api('/api/dev/faucet', { lamports: 5 * SOL }); return c; };
 const fly = (def, skill, seed) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(seed)), taps = [0]; let tap = true; while (!st.done && st.tick < def.maxTicks) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); } return taps; };
@@ -40,10 +41,22 @@ try {
   console.log('withdrawal:', JSON.stringify(wd.error || wd.status), JSON.stringify(wr));
   check(wr.status === 'review', 'the held copy\'s withdrawal waits for review');
   check(/big win/.test(wr.reason || '') && /tie ring for ring/.test(wr.reason || ''), 'the withdrawal under review names both hold reasons (' + wr.reason + ')');
+  // Round 330: an operator's own hold ("waiting on ID") replaced the hold, automatic reasons and all, so the next
+  // withdrawal named only the operator's note. The earlier reasons now stay.
+  const Ad = adminClient(s.url, ADMIN);
+  await Ad(`/users/${S2.address}/hold`, { reason: 'waiting on ID' });
+  const h2 = ((await Ad(`/users/${S2.address}`)).user || {}).hold || {};
+  // This branch allows one withdrawal in review at a time, so a person turns the first down before the next is asked for.
+  const first = (await db.query(`select id from withdrawals where address = $1 and status = 'review' order by created_at desc limit 1`, [S2.address])).rows[0];
+  if (first) check((await Ad(`/withdrawals/${first.id}/reject`, { note: 'waiting on ID first' })).ok, 'an admin turns the first withdrawal down');
+  await S2.api('/api/withdraw', { lamports: 20000000 });
+  const wr2 = (await db.query(`select reason from withdrawals where address = $1 order by created_at desc limit 1`, [S2.address])).rows[0] || {};
+  console.log('after the operator\'s hold:', JSON.stringify(h2), JSON.stringify(wr2));
+  check(/big win/.test(wr2.reason || '') && /tie ring for ring/.test(wr2.reason || '') && /waiting on ID/.test(wr2.reason || ''), 'after an operator\'s own hold the next withdrawal still names the automatic reasons (' + wr2.reason + ')');
   // launch branch: the admin who releases the copy is told every reason it was held for, and the release closes them all
-  const rel = await admin(s.url, 'a'.repeat(40))(`/users/${S2.address}/release`, { note: 'checked' });
+  const rel = await Ad(`/users/${S2.address}/release`, { note: 'checked' });
   check(rel.ok && !rel.pending, 'one admin releases the copy');
-  check(/Hold \(big win; pot places tie ring for ring\) released for /.test(s.output()), 'the release notice names both reasons');
+  check(/Hold \(big win, pot places tie ring for ring, waiting on ID\) released for /.test(s.output()), 'the release notice names every reason, the operator\'s own too');
   check((await reasons(S2)).length === 0, 'the release closes both of the copy\'s hold reviews');
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
 await db.end(); s.kill(); await stopAll(); console.log(failed() ? 'hold reasons: FAILED ' + failed() : 'hold reasons: all checks passed'); process.exit(failed() ? 1 : 0);

@@ -54,6 +54,6 @@ try {
   // launch branch: the admin who lifts the limit is told every reason it stood on
   const lift = await A(`/users/${me.address}/unflag`, { note: 'checked' });
   check(lift.ok && !lift.pending, 'one admin lifts the limit');
-  check(/Limit \(keeps beating the house; superhuman swish rate\) lifted for /.test(s.output()), 'the notice of the lifted limit names both reasons');
+  check(/Limit \(keeps beating the house, superhuman swish rate\) lifted for /.test(s.output()), 'the notice of the lifted limit names both reasons');
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
 await db.end(); s.kill(); await stopAll(); console.log(failed() ? 'flag reasons: FAILED ' + failed() : 'flag reasons: all checks passed'); process.exit(failed() ? 1 : 0);
