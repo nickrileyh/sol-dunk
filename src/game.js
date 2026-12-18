@@ -1112,6 +1112,20 @@
       this.token = j.token;
       await this.api('/api/me');
     },
+    // ends every sign-in of this wallet on the server (security round 403), so a copied token is no use anywhere, then
+    // forgets it here and lets the wallet go. The page signs out even if the server can't be reached; the answer says
+    // whether the server heard, so the player knows if other devices may still be signed in.
+    async signOut() {
+      const token = this.token; let heard = false;
+      if (token) {
+        const res = await fetch(CFG.serverUrl.replace(/\/$/, '') + '/api/auth/signout', { method: 'POST', keepalive: true,
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ everywhere: true }) }).catch(() => null);
+        heard = !!(res && (res.ok || res.status === 401)); // 401: that sign-in had already ended
+      }
+      this.token = null; this.address = null; this.bal = 0; this.runId = null; this.specId = null; this.tv = null;
+      const p = this.provider(); try { if (p && p.disconnect) await p.disconnect(); } catch (e) { /* the wallet keeps its own connection */ }
+      return heard;
+    },
     balance() { return this.bal; },
     async deposit(sol) {
       const p = this.provider();
@@ -7766,7 +7780,9 @@
       <div class="tiles two"><div><b>${ServerBank.address.slice(0, 4)}…${ServerBank.address.slice(-4)}</b><span>Wallet</span></div><div><b>${CFG.network}</b><span>Network</span></div></div>
       <div class="group"><div class="row"><label class="k" for="wAmt">Amount</label><label class="bet-field"><input id="wAmt" class="bet-input" inputmode="decimal" value="0.1"><span class="unit">SOL</span></label></div></div>
       <div class="actions"><button class="btn btn-plain" id="wWithdraw">Withdraw</button><button class="btn btn-green" id="wDeposit">Deposit</button></div>
-      <p class="err" id="wErr"></p>`;
+      <p class="err" id="wErr"></p>
+      <button class="btn btn-plain wl-reset" id="wSignOutAll">Sign out on every device</button>
+      <p class="vsub">Ends this wallet’s sign-in here and on every other device and browser.</p>`;
   }
   // trophies: the whole case, earned ones lit
   function trophiesHtml() {
@@ -8246,6 +8262,15 @@
     on('wConnect', async () => { try { await ServerBank.connect(); bank = ServerBank; await bank.missions.state().catch(() => null); await bank.trophies.state().catch(() => null); await bank.betLimits().catch(() => null); setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true); } catch (e) { $('wErr').textContent = e.message; } });
     // the server says what happened: credited, or waiting for the network; sent, queued or waiting for review
     on('wDeposit', async () => { try { const j = await ServerBank.deposit(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Deposit credited'); } catch (e) { $('wErr').textContent = e.message; } });
+    // every sign-in of this wallet ends, here and elsewhere; not mid-run, where the run still needs the sign-in
+    on('wSignOutAll', async () => {
+      const b = $('wSignOutAll'); if (!b || b.disabled) return;
+      if (phase !== 'lobby' && phase !== 'over') { $('wErr').textContent = 'Finish your run first, then sign out.'; return; }
+      b.disabled = true;
+      const heard = await ServerBank.signOut();
+      bank = LocalBank; setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true);
+      toast(heard ? 'Signed out on every device' : 'Signed out here. The server couldn’t be reached, so other devices may still be signed in.');
+    });
     on('wWithdraw', async () => { try { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); } catch (e) { $('wErr').textContent = e.message; } });
   }
 
