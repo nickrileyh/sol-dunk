@@ -18,13 +18,14 @@ const taps = (seed, L, salt) => {
 };
 try {
   const s = await bootServer({});
-  const c = apiClient(s.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
-  const sp0 = await c.api('/api/special'), need = sp0.unlockLamports;
-  check(need > 0 && sp0.me.locked === true && sp0.me.playedLamports === 0, 'a new account starts with the specials shut ' + JSON.stringify(sp0.me && [sp0.me.locked, sp0.me.playedLamports]));
-
-  // one top bet, level 1 cleared, the bet taken back at checkpoint 1
-  let cashed = false;
+  // one top bet, level 1 cleared, the bet taken back at checkpoint 1. The level's seed is the server's, so the bot can
+  // miss level 1 now and then; that lost bet was at risk and rightly counts (it opens the specials), so a miss starts
+  // over on a fresh account rather than going on with one whose specials are already open.
+  let c, need, cashed = false;
   for (let k = 0; k < 12 && !cashed; k++) {
+    c = apiClient(s.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const sp0 = await c.api('/api/special'); need = sp0.unlockLamports;
+    check(need > 0 && sp0.me.locked === true && sp0.me.playedLamports === 0, 'a new account starts with the specials shut ' + JSON.stringify(sp0.me && [sp0.me.locked, sp0.me.playedLamports]));
     const r = await c.api('/api/run/start', { difficulty: 0, lamports: need, clientSeed: 'unlockfree' + k });
     check(r.status === 200, 'a top Easy bet starts: ' + r.error);
     const l = await c.api('/api/run/level', { runId: r.runId, level: 1, taps: taps(r.levelSeed, 1, 'u' + k) });
