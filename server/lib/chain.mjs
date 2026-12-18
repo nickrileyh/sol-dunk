@@ -68,6 +68,9 @@ export function loadHouseKey(CFG, log) {
       throw new Error(`${from} ${file} can't be read (${e.code || 'error'}) by the server, which runs as uid ${uid}. With the bundled Docker setup the server runs as uid 1000: on the host, run \`chown 1000 deploy/secrets/house.json && chmod 600 deploy/secrets/house.json\`.`);
     }
   };
+  // both set could be two different keys, and HOUSE_SECRET would quietly win: an old key left in .env after the file
+  // got a new one would keep signing (security round 269). The bundled docker-compose sets HOUSE_KEY_FILE itself
+  if (CFG.houseSecret && CFG.houseKeyFile) throw new Error('HOUSE_SECRET and HOUSE_KEY_FILE are both set, and they may hold different keys. Keep only one (with the bundled docker-compose, take HOUSE_SECRET out of .env)');
   if (CFG.houseSecret) return parse(CFG.houseSecret, 'HOUSE_SECRET'); // on mainnet the config check warns about it
   if (CFG.houseKeyFile) {
     const kp = parse(read(CFG.houseKeyFile, 'HOUSE_KEY_FILE'), 'HOUSE_KEY_FILE ' + CFG.houseKeyFile);

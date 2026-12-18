@@ -40,6 +40,10 @@ try {
   const shut = path.join(dir, 'shut.json'); fs.writeFileSync(shut, good, { mode: 0o600 });
   loadHouseKey({ houseKeyFile: shut, network: 'mainnet-beta', mainnet: true }, log);
   check(alerts.length === 0, 'a mode 600 key file is not');
+  // security round 269: a key in HOUSE_SECRET beside a key file used to win quietly, so a replaced key left in .env kept signing
+  const eBoth = thrown(() => loadHouseKey({ houseSecret: JSON.stringify(Array.from(Keypair.generate().secretKey)), houseKeyFile: shut, network: 'mainnet-beta', mainnet: true }, log));
+  check(eBoth && /HOUSE_SECRET and HOUSE_KEY_FILE are both set/.test(eBoth.message), 'a key in HOUSE_SECRET and a key file together stop the start instead of the environment\'s key winning');
+  check(loadHouseKey({ houseKeyFile: shut, network: 'mainnet-beta', mainnet: true }, log).publicKey.equals(kp.publicKey), 'the key file alone still loads');
   // a key in the environment on mainnet is warned about
   const main = { NETWORK: 'mainnet-beta', RPC_URL: 'https://rpc.example.com' };
   check(/HOUSE_SECRET holds the hot wallet key in an environment variable/.test(loadConfig({ ...main, HOUSE_SECRET: 'x' }).warnings.join(' ')) &&
