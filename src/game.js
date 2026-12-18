@@ -5886,8 +5886,8 @@
   function drawBanners(c, left, width) {
     const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
     const stir = REDUCED ? 0 : CROWD.sg; // the noise of a cheer stirs them: a quicker sway that settles as the crowd does
-    const burn = ball.hidden ? 0 : ball.fire, nv = ball.nova; // while the ball burns their stars catch the flame's light
-    const kick = 1 + 0.9 * BEAT.v; // and flare on each kick of the streak groove as it's heard
+    const burn = 1, nv = 0; // while the ball burns their stars catch the flame's light
+    const kick = 1 + 0.9 * (0.5 + 0.5 * Math.sin(view.time * 12)); // and flare on each kick of the streak groove as it's heard
     jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
