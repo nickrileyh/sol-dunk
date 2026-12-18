@@ -9811,7 +9811,7 @@ else if (p.kind === 15) {
 const age = p.max - p.life, L = p.size, w = REDUCED ? 0 : age * 9;
 c.globalAlpha = Math.min(1, t * 2) * 0.9; c.save(); c.translate(p.x, p.y); c.rotate(p.rot);
 c.strokeStyle = p.color; c.lineWidth = 2.2; c.lineCap = 'round'; c.beginPath();
-for (let k = 0; k <= 6; k++) { const px = -L / 2 + (L * k) / 6, py = Math.sin(k * 1.25 + p.ph + w) * L * 0.13; if (k) c.lineTo(px, py); else c.moveTo(px, py); }
+for (let k = 0; k <= 10; k++) { const px = -L / 2 + (L * k) / 10, py = Math.sin(k * 0.75 + p.ph + w) * L * 0.13; if (k) c.lineTo(px, py); else c.moveTo(px, py); }
 c.stroke(); c.restore();
 }
 else if (p.kind === 14) {
