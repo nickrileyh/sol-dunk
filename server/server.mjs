@@ -605,12 +605,36 @@ export async function createServer(CFG, log) {
   // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
   // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
-    // while the pot is open everything the standings would add is sealed (POTS.seal), so only the count is read: loading
-    // every entry's best flight took about 0.6 s at 20,000 entrants, inside the pot start that holds the pot's row
-    // (speed round 49)
-    if (!p.settled) return POTS.seal(await potViewOf(t, p, u, null, await t.potEntrants(p.day)));
-    const list = await potStandings(t, p.day);
+    // the board is open while the pot is open too (fun round 61, Nick's call): everyone sees the scores and places live
+    const list = p.settled ? await potStandings(t, p.day) : await openStandings(t, p.day, u);
     return potViewOf(t, p, u, list, list.length);
+  }
+  // An open pot's standings, read as rings and score only and kept for a second (security round 357): reading every
+  // entry's whole best flight, taps and all, on each pot read took about 300 ms at 20,000 entrants, so 20 reads at once
+  // took 2.6 s and pot starts, which read it while holding the pot's row, went one at a time. A hand-in that improves a
+  // best clears it (potFinish), so the player sees their new place at once; the leader's taps come from their own entry.
+  // Reads that come while one is under way wait for it rather than starting their own. It reads committed entries
+  // outside the caller's transaction, so a hand-in improving a best clears it only once it has committed (potFinish).
+  const openBoard = new Map(); // day -> { at, rows: Promise }
+  async function openStandings(t, day, u) {
+    let c = openBoard.get(day);
+    if (!c || Date.now() - c.at > 1000) {
+      for (const k of openBoard.keys()) if (k !== day) openBoard.delete(k);
+      const rows = db.pool.query(`select address, (doc->'best'->>'rings')::int as rings, (doc->'best'->>'score')::float8 as score, (doc->'best'->>'at')::float8 as at
+        from pot_entries where day = $1 and has_best and doc->'copied' is null`, [day]).then((r) => r.rows);
+      c = { at: Date.now(), rows }; openBoard.set(day, c);
+      rows.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
+    }
+    const rows = (await c.rows).map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
+    if (u) { // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
+      const e = await t.potEntry(day, u.address), i = rows.findIndex((x) => x.id === u.address);
+      if (i >= 0) rows.splice(i, 1);
+      if (e && e.best && !e.copied) rows.push({ id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at });
+    }
+    // among a tie the earlier hand-in comes first, so every reader sees the same leader (security round 358: two flights
+    // tied for first each saw the other as the leader, so the real leader lost their own "you lead")
+    rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return POTS.standings(rows);
   }
   async function potViewOf(t, p, u, list, entrants) {
     const pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
@@ -628,6 +652,7 @@ export async function createServer(CFG, log) {
     if (u) {
       const e = await t.potEntry(p.day, u.address), best = e && e.best ? e.best : null, mine = best && list ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: best ? { rings: best.rings, score: best.score, taps: best.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
+      if (out.leader && out.leader.me && !list[0].taps) out.leader.taps = out.me.best ? out.me.best.taps : []; // an open pot's list has no taps (openStandings)
     }
     return out;
   }
@@ -662,7 +687,7 @@ export async function createServer(CFG, log) {
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
       await youngStake(t, u, p.fee);
-      const v0 = await potView(t, p, u);
+      const v0 = await potViewOf(t, p, u, null, 0); // only the player's own best is read here, for the ghost
       await t.credit(u, -p.fee, 'pot_entry', day);
       u.wagered += p.fee; sharpPvp(u, p.fee, 0);
       rakeAdd(u, 'pot', p.fee);
@@ -681,7 +706,7 @@ export async function createServer(CFG, log) {
       };
       await t.insertRun(run);
       await t.flush();
-      // the ghost is the player's own best: nobody gets another player's flight while the pot is open (potView)
+      // the ghost is the player's own best: nobody gets another player's flight (potViewOf hands the leader's taps only to the leader)
       const ghost = v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
       return { runId: run.id, seed: p.seed, theme: p.theme, feeLamports: p.fee, ghost, missions: { ready, view: missionView(u) }, pot: await potView(t, await t.pot(day), u), ...publicMe(u) };
     });
@@ -693,7 +718,7 @@ export async function createServer(CFG, log) {
     u.runs++;
     const p = await t.pot(run.day), e = (await t.potEntry(run.day, u.address)) || { at: potNow(), attempts: 1, best: null };
     const late = !p || p.settled, improved = !late && POTS.better(f, e.best);
-    if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); }
+    if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); t.afterCommit(() => openBoard.delete(run.day)); }
     return { late, improved, best: e.best ? { rings: e.best.rings, score: e.best.score } : null };
   }
   app.post('/api/pot/finish', limit('runs', 120, 60_000, who), wrap(async (req) => {
