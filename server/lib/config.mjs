@@ -196,6 +196,8 @@ export function loadConfig(env = process.env) {
     minRealtime: num('MIN_REALTIME', 0.9),
     clockDriftAlertS: num('CLOCK_DRIFT_ALERT_S', 30),            // alert when the server's clock is this far from the chain's
     clockDriftMaxS: num('CLOCK_DRIFT_MAX_S', 300),              // on mainnet, refuse to start this far off
+    dbPoolMax: num('DB_POOL_MAX', 20),                         // database connections the server may hold (a managed database caps them; the tests run with 1, security round 382)
+    dbWaitMs: num('DB_WAIT_MS', 15_000),                       // the longest a request waits for a free database connection before it fails (security round 384: a freeze becomes errors)
     maxLateMs: num('MAX_LATE_MS', 10_000),                     // a level handed in later than its game time plus this is void (slow motion, pauses)
     lateRatio: num('LATE_RATIO', 0.1),                         // ... plus this share of its game time, for a phone that drops frames
     restartGraceMs: num('RESTART_GRACE_MS', 120_000),            // a level in flight while the server restarted may be late by the time it was down, up to this
@@ -333,6 +335,8 @@ export function loadConfig(env = process.env) {
 
   // ---- checks
   const errors = [], warnings = [];
+  if (!(Number.isInteger(CFG.dbPoolMax) && CFG.dbPoolMax >= 1 && CFG.dbPoolMax <= 500)) errors.push('DB_POOL_MAX must be a whole number from 1 to 500');
+  if (!(Number.isInteger(CFG.dbWaitMs) && CFG.dbWaitMs >= 1000)) errors.push('DB_WAIT_MS must be a whole number of milliseconds, at least 1000');
   // money amounts below 0 pay players instead of charging them (security round 159, the launch branch's rounds 84 and
   // 157 brought here): POT_ENTRY_LAMPORTS at -0.05 SOL paid 0.05 SOL on each pot entry, and a duel entry below 0 put a
   // stake below 0 on offer; a results count below 0 ends the new-account review at once

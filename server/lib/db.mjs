@@ -817,7 +817,7 @@ export async function openDb(url, log, limits = {}) {
   // query_timeout: the server's own wait for an answer, a little past statement_timeout (which normally answers first,
   // with its own code). keepAlive: the operating system checks idle connections, so a dead one is noticed sooner.
   const queryWaitMs = statementMs + 5_000;
-  const pool = new pg.Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX) || 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: Number(process.env.DB_WAIT_MS) || 15_000,
+  const pool = new pg.Pool({ connectionString: url, max: limits.max || Number(process.env.DB_POOL_MAX) || 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: limits.waitMs || Number(process.env.DB_WAIT_MS) || 15_000,
     statement_timeout: statementMs, lock_timeout: lockMs, idle_in_transaction_session_timeout: idleTxMs, application_name: 'soldunk',
     query_timeout: queryWaitMs, keepAlive: true, keepAliveInitialDelayMillis: 10_000 });
   pool.on('error', (e) => log.error('postgres pool error', { err: e }));

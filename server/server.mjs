@@ -80,7 +80,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // one server per database (lib/single.mjs), taken before the migrations: a second one waits for it, then refuses
   const lock = await oneServer(dbUrl, log, { waitMs: CFG.serverLockWaitMs, staleMs: CFG.serverLockStaleMs, onTaken: onLockTaken });
   let db;
-  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs, schemaAheadOk: CFG.schemaAheadOk, roleCheck: devPg ? 'off' : CFG.dbRoleCheck }); }
+  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs, schemaAheadOk: CFG.schemaAheadOk, roleCheck: devPg ? 'off' : CFG.dbRoleCheck, max: CFG.dbPoolMax, waitMs: CFG.dbWaitMs }); }
   catch (e) { await lock.release(); throw e; }
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
@@ -1326,27 +1326,37 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     // still roll back; if the shared read fails, a waiter reads for itself.
     const read = () => t.q(`select address, (doc->'best'->>'rings')::int as rings, (doc->'best'->>'score')::float8 as score, (doc->'best'->>'at')::float8 as at
         from pot_entries where day = $1 and has_best and doc->'copied' is null`, [day]).then((r) => r.rows);
-    let c = openBoard.get(day), got;
-    if (c && Date.now() - c.at <= 1000) got = await c.rows.catch(() => read());
+    // The standings built from a shared read are kept with it (security round 392): building them sorts every entry, about
+    // 4 ms of the server's time at 20,000 entrants on each read, so a few blocks of addresses reading the pot page with no
+    // sign-in (3,000 a minute each) could keep a core busy. A reader whose own best is as the shared read has it gets
+    // the kept standings; one whose transaction sees another (a hand-in not yet in the shared read) gets their own.
+    let c = openBoard.get(day), got, shared = false;
+    if (c && Date.now() - c.at <= 1000) { try { got = await c.rows; shared = true; } catch { got = await read(); } }
     else if (t.potWrote) got = await read();
     else {
       for (const k of openBoard.keys()) if (k !== day) openBoard.delete(k);
       const p = read();
       c = { at: Date.now(), rows: p }; openBoard.set(day, c);
       p.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
-      got = await p;
-    }
-    // a blocked wallet takes no place (potStandingsOf), so it isn't on the live board either (security round 390)
-    const rows = got.filter((x) => !screen.has(x.address)).map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
-    if (u) { // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
-      const e = await t.potEntry(day, u.address), i = rows.findIndex((x) => x.id === u.address);
-      if (i >= 0) rows.splice(i, 1);
-      if (e && e.best && !e.copied) rows.push({ id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at });
+      got = await p; shared = true;
     }
     // among a tie the earlier hand-in comes first, so every reader sees the same leader (security round 358: two flights
     // tied for first each saw the other as the leader, so the real leader lost their own "you lead")
-    rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return POTS.standings(rows);
+    const build = (who, mine) => {
+      // a blocked wallet takes no place (potStandingsOf), so it isn't on the live board either (security round 390)
+      const rows = got.filter((x) => !screen.has(x.address)).map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
+      if (who) { const i = rows.findIndex((x) => x.id === who); if (i >= 0) rows.splice(i, 1); if (mine) rows.push(mine); }
+      rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return POTS.standings(rows);
+    };
+    // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
+    const own = async () => { const e = await t.potEntry(day, u.address); return e && e.best && !e.copied ? { id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at } : null; };
+    if (!shared) return u ? build(u.address, await own()) : build();
+    if (!c.list) c.list = build();
+    if (!u) return c.list;
+    const mine = await own(), kept = c.list.find((x) => x.id === u.address);
+    if (mine ? kept && kept.rings === mine.rings && kept.score === mine.score && (kept.at || 0) === (mine.at || 0) : !kept) return c.list;
+    return build(u.address, mine);
   }
   async function potViewOf(t, p, u, list, entrants) {
     const pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
