@@ -556,7 +556,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   const siwsSeen = [];
   const siwsRefused = () => { const now = Date.now(); siwsSeen.push(now); while (siwsSeen.length && siwsSeen[0] < now - 600_000) siwsSeen.shift(); if (siwsSeen.length > 10_000) siwsSeen.splice(0, siwsSeen.length - 10_000); return siwsSeen.length; };
   const NONCE_REUSE_MS = 90_000; // a sign-in message with more than this left is handed out again
-  app.post('/api/auth/nonce', limit('auth', 30, 60_000), wrap(async (req) => {
+  // A /48 as a whole asks at most 240 a minute (security round 243): counted by /64 alone, one free tunnel /48 is 65,536
+  // /64s, and asks for made-up addresses from all of them filled the table every sign-in reads. IPv4 counts as before.
+  const auth48 = limit('auth48', 240, 60_000, (req) => net48Key(req.ip) || netKey(req.ip));
+  app.post('/api/auth/nonce', limit('auth', 30, 60_000), auth48, wrap(async (req) => {
     const { address } = req.body || {};
     if (!validAddress(address)) throw bad('Invalid wallet address');
     if (screen.has(address)) throw new HttpError(403, BLOCKED_TEXT);

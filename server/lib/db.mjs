@@ -17,6 +17,10 @@ pg.types.setTypeParser(20, (v) => { // int8 as a JS number; refuse anything a do
 export const OPEN = ['playing', 'checkpoint'];
 const HELD = [...OPEN, 'waiting', 'matched']; // and a duel mark waiting for its rival: its entry is still owed
 
+// when this server last cleared expired sign-in messages (putNonce)
+const NONCE_SWEEP_MS = 10_000;
+let nonceSweptAt = 0;
+
 const MIGRATIONS = [
   // 1: everything the server keeps
   `
@@ -627,8 +631,11 @@ export class Tx {
 
   // ---- sign-in nonces
   async putNonce(address, message, exp) {
-    // anyone can ask for a message for any address, so expired ones are cleared as new ones go in (they'd pile up)
-    await this.q(`delete from nonces where exp < $1`, [Date.now() - 60_000]);
+    // anyone can ask for a message for any address, so expired ones are cleared as new ones go in (they'd pile up).
+    // At most once every NONCE_SWEEP_MS per server (security round 243): cleared on every ask, each ask read the whole
+    // table (there's no index on exp) and waited on the other asks deleting the same rows, so a flood of asks for made-up
+    // addresses slowed every player's sign-in to about a second while the table grew.
+    if (Date.now() - nonceSweptAt > NONCE_SWEEP_MS) { nonceSweptAt = Date.now(); await this.q(`delete from nonces where exp < $1`, [Date.now() - 60_000]); }
     // the message being replaced stays good until its own expiry, under '~' and the address ('~' isn't in base58, so no
     // wallet has that key): its owner may be signing it, and a stranger who asked for a new one as it neared its end
     // made that sign-in fail (security round 220)
