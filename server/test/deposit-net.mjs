@@ -3,7 +3,7 @@
 // one address: 2,412 lookups in 2 minutes, more with every wallet added), the quota real deposits and withdrawals need.
 // Now one network gets DEPOSIT_NET_LOOKUPS lookups a minute; past that the answer is the usual "seen, it'll be credited"
 // with no lookup, and another network's real deposit is still looked up and credited at once. Round 184: deposit
-// prepares share one blockhash reading instead of asking the node each time.
+// prepares share one blockhash reading instead of asking the node each time. Round 274: deposit claims share the budget.
 import bs58 from 'bs58';
 import nacl from 'tweetnacl';
 import { Keypair, Message, Transaction, Connection } from '@solana/web3.js';
@@ -38,6 +38,15 @@ try {
   const nb = (rpc.calls.getLatestBlockhash || 0) - b0;
   check(preps.every((r) => r.message), '40 deposit prepares from 8 wallets are each answered: ' + JSON.stringify([...new Set(preps.map((r) => r.status + ' ' + (r.error || '')))]));
   check(nb <= 3, `and share the node's blockhash: ${nb} lookups (40 before)`);
+  // round 274: naming a deposit sent from another wallet (deposit/claim) looks the signature up too, and wasn't held to
+  // the network's budget: the same 60 made-up signatures made 180 lookups there
+  const third = { 'cf-connecting-ip': '192.0.2.9' }, cs = [];
+  for (let i = 0; i < 12; i++) { const c = apiClient(srv.url); await c.signIn(); cs.push(c); }
+  const c0 = rpc.calls.getTransaction || 0;
+  const cr = (await Promise.all(cs.map(async (c) => { const out = []; for (let k = 0; k < 5; k++) out.push(await c.api('/api/deposit/claim', { signature: bs58.encode(nacl.randomBytes(64)) }, third)); return out; }))).flat();
+  const nc = (rpc.calls.getTransaction || 0) - c0;
+  check(cr.every((r) => r.status === 'pending'), '60 made-up deposit claims from 12 wallets on one network are each asked to try again: ' + JSON.stringify([...new Set(cr.map((r) => r.status + ' ' + (r.error || '')))]));
+  check(nc <= 30, `and the node is asked within that network's budget: ${nc} lookups (120 or more before)`);
   // a real deposit from another network is looked up and credited at once
   const kp = nacl.sign.keyPair(), wallet = Keypair.fromSecretKey(kp.secretKey), p = apiClient(srv.url);
   await rpc.ctl({ airdrop: { address: wallet.publicKey.toBase58(), lamports: 2 * SOL } });

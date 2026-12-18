@@ -918,7 +918,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const signature = String((req.body || {}).signature || '').trim();
     if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(signature)) throw bad('That doesn’t look like a transaction id. Copy it from the exchange’s withdrawal details or a block explorer.');
     const u = await tx((t) => auth(t, req, { lock: false }));
-    const tr = await depositLookup(signature, u.address);
+    // the same network lookup budget as a confirmation (security round 274): wallets are free, and this route asked the
+    // node for every made-up signature, six times the lookups round 183 allows one network. Past the budget the player
+    // is asked to try again in a minute, which is when the budget is back
+    const tr = depWaits.has(signature) || depNetSpend(req) ? await depositLookup(signature, u.address) : { found: false };
     if (!tr.found) { res.status(202); return { status: 'pending', message: 'That transaction isn’t on the network yet. Try again in a minute.' }; }
     if (tr.failed) throw bad('That transaction failed on chain, so nothing was sent');
     // the watcher's own work, done now: the player's own transfer credited, other senders set aside
