@@ -29,6 +29,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db-init.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    # the database is on the data network alone: only the app and the backup service reach it, and it reaches nothing
+    # outside (a query that gets to run a program on it has nowhere to send what it reads)
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soldunk -d soldunk"]
       interval: 5s
@@ -63,6 +66,8 @@ services:
       - ./backups:/backups:ro
     expose:
       - "8787"
+    # edge: Caddy reaches it, and it reaches the RPC providers and the alert webhook; data: the database
+    networks: [edge, data]
     stop_grace_period: 15s
     # what code that gets to run in the app may do: no Linux capabilities, no way up through a setuid program (su,
     # mount, passwd are in the image), and nothing written outside /tmp (the server keeps nothing on disk: the database
@@ -96,6 +101,8 @@ services:
       - ./restore.sh:/restore.sh:ro   # the real restore: docs/LAUNCH.md, Backups
       - ./backups:/backups
       - ./backup-key:/backup-key:ro   # BACKUP_ENCRYPT_KEY=/backup-key/public.asc: only the public key goes here
+    # data: the database; offsite: out to wherever BACKUP_COPY_CMD copies the backups. Caddy can't reach it.
+    networks: [data, offsite]
     depends_on:
       db:
         condition: service_healthy
@@ -114,8 +121,26 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    # Caddy is the one service the internet talks to, so it gets the least: the edge network only (the app, and out for
+    # its certificates), never the database or the backups; no Linux capability but binding ports 80 and 443; no way up
+    # through a setuid program; and nothing written outside its certificates (/data), its saved config (/config) and /tmp
+    networks: [edge]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
     depends_on:
       - app
+
+# Three networks, so a service reaches only what it needs (round 111). Before, every service shared one network: Caddy,
+# the service the internet talks to, could connect to Postgres, and the database could reach the internet.
+networks:
+  edge: {}             # Caddy and the app; out to the internet (certificates, RPC, alerts)
+  data:
+    internal: true     # the database, the app and the backups; no way out
+  offsite: {}          # the backup service's way out, for BACKUP_COPY_CMD
 
 secrets:
   house_key:

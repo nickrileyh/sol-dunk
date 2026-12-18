@@ -100,6 +100,12 @@ Before real money:
   database server; with the copy command, reach the off-site backups), and a mainnet server refuses to start with either
   in its environment. If you run the app some other way, keep them out of its environment too. The app also runs with no
   Linux capabilities, no way to gain more (`no-new-privileges`) and a read-only filesystem: it keeps nothing on disk.
+- **Who can reach whom.** The kit has three Docker networks: `edge` (Caddy and the app, with a way out to the internet
+  for certificates, RPC and alerts), `data` (the database, the app and the backups; internal, so nothing on it can reach
+  the internet) and `offsite` (the backup service's way out for `BACKUP_COPY_CMD`). Caddy, the one service the internet
+  talks to, can't connect to the database or the backups, and the database can't send anything out. Caddy also runs with
+  only the capability to bind ports 80 and 443, `no-new-privileges` and a read-only filesystem (its certificates are in
+  the `caddy_data` volume). If you add a service, put it only on the networks it needs; a scraper goes on `edge`.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others, so a second server could run beside the first. The server checks at start and refuses such an address, saying so (a pooler in session mode is fine). With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24
@@ -318,7 +324,7 @@ Better Stack).
 1. Make a token of its own: `openssl rand -hex 32`, and put it in `.env` as `METRICS_TOKEN`. It can't be an operator
    or support token, or `TOKEN_SECRET`: the scraper's config sits in more places than you'd like, and it opens nothing
    but the numbers. Restart.
-2. Run the scraper on the same Docker network and point it at `http://app:8787/metrics` with the header
+2. Run the scraper on the kit's `edge` network (`networks: [edge]`; never `data`, the database's) and point it at `http://app:8787/metrics` with the header
    `Authorization: Bearer <METRICS_TOKEN>` (and `x-origin-secret: <ORIGIN_SECRET>` if you set that). Caddy answers
    `/metrics` with "not found", so it never leaves the server's network. Every 15 to 60 s is plenty: the money totals
    are read from the database at most every 15 s, and more than 120 scrapes a minute are refused.

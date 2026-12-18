@@ -5,10 +5,16 @@
 # X-Forwarded-For of a proxy it doesn't trust, so the app would otherwise see Cloudflare's address for every player), and either use a Cloudflare Tunnel so this server has no
 # open ports, or add a Cloudflare Transform Rule that sets the request header x-origin-secret to ORIGIN_SECRET: the
 # app then refuses anything that didn't come through Cloudflare, so nobody can fake the country header.
+{
+	# with DOMAIN=localhost (a test) Caddy makes its own certificate authority and tries to add it to the container's
+	# trust store, which is read-only now (round 111); nothing in the container needs to trust it
+	skip_install_trust
+}
+
 {$DOMAIN} {
 	# gzips the API's answers; the app sends the page itself already packed (brotli, or gzip for a browser without it), and Caddy leaves that alone
 	encode gzip
-	# The operator's graphs (/metrics) are read by a scraper on the same Docker network (http://app:8787/metrics),
+	# The operator's graphs (/metrics) are read by a scraper on the kit's edge Docker network (http://app:8787/metrics),
 	# never through here: from the internet it is simply not found, token or not.
 	@metrics path /metrics /metrics/*
 	respond @metrics 404
