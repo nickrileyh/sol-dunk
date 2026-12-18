@@ -1129,7 +1129,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   const potCourse = (p) => POTS.course(p.seed, p.theme);
   // the day's standings: everyone with an attempt in, best first
   async function potStandings(t, day) {
-    const es = (await t.potEntries(day)).filter((e) => e.best && !screen.has(e.address)); // a blocked wallet takes no place
+    const es = (await t.potEntries(day)).filter((e) => e.best && !screen.has(e.address) && !e.copied); // a blocked wallet takes no place, nor a flight copied from another entrant (dropPotCopies)
     return POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at, taps: e.best.taps, attempts: e.attempts || 0, won: e.won, place0: e.place })));
   }
   // A pot pays out what everyone put in, so one person with two accounts could pass SOL between them through it: on a
@@ -1154,6 +1154,35 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       await hold(t, u, 'pot paid for by one account', { ref: 'pot:' + p.day, ...details });
       t.afterCommit(() => log.alert('pot-pair-' + p.day + w.address, `${w.address} won ${solText(gain)} SOL past its own entries in the ${p.day} pot, and ${from.address} paid ${Math.round(details.theirShare * 100)}% of that pot in ${details.theirEntries} entries${details.sameNetwork ? ' from the same network' : ''} (${es.length} players in all). That can be one person passing SOL from one account to another. ${w.address} is held: look at both accounts (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
     }
+  }
+  // One flight handed in again from more wallets ties itself for first: three copies of the best flight took every paid
+  // place (round 322; the same-network hold below misses wallets on other networks, and a small pot is no big win).
+  // The course is the same for everyone and a flight is its taps, so a copy replays to the same rings and score, and a
+  // copy cut short (to land second and third) keeps the start of the taps. Before a pot is settled, its best flights
+  // are compared two by two (DU.copied, each way round, so a shortened copy is caught too): of a pair that matches,
+  // the flight handed in later has no place, its entry stays in the pot and a person sees it. Honest flights of one
+  // course share at most about 41% of the shorter flight's taps (sim: 15,660 pairs over 60 courses, none matched);
+  // a copy shares all of them. Only the best POT_COPY_TOP are compared, again after each drop, so a copy can't move
+  // into a paid place unchecked.
+  const POT_COPY_TOP = 20;
+  async function dropPotCopies(t, day) {
+    const dropped = new Set();
+    for (let round = 0; round < 50; round++) {
+      const es = (await t.potEntries(day)).filter((e) => e.best && !e.copied && !dropped.has(e.address));
+      const top = POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at || 0, taps: Array.isArray(e.best.taps) ? e.best.taps : [], runId: e.best.runId, raw: e }))).slice(0, POT_COPY_TOP);
+      let found = null;
+      for (let i = 0; i < top.length && !found; i++) for (let j = i + 1; j < top.length && !found; j++) {
+        const a = top[i], b = top[j], x = DU.copied(a.taps, b.taps), y = DU.copied(b.taps, a.taps);
+        if (x.copy || y.copy) found = (a.at < b.at || (a.at === b.at && a.id < b.id)) ? [a, b, x, y] : [b, a, y, x];
+      }
+      if (!found) return dropped.size;
+      const [orig, copy, x, y] = found, { address, ...doc } = copy.raw;
+      dropped.add(copy.id);
+      const details = { why: 'copied another entrant\'s pot flight', pot: day, of: orig.id, matched: Math.max(x.matched, y.matched), share: Math.round(Math.max(x.share, y.share) * 100) / 100 };
+      await t.putPotEntry(day, address, { ...doc, copied: details });
+      await voidReview(t, address, copy.runId || 'pot:' + day, details);
+    }
+    return dropped.size;
   }
   // close every pot whose day is over, oldest first, so a rollover can roll on through quiet days. A pot closes
   // POT_GRACE_MS after its day ends: on mainnet's widest timing settings (LATE_RATIO 0.5, MAX_LATE_MS 30000) the
@@ -1194,6 +1223,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
           t.afterCommit(() => log.alert('blocked-pot-' + p.day + e.address, `${e.address} is on the blocked wallets list and had ${e.attempts} entries in the ${p.day} pot. They went back to its own account (${solText(back)} SOL, frozen there) and it took no place; the other players shared only their own entries.`, { level: 'error', everyMs: 0 }));
         }
         const paidIn = p.paidIn - blockedIn;
+        await dropPotCopies(t, p.day);
         const list = await potStandings(t, p.day), r = POTS.settle(paidIn, p.carryIn, list, true);
         const paidNets = new Set(); // networks of the better paid places so far
         for (const e of list) {
