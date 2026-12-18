@@ -120,10 +120,18 @@ export function mountAdmin(app, ctx) {
     await t.audit(actor(req), 'user.' + name, u.address, req.body || {});
     return { ok: true, ...publicMe(u), ...(out || {}) };
   })));
-  userAction('hold', async (t, u, b) => { u.hold = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${String(u.hold.reason).slice(0, 80)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
-  userAction('flag', async (t, u, b) => { u.flagged = { reason: String(b.reason || 'manual'), at: Date.now() }; });
-  userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${String(u.flagged.reason).slice(0, 80)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
+  // an operator's own hold or limit on an account already held or limited keeps the earlier reasons (round 330): replacing
+  // them hid the automatic ones from the next withdrawal's review, which names every reason (round 329)
+  const addWhy = (cur, reason) => {
+    if (!cur) return { reason, at: Date.now() };
+    const all = [cur.reason, ...(Array.isArray(cur.also) ? cur.also : [])];
+    return all.includes(reason) ? cur : { ...cur, also: [...all.slice(1), reason] };
+  };
+  const whyText = (x) => [x.reason, ...(Array.isArray(x.also) ? x.also : [])].join(', ');
+  userAction('hold', async (t, u, b) => { u.hold = addWhy(u.hold, String(b.reason || 'manual')); });
+  userAction('release', async (t, u, b, req) => { if (u.hold) tellOwner(t, req, `Hold (${whyText(u.hold).slice(0, 160)}) released for ${u.address}`); u.hold = null; await t.q(`update reviews set status = 'resolved', resolved_at = now(), resolved_by = $2, note = 'released' where address = $1 and kind = 'hold' and status = 'open'`, [u.address, actor(req)]); });
+  userAction('flag', async (t, u, b) => { u.flagged = addWhy(u.flagged, String(b.reason || 'manual')); });
+  userAction('unflag', async (t, u, b, req) => { if (u.flagged) tellOwner(t, req, `Limit (${whyText(u.flagged).slice(0, 160)}) lifted for ${u.address}`); u.flagged = null; sharpReset(u); swishReset(u); }); // judged afresh from here (return and swish rate), or the next result flags them again
   userAction('kyc', async (t, u, b, req) => {
     if (!['none', 'pending', 'verified', 'rejected'].includes(b.status)) throw bad('status must be none, pending, verified or rejected');
     if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);
