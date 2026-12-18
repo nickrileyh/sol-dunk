@@ -7,6 +7,7 @@
 import http from 'node:http';
 import { bootServer, admin, stopAll, check, failed } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { createLog } from '../lib/log.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
@@ -90,6 +91,15 @@ try {
   t = await fetch(s.url + '/api/admin/overview', { headers: { authorization: 'Bearer wrong-token-2' } });
   check(await until(() => posted.some((x) => /refused \d+ sign-ins/.test(x))), 'an alert the webhook turned away once arrives on the retry');
   check((await A('/alerts')).failed === f0, 'and isn\'t counted as failed');
+  // ---- security round 290: the de-duplication list keeps a key only while its quiet time lasts. Kept forever, each
+  // distinct key (one per signature, review or withdrawal) cost about 570 bytes for the server's life
+  {
+    const lg = createLog({ logLevel: 'error', network: 'devnet' });
+    for (let i = 0; i < 5000; i++) lg.alert('review-' + i, 'x', { everyMs: 0 });
+    check(lg.alertKeys() === 0, 'alerts sent every time keep no entry: ' + lg.alertKeys());
+    lg.alert('hold-a', 'x', { everyMs: 60_000 }); lg.alert('hold-a', 'x', { everyMs: 60_000 });
+    check(lg.alertKeys() === 1, 'an alert with a quiet time keeps one entry while it lasts: ' + lg.alertKeys());
+  }
 } finally {
   if (mon) mon.close();
   await stopAll();

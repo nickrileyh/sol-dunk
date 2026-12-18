@@ -55,7 +55,12 @@ export function createLog(CFG) {
   // is a failed delivery: the key isn't marked as told, so the next time the condition comes round it is sent again, and
   // one retry goes after ALERT_RETRY_MS. `log.alerts` keeps count; the heartbeat is held back while deliveries keep
   // failing (nobody would hear anything else), and the first one through says how many didn't arrive.
+  // key -> the time until which it isn't sent again. Most keys name one signature, review or withdrawal and come once,
+  // so an entry is kept only while its quiet time lasts and none for everyMs 0: kept forever, every distinct key cost
+  // about 570 bytes for the server's life (a million alerts held 565 MB; security round 290)
   const last = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, until] of last) if (until <= now) last.delete(k); }, 10 * 60_000).unref();
+  log.alertKeys = () => last.size;
   const st = log.alerts = { sent: 0, failed: 0, failRow: 0, lastOk: 0, lastFail: 0, lastStatus: null, lost: 0, lostSince: 0 };
   log.onAlertFail = null;
   const post = async (text) => {
@@ -110,8 +115,8 @@ export function createLog(CFG) {
   log.alert = (key, text, { everyMs = 30 * 60 * 1000, level = 'warn', extra } = {}) => {
     line(level, 'ALERT ' + text, { alert: key, ...(extra || {}) });
     const now = Date.now();
-    if (now - (last.get(key) || 0) < everyMs) return;
-    last.set(key, now);
+    if (now < (last.get(key) || 0)) return;
+    if (everyMs > 0) last.set(key, now + everyMs); else last.delete(key);
     if (!CFG.alertWebhook) return;
     if (PLAYER_KEY.test(key)) {
       if (now - win.start >= PLAYER_WINDOW_MS) win = { start: now, sent: 0, more: 0 };
