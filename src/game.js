@@ -4867,7 +4867,7 @@
 
   // ---------------------------------------------------------------- effects
   function hopFx() {
-    ball.flapV = -20;
+    ball.flapV = -20; feathers(2, 0);
     if (REDUCED) return;
     ball.flareT = Math.max(ball.flareT || 0, 1); // a flap fans the flame (it throws off a few more wisps)...
     if (ball.fire > 0.1) ball.lickAcc += 1.5 * ball.fire;
