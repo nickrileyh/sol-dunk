@@ -82,6 +82,18 @@ Before real money:
   one you take out stops counting at once.
 - **Back up the hot key** (`deploy/secrets/house.json`) offline. If the server's disk is lost, so is whatever the hot
   wallet holds; that's why it stays small.
+- **The app's database role.** The app connects as `soldunk_app`, a role that owns its database and tables and can do
+  nothing else, never as the database's superuser: as the superuser, SQL a bug let through could run a shell command on
+  the database server, read its files or make new roles. With the bundled database, `deploy/db-init.sh` makes it when
+  the database is first made: set `APP_DB_PASSWORD` in `.env` (`openssl rand -hex 24`, not the same as
+  `POSTGRES_PASSWORD`). A mainnet server refuses to start as a superuser or a role that can run programs on, or read or
+  write files on, the database server, or make roles; on devnet it says so in the log. A database made before this
+  (an older `pgdata` volume) needs the role once, as the superuser (`docker compose exec db psql -U soldunk soldunk`):
+  `create role soldunk_app login password '<APP_DB_PASSWORD>';` then
+  `alter database soldunk owner to soldunk_app; alter schema public owner to soldunk_app;` then, for every table,
+  `do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' loop execute format('alter table %I owner to soldunk_app', t); end loop; end $$;`
+  and the same with `pg_sequences` (`alter sequence`). On a managed Postgres, make a role with no extra powers the
+  owner of the database and connect as it, not as the provider's admin user.
 - **Database.** Use a managed Postgres with point-in-time recovery (set `DATABASE_URL`, remove the `db` and `backup`
   services). Add `?sslmode=verify-full` to its address (and `&sslrootcert=/path/to/ca.pem` if the provider's
   certificate comes from its own CA): a mainnet server won't start with a database across a network in plain text. Use the provider's direct (session) address, not a transaction pooler (PgBouncer in transaction mode, a "pooler" port): the server holds a lock on its own connection for as long as it runs, and a pooler hands that connection to others. With the bundled database, the `backup` service writes a checked `pg_dump` to `deploy/backups` every 24

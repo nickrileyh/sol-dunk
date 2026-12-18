@@ -269,6 +269,8 @@ export function loadConfig(env = process.env) {
     shutdownWaitMs: num('SHUTDOWN_WAIT_MS', 10_000),         // on a restart, how long requests and background jobs already running get to finish
     newAccountsHourAlert: num('NEW_ACCOUNTS_HOUR_ALERT', 300), // alert when this many new accounts sign in for the first time in an hour (0: never)
     newAccountsDayAlert: num('NEW_ACCOUNTS_DAY_ALERT', 2000), // alert when this many accounts were made in the last 24 hours, counted in the database (0: never)
+    // the database role may not be a superuser or reach the database server's shell or files: refused on mainnet, a warning elsewhere (lib/db.mjs)
+    dbRoleCheck: mainnet ? 'refuse' : 'warn',
     schemaAheadOk: num('SCHEMA_AHEAD_OK', 0),             // start this (older) release on a database a newer one set up: the newer schema version, checked by hand (lib/db.mjs)
     serverLockWaitMs: num('SERVER_LOCK_WAIT_MS', 30_000),    // at start, how long to wait for another server on the same database to stop (one server per database, lib/single.mjs)
     serverLockStaleMs: num('SERVER_LOCK_STALE_MS', 60_000),  // a server holding the database that hasn't been heard from for this long is taken to have stopped

@@ -101,6 +101,21 @@ try {
   await new Promise((r) => setTimeout(r, 300));
   check(said(s) === 0, 'with NEW_ACCOUNTS_HOUR_ALERT=0 nothing is said');
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
+try {
+  // security round 242: a free tunnel /48 is 65,536 /64s, so 15 new wallets a minute per /64 let one person make 885
+  // accounts in 23 s. A /48 as a whole now makes at most 60 a minute; a /64's own 15 and other networks are as before
+  const s = await bootServer({ LOG_LEVEL: 'warn', RATE_LIMIT: '1', IP_HEADER: 'x-real-ip' });
+  const post = (p, b, ip) => fetch(s.url + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': ip }, body: JSON.stringify(b) }).then((r) => r.json());
+  const from = async (ip) => { const kp = nacl.sign.keyPair(), address = bs58.encode(kp.publicKey); const { message } = await post('/api/auth/nonce', { address }, ip);
+    return (await post('/api/auth/verify', { address, signature: bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), kp.secretKey)) }, ip)).token; };
+  const many = async (ip, n) => { let ok = 0; for (let i = 0; i < n; i++) ok += !!(await from(ip)); return ok; };
+  check(await many('2001:db8:bb:1::1', 18) === 15, 'one /64 still makes 15 new wallets a minute');
+  let tunnel = 15;
+  for (let i = 2; i <= 6; i++) tunnel += await many(`2001:db8:bb:${i}::1`, 15);
+  check(tunnel === 60, 'one /48 spread over six /64s makes 60 a minute in all, not 90: ' + tunnel);
+  check(await many('2001:db8:cc:1::1', 15) === 15, 'another /48 is not held back by it');
+  check(await many('198.51.100.9', 15) === 15, 'an IPv4 address keeps its own 15');
+} catch (e) { check(false, 'error: ' + (e.stack || e)); }
 // the setting
 const err = (env) => loadConfig(env).errors.join(' | ');
 const warn = (env) => loadConfig({ NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example', ...env }).warnings.join(' | ');

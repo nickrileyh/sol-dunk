@@ -24,8 +24,11 @@ services:
       POSTGRES_DB: soldunk
       POSTGRES_USER: soldunk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # the app's own role, made once with the database (deploy/db-init.sh): it owns the tables and can do nothing else
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./db-init.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soldunk -d soldunk"]
       interval: 5s
@@ -40,7 +43,8 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://soldunk:${POSTGRES_PASSWORD}@db:5432/soldunk}
+      # the app connects as soldunk_app, never as the superuser soldunk (mainnet refuses a role that can reach the server's shell)
+      DATABASE_URL: ${DATABASE_URL:-postgres://soldunk_app:${APP_DB_PASSWORD}@db:5432/soldunk}
       HOUSE_KEY_FILE: /run/secrets/house_key
     secrets:
       - house_key

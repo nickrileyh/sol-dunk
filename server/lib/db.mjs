@@ -744,6 +744,23 @@ export function busyError(e) {
 // The requests the page repeats get their recorded answer when asked again; for the rest the player checks first.
 export const unsureError = (e) => !!e && e.dbLost === 'unsure';
 
+// What the connected role can do beyond owning its own tables: each is a way from a SQL bug to the database server itself
+// (launch prep round 107). pg_has_role counts a role granted through another, so a power can't hide one grant down.
+export async function rolePowers(c) {
+  const r = (await c.query(`select r.rolname as name, r.rolsuper as super, r.rolcreaterole as createrole, r.rolreplication as replication,
+      array(select b.rolname::text from pg_roles b where b.rolname = any($1) and pg_has_role(r.oid, b.oid, 'member') order by b.rolname) as roles
+    from pg_roles r where r.rolname = current_user`, [['pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files']])).rows[0];
+  const list = [];
+  if (r.super) list.push('do anything (it is a superuser: COPY ... TO PROGRAM runs a shell command on the database server)');
+  else {
+    if (r.createrole) list.push('make and change roles (CREATEROLE)');
+    if (r.replication) list.push('stream the whole database (REPLICATION)');
+    const what = { pg_execute_server_program: 'run programs on the database server (pg_execute_server_program)', pg_read_server_files: 'read the database server\'s files (pg_read_server_files)', pg_write_server_files: 'write the database server\'s files (pg_write_server_files)' };
+    for (const x of r.roles) list.push(what[x]);
+  }
+  return { name: r.name, list };
+}
+
 export async function openDb(url, log, limits = {}) {
   const { statementMs = 30_000, lockMs = 10_000, idleTxMs = 60_000, slowMs = 600_000 } = limits;
   // connectionTimeoutMillis: when every connection is busy, a request gives up after this long instead of waiting forever,
@@ -764,6 +781,13 @@ export async function openDb(url, log, limits = {}) {
   c.on('error', (e) => log.error('postgres migration connection error', { err: e }));
   await c.connect();
   try {
+    // The role the server connects as (launch prep round 107). As a superuser (the deploy kit's db service made one, and
+    // the app used it), any SQL a bug let through could run a shell command on the database server (COPY ... TO PROGRAM),
+    // read its files or make itself a new role, and no ledger or check here would see it. The app only needs to own its
+    // own tables, so on mainnet it refuses to start as a role with any of those powers; elsewhere it says so.
+    const powers = await rolePowers(c);
+    if (powers.list.length && limits.roleCheck === 'refuse') throw Object.assign(new Error(`Refusing to start: the database role ${powers.name} can ${powers.list.join(', ')}. With real SOL the server must connect as a role that only owns its own tables, so a bug can never reach the database server's shell or files. The deploy kit makes one (soldunk_app, deploy/db-init.sh); docs/LAUNCH.md, "The app's database role", has the SQL for a database made before it.`), { rolePowers: powers.list });
+    if (powers.list.length && limits.roleCheck === 'warn') log.warn('the server connects to its database as a role that can do more than it needs (on mainnet it would refuse to start)', { role: powers.name, can: powers.list });
     // a migration or a recount over every account may take longer than a request may, and waits for the other server
     await c.query("set statement_timeout = 0; set lock_timeout = 0; set idle_in_transaction_session_timeout = 0");
     await c.query('select pg_advisory_lock(7311000)');

@@ -79,7 +79,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // one server per database (lib/single.mjs), taken before the migrations: a second one waits for it, then refuses
   const lock = await oneServer(dbUrl, log, { waitMs: CFG.serverLockWaitMs, staleMs: CFG.serverLockStaleMs, onTaken: onLockTaken });
   let db;
-  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs, schemaAheadOk: CFG.schemaAheadOk }); }
+  try { db = await openDb(dbUrl, log, { statementMs: CFG.dbStatementMs, lockMs: CFG.dbLockMs, idleTxMs: CFG.dbIdleTxMs, slowMs: CFG.dbSlowMs, schemaAheadOk: CFG.schemaAheadOk, roleCheck: devPg ? 'off' : CFG.dbRoleCheck }); }
   catch (e) { await lock.release(); throw e; }
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
@@ -613,12 +613,22 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // stranger's junk hand-ins can't use it up.
   const newWallets = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, b] of newWallets) if (b.reset < now) newWallets.delete(k); }, 60_000).unref();
+  // An IPv6 /48 as a whole may make NEW_WALLETS_48 a minute (security round 242): a free tunnel /48 is 65,536 /64s, so
+  // at 15 each one person made 885 accounts in 23 s from 60 of them. 60 is still four /64s' worth, and more than one
+  // IPv4 address behind a carrier's shared NAT gets (15)
+  const NEW_WALLETS_48 = 60;
   const newWalletOk = (ip) => {
     if (!CFG.rateLimit) return true;
-    const k = netKey(ip), now = Date.now();
-    let b = newWallets.get(k);
-    if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; newWallets.set(k, b); }
-    return ++b.n <= 15;
+    const now = Date.now(), take = (k, max) => {
+      let b = newWallets.get(k);
+      if (!b || b.reset < now) { b = { n: 0, reset: now + 60_000 }; newWallets.set(k, b); }
+      return b.n < max ? (b.n++, true) : false;
+    };
+    // the /64's own count first, so a /64 already over its 15 doesn't use up its /48 neighbours' share
+    const k = netKey(ip), k48 = net48Key(ip);
+    if (!take(k, 15)) return false;
+    if (k48 && !take('48:' + k48, NEW_WALLETS_48)) { newWallets.get(k).n--; return false; }
+    return true;
   };
   const noteNewAccount = (ip) => {
     noteNewDay();

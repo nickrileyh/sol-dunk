@@ -1,0 +1,109 @@
+// The app's own database role (launch prep round 107). The deploy kit's app connected as soldunk, the database's
+// superuser, so any SQL a bug let through could run a shell command on the database server (COPY ... TO PROGRAM), read
+// its files or make itself new roles. deploy/db-init.sh now makes soldunk_app, which owns the database and its tables
+// and nothing more; the app connects as it, and on mainnet the server refuses to start as a role with any such power.
+// Checks: the old setup (the superuser) is refused when refusing; the init script's role runs the migrations and a
+// player's bet; it can't reach the shell, files or roles; a power granted to it (directly or through another role) is
+// refused by name; mainnet's config refuses and other networks warn.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import nacl from 'tweetnacl';
+import { openDb } from '../lib/db.mjs';
+import { loadConfig } from '../lib/config.mjs';
+import { testPostgres, bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const INIT = path.join(here, '..', '..', 'deploy', 'db-init.sh');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const quiet = { info() {}, warn() {}, error() {}, debug() {}, alert() {} };
+const warned = [];
+const watch = { ...quiet, warn(msg, f) { warned.push([msg, f]); } };
+
+try {
+  const pgs = await testPostgres();
+  const admin = new URL(await pgs.createDb('postgres'));
+  const urlFor = (user, pw, db) => `postgres://${user}:${pw}@${admin.host}/${db}`;
+  const su = async (db, q) => { const c = new pg.Client({ connectionString: urlFor(admin.username, admin.password, db) }); await c.connect(); try { return (await c.query(q)).rows; } finally { await c.end(); } };
+
+  // ---- the old setup: the app on the superuser
+  await su('postgres', 'create database r_super');
+  let err = null;
+  try { const db = await openDb(urlFor(admin.username, admin.password, 'r_super'), quiet, { roleCheck: 'refuse' }); await db.pool.end(); } catch (e) { err = e; }
+  check(err && /Refusing to start: the database role .* can do anything \(it is a superuser/.test(err.message), 'a server that must refuse won\'t start as the database\'s superuser: ' + (err ? err.message.slice(0, 120) : 'it started'));
+  try { const db = await openDb(urlFor(admin.username, admin.password, 'r_super'), watch, { roleCheck: 'warn' }); await db.pool.end(); } catch (e) { check(false, 'warn mode starts: ' + e.message); }
+  check(warned.some(([m, f]) => /can do more than it needs/.test(m) && f.can.some((x) => /superuser/.test(x))), 'and off mainnet it starts and says so');
+
+  // ---- the deploy kit's init script, as the db service runs it on a new volume
+  await su('postgres', 'create database r_app');
+  const pw = crypto.randomBytes(16).toString('hex');
+  const run = spawnSync('sh', [INIT], { encoding: 'utf8', env: { PATH: process.env.PATH, PGHOST: admin.hostname, PGPORT: admin.port, PGPASSWORD: admin.password, POSTGRES_USER: admin.username, POSTGRES_DB: 'r_app', APP_DB_PASSWORD: pw } });
+  check(run.status === 0 && /made the app's database role soldunk_app/.test(run.stdout), 'deploy/db-init.sh makes the app\'s role: ' + run.status + ' ' + (run.stdout + run.stderr).slice(-300));
+  check(spawnSync('sh', [INIT], { encoding: 'utf8', env: { PATH: process.env.PATH, POSTGRES_USER: 'x', POSTGRES_DB: 'y' } }).status !== 0, 'and refuses to run without APP_DB_PASSWORD');
+  const role = (await su('postgres', "select rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls from pg_roles where rolname = 'soldunk_app'"))[0];
+  check(role && !role.rolsuper && !role.rolcreaterole && !role.rolcreatedb && !role.rolreplication && !role.rolbypassrls, 'soldunk_app has no powers: ' + JSON.stringify(role));
+  const APP = urlFor('soldunk_app', pw, 'r_app');
+
+  // the server's migrations run as it, refusing mode included, and it owns what they make
+  let db = null;
+  try { db = await openDb(APP, quiet, { roleCheck: 'refuse' }); } catch (e) { check(false, 'the app\'s role starts a refusing server: ' + e.message); }
+  if (db) {
+    check(true, 'the app\'s role starts a server that refuses a superuser, and runs every migration');
+    await db.pool.end();
+  }
+  const notOurs = await su('r_app', "select tablename, tableowner from pg_tables where schemaname = 'public' and tableowner <> 'soldunk_app'");
+  check(notOurs.length === 0 && (await su('r_app', "select count(*)::int n from pg_tables where schemaname = 'public'"))[0].n > 20, 'and owns every table they made: ' + JSON.stringify(notOurs.slice(0, 3)));
+
+  // a whole server on it: a player signs in, gets test SOL and bets
+  const srv = await bootServer({}, { dbUrl: APP });
+  const c = apiClient(srv.url); await c.signIn(nacl.sign.keyPair());
+  await c.api('/api/dev/faucet', { lamports: 1e9 });
+  const r = await c.api('/api/run/start', { difficulty: 0, lamports: 1e7, clientSeed: 'abcd1234' });
+  check(r.status === 200 || !!r.runId, 'a player bets on a server connected as the app\'s role: ' + JSON.stringify(r).slice(0, 120));
+  srv.kill(); await sleep(300);
+
+  // what a bug's SQL could try as the app's role, and the superuser's could do
+  const mdir = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-role-')); fs.chmodSync(mdir, 0o777); // the database runs as its own OS user
+  const marker = path.join(mdir, 'ran');
+  const as = async (url, q) => { const k = new pg.Client({ connectionString: url }); await k.connect(); try { await k.query(q); return 'ok'; } catch (e) { return e.message; } finally { await k.end(); } };
+  check(/permission denied|must be superuser|privilege/.test(await as(APP, `copy (select 1) to program 'touch ${marker}'`)) && !fs.existsSync(marker), 'the app\'s role can\'t run a shell command on the database server');
+  check(/permission denied|must be superuser|privilege/.test(await as(APP, "select pg_read_file('PG_VERSION')")), 'or read its files');
+  check(/permission denied|must be superuser|privilege/i.test(await as(APP, "create role sneaky login superuser password 'x'")), 'or make a role');
+  check(/permission denied|must be superuser|privilege/i.test(await as(APP, 'alter role soldunk_app superuser')), 'or make itself a superuser');
+  check(await as(urlFor(admin.username, admin.password, 'r_app'), 'select count(*) from users') === 'ok', 'the superuser still reads the app\'s tables (backups run as it)');
+  check(await as(urlFor(admin.username, admin.password, 'r_super'), `copy (select 1) to program 'touch ${marker}'`) === 'ok' && fs.existsSync(marker), 'whereas the superuser the app used to connect as runs it');
+
+  // a power granted later, directly or through another role, is refused by name
+  await su('postgres', 'grant pg_execute_server_program to soldunk_app');
+  err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
+  check(err && /run programs on the database server \(pg_execute_server_program\)/.test(err.message), 'a role that may run programs on the server is refused: ' + (err ? err.message.slice(0, 160) : 'it started'));
+  await su('postgres', 'revoke pg_execute_server_program from soldunk_app');
+  await su('postgres', 'create role filers nologin; grant pg_read_server_files to filers; grant filers to soldunk_app');
+  err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
+  check(err && /read the database server's files \(pg_read_server_files\)/.test(err.message), 'and one that reads its files through another role');
+  await su('postgres', 'revoke filers from soldunk_app; alter role soldunk_app createrole');
+  err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
+  check(err && /make and change roles \(CREATEROLE\)/.test(err.message), 'and one that may make roles');
+  await su('postgres', 'alter role soldunk_app nocreaterole');
+  err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
+  check(!err, 'with the powers taken back it starts again');
+
+  // ---- mainnet refuses, other networks warn; the deploy kit connects the app as soldunk_app with a password of its own
+  check(loadConfig({ NETWORK: 'mainnet-beta' }).CFG.dbRoleCheck === 'refuse' && loadConfig({ NETWORK: 'devnet' }).CFG.dbRoleCheck === 'warn', 'mainnet refuses a powerful role, devnet warns');
+  check(loadConfig({ NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://soldunk_app:change-me@db:5432/soldunk' }).errors.some((e) => /example's or guessable/.test(e)), 'the example APP_DB_PASSWORD is refused on mainnet');
+  const compose = fs.readFileSync(path.join(here, '..', '..', 'deploy', 'docker-compose.yml'), 'utf8');
+  check(/DATABASE_URL: \$\{DATABASE_URL:-postgres:\/\/soldunk_app:\$\{APP_DB_PASSWORD\}@db/.test(compose) && /db-init\.sh:\/docker-entrypoint-initdb\.d\//.test(compose), 'docker-compose runs the init script and connects the app as soldunk_app');
+  check(/^APP_DB_PASSWORD=/m.test(fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8')), 'and .env.example has APP_DB_PASSWORD');
+  check((fs.statSync(INIT).mode & 0o111) !== 0, 'the init script is executable (the db image runs it rather than sourcing it)');
+} catch (e) {
+  check(false, 'db role: ' + (e.stack || e));
+} finally {
+  await stopAll();
+}
+if (failed()) { console.log('db role: FAILED'); process.exit(1); }
+console.log('db role: all checks passed');
+process.exit(0);
