@@ -24,7 +24,7 @@ async function playRun(c, di, bet, skill, salt) {
     const n = await c.api('/api/run/continue', { runId: s.runId }); L = n.level; seed = n.levelSeed;
   }
 }
-const s = await bootServer({ ADMIN_TOKEN: ADMIN, BIG_WIN_LAMPORTS: '15000000', SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000', RATE_LIMIT: '0' });
+const s = await bootServer({ ADMIN_TOKEN: ADMIN, BIG_WIN_LAMPORTS: '15000000', SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000', RATE_LIMIT: '0', WITHDRAW_REVIEW_OPEN: '0' });
 const db = new pg.Client({ connectionString: s.dbUrl }); await db.connect();
 try {
   const c = apiClient(s.url), me = await c.signIn(), A = adminClient(s.url, ADMIN);
