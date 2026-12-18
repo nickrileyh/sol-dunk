@@ -534,7 +534,16 @@ export async function createServer(CFG, log) {
   // longest flight started at the entry cutoff may be handed in right at the end of the day, and the grace lets that
   // hand-in reach the database before the standings are read (otherwise a valid last best could be left out).
   const POT_GRACE_MS = 30_000;
-  async function settlePots() {
+  // One settle at a time in this process; requests that come while it runs wait for it with no connection of their own
+  // (security round 378). Each used to open a transaction and wait for the pot's lock inside it, so at midnight the pot
+  // readers held the pool for as long as the settle took (about 1.6 s at 20,000 entrants, longer with many copies to
+  // drop) and every other request waited too.
+  let settling = null;
+  function settlePots() {
+    if (!settling) settling = settlePotsNow().finally(() => { settling = null; });
+    return settling;
+  }
+  async function settlePotsNow() {
     for (let guard = 0; guard < 400; guard++) {
       const did = await tx(async (t) => {
         const due = (await t.unsettledPots()).filter((p) => POTS.closesAt(p.day) + POT_GRACE_MS <= potNow());
@@ -767,7 +776,7 @@ export async function createServer(CFG, log) {
       const ms = Math.floor(Number((req.body || {}).ms)); // tests: a smaller step than a day
       potClock += ms > 0 && ms <= POTS.DAY_MS ? ms : POTS.DAY_MS;
       await tx((t) => t.putSetting('potClock', potClock));
-      await settlePots();
+      await settlePots(); await settlePots(); // a settle already under way read the clock before it moved
       return { ok: true, houseRake: Number(await tx((t) => t.setting('houseRake', 0))) };
     }));
   }
