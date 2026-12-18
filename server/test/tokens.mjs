@@ -70,6 +70,7 @@ try {
   const A = admin(srv.url, ADM);
   const kp = nacl.sign.keyPair();
   const c = apiClient(srv.url); await c.signIn(kp);
+  await c.api('/api/dev/faucet', { lamports: 1 * SOL }); // a player: one who has paid SOL in (security round 289)
   const player = Keypair.fromSecretKey(kp.secretKey);
   await rpc.ctl({ airdrop: { address: player.publicKey.toBase58(), lamports: 0.05 * SOL } });
   const playerAta = ataOf(player.publicKey);

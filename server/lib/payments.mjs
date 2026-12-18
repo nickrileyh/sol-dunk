@@ -809,10 +809,19 @@ export function createPayments({ db, chain, CFG, log, isPaused, screen = { has: 
         // a token from a wallet that never signed in, and not one with real value: most are spam airdrops, and anyone can
         // send one for a network fee, so each one's own review and alert let a stranger bury the real ones (security
         // round 149). It's on record for support to find (admin tokens), and the operator hears of them together
-        if (!frozen && !valuable(x) && !(from && await t.user(from, { create: false }))) {
-          const n = Number((await t.q(`select count(*)::int as n from token_deposits where status = 'open' and (from_address is null or from_address not in (select address from users))`)).rows[0].n);
-          t.afterCommit(() => log.alert('token-strangers', `${n} token arrival(s) from wallets that have never signed in are on record (latest: ${amt} of mint ${x.mint}, ${signature}). Most are spam airdrops and are safe to leave; a player who says they sent one can be found with \`npm run admin -- tokens\`. The game only takes SOL, so none is credited.`, { level: 'info', everyMs: 3_600_000 }));
+        // A wallet counts as a player's once it has paid SOL in (a deposit, or a balance moved to it), not once it has signed
+        // in (security round 289): signing in is free, so a wallet that signed in and sent a made-up token 100 times for
+        // network fees got 100 reviews and used up the alert budget, and a stranger's real USDC alert behind them was held
+        const player = !!from && !!(await t.user(from, { create: false })) &&
+          (await t.q(`select 1 from ledger where address = $1 and kind in ('deposit', 'move-in', 'faucet') limit 1`, [from])).rows.length > 0;
+        if (!frozen && !valuable(x) && !player) {
+          const n = Number((await t.q(`select count(*)::int as n from token_deposits d where status = 'open' and (from_address is null or not exists (select 1 from ledger l where l.address = d.from_address and l.kind in ('deposit', 'move-in', 'faucet')))`)).rows[0].n);
+          t.afterCommit(() => log.alert('token-strangers', `${n} token arrival(s) from wallets that have never signed in or paid SOL in are on record (latest: ${amt} of mint ${x.mint}, ${signature}). Most are spam airdrops and are safe to leave; a player who says they sent one can be found with \`npm run admin -- tokens\`. The game only takes SOL, so none is credited.`, { level: 'info', everyMs: 3_600_000 }));
           return { account: x.account, mint: x.mint, amount: x.delta, from, stranger: true };
+        }
+        // a player's token of no known value: one open review per wallet (round 289), the rest are on record beside it
+        if (!frozen && !valuable(x) && (await t.q(`select 1 from reviews where kind = 'token_deposit' and address = $1 and status = 'open' limit 1`, [from])).rows.length) {
+          return { account: x.account, mint: x.mint, amount: x.delta, from, joined: true };
         }
         await t.addReview(frozen ? 'blocked_wallet_token' : 'token_deposit', from || house, signature, { mint: x.mint, amount: x.delta, decimals: x.decimals });
         t.afterCommit(() => log.alert('token-' + signature + '-' + x.account, `${amt} of a token (mint ${x.mint}) arrived at the hot wallet${from ? ' from ' + from : ''} (${signature}). The game only takes SOL, so it isn't credited. ${frozen ? 'The sender is on the blocked wallets list: don\'t send it back before taking legal advice.' : from ? `Send it back with \`npm run admin -- tokens return ${signature}\` once you've checked it's theirs.` : 'The sender couldn\'t be read from the transaction: look it up before doing anything with it.'}`, { level: frozen ? 'error' : 'warn', everyMs: 0 }));

@@ -90,6 +90,29 @@ try {
   check(rv === 0, 'and add no review each: ' + rv);
   check(al.length === 1 && /never signed in/.test(al[0]) && /npm run admin -- tokens/.test(al[0]), 'the one alert says they came from wallets that never signed in, and where to see them: ' + String(al[0]).slice(0, 220));
 
+  // ---- security round 289: a wallet that signed in (free) but never paid SOL in is a stranger too. It sent 100 arrivals
+  // and got 100 reviews, and its alerts used up the budget so a real USDC alert behind them was held
+  const signedIn = Keypair.generate();
+  { const c = apiClient(srv.url); await c.signIn(nacl.sign.keyPair.fromSecretKey(signedIn.secretKey)); check(!!c.token, 'the second spammer signs in'); }
+  await rpc.ctl({ airdrop: { address: signedIn.publicKey.toBase58(), lamports: 0.05 * SOL } });
+  const siAta = ataOf(signedIn.publicKey); tokenAccount(siAta, signedIn.publicKey, 1000_000000n);
+  const nS = got.length, rS = await reviews(), sigS = [];
+  for (let i = 0; i < 30; i++) { sigS.push(await sendToken(signedIn, siAta, 1n)); await sleep(20); }
+  check(await until(async () => (await A('/tokens')).tokens.filter((x) => sigS.includes(x.signature)).length === 30, 30000), 'its arrivals are on record');
+  await sleep(1500);
+  const alS = got.slice(nS).filter((t) => /token/i.test(String(t)) && !/Operator token/.test(String(t)));
+  check((await reviews()) - rS === 0 && alS.length === 0, 'signed in without paying SOL in: no review and no alert each (' + ((await reviews()) - rS) + ' reviews, ' + alS.length + ' alerts)');
+  // a player who has paid SOL in still gets a review, but one open review per wallet however many arrive
+  const payer = Keypair.generate();
+  { const c = apiClient(srv.url); await c.signIn(nacl.sign.keyPair.fromSecretKey(payer.secretKey)); await c.api('/api/dev/faucet', { lamports: 1 * SOL }); }
+  await rpc.ctl({ airdrop: { address: payer.publicKey.toBase58(), lamports: 0.05 * SOL } });
+  const pAta = ataOf(payer.publicKey); tokenAccount(pAta, payer.publicKey, 1000_000000n);
+  const rP = await reviews(), sigP = [];
+  for (let i = 0; i < 10; i++) { sigP.push(await sendToken(payer, pAta, 1n)); await sleep(20); }
+  check(await until(async () => (await A('/tokens')).tokens.filter((x) => sigP.includes(x.signature)).length === 10, 30000), 'a player\'s arrivals are on record');
+  await sleep(1000);
+  check((await reviews()) - rP === 1, 'and make one open review for that wallet: ' + ((await reviews()) - rP));
+
   // ---- a stranger's USDC still gets a review and an alert of its own: it has real value, and may be a player's from
   // an exchange
   const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
