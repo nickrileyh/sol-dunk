@@ -6901,7 +6901,7 @@ phase = 'play'; pendingTap = true; acc = DT;
 if (!run.tipped && run.level === 1 && !run.watch) { run.tipped = true; tipOffs++; tipOff(fx, fy); }
 }
 let tipOffs = 0;
-function tipOff(x, y) {
+function tipOff(x, y) { boardSay("2 perfect in a row");
 if (REDUCED) return;
 spawn({ x, y, kind: 3, life: 0.6, max: 0.6, size: RV, grow: 48, ry: 1, lw: 2.2, a: 0.46, color: '#b28aff' });
 spawn({ x, y, kind: 13, life: 0.45, max: 0.45, size: RV, grow: 34, a: 0.2, color: '190,150,255' });
@@ -8732,7 +8732,7 @@ c.restore();
 }
 const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
 function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
-const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+const BMSG = { s: '', t: -1 }, BMSG_T = 40;
 const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
 function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); }
 const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4);
