@@ -8904,11 +8904,11 @@ const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt), near = (1 
 softGlow(c, bx, F + 3, sw * (1.25 + 0.6 * hgt), sw * (0.24 + 0.08 * hgt), '0,0,0', 0.3 + 0.45 * (1 - hgt), 0.25);
 softGlow(c, bx, F + 3, sw * 0.72, sw * 0.11, '0,0,0', 0.7 * near, 0.45);
 c.globalAlpha = 1;
-const gap = F - by - RV, rk = gap < RV * 4 ? 1 - clamp(gap / (RV * 4), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
+const gap = F - by - RV, rk = gap < RV * 14 ? 1 - clamp(gap / (RV * 14), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
 if (rk > 0.05 && !bsk.pixel) {
 c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, RV * 4); c.clip();
 c.translate(bx, F); c.scale(1, -0.62); c.translate(0, -(F - by));
-c.globalAlpha = 0.22 * rk * rk;
+c.globalAlpha = 0.9;
 c.fillStyle = skinGrads(c, RV, bsk).body; c.beginPath(); c.arc(0, 0, RV, 0, Math.PI * 2); c.fill();
 c.restore(); c.globalAlpha = 1;
 }
