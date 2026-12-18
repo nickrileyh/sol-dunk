@@ -338,17 +338,16 @@ function playTaps(seed, di, L, skill, salt) {
   const spF = await fresh.api('/api/special');
   check(spF.specials.every((x) => { const c = SP.courseFor(SP.START, 'gauntlet', x.x); return x.course.grade === c.g && x.course.rings === c.n && x.course.level === SP.START; }), 'special: someone new gets the courses set for a new player ' + JSON.stringify(view(spF)));
   check(view(spF).join() !== view(sp0).join(), 'special: a player who has shown skill gets other courses than someone new');
-  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has played 0.1 (every
-  // regular bet counts toward this, a cash-out that pays back only the bet too: it opens the specials, it pays nothing)
-  const unlock = SP.UNLOCK * sfee;
-  check(sp0.unlockLamports === unlock && sp0.me.locked === true && sp0.me.playedLamports === 10 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
+  // the specials open once a player has bet SP.UNLOCK entries in regular runs (0.5 SOL here); M has bet 0.1, but a
+  // cash-out that pays back only the bet doesn't count (security round 306: one top bet cashed out at checkpoint 1
+  // opened the specials before the player's runs had shown their skill), so less of it counts
+  const unlock = SP.UNLOCK * sfee, played0 = sp0.me.playedLamports;
+  check(sp0.unlockLamports === unlock && sp0.me.locked === true && played0 > 0 && played0 < 10 * 10_000_000 && spF.me.locked === true && spF.me.playedLamports === 0, 'special: locked until the regular runs reach the unlock ' + JSON.stringify([sp0.unlockLamports, sp0.me.playedLamports]));
   const lockedTry = await M.api('/api/special/start', { clientSeed: 'lock1', slot: 0 });
   check(lockedTry.status === 400 && /unlock/.test(lockedTry.error || ''), 'special: an entry before the unlock is refused: ' + lockedTry.error);
-  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - 10 * 10_000_000, clientSeed: 'openrun' });
+  const open1 = await M.api('/api/run/start', { difficulty: 0, lamports: unlock - played0, clientSeed: 'openrun' });
   check((await M.api('/api/special/start', { clientSeed: 'sp0x', slot: 0 })).status === 400, 'special refused while a run is open');
-  const pl1 = playTaps(open1.levelSeed, 0, 1, 'novice', 'open1');
-  const e1 = await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: pl1.taps });
-  if (e1.status === 'checkpoint') await M.api('/api/run/cashout', { runId: open1.runId });
+  await M.api('/api/run/level', { runId: open1.runId, level: 1, taps: [0] }); // down at once: a bet at risk, so it counts
   const spU = await M.api('/api/special');
   check(spU.me.locked === false && spU.me.playedLamports === unlock, 'special: the regular runs reaching the unlock open the specials');
   check((await M.api('/api/special/start', { clientSeed: 'sp0y', slot: 3 })).status === 400 && (await M.api('/api/special/start', { clientSeed: 'sp0z' })).status === 400, 'special: an unknown slot is refused');

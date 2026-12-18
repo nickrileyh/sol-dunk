@@ -844,6 +844,8 @@ export async function createServer(CFG, log) {
     return r;
   }
   async function settle(t, u, run, status) {
+    // read before this run ends: what counts toward the specials' unlock so far (the query leaves open runs out)
+    const playedBefore = run.kind === 'special' ? 0 : await runPlayed(t, u);
     run.status = status; run.endedAt = Date.now(); run.exposure = 0; coverBack(t);
     let payout = 0;
     if (OVER.includes(status)) { payout = Math.floor(run.bet * run.total); await t.credit(u, payout, 'payout', run.id); }
@@ -860,6 +862,11 @@ export async function createServer(CFG, log) {
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
     else sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
+    // the specials open on play that was at risk (security round 306): a cash-out at checkpoint 1 paid the bet back at
+    // no risk, so a strong player could open them with one top bet before their regular runs had shown their skill,
+    // and start every special near SP.START (a pro got back about 146% over their first ten tries at each prize, against
+    // about 123% after ten honest 0.05 SOL runs)
+    if (run.kind !== 'special' && counts && status !== 'void') u.runCounted = playedBefore + run.bet;
     let playReady = [];
     if (deferred && counts) { rakeAdd(u, 'run', run.bet); playReady = missionPlay(t, u, run.bet); }
     // rakeback nets the payout against the bet; a voided run is no loss to pay back (its bet is treated as returned)
@@ -878,9 +885,11 @@ export async function createServer(CFG, log) {
     return payout;
   }
   // what a player has bet in regular runs (special entries aside); the specials open at CFG.specialUnlock
+  // (u.runCounted: bets of regular runs that are over and counted as play; it replaced u.runPlayed, which counted every
+  // bet at its start, so an account's old figure is read again from its runs)
   async function runPlayed(t, u) {
-    if (u.runPlayed == null) u.runPlayed = await t.runBets(u.address);
-    return u.runPlayed;
+    if (u.runCounted == null) { u.runCounted = await t.runBets(u.address); delete u.runPlayed; }
+    return u.runCounted;
   }
 
   app.post('/api/run/start', geo, limit('runs', 120, 60_000, who), wrap(async (req) => {
@@ -914,7 +923,7 @@ export async function createServer(CFG, log) {
       if (free - exposure + bet < 0) throw bad('The house can’t cover a bet that size right now. Try a smaller bet.');
       const src = await netCover(t, req, free, exposure);
       await t.credit(u, -bet, 'bet', null);
-      u.wagered += bet; u.runPlayed = (await runPlayed(t, u)) + bet;
+      u.wagered += bet; await runPlayed(t, u); // read before this run is in the table (the unlock counts it once it's over)
       // the bet counts as play (mission SOL, rakeback, trophy SOL, the new-account bets) when the run settles, and not
       // if it's cashed out at checkpoint 1 (see settle)
       const ready = [];
@@ -1041,7 +1050,7 @@ export async function createServer(CFG, log) {
   }
   // a stake opens once the player's regular-run bets reach SP.UNLOCK of it (the specials themselves at CFG.specialUnlock)
   const stakeUnlock = (stake) => Math.max(CFG.specialUnlock, Math.round(SP.UNLOCK * stake));
-  const unlockText = () => `Bet ${solText(CFG.specialUnlock)} SOL in regular runs to unlock the special levels`;
+  const unlockText = () => `Bet ${solText(CFG.specialUnlock)} SOL in regular runs to unlock the special levels (a cash-out that only gives the bet back doesn’t count)`;
   async function specialView(t, u) {
     const { day, fee, list } = specialsToday(u);
     const tl = u && u.special && u.special.day === day ? u.special : null;
