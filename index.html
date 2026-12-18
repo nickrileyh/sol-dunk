@@ -4062,7 +4062,7 @@ s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); 
 }
 const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 1568, 1760];
 const GROOVE_BPM = 112, BASS = [110, 110, 130.81, 98];
-const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0 };
+const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0, kicks: [] };
 function grooveTick() {
 if (!ac || !on()) { gv.lvl = 0; return; }
 const spb = 60 / GROOVE_BPM;
@@ -4070,7 +4070,7 @@ if (gv.lvl === 0) { if (!gv.want) return; gv.lvl = gv.want; gv.next = ac.current
 while (gv.next < ac.currentTime + 0.12) {
 if (gv.beat % 4 === 0) { if (!gv.want) { gv.lvl = 0; return; } gv.lvl = gv.want; }
 const t = gv.next, b = gv.beat % 4, k = gv.lvl === 2 ? 1 : 0.8;
-tone(120, t, 0.16, 'sine', 0.085 * k, 44);
+tone(120, t, 0.16, 'sine', 0.085 * k, 44); gv.kicks.push(t, k); if (gv.kicks.length > 8) gv.kicks.splice(0, 2);
 if (b === 0 || b === 2) tone(BASS[(gv.beat >> 2) % 4], t, spb * 1.6, 'triangle', 0.03 * k);
 if (gv.lvl === 2) hiss(t + spb / 2, 0.05, 7000, 5200, 0.9, 0.028, 'bandpass');
 gv.next += spb; gv.beat++;
@@ -4078,6 +4078,13 @@ gv.next += spb; gv.beat++;
 }
 const api = {
 unlock, render,
+kick() {
+if (!ac || !gv.kicks.length) return 0;
+const now = ac.currentTime - (ac.outputLatency || ac.baseLatency || 0); let p = 0;
+for (let i = 0; i < gv.kicks.length; i += 2) if (gv.kicks[i] <= now) p = Math.max(p, gv.kicks[i + 1] * Math.exp(-(now - gv.kicks[i]) * 7));
+if (p < 0.01 && gv.kicks[gv.kicks.length - 2] < now) gv.kicks.length = 0;
+return p;
+},
 groove(lvl) {
 gv.want = lvl | 0;
 if (gv.want && !gv.timer) gv.timer = setInterval(grooveTick, 30);
@@ -8733,6 +8740,8 @@ c.restore();
 const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
 function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
 const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+const BEAT = { v: 0 };
+const boardE = (e) => Math.max(e, BEAT.v * 0.5);
 const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
 function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); }
 const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4);
@@ -8772,6 +8781,7 @@ if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
 { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
 if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
 if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
+BEAT.v = REDUCED ? 0 : Sound.kick();
 if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
 if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
 CROWD.sg = CROWD.e > CROWD.sg ? CROWD.sg + (CROWD.e - CROWD.sg) * (1 - Math.exp(-dt * 8)) : CROWD.sg < 0.004 ? 0 : CROWD.sg * Math.exp(-dt * 0.6);
@@ -8875,8 +8885,9 @@ c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
 c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
 const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
 boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
-if (e > 0.01) {
-c.globalAlpha = Math.min(1, e * 1.2);
+const be = boardE(e);
+if (be > 0.01) {
+c.globalAlpha = Math.min(1, be * 1.2);
 c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
 boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
 c.globalAlpha = 1;
@@ -8884,7 +8895,7 @@ c.globalAlpha = 1;
 if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, boardSprite(sp), 1); c.restore(); }
 }
 function floorMirror(c, left, width, x0, w, F) {
-const e = CROWD.e, k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
+const e = boardE(CROWD.e), k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
 const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
 c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
 c.translate(0, F); c.scale(1, -k);

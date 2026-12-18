@@ -521,7 +521,7 @@
     // The streak groove: a soft beat under play while a swish streak burns. 1 (3+ swishes): a kick and a bass line;
     // 2 (5+): offbeat hats join. Scheduled a little ahead of the clock; it stops at the end of the bar it's in.
     const GROOVE_BPM = 112, BASS = [110, 110, 130.81, 98];
-    const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0 };
+    const gv = { want: 0, lvl: 0, next: 0, beat: 0, timer: 0, kicks: [] }; // kicks: when each kick sounds, for the board's pulse
     function grooveTick() {
       if (!ac || !on()) { gv.lvl = 0; return; }
       const spb = 60 / GROOVE_BPM;
@@ -529,7 +529,7 @@
       while (gv.next < ac.currentTime + 0.12) {
         if (gv.beat % 4 === 0) { if (!gv.want) { gv.lvl = 0; return; } gv.lvl = gv.want; } // changes land on the bar
         const t = gv.next, b = gv.beat % 4, k = gv.lvl === 2 ? 1 : 0.8;
-        tone(120, t, 0.16, 'sine', 0.085 * k, 44);
+        tone(120, t, 0.16, 'sine', 0.085 * k, 44); gv.kicks.push(t, k); if (gv.kicks.length > 8) gv.kicks.splice(0, 2);
         if (b === 0 || b === 2) tone(BASS[(gv.beat >> 2) % 4], t, spb * 1.6, 'triangle', 0.03 * k);
         if (gv.lvl === 2) hiss(t + spb / 2, 0.05, 7000, 5200, 0.9, 0.028, 'bandpass');
         gv.next += spb; gv.beat++;
@@ -537,6 +537,14 @@
     }
     const api = {
       unlock, render,
+      // how hard the groove's last kick is still ringing, 0 to 1, as it's heard (after the output's latency)
+      kick() {
+        if (!ac || !gv.kicks.length) return 0;
+        const now = ac.currentTime - (ac.outputLatency || ac.baseLatency || 0); let p = 0;
+        for (let i = 0; i < gv.kicks.length; i += 2) if (gv.kicks[i] <= now) p = Math.max(p, gv.kicks[i + 1] * Math.exp(-(now - gv.kicks[i]) * 7));
+        if (p < 0.01 && gv.kicks[gv.kicks.length - 2] < now) gv.kicks.length = 0;
+        return p;
+      },
       groove(lvl) {
         gv.want = lvl | 0;
         if (gv.want && !gv.timer) gv.timer = setInterval(grooveTick, 30);
@@ -5890,6 +5898,10 @@
   // win came to. Its words fade over to the moment's for a couple of seconds and back to SOL DUNK (in the floor's
   // reflection too). It's on the board, under the court's edge, far below every ring. Display only.
   const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+  // While the streak groove plays, the board's line and words pulse on each kick (none with reduced motion, or with
+  // the sound off, since then there's no beat). Display only.
+  const BEAT = { v: 0 };
+  const boardE = (e) => Math.max(e, BEAT.v * 0.5);
   const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
   function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); } // made here, not while a frame is drawn
   const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4); // how far over to the moment's words
@@ -5930,6 +5942,7 @@
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
     if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
+    BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
@@ -6049,8 +6062,9 @@
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
     boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
-    if (e > 0.01) { // the board flares with the crowd
-      c.globalAlpha = Math.min(1, e * 1.2);
+    const be = boardE(e);
+    if (be > 0.01) { // the board flares with the crowd, and with the groove's kick
+      c.globalAlpha = Math.min(1, be * 1.2);
       c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
       boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
       c.globalAlpha = 1;
@@ -6060,7 +6074,7 @@
   // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
   // edge, squashed and faint, flaring with the crowd like the board itself
   function floorMirror(c, left, width, x0, w, F) {
-    const e = CROWD.e, k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
+    const e = boardE(CROWD.e), k = 0.62, a = 0.2 + 0.25 * Math.min(1, e * 1.2);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
     c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
     c.translate(0, F); c.scale(1, -k);
