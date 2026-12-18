@@ -613,19 +613,29 @@ export async function createServer(CFG, log) {
   // entry's whole best flight, taps and all, on each pot read took about 300 ms at 20,000 entrants, so 20 reads at once
   // took 2.6 s and pot starts, which read it while holding the pot's row, went one at a time. A hand-in that improves a
   // best clears it (potFinish), so the player sees their new place at once; the leader's taps come from their own entry.
-  // Reads that come while one is under way wait for it rather than starting their own. It reads committed entries
-  // outside the caller's transaction, so a hand-in improving a best clears it only once it has committed (potFinish).
+  // Reads that come while one is under way wait for it rather than starting their own. A hand-in improving a best clears
+  // it only once it has committed (potFinish).
   const openBoard = new Map(); // day -> { at, rows: Promise }
   async function openStandings(t, day, u) {
-    let c = openBoard.get(day);
-    if (!c || Date.now() - c.at > 1000) {
-      for (const k of openBoard.keys()) if (k !== day) openBoard.delete(k);
-      const rows = db.pool.query(`select address, (doc->'best'->>'rings')::int as rings, (doc->'best'->>'score')::float8 as score, (doc->'best'->>'at')::float8 as at
+    // The read runs on the caller's own connection (security round 372). It ran on a separate pool connection, so 20
+    // pot reads at once (the pool's size) each held a connection inside their transaction while waiting for the shared
+    // read, which waited for a free connection: every later request that needed the database waited too, for good,
+    // after 40 anonymous reads of the pot page. Others waiting on it need no connection of their own. A transaction
+    // that has written its own pot entry (potFinish) doesn't fill the shared copy, so nobody else sees a best that may
+    // still roll back; if the shared read fails, a waiter reads for itself.
+    const read = () => t.q(`select address, (doc->'best'->>'rings')::int as rings, (doc->'best'->>'score')::float8 as score, (doc->'best'->>'at')::float8 as at
         from pot_entries where day = $1 and has_best and doc->'copied' is null`, [day]).then((r) => r.rows);
-      c = { at: Date.now(), rows }; openBoard.set(day, c);
-      rows.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
+    let c = openBoard.get(day), got;
+    if (c && Date.now() - c.at <= 1000) got = await c.rows.catch(() => read());
+    else if (t.potWrote) got = await read();
+    else {
+      for (const k of openBoard.keys()) if (k !== day) openBoard.delete(k);
+      const p = read();
+      c = { at: Date.now(), rows: p }; openBoard.set(day, c);
+      p.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
+      got = await p;
     }
-    const rows = (await c.rows).map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
+    const rows = got.map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
     if (u) { // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
       const e = await t.potEntry(day, u.address), i = rows.findIndex((x) => x.id === u.address);
       if (i >= 0) rows.splice(i, 1);
@@ -720,7 +730,7 @@ export async function createServer(CFG, log) {
     // late once the pot is settled, or once its grace is over even if no request has settled it yet (security round 366:
     // the hand-in limits keep a real flight inside the day only while the longest pot course and the cutoff agree)
     const late = !p || p.settled || POTS.closesAt(run.day) + POT_GRACE_MS <= potNow(), improved = !late && POTS.better(f, e.best);
-    if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); t.afterCommit(() => openBoard.delete(run.day)); }
+    if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); t.potWrote = true; t.afterCommit(() => openBoard.delete(run.day)); }
     return { late, improved, best: e.best ? { rings: e.best.rings, score: e.best.score } : null };
   }
   app.post('/api/pot/finish', limit('runs', 120, 60_000, who), wrap(async (req) => {
