@@ -5817,7 +5817,7 @@
   // from the side, its screen saying what the LED board says, in its green, and a lit strip round its foot. It drifts
   // with the banners and lifts in green with a cheer. It ends at y 104, above the banners' lowest point and far
   // above the ring band (no rim rises above about y 165). Drawn only.
-  const JUMBO_EVERY = 7, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
+  const JUMBO_EVERY = 2, JUMBO_W = 52, JUMBO_SIDE = 11, JUMBO_TOP = 58, JUMBO_H = 46, JUMBO_AT = [];
   let jumboEl = null, jumboK = 0;
   function jumboSprite() {
     const k = Math.max(1, Math.round(scale * dpr));
@@ -6084,7 +6084,7 @@
   // The LED board says what just happened: a new level's name, On fire, Supernova, a perfect level, a medal, what a
   // win came to. Its words fade over to the moment's for a couple of seconds and back to SOL DUNK (in the floor's
   // reflection too). It's on the board, under the court's edge, far below every ring. Display only.
-  const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+  const BMSG = { s: '', t: -1 }, BMSG_T = 30;
   // While the streak groove plays, the board's line and words pulse on each kick (none with reduced motion, or with
   // the sound off, since then there's no beat). Display only.
   const BEAT = { v: 0 };
