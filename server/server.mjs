@@ -297,6 +297,15 @@ export async function createServer(CFG, log) {
       return { token: makeToken(u), ...publicMe(u) };
     });
   }));
+  // A player can end every sign-in of theirs, here and on other devices (security round 403): a stolen token could pass the
+  // player's balance to another account through duels it loses on purpose (about 90% of each stake) for TOKEN_DAYS, and
+  // only an operator could stop it. Signing in with the wallet again gives a fresh token. The launch branch has the
+  // fuller version (one sign-in or, with everywhere: true, all of them, and a Sign out button); this one always ends all.
+  app.post('/api/auth/signout', limit('auth', 30, 60_000), wrap(async (req) => tx(async (t) => {
+    const u = await auth(t, req);
+    u.tv = (u.tv || 0) + 1;
+    return { ok: true, everywhere: true };
+  })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
     return { ...publicMe(u), withdrawals: (await t.recentWithdrawals(u.address, 5)).map((w) => ({ id: w.id, lamports: w.lamports, status: w.status, signature: w.signature, at: w.created_at })) };
