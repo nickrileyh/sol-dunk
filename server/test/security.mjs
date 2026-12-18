@@ -676,6 +676,19 @@ function runConfig(env) {
       check(rel.some((g) => g.ok), 'the owner\'s alert of an admin release lands after 35 player-caused holds: ' + JSON.stringify(rel.map((g) => g.ok)));
       check(holds === 10 && got.some((g) => /: 25 more holds/.test(g.t)), '35 player-caused holds send 10 alerts and one count of the other 25: ' + holds + ' sent');
     }
+    // round 278: an account handing in another's best pot flight raised its own pot-copy alert outside that budget, so 20
+    // free wallets at one pot entry each sent 20 alerts one by one (as round 235's holds did)
+    {
+      const got = [];
+      const hook = http.createServer((q, s) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { got.push(JSON.parse(b).content); s.writeHead(204); s.end(); }); });
+      await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+      const L = createLog({ logLevel: 'error', network: 'devnet', alertWebhook: 'http://127.0.0.1:' + hook.address().port + '/x', alertRetryMs: 200, alertWindowMs: 1500 });
+      for (let i = 0; i < 20; i++) L.alert('pot-copy-W' + i, 'Account W' + i + ' handed in a pot flight that repeats the best flight of account A');
+      await new Promise((r) => setTimeout(r, 2500));
+      hook.close();
+      const copies = got.filter((t) => /repeats the best flight/.test(t)).length;
+      check(copies === 10 && got.some((t) => /: 10 more holds/.test(t)), '20 pot-copy alerts share the player budget (10 sent, then one count): ' + copies + ' sent');
+    }
     const sA = await bootServer({ ADMIN_TOKEN: 'fedcba9876543210'.repeat(3) });
     const local = run(sA.url);
     check(local.status === 0 && /network/.test(local.stdout), 'the admin tool still works over plain http on this machine: ' + local.status + ' ' + local.stderr.slice(0, 200));
