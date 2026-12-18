@@ -605,10 +605,7 @@ export async function createServer(CFG, log) {
   // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
   // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
-    // while the pot is open everything the standings would add is sealed (POTS.seal), so only the count is read: loading
-    // every entry's best flight took about 0.6 s at 20,000 entrants, inside the pot start that holds the pot's row
-    // (speed round 49)
-    if (!p.settled) return POTS.seal(await potViewOf(t, p, u, null, await t.potEntrants(p.day)));
+    // the board is open while the pot is open too (fun round 61, Nick's call): everyone sees the scores and places live
     const list = await potStandings(t, p.day);
     return potViewOf(t, p, u, list, list.length);
   }
@@ -662,7 +659,7 @@ export async function createServer(CFG, log) {
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
       await youngStake(t, u, p.fee);
-      const v0 = await potView(t, p, u);
+      const v0 = await potViewOf(t, p, u, null, 0); // only the player's own best is read here, for the ghost
       await t.credit(u, -p.fee, 'pot_entry', day);
       u.wagered += p.fee; sharpPvp(u, p.fee, 0);
       rakeAdd(u, 'pot', p.fee);
@@ -681,7 +678,7 @@ export async function createServer(CFG, log) {
       };
       await t.insertRun(run);
       await t.flush();
-      // the ghost is the player's own best: nobody gets another player's flight while the pot is open (potView)
+      // the ghost is the player's own best: nobody gets another player's flight (potViewOf hands the leader's taps only to the leader)
       const ghost = v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
       return { runId: run.id, seed: p.seed, theme: p.theme, feeLamports: p.fee, ghost, missions: { ready, view: missionView(u) }, pot: await potView(t, await t.pot(day), u), ...publicMe(u) };
     });
