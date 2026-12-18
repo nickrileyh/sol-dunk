@@ -6067,7 +6067,7 @@
   // the light show's crowd: from ten swishes in a row, fans hold their phones' lights up and sway them slowly, fading
   // in and out with the beams (drawn only, low in the stands; held still with reduced motion)
   function drawTorches(c, left, width, top, shift) {
-    const a0 = LASER.a, t = view.time;
+    const a0 = 1, t = view.time;
     c.globalCompositeOperation = 'lighter';
     for (let u0 = Math.floor((left - shift) / STANDS_W) * STANDS_W; u0 < left - shift + width; u0 += STANDS_W) {
       for (let i = 0; i < SCREENS.length; i += 2) {
@@ -6419,7 +6419,7 @@
     if (CROWD.sg > 0.18) drawArms(c, left, width, top, shift, e);
     if (CROWD.sg > 0.3) drawSigns(c, left, width, top, shift, e);
     drawScreens(c, left, width, top, shift, e);
-    if (LASER.a > 0.02) drawTorches(c, left, width, top, shift);
+    if (true) drawTorches(c, left, width, top, shift);
     if (CROWD.fl.length) { // phone cameras going off in the stands
       c.globalCompositeOperation = 'lighter';
       for (const f of CROWD.fl) {
