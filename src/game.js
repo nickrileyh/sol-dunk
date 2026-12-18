@@ -6836,7 +6836,7 @@
     if (lit && lit.a > 0.004) { // drawn in the ball's frame (lit.m), so the light comes from the ring, whatever the wing's angle
       c.save(); wingPath(c, s, sh); c.clip(); c.setTransform(lit.m);
       c.globalCompositeOperation = 'lighter';
-      softGlow(c, lit.x, lit.y, lit.rr, lit.rr, lit.col, lit.a * (far ? 0.45 : 0.75) * 3, 0);
+      softGlow(c, lit.x, lit.y, lit.rr, lit.rr, lit.col, lit.a * (far ? 0.45 : 0.75), 0);
       c.restore();
     }
     wingPath(c, s, sh);
