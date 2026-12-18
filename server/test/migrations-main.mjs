@@ -23,6 +23,9 @@ const migrationsOf = (src) => {
 const text = (m) => (typeof m === 'string' ? m : String(m.run)).replace(/\s+/g, ' ').trim();
 let mainSrc = null;
 try { mainSrc = git('show', `${from}:server/lib/db.mjs`); } catch { /* no main here */ }
+if (!mainSrc && from === 'origin/main') { // a shallow CI checkout has no main: fetch just its tip, as test/upgrade.mjs does
+  try { git('fetch', '--quiet', '--depth=1', 'origin', 'main:refs/remotes/origin/main'); mainSrc = git('show', `${from}:server/lib/db.mjs`); } catch { /* offline */ }
+}
 if (!mainSrc) skip('migrations against main', `can't read ${from}`);
 try {
   const ours = migrationsOf(fs.readFileSync(path.join(repo, 'server/lib/db.mjs'), 'utf8'));

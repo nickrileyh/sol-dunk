@@ -20,7 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+      # the unit suite loads server/lib/config.mjs, which needs the server's own packages (pg-connection-string)
+      - run: npm ci
+        working-directory: server
       - run: npm test
   stats:
     name: House edge (bot simulation)
@@ -60,14 +63,22 @@ jobs:
           echo "$files"
           node --test --test-concurrency=1 $files
   server:
-    name: Server (game flow, money flow, security)
+    # the server's chain (`npm test` in server/) takes about 30 minutes in one job, and a job cut off by its time limit
+    # never says whether the server passed (on the launch branch every run was cut off at 15 minutes, 78 suites in), so
+    # it runs in four parts side by side; scripts/test-part.mjs deals the suites out from package.json, so a new suite
+    # joins a part by itself. No part lets a skipped suite pass: a suite that can't run fails.
+    name: Server (game flow, money flow, security, part ${{ matrix.part }} of 4)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
       - run: npm ci
         working-directory: server
-      - run: npm test
+      - run: node scripts/test-part.mjs ${{ matrix.part }}/4
         working-directory: server

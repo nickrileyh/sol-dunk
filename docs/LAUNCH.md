@@ -27,6 +27,8 @@ A few suites need more than that: the restore drills need PostgreSQL's server an
 the upgrade checks need the release that's running (`UPGRADE_FROM`, `origin/main` by default). Where they can't run,
 they say SKIPPED and fail the run, so a skipped drill never reads as passed. `ALLOW_SKIP=1` lets them pass on a
 laptop; never set it on the release check.
+GitHub runs the same suites on every push in four parts side by side (`node scripts/test-part.mjs 2/4` runs the
+second part here, `--list` prints them all); the check is green only when all four parts and the unit job pass.
 `python3 tools/server_flow.py` (from the repo root) plays the real-SOL page in a browser against the server.
 
 Exit check: both pass.
