@@ -182,7 +182,24 @@ export function tooDeep(v, max = MAX_BODY_DEPTH) {
   }
   return false;
 }
+// An object in a body with its own toString or valueOf (JSON can carry {"runId": {"toString": "x"}}) made String() and
+// Number() throw, so 12 endpoints answered with a server error and logged it as one (security round 359). No real body
+// has such a key, so one is turned away here, with the same walk.
+export function oddKeys(v) {
+  const stack = [v];
+  while (stack.length) {
+    const x = stack.pop();
+    if (x === null || typeof x !== 'object') continue;
+    if (!Array.isArray(x) && (Object.hasOwn(x, 'toString') || Object.hasOwn(x, 'valueOf'))) return true;
+    for (const k of Object.keys(x)) stack.push(x[k]);
+  }
+  return false;
+}
 export function bodyDepth(max = MAX_BODY_DEPTH) {
-  return (req, res, next) => (req.body && typeof req.body === 'object' && tooDeep(req.body, max))
-    ? res.status(400).json({ error: 'Request body is nested too deeply' }) : next();
+  return (req, res, next) => {
+    if (!req.body || typeof req.body !== 'object') return next();
+    if (tooDeep(req.body, max)) return res.status(400).json({ error: 'Request body is nested too deeply' });
+    if (oddKeys(req.body)) return res.status(400).json({ error: 'Invalid request' });
+    next();
+  };
 }

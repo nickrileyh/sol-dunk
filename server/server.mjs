@@ -976,6 +976,10 @@ export async function createServer(CFG, log) {
     const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && (run.level === 1 || payout <= run.bet);
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
+    // and the winner check's return line leaves them out too (security round 355): at about 100% back, 40 of them pulled a
+    // planning bot's return back under SHARP_RTP. Counted from here on (u.cpx), so older cash-outs, whose payouts weren't
+    // kept, can't make an account's return look higher than it is
+    if (cp1) { const x = u.cpx || (u.cpx = { b: 0, r: 0, n: 0 }); x.b += run.bet; x.r += payout; x.n++; if (payout > run.bet) x.e = (x.e || 0) + 1; }
     if (!cp1) sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
     else if (payout > run.bet) sharpAdd(u, run.bet, payout, true, CFG, true);
     // the specials open on play that was at risk (security round 306): a cash-out at checkpoint 1 paid the bet back at
@@ -1289,7 +1293,7 @@ export async function createServer(CFG, log) {
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
     // the bet column is the mark's stake (doc.bet, set when the mark is made and never changed)
     const m = await t.q(`select bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1
-      and address not in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object') group by 1`, [u ? u.address : '']);
+      and not exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or jsonb_typeof(x.flagged) = 'object')) group by 1`, [u ? u.address : '']);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1348,9 +1352,15 @@ export async function createServer(CFG, log) {
       await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
       // never a mark of an account under a hold or a limit (security round 341): it was flown before the hold, badly on
-      // purpose if need be, and its rival sees the flight, so a partner could beat it and take the held account's stake
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2
-        and address not in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object') order by created_at limit 1 for update skip locked`, [u.address, stake]);
+      // purpose if need be, and its rival sees the flight, so a partner could beat it and take the held account's stake.
+      // A join on the users key, not a scan of every account: 0.02 ms against 24 ms at 300,000 accounts (round 344)
+      // The mark's account row is share-locked with the mark, skipping one that another transaction holds (round 345): a
+      // hold being set right now locks that row, and without this the start waited on it and then took the mark its
+      // snapshot had read as clear. Skipping, not waiting, also keeps two players who take each other's marks at the same
+      // moment from waiting on each other's rows.
+      const m = await t.q(`select runs.id from runs join users x on x.address = runs.address where runs.kind = 'duel' and runs.status = 'waiting'
+        and runs.address <> $1 and runs.bet = $2 and jsonb_typeof(x.hold) is distinct from 'object' and jsonb_typeof(x.flagged) is distinct from 'object'
+        order by runs.created_at limit 1 for update of runs skip locked for share of x skip locked`, [u.address, stake]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -1416,7 +1426,7 @@ export async function createServer(CFG, log) {
   async function sweepDuels() {
     // marks nobody took in time, and at once the marks of an account under a hold or a limit (round 341)
     const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1
-      or address in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object')) limit 200`, [Date.now() - CFG.duelWaitMs]);
+      or exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or jsonb_typeof(x.flagged) = 'object'))) limit 200`, [Date.now() - CFG.duelWaitMs]);
     for (const row of r.rows) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);
