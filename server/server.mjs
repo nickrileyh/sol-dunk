@@ -1406,7 +1406,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     run.levels.push({ level: 1, taps: taps.length, outcomes: f.outcomes.join(''), result: f.result, ticks: f.ticks });
     u.runs++;
     const p = await t.pot(run.day), e = (await t.potEntry(run.day, u.address)) || { at: potNow(), attempts: 1, best: null };
-    const late = !p || p.settled, improved = !late && f.result !== 'void' && POTS.better(f, e.best); // a voided flight is never a best, not even a first one
+    // late once the pot is settled, or once its grace is over even if no request has settled it yet (security round 366:
+    // the hand-in limits keep a real flight inside the day only while the longest pot course and the cutoff agree)
+    const late = !p || p.settled || POTS.closesAt(run.day) + POT_GRACE_MS <= potNow(), improved = !late && f.result !== 'void' && POTS.better(f, e.best); // a voided flight is never a best, not even a first one
     if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); }
     return { late, improved, best: e.best ? { rings: e.best.rings, score: e.best.score } : null };
   }

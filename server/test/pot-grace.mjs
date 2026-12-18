@@ -6,7 +6,7 @@ import { bootServer, clearOfMidnight, apiClient, stopAll, check, failed } from '
 const SOL = 1e9;
 
 (async () => {
-  const s = await bootServer({ POT_THEME: 'doors' }); await clearOfMidnight(s.url);
+  const s = await bootServer({ POT_THEME: 'doors', MIN_REALTIME: '0' }); await clearOfMidnight(s.url);
   const A = apiClient(s.url), B = apiClient(s.url);
   await A.signIn(); await B.signIn();
   await A.api('/api/dev/faucet', { lamports: 1 * SOL }); await B.api('/api/dev/faucet', { lamports: 1 * SOL });
@@ -37,6 +37,21 @@ const SOL = 1e9;
   const L2 = (await B.api('/api/pot')).last;
   check(L2 && L2.key === p0.key && !(L2.me && L2.me.won > 0), `B wins nothing from yesterday's pot ${JSON.stringify(L2 && L2.me)}`);
   check(L2 && L2.results.length === 1, `yesterday's results list A alone ${JSON.stringify(L2 && L2.results.map((r) => r.place))}`);
+
+  // Security round 366: a try started on the day and handed in after the grace counts for nothing even when no request
+  // has settled the pot yet. The hand-in limits (MAX_LATE_MS, LATE_RATIO) keep a real flight inside the day, but only
+  // while the longest pot course and the cutoff agree; the pot's own close is now checked too.
+  const C = apiClient(s.url); await C.signIn(); await C.api('/api/dev/faucet', { lamports: 1 * SOL });
+  const q0 = await C.api('/api/pot');
+  const c0 = await C.api('/api/pot/start', {});
+  const d1 = await A.api('/api/pot/start', {});
+  await A.api('/api/pot/finish', { runId: d1.runId, taps: [0, 40, 80] });
+  await A.api('/api/dev/pot/advance', { ms: q0.closesAt - Date.now() + 27_000 }); // inside the grace: nothing settles
+  await new Promise((r) => setTimeout(r, 4000)); // the grace runs out with no request
+  const fc = await C.api('/api/pot/finish', { runId: c0.runId, taps: [0, 40, 80, 120] });
+  check(fc.late === true && fc.improved === false, `a try handed in after the grace, before the pot settled, counts for nothing ${JSON.stringify({ late: fc.late, improved: fc.improved, error: fc.error })}`);
+  const L3 = (await C.api('/api/pot')).last;
+  check(L3 && L3.key === q0.key && L3.results.length === 1 && !(L3.me && L3.me.wonLamports > 0), `that pot's results list the try handed in on time alone ${JSON.stringify(L3 && { key: L3.key, n: L3.results.length, me: L3.me })}`);
 
   await stopAll();
   console.log(failed() ? `${failed()} check(s) failed` : 'pot grace: all checks passed');
