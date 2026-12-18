@@ -8621,7 +8621,48 @@ g.fillRect(x - s / 2, y - s / 2, s, s);
 raftK = k;
 return (raftEl = el);
 }
+const BANNER_SP = 170, BANNER_W = 20, BANNER_H = 54, BANNER_Y = 38;
+let bannerEl = null, bannerK = 0;
+function bannerSprite() {
+const k = Math.max(1, Math.round(scale * dpr));
+if (bannerEl && bannerK === k) return bannerEl;
+const w = BANNER_W, h = BANNER_H, el = bannerEl || document.createElement('canvas');
+el.width = Math.ceil(w * k); el.height = Math.ceil(h * k);
+const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+const shape = () => { g.beginPath(); g.moveTo(0.5, 0); g.lineTo(w - 0.5, 0); g.lineTo(w - 0.5, h - 9); g.lineTo(w / 2, h - 0.5); g.lineTo(0.5, h - 9); g.closePath(); };
+const body = g.createLinearGradient(0, 0, 0, h);
+body.addColorStop(0, '#22133f'); body.addColorStop(1, '#120a25');
+shape(); g.fillStyle = body; g.fill();
+g.save(); shape(); g.clip();
+g.fillStyle = 'rgba(20,241,149,0.55)'; g.fillRect(0, 5, w, 2.2);
+g.fillStyle = 'rgba(153,69,255,0.5)'; g.fillRect(0, h - 17, w, 1.2);
+const lit = g.createLinearGradient(0, 0, w, 0);
+lit.addColorStop(0, 'rgba(196,170,255,0.18)'); lit.addColorStop(0.35, 'rgba(196,170,255,0)');
+g.fillStyle = lit; g.fillRect(0, 0, w, h);
+g.restore();
+g.beginPath();
+for (let i = 0; i < 10; i++) { const r = i & 1 ? 1.9 : 4.4, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(w / 2 + Math.cos(a) * r, 19 + Math.sin(a) * r); }
+g.closePath(); g.fillStyle = 'rgba(214,196,255,0.55)'; g.fill();
+shape(); g.strokeStyle = 'rgba(153,69,255,0.4)'; g.lineWidth = 0.8; g.stroke();
+bannerK = k;
+return (bannerEl = el);
+}
+function drawBanners(c, left, width) {
+const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time;
+c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
+for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
+const j = Math.round(u / BANNER_SP), h = mixHash(j * 7 + 3);
+if (h < 0.35) continue;
+const x = u + shift + 30 + h * 60, top = BANNER_Y - 6 - (h * 10 % 1) * 14, sw = Math.sin(t * (0.45 + h * 0.2) + h * 9) * 0.018;
+c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
+c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
+c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
+c.restore();
+}
+c.globalAlpha = 1;
+}
 function drawRafters(c, left, width) {
+drawBanners(c, left, width);
 const tile = raftersTile(), shift = view.camX * 0.82;
 for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
 c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
