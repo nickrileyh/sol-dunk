@@ -122,6 +122,16 @@ Before real money:
   closed up on its next run. Keep `deploy/backups` owned by root: if it belongs to another user, the backup service
   (root with no capabilities) can't set this and logs a warning. Your copy command (`BACKUP_COPY_CMD`) must exist in the
   postgres:17 image, which has no rclone, aws, curl, wget, scp or rsync, and must keep nothing in its read-only home folder.
+- **A cap on memory for each container.** Without one, a leak or a runaway request in the server, or a huge query in
+  the database, can take the whole server's memory, and the kernel then kills the biggest process, often Postgres in the
+  middle of a write. Each service has a cap: `DB_MEM_LIMIT` (1536m out of the box), `APP_MEM_LIMIT` (1g),
+  `BACKUP_MEM_LIMIT` (512m) and `CADDY_MEM_LIMIT` (256m), which together fit a 4 GB server with room for the host. On a
+  bigger server raise them in `deploy/.env`: about 40% of its memory for the database, 25% for the app (never more than
+  the database), and leave at least 15% free for the host. Node sizes its heap to the app's cap, so a leak restarts the
+  app alone (the healthcheck and `restart: unless-stopped` bring it back) while the database keeps running. The database
+  also gets 256 MB of shared memory (`shm_size`) for its parallel queries, where Docker gives 64 MB; it counts against
+  `DB_MEM_LIMIT`. If you raise Postgres's `work_mem` for reports, raise `shm_size` with it. After changing a cap,
+  `docker stats --no-stream` shows each container's limit; `server/test/limits.mjs` checks every service has one.
 - **Images pinned to exact builds.** Every image the kit runs (Postgres for the database and the backups, Caddy, and
   Node in `deploy/Dockerfile`) is named by its tag and its sha256 digest, so a pull or a rebuild runs the build that was
   tested, never whatever the tag points at that day, and the database and the backups always run the same Postgres

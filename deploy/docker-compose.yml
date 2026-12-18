@@ -48,6 +48,12 @@ services:
       - /var/run/postgresql:size=1m
       - /tmp:size=64m
     pids_limit: 512
+    # a cap on memory (round 116): without one, a runaway query or a leak anywhere could take the whole host's memory,
+    # and the kernel then kills whichever process is biggest, often the database. Set DB_MEM_LIMIT for your server
+    # (docs/LAUNCH.md). Postgres's parallel queries share memory through /dev/shm, which Docker sets at 64 MB: a
+    # report with a raised work_mem failed with "could not resize shared memory segment" at that size
+    mem_limit: ${DB_MEM_LIMIT:-1536m}
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U soldunk -d soldunk"]
       interval: 5s
@@ -96,6 +102,8 @@ services:
     # at most 256 processes and threads (the server uses about 20), so a fork loop in code that gets to run here can't
     # starve the database and the host (round 113)
     pids_limit: 256
+    # a cap on memory (round 116), so a leak in the server restarts it rather than starving the database or the host
+    mem_limit: ${APP_MEM_LIMIT:-1g}
 
   # nightly database backups to ./backups (deploy/backup.sh); copy them off the server too (BACKUP_COPY_CMD).
   # Restore drill: docker compose exec backup sh /restore-check.sh /backups/<file>.dump
@@ -137,6 +145,7 @@ services:
     tmpfs:
       - /tmp:size=64m
     pids_limit: 256
+    mem_limit: ${BACKUP_MEM_LIMIT:-512m}
     depends_on:
       db:
         condition: service_healthy
@@ -168,6 +177,7 @@ services:
     tmpfs:
       - /tmp:size=16m
     pids_limit: 256
+    mem_limit: ${CADDY_MEM_LIMIT:-256m}
     depends_on:
       - app
 
