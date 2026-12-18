@@ -697,6 +697,25 @@ export class Tx {
 // with, write it again and count the trophy part of the base afresh, with players' rows locked so no change slips in
 // between the count and the new function. Runs under the migration lock, at every start.
 const OWED_TR_FORM = 'cp1';
+// A schema change waits for every other hold on its tables, and the nightly pg_dump holds one on every table until it
+// ends (minutes on a big database). Waiting is right, the change must run, but not in silence: each step gets a short
+// lock_timeout, and while it can't have its lock the log says who holds what, every try, so a start that seems stuck
+// during a backup says why (security round 317). fn must be safe to run again after a lock timeout (a transaction rolled
+// back, or a noTx migration's repeatable steps).
+export async function waitForLocks(c, log, fn, what, { waitMs = 10_000, pauseMs = 2_000 } = {}) {
+  for (let tries = 1; ; tries++) {
+    await c.query(`set lock_timeout = ${Math.floor(waitMs)}`);
+    try { return await fn(); }
+    catch (e) {
+      if (e.code !== '55P03') throw e;
+      let holders = [];
+      try { holders = (await c.query(`select pid, coalesce(nullif(application_name, ''), usename) as who, state, extract(epoch from now() - xact_start)::int as for_seconds from pg_stat_activity where pid <> pg_backend_pid() and xact_start is not null and datname = current_database() order by xact_start limit 5`)).rows; } catch { /* the list is only for the log */ }
+      log.warn('a database change at start is waiting for a table lock (a backup in progress?); trying again', { what, tries, waitedSeconds: Math.round(tries * (waitMs + pauseMs) / 1000), holders });
+      await sleep(pauseMs);
+    } finally { await c.query('set lock_timeout = 0').catch(() => {}); }
+  }
+}
+
 export async function syncOwedRate(c, log, rate = Number(TR.RATE)) {
   if (!(rate >= 0 && rate < 1)) throw new Error('TR.RATE must be a fraction: ' + rate);
   // OWED_TR_FORM names the formula: a new one (checkpoint 1 cash-outs left out of the bets, 'cp1') is written again too
@@ -816,7 +835,12 @@ export async function openDb(url, log, limits = {}) {
     // branch had set up then took main's new ones as done and ran this branch's last ones a second time: the server
     // refused to start ("relation token_deposits already exists"), or, had that migration been safe to repeat, carried on
     // without main's new columns and indexes, with nothing said. By fingerprint, whatever hasn't run runs, wherever it sits.
-    await c.query('alter table schema_migrations add column if not exists sum text');
+    // only when the column is missing: even with "if not exists" an alter waits for every other hold on the table, and
+    // the nightly pg_dump holds one on every table until it ends, so each restart during a backup sat here, saying
+    // nothing, for as long as the dump took (security round 317)
+    if (!(await c.query(`select 1 from pg_attribute where attrelid = 'schema_migrations'::regclass and attname = 'sum' and not attisdropped`)).rows.length) {
+      await waitForLocks(c, log, () => c.query('alter table schema_migrations add column if not exists sum text'), 'schema_migrations');
+    }
     const sumOf = (m) => crypto.createHash('sha256').update((typeof m === 'string' ? m : String(m.run)).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
     const sums = MIGRATIONS.map(sumOf);
     // rows from before fingerprints were kept were counted by place: they name the migration at that place in this list
@@ -841,12 +865,14 @@ export async function openDb(url, log, limits = {}) {
       if (done.has(sums[i])) continue;
       const m = MIGRATIONS[i], v = ++next;
       if (m.noTx) { // its own steps can't share a transaction (see 11); each is safe to run again if the server stops mid-way
-        await m.run(c);
+        await waitForLocks(c, log, () => m.run(c), 'migration ' + (i + 1));
         await c.query('insert into schema_migrations (v, sum) values ($1, $2) on conflict do nothing', [v, sums[i]]);
       } else {
-        await c.query('begin');
-        try { await c.query(m); await c.query('insert into schema_migrations (v, sum) values ($1, $2)', [v, sums[i]]); await c.query('commit'); }
-        catch (e) { await c.query('rollback'); throw e; }
+        await waitForLocks(c, log, async () => {
+          await c.query('begin');
+          try { await c.query(m); await c.query('insert into schema_migrations (v, sum) values ($1, $2)', [v, sums[i]]); await c.query('commit'); }
+          catch (e) { await c.query('rollback'); throw e; }
+        }, 'migration ' + (i + 1));
       }
       done.add(sums[i]);
       log.info('migrated', { v, place: i + 1 });
