@@ -6927,7 +6927,7 @@
     c.restore();
   }
   const WLIT = { m: null, x: 0, y: 0, rr: 0, col: '', a: 0 };
-  const FLASH_REACH = 300; // how far a phone flash in the stands lights the ball
+  const FLASH_REACH = 700; // how far a phone flash in the stands lights the ball
   function drawBall(c, x, y) {
     const r = RV;
     const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
@@ -6983,7 +6983,7 @@
         const n = Math.hypot(fx, fy) || 1;
         c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
         c.globalCompositeOperation = 'lighter';
-        softGlow(c, fx / n * r * 0.95, fy / n * r * 0.95, r * 1.3, r * 1.3, '214,196,255', Math.min(0.45, 0.4 * fs), 0);
+        softGlow(c, fx / n * r * 0.95, fy / n * r * 0.95, r * 1.3, r * 1.3, '214,196,255', Math.min(1, 2 * fs), 0);
         c.restore();
       }
     }
