@@ -34,9 +34,12 @@ try {
   const reasons = async () => (await db.query(`select details->>'reason' r from reviews where address = $1 and kind = 'flag' and status = 'open' order by id`, [me.address])).rows.map((x) => x.r);
   const rings = async () => { const u = (await A(`/users/${me.address}`)).user || {}; return (u.hoops || 0) - ((u.swishBase && u.swishBase.hoops) || 0); };
   let i = 0;
-  while (i < 80 && (await rings()) < 140) await playRun(c, 0, 0.001 * SOL, 'perfect', 'p' + i++);
+  // A perfect bot swishes about 97.9% of rings overall, so its first 140 rings fall under the 97% line about one time
+  // in six (main's run on 0f4d9d3 stopped at 144 rings with no review yet). Play on until the swish rate review opens.
+  while (i < 120 && ((await rings()) < 140 || !(await reasons()).includes('superhuman swish rate'))) await playRun(c, 0, 0.001 * SOL, 'perfect', 'p' + i++);
   const r1 = await reasons(), n1 = r1.length;
-  console.log('rings since last unflag', await rings(), 'after', i, 'runs; open flag reviews:', JSON.stringify(r1));
+  const u0 = (await A(`/users/${me.address}`)).user || {};
+  console.log('rings since last unflag', await rings(), 'swishes', (u0.swishes || 0) - ((u0.swishBase && u0.swishBase.swishes) || 0), 'after', i, 'runs; open flag reviews:', JSON.stringify(r1));
   check(r1.includes('superhuman swish rate'), 'a limited account that swishes nearly every ring gets a review for its swish rate too');
   for (let j = 0; j < 5; j++) await playRun(c, 0, 0.001 * SOL, 'perfect', 'q' + j);
   const r2 = await reasons();
