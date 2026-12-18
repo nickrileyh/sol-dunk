@@ -494,19 +494,22 @@ export async function createServer(CFG, log) {
   // into a paid place unchecked.
   const POT_COPY_TOP = 20;
   async function dropPotCopies(t, day) {
-    const dropped = new Set();
-    for (let round = 0; round < 50; round++) {
-      const es = (await t.potEntries(day)).filter((e) => e.best && !e.copied && !dropped.has(e.address));
-      const top = POTS.standings(es.map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at || 0, taps: Array.isArray(e.best.taps) ? e.best.taps : [], runId: e.best.runId, raw: e }))).slice(0, POT_COPY_TOP);
-      let found = null;
-      for (let i = 0; i < top.length && !found; i++) for (let j = i + 1; j < top.length && !found; j++) {
-        const a = top[i], b = top[j], x = DU.copied(a.taps, b.taps), y = DU.copied(b.taps, a.taps);
-        if (x.copy || y.copy) found = (a.at < b.at || (a.at === b.at && a.id < b.id)) ? [a, b, x, y] : [b, a, y, x];
+    const dropped = new Map(), all = (await t.potEntries(day)).filter((e) => e.best && !e.copied); // read once (round 324)
+    for (;;) { // each pass drops at least one, so this ends; a pass drops every copy it finds among the best (round 324)
+      const top = POTS.standings(all.filter((e) => !dropped.has(e.address)).map((e) => ({ id: e.address, rings: e.best.rings, score: e.best.score, at: e.best.at || 0, taps: Array.isArray(e.best.taps) ? e.best.taps : [], runId: e.best.runId, raw: e }))).slice(0, POT_COPY_TOP);
+      const before = dropped.size;
+      for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) {
+        const a = top[i], b = top[j];
+        if (dropped.has(a.id) || dropped.has(b.id)) continue;
+        const x = DU.copied(a.taps, b.taps), y = DU.copied(b.taps, a.taps);
+        if (!x.copy && !y.copy) continue;
+        const [orig, copy] = (a.at < b.at || (a.at === b.at && a.id < b.id)) ? [a, b] : [b, a];
+        dropped.set(copy.id, { copy, details: { why: 'copied another entrant\'s pot flight', pot: day, of: orig.id, matched: Math.max(x.matched, y.matched), share: Math.round(Math.max(x.share, y.share) * 100) / 100 } });
       }
-      if (!found) return dropped.size;
-      const [orig, copy, x, y] = found, { address, ...doc } = copy.raw;
-      dropped.add(copy.id);
-      const details = { why: 'copied another entrant\'s pot flight', pot: day, of: orig.id, matched: Math.max(x.matched, y.matched), share: Math.round(Math.max(x.share, y.share) * 100) / 100 };
+      if (dropped.size === before) break;
+    }
+    for (const { copy, details } of dropped.values()) {
+      const { address, ...doc } = copy.raw;
       await t.putPotEntry(day, address, { ...doc, copied: details });
       await voidReview(t, address, copy.runId || 'pot:' + day, details);
     }
