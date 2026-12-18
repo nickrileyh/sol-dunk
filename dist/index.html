@@ -10192,7 +10192,6 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
-    if (LASER.a > 0.01) drawLasers(c, left, width, shift);
     const e = CROWD.e;
     if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
     if (CROWD.up.length) { // phone cameras going off up there too
@@ -10206,41 +10205,6 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     }
-  }
-  // A light show for a long streak: from ten swishes in a row, thin beams of light rise from the upper deck and sweep
-  // slowly to and fro, purple and green by turns, and they fade out when the streak ends. They start on the deck
-  // (y 116) and only go up from there, so they never reach the rings (no rim rises above about y 165). Drawn only.
-  // Reduced motion holds them still.
-  const LASER = { a: 0, t: 0 }, LASER_SP = 150, LASER_L = 150, LASER_FROM = 10, LASER_SPR = {};
-  function laserSprite(rgb) {
-    let el = LASER_SPR[rgb];
-    if (el) return el;
-    const k = 2, w = 10, h = LASER_L;
-    el = LASER_SPR[rgb] = document.createElement('canvas'); el.width = w * k; el.height = h * k;
-    const g = el.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
-    const hz = g.createLinearGradient(0, 0, w, 0);
-    hz.addColorStop(0, 'rgba(' + rgb + ',0)'); hz.addColorStop(0.5, 'rgba(' + rgb + ',0.3)'); hz.addColorStop(1, 'rgba(' + rgb + ',0)');
-    g.fillStyle = hz; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(' + rgb + ',0.9)'; g.fillRect(w / 2 - 0.6, 0, 1.2, h);
-    g.globalCompositeOperation = 'destination-in';
-    const vt = g.createLinearGradient(0, 0, 0, h);
-    vt.addColorStop(0, 'rgba(0,0,0,0)'); vt.addColorStop(0.7, 'rgba(0,0,0,0.6)'); vt.addColorStop(1, 'rgba(0,0,0,1)');
-    g.fillStyle = vt; g.fillRect(0, 0, w, h);
-    return el;
-  }
-  function drawLasers(c, left, width, shift) {
-    const a = LASER.a, y = DECK_Y - 4;
-    c.globalCompositeOperation = 'lighter';
-    for (let u = Math.floor((left - shift - 80) / LASER_SP) * LASER_SP; u < left - shift + width + 80; u += LASER_SP) {
-      const j = Math.round(u / LASER_SP), x = u + shift + 40, rgb = j & 1 ? '20,241,149' : '153,69,255', spr = laserSprite(rgb);
-      for (let f = -1; f <= 1; f += 2) {
-        const th = f * (0.22 + 0.45 * (0.5 + 0.5 * Math.sin(LASER.t * (0.7 + (j & 3) * 0.08) + j * 1.7 + (f > 0 ? 0 : 2.1))));
-        c.save(); c.translate(x, y); c.rotate(th); c.globalAlpha = 0.5 * a;
-        c.drawImage(spr, -5, -LASER_L, 10, LASER_L); c.restore();
-      }
-      softGlow(c, x, y, 5, 3, rgb, 0.35 * a, 0);
-    }
-    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   // a soft horizontal band of light (no edge), centred on y, in world space
   const BANDS = new Map();
@@ -10444,7 +10408,6 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
     if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
     BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
-    { const on = 1; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
