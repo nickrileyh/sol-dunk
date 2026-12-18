@@ -6083,7 +6083,7 @@
       const gap = F - by - RV, rk = gap < RV * 14 ? 1 - clamp(gap / (RV * 14), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
       if (rk > 0.05 && !bsk.pixel) {
         c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, RV * 4); c.clip();
-        c.translate(bx, F); c.scale(1, -0.62); c.translate(0, -(F - by));
+        c.translate(bx, F); c.scale(1, -0.15); c.translate(0, -(F - by));
         c.globalAlpha = 0.9;
         c.fillStyle = skinGrads(c, RV, bsk).body; c.beginPath(); c.arc(0, 0, RV, 0, Math.PI * 2); c.fill();
         c.restore(); c.globalAlpha = 1;
