@@ -25,7 +25,9 @@ async function open(prefs) {
 async function fly(page, skill) {
   await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
   await page.evaluate((s) => { __solDunk.autoplay(s); __solDunk.tap(); }, skill);
-  for (let i = 0; i < 2400; i++) {
+  // until the flight ends, by the clock: a busy CI machine draws fewer frames, so a try's game time can take several
+  // times as long in real time (main 44656af ran out of time here)
+  for (const end = Date.now() + 420000; Date.now() < end;) {
     const ph = await page.evaluate(() => __solDunk.phase());
     if (ph === 'checkpoint') { await page.waitForTimeout(700); await page.click('#goBtn'); await page.waitForTimeout(600); await page.evaluate(() => __solDunk.tap()); }
     else if (ph === 'over') break;
@@ -148,7 +150,8 @@ test('practice: the record keeps its course, and racing it flies the same rings 
   } finally { await ctx.close(); }
 });
 
-test('practice: "Retry, swish only" retries the level where a rim ends the try, and toggles back', OPTS, async () => {
+// two flights in a row, so it gets twice the room of one
+test('practice: "Retry, swish only" retries the level where a rim ends the try, and toggles back', { skip, timeout: 480000 }, async () => {
   const { ctx, page, errors } = await open({ di: 0, pracClears: 5 });
   try {
     const bal0 = await page.evaluate(() => __solDunk.bal());
