@@ -2546,7 +2546,7 @@
     if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     // a medal won mid-flight: the board's bars name it (one to three, drawSweep) and the crowd cheers
-    if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
+    if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
   }
   // today's counted try, kept: the streak (with its saver), the best, and the flight itself for the ghost
@@ -3701,7 +3701,7 @@
     const lastLvl = !course() && (run.mode === 'run' || practicing()) && !run.watch && run.level === NL;
     // a practice record this level can beat is said ahead of a streak still going: it's the closer goal
     const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
-    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); }
+    if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); boardSay('Level ' + run.level); }
     const nk = sp || du || pt || dk || re || run.drill || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
     showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : run.sealed ? 'Scores stay sealed until midnight UTC. Fly your best.' : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : bo && run.bestOf.at > 1 && run.level === run.bestOf.at ? 'Level ' + run.level + ' of your best run’s course. It went out at ring ' + (run.bestOf.ringsAt + 1) + ' here, and it flies beside you. Get past it.' : bo && run.level === 1 ? 'Your best run’s course, free. It flies beside you: ' + ringsText(run.bestOf.rings) + '. Beat it.' : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gdSay ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : freshGoal()) : '');
@@ -3837,9 +3837,9 @@
       // a second fire or nova in the same run reads as a comeback, not the same popup again (run.fires and run.novas
       // already count this one)
       const quiet = run.quietCall && !nr;
-      if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
-      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
-      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
+      if (s === 3) { if (!quiet) callout(run.fires > 1 ? 'Back on fire' : 'On fire', 'Swish streak ×3' + (run.fires > 2 ? ' · fire ' + run.fires + ' this run' : '') + nr, 'fire'); boardSay('On fire'); flash(heatRgb(0), 0.1); buzz([10, 25, 14]); Sound.cheer(0.25); }
+      else if (s === 5) { if (!quiet) callout(run.novas > 1 ? 'Supernova again' : 'Supernova', 'Max streak bonus' + nr, 'nova'); boardSay('Supernova'); flash(heatRgb(1), 0.13); buzz([12, 25, 12, 25, 18]); Sound.cheer(0.55); if (run.novas === 1) crowdWave(); }
+      else if (s >= 10 && s % 5 === 0) { callout(s === 10 ? 'Unstoppable' : s + ' in a row', s + ' swishes in a row' + nr, 'nova'); boardSay(s === 10 ? 'Unstoppable' : s + ' in a row'); flash(heatRgb(1), 0.14); Sound.cheer(0.85); crowdWave(); }
     } else if (was > 1) { // a 2+ streak was burning: douse() plays the hiss
       setStreakHud('broke');
       // a nova streak (5+) that a rim puts out is named once more as it ends, with the way back, so the loss of the
@@ -3984,7 +3984,7 @@
       if (ptro) run.told.perfect = 1;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave();
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
       pipWave();
     }
     if (run.level < NL) liveGoals();
@@ -5129,7 +5129,7 @@
     // the LED board says how big it was: a bar of light runs along it once for a win, twice from 5×, three times
     // from 20× (the Daily Dunk's medal language; none for the bet back, none with reduced motion)
     const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
-    if (bars) sweep(bars);
+    if (bars) { sweep(bars); boardSay(fmtMult(run.total)); }
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -5886,6 +5886,24 @@
   // for gold, one after another (BSWEEP.n bars, SWEEP_GAP apart), so the board says which medal it was.
   const BSWEEP = { t: -1, n: 1 }, SWEEP_T = 1.15, SWEEP_GAP = 0.32;
   function sweep(n) { BSWEEP.t = 0; BSWEEP.n = n || 1; }
+  // The LED board says what just happened: a new level's name, On fire, Supernova, a perfect level, a medal, what a
+  // win came to. Its words fade over to the moment's for a couple of seconds and back to SOL DUNK (in the floor's
+  // reflection too). It's on the board, under the court's edge, far below every ring. Display only.
+  const BMSG = { s: '', t: -1 }, BMSG_T = 2.6;
+  const boardSp = () => textSprite(BMSG.s, 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
+  function boardSay(s) { BMSG.s = s; BMSG.t = 0; boardSp(); } // made here, not while a frame is drawn
+  const boardMix = () => BMSG.t < 0 ? 0 : Math.min(1, BMSG.t / 0.22, (BMSG_T - BMSG.t) / 0.4); // how far over to the moment's words
+  // the board's words along it at height y: SOL DUNK and the moment's, mixed by boardMix(), each at alpha a
+  function boardWords(c, left, width, y, a, sp) {
+    const m = boardMix(), base = c.globalAlpha, sm = m > 0 ? boardSp() : null;
+    for (const [t, k] of [[sp, 1 - m], [sm, m]]) {
+      if (!t || k <= 0.003) continue;
+      c.globalAlpha = base * a * k;
+      for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, t, x, y, scale * dpr);
+    }
+    c.globalAlpha = base;
+  }
+  const boardSprite = (sp) => boardMix() > 0.5 ? boardSp() : sp;
   const sweepEnd = () => SWEEP_T + (BSWEEP.n - 1) * SWEEP_GAP;
   function sweepAt(left, width, i) { // where bar i is (world x) and how bright, or null when there is none
     const t = BSWEEP.t - (i || 0) * SWEEP_GAP;
@@ -5911,6 +5929,7 @@
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
     if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
+    if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
     // the signs go up with the noise and come down slower than it dies away
@@ -6029,14 +6048,14 @@
     c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
     const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)'); // the LED board, in Solana green
-    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+    boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
     if (e > 0.01) { // the board flares with the crowd
       c.globalAlpha = Math.min(1, e * 1.2);
       c.fillStyle = 'rgba(20,241,149,0.9)'; c.fillRect(x0, top, w, 0.8);
-      for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr);
+      boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
       c.globalAlpha = 1;
     }
-    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, sp, 1); c.restore(); }
+    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, boardSprite(sp), 1); c.restore(); }
   }
   // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
   // edge, squashed and faint, flaring with the crowd like the board itself
@@ -6046,10 +6065,10 @@
     c.save(); c.beginPath(); c.rect(x0, F + 0.5, w, BOARD_H * k + 2); c.clip();
     c.translate(0, F); c.scale(1, -k);
     c.globalAlpha = a;
-    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) drawText(c, sp, x, -(BOARD_H / 2 + 0.5), scale * dpr);
+    boardWords(c, left, width, -(BOARD_H / 2 + 0.5), 1, sp);
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
     c.globalAlpha = 1;
-    if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, sp, 0.45);
+    if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
     c.restore();
   }
   const REFL = { cv: null, fade: null }; // the ball's reflection in the floor (drawCourt)
