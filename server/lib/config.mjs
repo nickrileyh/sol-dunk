@@ -93,6 +93,7 @@ export function loadConfig(env = process.env) {
     // withdrawals
     minWithdraw: num('MIN_WITHDRAW_LAMPORTS', 10_000_000),
     withdrawReview: num('WITHDRAW_REVIEW_LAMPORTS', 20_000_000_000), // one withdrawal this big waits for review
+    withdrawReviewOpen: num('WITHDRAW_REVIEW_OPEN', 3),               // a player's withdrawals waiting for review at once (round 334)
     withdrawDayUser: num('WITHDRAW_DAY_USER_LAMPORTS', 0),     // a player's automatic withdrawals per UTC day; more waits for review (0 = none)
     withdrawDayTotal: num('WITHDRAW_DAY_TOTAL_LAMPORTS', 0),   // everyone's automatic withdrawals per UTC day: a circuit breaker (0 = none)
     withdrawWaitMs: num('WITHDRAW_WAIT_MS', 15_000),

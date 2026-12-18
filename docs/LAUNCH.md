@@ -102,6 +102,7 @@ Set `NETWORK=mainnet-beta` and the closed-beta values from `.env.example`:
 | `MAX_PAYOUT_LAMPORTS` | 5 SOL | Hard's top win is 1000×, so its max bet is the payout cap ÷ 1000 = 0.005 SOL |
 | `RISK_FRACTION` | 0.05 | no bet's top win may exceed 5% of the free bankroll |
 | `WITHDRAW_REVIEW_LAMPORTS` | 2 SOL | you approve anything bigger |
+| `WITHDRAW_REVIEW_OPEN` | 3 | withdrawals one player can have waiting for your review at once |
 | `WITHDRAW_DAY_TOTAL_LAMPORTS` | 20 SOL | the circuit breaker: past it, withdrawals wait for you |
 | `WITHDRAW_DAY_USER_LAMPORTS` | 5 SOL | one player's automatic withdrawals a day: a bot that plans each level took 24 SOL out of one account without it, 2.4 SOL with it (security report, round 123) |
 | `WIN_REVIEW_LAMPORTS` | 5 SOL | any player's winnings taken out past this beyond what they put in wait for you, again every 5 SOL after you approve one: a bot that loses on purpose between planned wins was up 95 SOL in 1,500 runs without the winner check limiting it (security report, round 125) |
