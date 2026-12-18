@@ -99,10 +99,12 @@ test('small phones: the Stats cards for where runs end and swish rate by level k
   } finally { await ctx.close(); }
 });
 
-// c9dd607: Stats' recent runs give each run's gain or loss as the Wallet does (−0.10, 0.00, +1.13…), so a cash-out's
-// title, the line of mode, bet and time, and the amount all keep to one line each at 320 and nothing runs off the side
-// (beside a big win's wider amount its title and line may each take two balanced lines, as the style intends)
-test('small phones: Stats\' recent runs keep each amount, and an everyday title, on one line at 320', { skip, timeout: 60000 }, async () => {
+// c9dd607: Stats' recent runs give each run's gain or loss as the Wallet does (−0.10, 0.00, +1.134), at least two
+// decimals and no more than it needs. Beside an even cash-out (0.00) and a loss (−0.10) the title and the line of mode,
+// bet and time keep to one line each at 320. Beside a win's wider amount the style may balance them over two lines
+// ("Cashed out / at 12.3×", never "Cashed out at" over "12.3×" alone); the amount is always one line and nothing
+// runs off the side
+test('small phones: Stats\' recent runs keep each amount on one line, and an even or lost run\'s title too, at 320', { skip, timeout: 60000 }, async () => {
   const now = Date.now(), H = [
     { t: now - 60e3, di: 1, bet: 0.25, payout: 22.155, mult: 88.62, result: 'cashout', level: 8 },
     { t: now - 120e3, di: 0, bet: 0.1, payout: 1.234, mult: 12.34, result: 'cashout', level: 6 },
@@ -115,22 +117,22 @@ test('small phones: Stats\' recent runs keep each amount, and an everyday title,
     await page.click('.menu-list button:has-text("Stats")');
     await page.waitForSelector('#vPage .runs .rr', { timeout: 5000 });
     const rows = await page.evaluate(() => [...document.querySelectorAll('#vPage .runs .rr')].map((r) => {
-      // lines by vertical overlap: the amount's small "SOL" sits in another font and size beside its figure, so its box
-      // starts some pixels lower on the same line; a new line starts only below the bottom of the one before
-      const one = (el) => { const g = document.createRange(); g.selectNodeContents(el); const rs = [...g.getClientRects()].filter((x) => x.width > 0).sort((a, b) => a.top - b.top); let n = 0, bottom = -Infinity; for (const x of rs) { if (x.top >= bottom - 1) { n++; bottom = x.bottom; } else bottom = Math.max(bottom, x.bottom); } return n; };
+      // lines by vertical overlap (the amount's small "SOL" sits in another font, some pixels lower on the same line),
+      // with each line's width
+      const one = (el) => { const g = document.createRange(); g.selectNodeContents(el); const rs = [...g.getClientRects()].filter((x) => x.width > 0).sort((a, b) => a.top - b.top); const ls = []; let bottom = -Infinity; for (const x of rs) { if (x.top >= bottom - 1) { ls.push({ l: x.left, r: x.right }); bottom = x.bottom; } else { const c = ls[ls.length - 1]; c.l = Math.min(c.l, x.left); c.r = Math.max(c.r, x.right); bottom = Math.max(bottom, x.bottom); } } return ls.map((x) => x.r - x.l); };
       const b = r.querySelector('.rr-t b'), sub = r.querySelector('.rr-t > span'), v = r.querySelector('.rr-v'), rv = v.getBoundingClientRect();
-      return { title: b.textContent, sub: sub.textContent, amt: v.textContent.replace(/\s+/g, ''), lt: one(b), ls: one(sub), lv: one(v), fits: rv.right <= document.documentElement.clientWidth + 0.5 && r.scrollWidth <= r.clientWidth + 1 };
+      return { title: b.textContent, sub: sub.textContent, amt: v.textContent.replace(/\s+/g, ''), lt: one(b), ls: one(sub), lv: one(v).length, fits: rv.right <= document.documentElement.clientWidth + 0.5 && r.scrollWidth <= r.clientWidth + 1 };
     }));
     assert.equal(rows.length, 4, JSON.stringify(rows));
-    assert.deepEqual(rows.map((r) => r.amt.slice(0, 5)), ['+21.9', '+1.13', '0.00S', '−0.10'], 'amounts read like the Wallet\'s ' + JSON.stringify(rows.map((r) => r.amt)));
+    assert.deepEqual(rows.map((r) => r.amt), ['+21.905SOL', '+1.134SOL', '0.00SOL', '−0.10SOL'], 'amounts read like the Wallet\'s');
     for (const r of rows) {
-      assert.match(r.amt, /^[+−]?\d+\.\d{2,}SOL$/, 'at least two decimals, then SOL');
-      // a big win's wide amount may leave its title two balanced lines ("Cashed out / at 88.6×", as the style says);
-      // the everyday ones, which c9dd607 is for, keep it on one
-      assert.ok(r.lt <= (r.amt.startsWith('+21') ? 2 : 1), JSON.stringify(r.title) + ' on one line (two at most beside a big win) ' + r.lt);
-      assert.ok(r.ls <= (r.amt.startsWith('+21') ? 2 : 1), JSON.stringify(r.sub) + ' on one line (two at most beside a big win, broken whole) ' + r.ls);
-      assert.equal(r.lv, 1, JSON.stringify(r.amt) + ' on one line');
-      assert.ok(r.fits, 'nothing runs off the side ' + JSON.stringify(r));
+      const win = r.amt.startsWith('+'), why = JSON.stringify(r);
+      assert.equal(r.lv, 1, r.amt + ' on one line');
+      assert.ok(r.fits, 'nothing runs off the side ' + why);
+      for (const [w, k] of [[r.lt, 'title'], [r.ls, 'line']]) {
+        assert.ok(w.length <= (win ? 2 : 1), 'the ' + k + ' on ' + (win ? 'two lines at most' : 'one line') + ' ' + why);
+        if (w.length === 2) assert.ok(Math.min(...w) / Math.max(...w) >= 0.5, 'the ' + k + ' balanced over its two lines, no word left alone ' + why);
+      }
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
