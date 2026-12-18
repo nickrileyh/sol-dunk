@@ -36,10 +36,11 @@ const flyPot = (seed, skill, salt) => {
     if (r.improved) best = f;
   }
   const seen = await anon.api('/api/pot');
-  check(seen.sealed && seen.leader === null && seen.board.length === 0 && seen.marks.length === 0 && best, 'pot: while the pot is open nobody sees the leader\'s score, rings or taps');
+  check(seen.leader && seen.leader.rings === best.rings && Number.isInteger(seen.leader.score) && seen.board[0].score === seen.leader.score, 'pot: the live board shows the leader\'s exact rings and score');
+  check(seen.leader && !seen.leader.taps, 'pot: the leader\'s taps are not handed to anyone who asks for the pot');
   const xs = await X.api('/api/pot/start', {});
   check(!xs.ghost || xs.ghost.name !== 'Leader', 'pot: another player\'s attempt doesn\'t get the leader\'s flight as its ghost');
-  check(xs.pot.sealed && !xs.pot.leader && xs.pot.board.length === 0, 'pot: an attempt\'s view of the pot has no score or taps of another player');
+  check(xs.pot.leader && !xs.pot.leader.taps, 'pot: an attempt\'s view of the pot has no taps of another player');
   // two accounts of one person try to copy whatever flight they were given, to tie the leader and share first place
   const stolen = (seen.leader && seen.leader.taps) || (xs.ghost && xs.ghost.name === 'Leader' && xs.ghost.taps) || null;
   check(!stolen, 'pot: there is no leader\'s flight to copy');

@@ -710,7 +710,7 @@
       await this.roll();
       const s = this.load(), list0 = await this.field(), { list, attempts } = this.entries(list0, Date.now()), T = POTS.THEME_BY[s.theme];
       const mine = list.find((e) => e.id === 'me'), top = list[0];
-      return POTS.seal({
+      return {
         key: s.key, seed: s.seed, theme: { id: T.id, name: T.name, blurb: T.blurb }, rings: POTS.RINGS, legacy: false,
         fee: this.fee, rake: POTS.RAKE, places: POTS.PLACES, pool: round9(POTS.poolOf(attempts * this.fee, s.carryIn)), carryIn: s.carryIn,
         entrants: list.length, attempts, closesAt: POTS.closesAt(s.key), cutoffMs: POTS.CUTOFF_MS, simulated: true,
@@ -719,7 +719,7 @@
         leader: top ? { rings: top.rings, score: top.score, taps: top.taps, me: top.id === 'me' } : null,
         me: { attempts: s.me.attempts, best: s.me.best ? { rings: s.me.best.rings, score: s.me.best.score, taps: s.me.best.taps } : null, place: mine ? mine.place : null, blocked: false },
         last: this.last
-      }); // sealed until it closes, as on the server (POTS.seal)
+      }; // the board is open all day, as on the server
     },
     async start() {
       const v = await this.view(), s = this.s;
@@ -1315,7 +1315,7 @@
         return {
           key: j.key, seed: j.seed, theme: j.theme, rings: j.rings, legacy: !!j.legacy, fee: m(j.feeLamports), rake: j.rake, places: j.places,
           pool: m(j.poolLamports), carryIn: m(j.carryInLamports), entrants: j.entrants, attempts: j.attempts, closesAt: j.closesAt, cutoffMs: j.cutoffMs, simulated: false,
-          board: j.board || [], marks: j.marks || [], leader: j.leader || null, me: j.me || null, sealed: !!j.sealed,
+          board: j.board || [], marks: j.marks || [], leader: j.leader || null, me: j.me || null,
           last: L ? { key: L.key, theme: L.theme, entrants: L.entrants, refunded: !!L.refunded, rolled: m(L.rolledLamports), results: (L.results || []).map((r) => ({ who: r.who, rings: r.rings, score: r.score, place: r.place, won: m(r.wonLamports) })), me: L.me ? { place: L.me.place, rings: L.me.rings, score: L.me.score || 0, won: m(L.me.wonLamports) } : null } : null
         };
       },
@@ -1893,8 +1893,7 @@
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
-      const b = run.myBest; // a sealed board: no place to show, so race your own best
-      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.sealed ? (b ? (run.score > b.score ? 'Past your best' : pointsText(b.score) + ' to beat') : 'Board sealed till close') : run.hoops ? ordinal(pl) + ' place' : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
+      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? potChaseText(pl) : run.others && run.others.length ? 'Leader: ' + pointsText(run.others.reduce((a, o) => Math.max(a, o.score), 0)) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
       return;
     }
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
@@ -2336,6 +2335,15 @@
   const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const ringsText = (n) => n + (n === 1 ? ' ring' : ' rings');
   const pointsText = (n) => n + (n === 1 ? ' point' : ' points');
+  // the pot page: how far your best is from the next place up, or from the paying places (fun round 61)
+  function potGapText(best, p) {
+    const marks = (p.marks || []).map(([rings, score]) => ({ rings, score })), place = p.me && p.me.place;
+    if (!best || !place || place === 1) return place === 1 && marks.length > 1 ? ' You lead the board.' : '';
+    const c = POTS.chase(best, marks);
+    if (!c) return '';
+    if (place > 3) { const third = marks.filter((o) => POTS.placeOf(o, marks) <= 3).reduce((a, o) => (!a || POTS.cmp(o, a) > 0 ? o : a), null); if (third) return ' ' + pointsText(third.score - best.score + 1) + ' more puts you in the top three and a share of the pot.'; }
+    return ' ' + pointsText(c.points) + ' more takes ' + ordinal(c.place) + '.';
+  }
   async function refreshPot() {
     if (potBusy) return;
     potBusy = true;
@@ -2374,8 +2382,7 @@
     const play = me.blocked ? '<div class="empty">The pot isn’t available on this account.</div>'
       : left < (p.cutoffMs || POTS.CUTOFF_MS) ? '<div class="empty">This pot is about to close. The next one opens at midnight UTC.</div>'
       : `<button class="btn btn-primary" id="potPlay">${me.attempts ? 'Fly again' : 'Fly'} for ${fmtBet(p.fee)} SOL</button><div class="err" id="potErr" role="alert"></div>`;
-    const mine = me.best && p.sealed ? `<div class="pot-me">${ICON.target}<div><b>Your best · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. Where it places shows when the pot closes.</span></div></div>`
-      : me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' : 'Get into the top three to win a share.'}</span></div></div>` : '';
+    const mine = me.best ? `<div class="pot-me${me.place <= 3 ? ' done' : ''}">${me.place <= 3 ? ICON.check : ICON.target}<div><b>${ordinal(me.place)} place · ${pointsText(me.best.score)}</b><span>Your best of ${me.attempts} ${me.attempts === 1 ? 'attempt' : 'attempts'}, ${ringsText(me.best.rings)}. ${me.place <= 3 ? 'If it closed now, you’d take ' + fmtAmt(pays[me.place - 1]) + ' SOL.' + potGapText(me.best, p) : potGapText(me.best, p).trim() || 'Get into the top three to win a share.'}</span></div></div>` : '';
     const L = p.last;
     const last = L ? `<div class="pot-last"><span class="k">Last pot${L.theme ? ' · ' + esc(L.theme) : ''}</span><span>${L.refunded ? 'Every entry came back' : L.results.length ? L.results.map((r) => ordinal(r.place) + ' ' + esc(r.who) + ' · ' + pointsText(r.score) + ' · ' + fmtAmt(r.won) + ' SOL').join('<br>') : 'Nobody played it · ' + fmtAmt(L.rolled) + ' SOL rolled over'}${L.me ? (L.me.won > 0 ? '<br><b class="won">You came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL</b>' : L.me.place ? '<br>You came ' + ordinal(L.me.place) : '') : ''}</span></div>` : '';
     return `<div class="pot-goal"><span class="pot-ic">${ICON.trophy}</span><div><b>${T ? T.name : 'Today’s course'}</b><span>${T ? T.blurb + '. ' : ''}${p.rings}\u00a0rings long</span></div></div>
@@ -2384,15 +2391,15 @@
       <div class="tiles places">${pays.map((v, i) => `<div><b>${tileAmt(v)}</b><span>${ordinal(i + 1)} · ${Math.round(p.places[i] * 100)}%</span></div>`).join('')}</div>
       ${play}
       ${mine}
-      ${p.sealed ? `<div class="empty">${p.entrants ? 'Scores stay sealed until the pot closes at midnight UTC. Then the full board shows and the best three are paid.' : 'Nobody has flown today’s course yet. Scores stay sealed until it closes at midnight UTC.'}</div>` : p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
+      ${p.board.length ? `<div class="sec-h"><h3>Today’s board</h3><span class="sec-k">Points</span></div>${potBoard(p, 10)}` : '<div class="empty">Nobody has flown today’s course yet.</div>'}
       <div class="tiles"><div><b>${p.entrants}</b><span>Players</span></div><div><b>${p.attempts}</b><span>Attempts</span></div><div><b class="sm">${left > 0 ? leftTile(left) : 'Closing'}</b><span>Left</span></div></div>
       ${rulesHtml([
         ['swish', `Fly today’s course as often as you like. Each attempt costs ${nwSol(fmtBet(p.fee))} and goes into the pot.`],
         ['star', 'Your best attempt counts: the highest score, then the most rings.'],
         ['fire', 'A rim hit scores 1. A swish scores 2, and each swish in a row 1 more, up to 6.'],
         ['split', `At midnight UTC the best three split the pot: ${p.places.map((x) => Math.round(x * 100) + '%').join(', ')}.` + (p.carryIn > 0 ? ' This pot includes ' + fmtAmt(p.carryIn) + ' SOL rolled over.' : '')],
-        ['rival', p.sealed || !p.simulated ? 'You race your own best flight as a pale ball.' : 'You race the leader’s best flight as a pale ball.'],
-        ...(p.sealed ? [['clock', 'Nobody sees anyone’s score until it closes, so fly your best: the score to beat is hidden.']] : []),
+        ['rival', !p.simulated ? 'You race your own best flight as a pale ball.' : 'You race the leader’s best flight as a pale ball.'],
+        ['clock', 'The board is live: everyone sees every score and place as the day goes on.'],
         ['cut', `The house keeps ${Math.round(p.rake * 100)}% of each entry.`]])}
       ${last}
       ${p.simulated ? `<div class="pot-demo"><p>Demo: the other players are simulated. They’re the game’s autopilot, from novice to pro, flying today’s course through the day.</p><button class="btn btn-plain" id="potClose">Close this pot now</button></div>` : ''}`;
@@ -2407,7 +2414,7 @@
       r = await bank.pot.start();
       const others = (r.pot.marks || []).map(([rings, score]) => ({ rings, score })), me = r.pot.me && r.pot.me.best;
       if (me) { const i = others.findIndex((o) => o.rings === me.rings && o.score === me.score); if (i >= 0) others.splice(i, 1); } // race the others, not your own best
-      Object.assign(run, { mode: 'pot', recipe: null, theme: r.theme, potSeed: r.seed, ghostOf: r.ghost, others, myBest: me || null, prize: 0, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: r.seed, levelSeed: r.seed, place: 0, sealed: !!r.pot.sealed }, RUN_FRESH);
+      Object.assign(run, { mode: 'pot', recipe: null, theme: r.theme, potSeed: r.seed, ghostOf: r.ghost, others, myBest: me || null, prize: 0, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: r.seed, levelSeed: r.seed, place: 0 }, RUN_FRESH);
       run.log = []; run.told = {}; run.share = '';
       potState = Object.assign(r.pot, { last: potState && potState.last });
     } catch (e) {
@@ -2423,10 +2430,23 @@
   }
   // where this flight would place now, among everyone else's best; said out loud as it climbs into the top three
   function potPlace() { return POTS.placeOf({ rings: run.hoops, score: run.score }, run.others || []); }
+  // the live board is open (fun round 61): the HUD says your place and the points to the next place up
+  function potChaseText(pl) {
+    const c = pl > 1 ? POTS.chase({ rings: run.hoops, score: run.score }, run.others || []) : null;
+    return c ? ordinal(pl) + ' · ' + c.points + ' to ' + ordinal(c.place) : ordinal(pl) + ' place';
+  }
+  const potTop = () => (run.others || []).reduce((a, o) => Math.max(a, o.score), -1);
+  // before the first tap: the leader's score to beat, or your own best when you lead
+  function potPrompt() {
+    const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
+    if (top > mine) return 'The leader has ' + pointsText(top) + '. Beat it.';
+    if (run.myBest) return 'You lead with ' + pointsText(mine) + '. Beat your best.';
+    return 'Nobody has flown it yet. Set the mark.';
+  }
   function potLive() {
     const pl = potPlace();
     if (pl < run.place || !run.place) {
-      if (!run.sealed && run.place && pl <= 3 && !run.told['pl' + pl]) { run.told['pl' + pl] = 1; notice('n-pot', ICON.trophy, pl === 1 ? 'In the lead' : 'Into ' + ordinal(pl) + ' place', pl === 1 ? 'Best flight on today’s course so far' : 'In the money if it holds', true); }
+      if (run.place && pl <= 3 && !run.told['pl' + pl]) { run.told['pl' + pl] = 1; notice('n-pot', ICON.trophy, pl === 1 ? 'In the lead' : 'Into ' + ordinal(pl) + ' place', pl === 1 ? 'Best flight on today’s course so far' : 'In the money if it holds', true); }
       run.place = pl;
     }
     const b = run.myBest;
@@ -2448,20 +2468,20 @@
       run.serverSeed = r.serverSeed || run.potSeed;
       recordPot(r);
       const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
-      const sub = r.late ? 'The pot had closed before this flight came in' : r.voided === 'copy' ? 'This flight repeats another player’s, so it doesn’t count' : r.voided ? 'This flight came in too fast or too slow to count' : !r.place ? potSealedSub(r, you, best) : r.improved ? ordinal(r.place) + ' place on today’s board · ' + ringsText(you.rings) : best ? 'Your best: ' + pointsText(best.score) + ' · ' + ordinal(r.place) + ' place' : '';
+      const sub = r.late ? 'The pot had closed before this flight came in' : r.voided === 'copy' ? 'This flight repeats another player’s, so it doesn’t count' : r.voided ? 'This flight came in too fast or too slow to count' : potSub(r, you, best);
       const title = r.improved && (you.score > 0 || run.myBest) ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
-      const beat = !r.place && r.improved && run.myBest && you.score > run.myBest.score; // a sealed board has no place to cheer, so beating your own best gets a smaller cheer
+      const beat = !top && r.improved && run.myBest && you.score > run.myBest.score; // a new best outside the top three gets a smaller cheer
       if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); } else if (beat) { confetti(ball.x, ball.y - 30, 18); winFx(0.4); }
       setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top || beat ? 700 : wait);
     }).catch(netFail);
   }
-  // the result line while the board is sealed: how this flight compares with the player's own best
-  function potSealedSub(r, you, best) {
-    const tail = ' · places show at midnight UTC', prev = run.myBest;
-    if (r.improved) return (prev && you.score > prev.score ? 'Up ' + pointsText(you.score - prev.score) + ' on your best' : prev ? 'Your best so far' : 'Your first flight today') + ' · ' + ringsText(you.rings) + tail;
-    if (!best) return '';
-    const d = best.score - you.score;
-    return (d === 0 ? 'Tied your best of ' + pointsText(best.score) : d <= 5 ? pointsText(d) + ' short of your best of ' + best.score : 'Your best: ' + pointsText(best.score)) + tail;
+  // the result line: where your best stands on the live board and the points to the next place up (fun round 61)
+  function potSub(r, you, best) {
+    if (!r.place || !best) return '';
+    const marks = ((r.pot && r.pot.marks) || []).map(([rings, score]) => ({ rings, score })), c = r.place > 1 ? POTS.chase(best, marks) : null;
+    const gap = c ? pointsText(c.points) + ' to ' + ordinal(c.place) : '';
+    if (r.improved) return r.place === 1 ? '1st place on today’s board · ' + ringsText(you.rings) : ordinal(r.place) + ' place' + (gap ? ' · ' + gap : '');
+    return r.place === 1 ? 'Your best of ' + pointsText(best.score) + ' still leads' : 'Your best is ' + ordinal(r.place) + (gap ? ' · ' + gap : '');
   }
   function recordPot(r) {
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
@@ -3367,7 +3387,7 @@
     if (!p) return '';
     const T = p.theme, me = p.me || {}, open = !p.legacy && p.closesAt - Date.now() >= (p.cutoffMs || POTS.CUTOFF_MS);
     const act = me.blocked ? '<span class="pill off">Not available</span>' : !open ? '<span class="pill off">Closed</span>' : `<button class="pill go" id="chPot" aria-label="Fly today’s pot course for ${fmtBet(p.fee)} SOL">Fly ${fmtBet(p.fee)}</button>`;
-    const you = me.best ? (p.sealed ? `Your best: ${pointsText(me.best.score)}` : `You: ${ordinal(me.place)} · ${pointsText(me.best.score)}`) : p.entrants ? p.entrants + (p.entrants === 1 ? ' player' : ' players') + ' in' : 'Nobody in yet';
+    const you = me.best ? `You: ${ordinal(me.place)} · ${pointsText(me.best.score)}` : p.entrants ? p.entrants + (p.entrants === 1 ? ' player' : ' players') + ' in' : 'Nobody in yet';
     return `<div class="cc pot"><div class="cc-h"><span class="cc-k">${ICON.trophy}Daily pot</span><span class="cc-t">Closes in ${leftOf(p.closesAt - Date.now())}<span class="chev">${ICON.chev}</span></span></div><button class="cc-open" data-page="pot" aria-label="Daily pot: ${fmtAmt(p.pool)} SOL. ${T ? T.name : ''}. Details"><span class="cc-big"><span class="num" data-count="${p.pool}">${fmtAmt(p.pool)}</span><span class="unit">SOL</span></span><span class="cc-g">${T ? T.name : 'Today’s course'}</span><span class="cc-s">${T ? T.blurb : ''} · the best three split it</span></button>
       ${p.board.length ? potBoard({ board: p.board.slice(0, 3), me: null }, 3).replace('class="pboard"', 'class="pboard mini"') : ''}
       <div class="cc-act"><span class="cc-v">${you}</span>${act}</div></div>`;
@@ -3843,7 +3863,7 @@
     const pl = pracLeft(), nearRec = pl != null && pl > 0 && pl <= NH;
     if (run.level > 1) { banner('Level ' + run.level, fresh ? 'New ground: your first run this far on ' + E.DIFFS[run.di].name : pracFresh ? 'New ground: the furthest you’ve flown on ' + E.DIFFS[run.di].name : lastLvl ? 'Last level: clear it to finish all ' + NL : nearRec ? goalLine() : hot || freshGoal(), fresh || pracFresh ? 1800 : 1400); liveGoals(); sweep(1); boardSay('Level ' + run.level); }
     const nk = sp || du || pt || dk || re || run.drill || (practicing() && run.pracAt > 1 && run.level === run.pracAt) ? '' : newKindLine(def); // a practice drill's first level keeps its own line
-    showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? (run.ghostOf ? (run.ghostOf.name === 'Leader' ? 'The leader’s best: ' + pointsText(run.ghostOf.score) + '. Beat it.' : 'Your best: ' + pointsText(run.ghostOf.score) + '. Beat it.') : run.sealed ? 'Scores stay sealed until midnight UTC. Fly your best.' : 'Nobody has flown it yet. Set the mark.') : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
+    showPrompt(KB ? (run.level === 1 ? 'Press Space to fly' : 'Press Space to go') : run.level === 1 ? 'Tap to fly' : 'Tap to go', dk ? dunkPrompt() : pt ? potPrompt() : du ? (run.rival ? 'Get further than your rival to win ' + fmtAmt(run.prize) + ' SOL' : 'Fly as far as you can. The next player races your mark.') : sp ? 'Clear all ' + def.hoops.length + ' rings to win ' + fmtAmt(run.prize) + ' SOL'
       : re ? lastTryLine(re, def) : bo && run.bestOf.at > 1 && run.level === run.bestOf.at ? 'Level ' + run.level + ' of your best run’s course. It went out at ring ' + (run.bestOf.ringsAt + 1) + ' here, and it flies beside you. Get past it.' : bo && run.level === 1 ? 'Your best run’s course, free. It flies beside you: ' + ringsText(run.bestOf.rings) + '. Beat it.' : rc && run.recHard && run.level === run.recHard ? 'Level ' + run.level + ' of your record course, where most of your tries on it end. Your record flies beside you.' : rc && run.level === 1 && run.drill && run.recOf.friend ? run.recOf.friend + '’s ' + DRILL[run.drill].short + ' drill, free. ' + DRILL[run.drill].line + ' Their best flies beside you: ' + run.recOf.rings + ' rings.' : rc && run.level === 1 ? (run.recOf.friend ? run.recOf.friend + '’s practice course, free. Their record flies beside you: ' + run.recOf.rings + ' rings. Beat it.' : 'Your record course. Your record flies beside you: ' + run.recOf.rings + ' rings. Beat it.') : run.drill && run.drillAt > 1 && run.level === run.drillAt ? DRILL[run.drill].name + ' drill from level ' + run.level + ', free. ' + DRILL[run.drill].line : run.drill && run.level === 1 ? DRILL[run.drill].name + ' drill, free. ' + DRILL[run.drill].line + (drillBest(run.drill) > 0 ? ' Your best: ' + ringsText(drillBest(run.drill)) + '.' : '') : nk ? nk : gdSay ? 'Free practice. Follow the pale ball: it shows a good path through the rings.' : practicing() && run.pracAt > 1 && run.level === run.pracAt ? 'Free practice from level ' + run.level + ': nothing is at stake' : run.level === 1 ? (practicing() ? (pracBest() > 0 ? 'Free practice. Your best: ' + pracBest() + ' rings in a run. Beat it.' : 'Free practice: nothing is at stake') : newPlayer() ? 'Drop down through each ring' : freshGoal()) : '');
     if (practicing() && run.slow && !wa) ui.promptS.textContent = 'Slowed down to 3/4 speed. ' + ui.promptS.textContent;
     if (practicing() && run.swPrac && !wa) ui.promptS.textContent = 'Swish only: a rim ends this try. ' + (run.swRun === 0 && !run.drill && pracSwBest() > 0 ? 'Your best: ' + pracSwBest() + ' in a row. ' : '') + ui.promptS.textContent;
@@ -5087,6 +5107,7 @@
         else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
       }
       cheer(streak >= 10 ? 1 : streak >= 5 ? 0.85 : streak >= 3 ? 0.6 : 0.18 * streak, streak >= 3 ? null : 0);
+      boardRipple(hx);
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
@@ -5966,6 +5987,7 @@
   function drawBanners(c, left, width) {
     const spr = bannerSprite(), shift = view.camX * 0.8, t = REDUCED ? 0 : view.time, jumbos = JUMBO_AT;
     const stir = REDUCED ? 0 : CROWD.sg; // the noise of a cheer stirs them: a quicker sway that settles as the crowd does
+    const burn = ball.hidden ? 0 : ball.fire, nv = ball.nova; // while the ball burns their stars catch the flame's light
     jumbos.length = 0;
     c.globalAlpha = 0.6; c.strokeStyle = 'rgba(120,96,170,0.25)'; c.lineWidth = 0.6;
     for (let u = Math.floor((left - shift - BANNER_W) / BANNER_SP) * BANNER_SP; u < left - shift + width + BANNER_W; u += BANNER_SP) {
@@ -5976,6 +5998,12 @@
       c.save(); c.translate(x, -260); c.rotate(sw); c.translate(0, top + 260);
       c.beginPath(); c.moveTo(-BANNER_W / 2 + 2, 0); c.lineTo(-BANNER_W / 2 + 2, -230); c.moveTo(BANNER_W / 2 - 2, 0); c.lineTo(BANNER_W / 2 - 2, -230); c.stroke();
       c.drawImage(spr, -BANNER_W / 2, 0, BANNER_W, BANNER_H);
+      if (burn > 0.02) {
+        c.globalCompositeOperation = 'lighter';
+        if (nv < 0.99) softGlow(c, 0, 19, 7, 7, '153,69,255', 0.5 * burn * (1 - nv), 0.3);
+        if (nv > 0.01) softGlow(c, 0, 19, 7, 7, '20,241,149', 0.5 * burn * nv, 0.3);
+        c.globalCompositeOperation = 'source-over';
+      }
       c.restore();
     }
     c.globalAlpha = 1;
@@ -6107,6 +6135,7 @@
   // The crowd cheers: on a swish streak, a checkpoint or a perfect level the stands bounce in short columns,
   // phone cameras flash among them, and the LED board and the haze behind them brighten, then all of it
   // settles. Purely for show: nothing here touches the run. Reduced motion keeps the crowd still.
+  const CROWD_BOB = 2.6; // how far the stands bob on each kick of the streak groove, in world units
   const CROWD = { e: 0, t: 0, sg: 0, wv: -1, gr: -1, fl: [], up: [] }, CHEER_COL = 30, COL_SLICES = 5, WAVE_T = 2.4, GROAN_T = 1.6; // a column of the stands that jumps together, in world units
   // Between cheers a few phones glow in the stands: tiny screens held up at head height that come and go every few
   // seconds, in the stands' own coordinates so they drift with the crowd. They give way to the flashes while the
@@ -6292,7 +6321,28 @@
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
+  // A swish sends a ripple of light along the LED board from under the ring, both ways, lighting its letters as it
+  // passes and fading out within a second (in the floor's reflection too). Display only; none with reduced motion.
+  const BRIP = [], BRIP_T = 0.9, BRIP_V = 300;
+  function boardRipple(x) { if (!REDUCED) { if (BRIP.length >= 6) BRIP.shift(); BRIP.push({ x, t: 0 }); } }
+  function drawRipples(c, left, width, top, sp, k) {
+    const xs = [];
+    for (const r of BRIP) {
+      const q = r.t / BRIP_T, a = (1 - q) * (1 - q) * Math.min(1, r.t * 12), d = r.t * BRIP_V;
+      if (a > 0.01) xs.push({ x: r.x - d, a }, { x: r.x + d, a });
+    }
+    if (!xs.length) return;
+    c.globalCompositeOperation = 'lighter';
+    for (const f of xs) if (f.x > left - 50 && f.x < left + width + 50) softGlow(c, f.x, top + BOARD_H / 2, 44, BOARD_H * 0.9, '20,241,149', 0.55 * f.a * k, 0);
+    for (let x = Math.floor((left - 60) / 160) * 160; x < left + width + 60; x += 160) {
+      let n = 0; // a front passing over a word lights it
+      for (const f of xs) n = Math.max(n, (1 - Math.abs(x - f.x) / 60) * f.a);
+      if (n > 0) { c.globalAlpha = 0.8 * n * n * k; drawText(c, sp, x, top + BOARD_H / 2 + 0.5, scale * dpr); }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   function crowdTick(dt) {
+    for (let i = BRIP.length - 1; i >= 0; i--) if ((BRIP[i].t += dt) > BRIP_T) BRIP.splice(i, 1);
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
@@ -6416,13 +6466,15 @@
     }
     drawCpShow(c);
     const tile = standsTile(), shift = view.camX * 0.65; // the stands move at 35% of the court's speed
-    if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0) {
+    const bob = BEAT.v; // the stands bob to the streak groove's kick, those who dance a little more
+    if (e > 0.01 || CROWD.wv >= 0 || CROWD.gr >= 0 || bob > 0.02) {
       // the stands in columns, each jumping on its own beat; a column stretches up rather than lifting off the board.
       // A stadium wave (CROWD.wv) runs across the view left to right, a few columns standing at a time
       const k = tile.width / STANDS_W, amp = 4.2 * e, wv = CROWD.wv, wx = wv >= 0 ? left - 70 + (wv / WAVE_T) * (width + 140) : 0;
       const liftOf = (j) => {
         const ph = ((j * 2654435761) >>> 0) / 4294967296; // a fixed beat per column
         let l = amp * Math.max(0, Math.sin(CROWD.t * (9 + ph * 3) + ph * 6.28));
+        if (bob > 0.02) l += CROWD_BOB * bob * (ph < 0.35 ? 0.25 : 0.6 + 0.4 * ph);
         if (wv >= 0) { const d = (j * CHEER_COL + shift + CHEER_COL / 2 - wx) / 40; l += 12 * Math.exp(-d * d); }
         if (CROWD.gr >= 0) l += groanLift(j);
         return l;
@@ -6476,7 +6528,12 @@
       boardWords(c, left, width, top + BOARD_H / 2 + 0.5, 1, sp);
       c.globalAlpha = 1;
     }
-    if (BSWEEP.t >= 0) { c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip(); drawSweep(c, left, width, top, boardSprite(sp), 1); c.restore(); }
+    if (BSWEEP.t >= 0 || BRIP.length) {
+      c.save(); c.beginPath(); c.rect(x0, top, w, BOARD_H); c.clip();
+      if (BSWEEP.t >= 0) drawSweep(c, left, width, top, boardSprite(sp), 1);
+      if (BRIP.length) drawRipples(c, left, width, top, boardSprite(sp), 1);
+      c.restore();
+    }
   }
   // the LED board seen again in the polished floor: its green line and letters mirrored just under the court's
   // edge, squashed and faint, flaring with the crowd like the board itself
@@ -6490,6 +6547,7 @@
     c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, -BOARD_H, w, 0.8 / k);
     c.globalAlpha = 1;
     if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
+    if (BRIP.length) drawRipples(c, left, width, -BOARD_H - 1, boardSprite(sp), 0.45);
     c.restore();
   }
   const REFL = { cv: null, fade: null }; // the ball's reflection in the floor (drawCourt)
@@ -7036,6 +7094,7 @@
     c.restore();
   }
   const WLIT = { m: null, x: 0, y: 0, rr: 0, col: '', a: 0 };
+  const FLASH_REACH = 300; // how far a phone flash in the stands lights the ball
   function drawBall(c, x, y) {
     const r = RV;
     const glide = clamp(ball.vy / 900, -0.4, 0.6) * 0.45;
@@ -7078,6 +7137,22 @@
       c.globalCompositeOperation = 'lighter';
       softGlow(c, 0, r * 1.05, r * 1.6, r * 1.1, COURT_ART.arena.light, Math.min(0.32, (0.06 + 0.2 * low * low) * (1 + 0.6 * CROWD.e)), 0);
       c.restore();
+    }
+    if (CROWD.fl.length && !ball.hidden) { // phone flashes in the stands catch the ball for a blink, on the side facing them
+      let fs = 0, fx = 0, fy = 0;
+      const sh = view.camX * 0.65, base = W.FLOOR - BOARD_H;
+      for (const f of CROWD.fl) {
+        if (f.d > 0) continue;
+        const ex = f.u + sh - x, ey = base + f.y - y, d = Math.hypot(ex, ey) || 1, k = Math.min(1, f.life * 8) * Math.exp(-(d / FLASH_REACH) * (d / FLASH_REACH));
+        fs += k; fx += ex / d * k; fy += ey / d * k;
+      }
+      if (fs > 0.02) {
+        const n = Math.hypot(fx, fy) || 1;
+        c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+        c.globalCompositeOperation = 'lighter';
+        softGlow(c, fx / n * r * 0.95, fy / n * r * 0.95, r * 1.3, r * 1.3, '214,196,255', Math.min(0.45, 0.4 * fs), 0);
+        c.restore();
+      }
     }
     if (BLIT.a > 0.004) { // the light of the rings nearby, on the side facing them (ballLight)
       c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
