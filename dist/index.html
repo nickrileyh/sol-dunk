@@ -10479,6 +10479,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (BSWEEP.t >= 0) drawSweep(c, left, width, -BOARD_H - 1, sp, 0.45);
     c.restore();
   }
+  const REFL = { cv: null, fade: null }; // the ball's reflection in the floor (drawCourt)
   function drawCourt(c, left, width, S, bx, by, rings) {
     const A = courtArt(), x0 = left - 20, w = width + 40, F = W.FLOOR;
     A.floor(c, x0, w, F, S, left + width / 2, width);
@@ -10520,14 +10521,20 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       // rests after a loss, sits on a floor that shines
       const gap = F - by - RV, rk = gap < RV * 4 ? 1 - clamp(gap / (RV * 4), 0, 1) : 0, bsk = rk > 0 ? eqBall() : null;
       if (rk > 0.05 && !bsk.pixel) {
-        const RK = 0.62, bot = RK * (F - by + RV), bh = bot / 5, body = skinGrads(c, RV, bsk).body;
-        for (let i = 0; i < 5; i++) {
-          c.save(); c.beginPath(); c.rect(bx - RV - 2, F + 0.5 + i * bh, RV * 2 + 4, bh + 0.5); c.clip();
-          c.translate(bx, F); c.scale(1, -RK); c.translate(0, -(F - by));
-          c.globalAlpha = 0.24 * rk * rk * (1 - i / 5) * (1 - i / 5);
-          c.fillStyle = body; c.beginPath(); c.arc(0, 0, RV, 0, Math.PI * 2); c.fill();
-          c.restore();
-        }
+        // drawn on a small canvas of its own and faded there, so the fade never touches the floor under it
+        const RK = 0.62, bot = RK * (F - by + RV), bw = RV * 2 + 4, K = scale * dpr;
+        const cw = Math.ceil(bw * K), ch = Math.ceil(bot * K) + 1, cv = REFL.cv || (REFL.cv = document.createElement('canvas'));
+        if (cv.width < cw || cv.height < ch) { cv.width = Math.max(cv.width, cw); cv.height = Math.max(cv.height, ch); }
+        const g = cv.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cw, ch);
+        g.setTransform(K, 0, 0, K, 0, 0);
+        g.save(); g.translate(bw / 2, 0); g.scale(1, -RK); g.translate(0, -(F - by));
+        g.fillStyle = skinGrads(g, RV, bsk).body; g.beginPath(); g.arc(0, 0, RV, 0, Math.PI * 2); g.fill();
+        g.restore();
+        if (!REFL.fade) { REFL.fade = g.createLinearGradient(0, 0, 0, 1); REFL.fade.addColorStop(0, 'rgba(0,0,0,1)'); REFL.fade.addColorStop(0.45, 'rgba(0,0,0,0.38)'); REFL.fade.addColorStop(1, 'rgba(0,0,0,0)'); }
+        g.globalCompositeOperation = 'destination-in'; g.save(); g.scale(1, bot); g.fillStyle = REFL.fade; g.fillRect(0, 0, bw, 1); g.restore();
+        c.globalAlpha = 0.24 * rk * rk;
+        c.drawImage(cv, 0, 0, cw, ch, bx - bw / 2, F, cw / K, ch / K);
         c.globalAlpha = 1;
       }
       if (ball.fire > 0.03) {
