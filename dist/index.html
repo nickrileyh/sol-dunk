@@ -5883,6 +5883,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.moveTo(ex + COURT_CR, cy); c.ellipse(ex, cy, COURT_CR, 8, 0, 0, Math.PI * 2);
       c.stroke();
     }
+    if (CSWEEP.t >= 0) {
+      // a perfect level sends a bar of green light along the sideline, left to right, like the board's sweep
+      const q = CSWEEP.t / CSWEEP_T, a = Math.sin(Math.PI * q), x = x0 + q * w;
+      c.globalCompositeOperation = 'lighter';
+      softGlow(c, x, F + 13.5, 90, 4, '20,241,149', 0.6 * a, 0);
+      c.globalAlpha = 0.5 * a; c.fillStyle = '#7dffc8'; c.fillRect(x - 36, F + 13, 72, 1.1 / S + 0.35); c.globalAlpha = 1;
+      c.globalCompositeOperation = 'source-over';
+    }
     if (ball.fire > 0.02 && !ball.hidden) {
       // a streak lights the painted lines too, faintly in the flame's colour: purple on fire, green at supernova,
       // going out with the flame (on the floor only, far below every ring)
@@ -5899,6 +5907,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.globalCompositeOperation = 'source-over';
     }
   }
+  // a perfect level's bar of light along the court's sideline (courtLines); none with reduced motion
+  const CSWEEP = { t: -1 }, CSWEEP_T = 0.9;
+  function courtSweep() { if (!REDUCED) CSWEEP.t = 0; }
   const COURT_ART = {
     arena: {
       light: '153,69,255', edge: 'rgba(255,255,255,0.32)',
@@ -8496,7 +8507,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       if (ptro) run.told.perfect = 1;
       callout(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level', (pc >= 2 ? `${pc} of ${NL} levels now flown perfect · +${PERFECT_BONUS}` : `${NH} of ${NH} swishes · +${PERFECT_BONUS}`) + (ptro ? ' · new trophy +' + ACH_BY.perfect.xp + ' XP' : ''), 'gold');
       flash('20,241,149', 0.14); Sound.perfect(); Sound.applause(0.45); confetti(ball.x, ball.y - 30, 40);
-      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
+      addPoints(PERFECT_BONUS); view.pulse = 1; cheer(1, 10); crowdWave(); courtSweep(); boardSay(run.perfRow >= 2 ? run.perfRow + ' perfect in a row' : 'Perfect level');
       pipWave();
     }
     if (run.level < NL) liveGoals();
@@ -10711,6 +10722,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   }
   function crowdTick(dt) {
     for (let i = BRIP.length - 1; i >= 0; i--) if ((BRIP[i].t += dt) > BRIP_T) BRIP.splice(i, 1);
+    if (CSWEEP.t >= 0 && (CSWEEP.t += dt) > CSWEEP_T) CSWEEP.t = -1;
     if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
     { const on = phase === 'checkpoint' ? 1 : 0; CPSHOW.h += (on - CPSHOW.h) * (1 - Math.exp(-dt * (on ? 1.2 : 4))); if (!on && CPSHOW.h < 0.003) CPSHOW.h = 0; }
     { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
