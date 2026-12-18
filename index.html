@@ -8101,7 +8101,7 @@ const big = clamp(Math.log(Math.max(1, run.total)) / Math.log(20), 0, 1);
 Sound.applause(Math.max(0.25, big, (k || 1) - 1)); if (big > 0.3 || k > 1) Sound.cheer(Math.max(big, 0.5));
 cheer(Math.max(0.45, big, (k || 1) - 1), Math.round(4 + 10 * big));
 const bars = run.total >= 20 ? 3 : run.total >= 5 ? 2 : run.total > 1.0001 ? 1 : 0;
-if (bars) { sweep(bars); boardSay(fmtMult(run.total)); }
+if (bars) { sweep(bars); boardSay(fmtMult(run.total)); pyro(bars - 1); }
 const n = Math.round(26 * (k || 1));
 for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
 confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
@@ -8781,6 +8781,7 @@ if (CPSHOW.t >= 0) { CPSHOW.t += dt; if (CPSHOW.t > CP_SHOW_T) CPSHOW.t = -1; }
 { const on = phase === 'over' && run.lost && ball.rest > 0.5 && !ball.hidden ? 1 : 0; LAST.a += (on - LAST.a) * (1 - Math.exp(-dt * (on ? 0.9 : 5))); if (!on && LAST.a < 0.003) LAST.a = 0; }
 if (BSWEEP.t >= 0) { BSWEEP.t += dt; if (BSWEEP.t > sweepEnd()) BSWEEP.t = -1; }
 if (BMSG.t >= 0) { BMSG.t += dt; if (BMSG.t > BMSG_T) BMSG.t = -1; }
+if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
 BEAT.v = REDUCED ? 0 : Sound.kick();
 if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
 if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
@@ -8816,6 +8817,27 @@ for (let j = Math.floor((left - shift - 240) / WISP_SP); j * WISP_SP + shift < l
 const h = ((j * 2654435761) >>> 0) / 4294967296, h2 = ((j * 2246822519 + 374761393) >>> 0) / 4294967296;
 const x = j * WISP_SP + shift + h * 90, y = top - STANDS_H - 7 + (h2 - 0.5) * 26 + Math.sin(t * 0.3 + h * 6.28) * 3;
 softGlow(c, x, y, 70 + h * 70, 8 + h2 * 6, '190,160,255', 0.09 * (0.45 + 0.55 * Math.sin(t * 0.45 + h2 * 6.28)), 0);
+}
+c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+}
+const PYRO = { t: -1, n: 0 }, PYRO_T = 0.95, PYRO_GAP = 0.5, PYRO_H = 78, PYRO_AT = [0.1, 0.36, 0.64, 0.9];
+function pyro(n) { if (REDUCED || !(n > 0)) return; PYRO.t = 0; PYRO.n = n; }
+function drawPyro(c, left, width, top) {
+c.globalCompositeOperation = 'lighter';
+for (let b = 0; b < PYRO.n; b++) {
+const u = PYRO.t - b * PYRO_GAP;
+if (u < 0 || u > PYRO_T) continue;
+const up = 1 - Math.pow(1 - Math.min(1, u / 0.16), 3), a = u < 0.16 ? 1 : Math.max(0, 1 - (u - 0.16) / (PYRO_T - 0.16));
+const h = PYRO_H * up * (1 + 0.12 * (u > 0.16 ? (u - 0.16) / (PYRO_T - 0.16) : 0));
+PYRO_AT.forEach((f, j) => {
+const x = left + f * width, fl = (k) => 1 + 0.14 * Math.sin(u * 42 + j * 1.7 + k * 2.3);
+softGlow(c, x, top - h * 0.45, 16 * fl(0), h * 0.6 + 6, '153,69,255', 0.34 * a, 0);
+for (let k = 0; k < 5; k++) {
+const y = top - h * (k + 0.5) / 5, r = (7.5 - k * 1.2) * fl(k);
+softGlow(c, x, y, r, r * 1.5, k < 2 ? '20,241,149' : '190,150,255', (0.5 - k * 0.07) * a, 0.25);
+}
+softGlow(c, x, top - 2, 6, 4, '240,255,249', 0.7 * a, 0.4);
+});
 }
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
@@ -8881,6 +8903,7 @@ softGlow(c, x, y, 1.6, 1.6, '255,255,255', 0.95 * a, 0.4);
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
 drawWisps(c, left, width, top);
+if (PYRO.t >= 0) drawPyro(c, left, width, top);
 c.fillStyle = ARENA_G.bd; c.fillRect(x0, top, w, BOARD_H);
 c.fillStyle = 'rgba(20,241,149,0.62)'; c.fillRect(x0, top, w, 0.8);
 const sp = textSprite('SOL DUNK', 700, 7 * scale * dpr, FONT_DISPLAY, 'rgba(20,241,149,0.6)');
