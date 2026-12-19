@@ -78,5 +78,41 @@ try {
     console.log(how, 'racing | account', f2.status, '| partner held', p2.hold);
     check(r2.rival && f2.status === 'lost' && p2.hold === true, `the partner whose mark an account under a ${how} lost to on purpose waits for a person`);
   }
+  // round 452: only a hold or limit in place before the flight counts. A precise bot (enough rings for a tap-precision
+  // score, just short of it) races an honest player's mark, flies its last rings precisely and loses on purpose: its own
+  // flight's check holds it, and before the fix the honest owner whose mark it lost to was held too.
+  {
+    const fly2 = (seed, salt, upto, prof) => { const st = E.createState(DU.generate(seed)), bot = B.createBot(prof, E.makeRng(salt)), taps = [0]; let tap = true;
+      while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done && st.tick < upto) taps.push(st.tick); } return taps; };
+    const s2 = await bootServer({ RATE_LIMIT: '0', SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000', BOT_SCORE_REVIEW: '0.3' }); // the bot's score varies run to run; any score that holds will do
+    // the longest precise flight (cut short) that pred accepts, or with first the shortest
+    const cutFor = (seed, salt, pred, first) => { let best = null; for (let cut = 300; cut < 7000; cut += 50) { const tp = fly2(seed, salt, cut, 'perfect'), f = DU.fly(DU.generate(seed), tp); if (pred(f)) { best = tp; if (first) break; } } return best || [0]; };
+    const st = stakes[0], st1 = stakes[1];
+    const H = apiClient(s2.url), G = apiClient(s2.url), X = apiClient(s2.url); await H.signIn(); await G.signIn(); await X.signIn();
+    for (const c of [H, G, X]) await c.api('/api/dev/faucet', { lamports: 10 * SOL });
+    let n = 0;
+    // each prior race against a new helper's well-flown mark: two duels between one pair from one network, or wins over
+    // first-ring quitters, are holds of their own on launch
+    for (let k = 0; k < 10 && n < 96; k++) {
+      const Xk = apiClient(s2.url); await Xk.signIn(); await Xk.api('/api/dev/faucet', { lamports: SOL });
+      const m = await Xk.api('/api/duel/start', { clientSeed: 'r452x' + (++salt), stakeLamports: st1 }); await Xk.api('/api/duel/finish', { runId: m.runId, taps: fly(m.seed, 'x' + salt) });
+      const r = await G.api('/api/duel/start', { clientSeed: 'r452g' + (++salt), stakeLamports: st1 });
+      const f = await G.api('/api/duel/finish', { runId: r.runId, taps: cutFor(r.seed, 'g' + salt, (x) => x.rings <= Math.min(18, 98 - n)) });
+      n += (f.you && f.you.rings) || 0;
+    }
+    await X.api('/api/dev/duel/sweep', {});
+    const before = (await G.api('/api/me')).hold;
+    const hm = await H.api('/api/duel/start', { clientSeed: 'r452h' + (++salt), stakeLamports: st });
+    const hf = await H.api('/api/duel/finish', { runId: hm.runId, taps: fly(hm.seed, 'h' + salt) });
+    const r = await G.api('/api/duel/start', { clientSeed: 'r452r' + (++salt), stakeLamports: st });
+    // 96 to 98 rings so far leave its score just short of counting; ten more precise rings put it over
+    const taps = r.rival ? cutFor(r.seed, 'gr', (x) => x.rings >= 10 && DU.compare(hf.you, x) > 0, true) : null;
+    const gf = r.rival && taps ? await G.api('/api/duel/finish', { runId: r.runId, taps }) : {};
+    const gme = await G.api('/api/me'), hme = await H.api('/api/me');
+    console.log('precise loser | rings before', n, '| bot', gf.status, 'held', gme.hold, '| honest owner held', hme.hold);
+    check(before === false && gf.status === 'lost' && gme.hold === true, 'the precise bot\'s losing flight trips its own hold: ' + JSON.stringify([before, gf.status, gme.hold]));
+    check(hme.hold === false, 'the honest player whose mark it lost to isn\'t held for it');
+    s2.kill();
+  }
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
 s.kill(); await stopAll(); console.log(failed() ? 'held marks: FAILED ' + failed() : 'held marks: all checks passed'); process.exit(failed() ? 1 : 0);
