@@ -1131,7 +1131,7 @@
       if (!res.ok) {
         // the server asks for the age and terms tick first: it lives on the Wallet page
         if (j.code === 'terms') { if (this.me && this.me.terms) this.me.terms.accepted = false; throw Object.assign(new Error('Confirm your age and accept the terms on the Wallet page first.'), { code: 'terms' }); }
-        throw new Error(j.error || ('Server error ' + res.status));
+        throw Object.assign(new Error(j.error || ('Server error ' + res.status)), j.code ? { code: j.code } : {});
       }
       if (typeof j.balance === 'number') this.bal = j.balance / 1e9;
       // the hash of the seed the server holds for the next run, shown before the page picks its own (security round 675)
@@ -1195,6 +1195,15 @@
       if (typeof onSignedOut === 'function') onSignedOut(why);
     },
     async refresh() { this.me = await this.api('/api/me'); return this.me; },
+    // a start sends the seed hash it was shown; a seed already used in another window or on another device is refused
+    // (nothing charged), so the page reads the current hash and starts again once, with a new client seed (round 679)
+    async seeded(path, body) {
+      for (let k = 0; ; k++) {
+        const clientSeed = randomHex(8), told = this.seeds.next;
+        try { return { j: await this.api(path, { ...body, clientSeed, seedHash: told || undefined }), clientSeed, told }; }
+        catch (e) { if (e.code !== 'seed' || k) throw e; await this.refresh(); }
+      }
+    },
     // SOL sent from an exchange or another wallet lands under that sender: the player names its transaction and the
     // team checks it's theirs before crediting it (the server credits nothing on this alone)
     async claim(signature) { return this.api('/api/deposit/claim', { signature: String(signature || '').trim() }); },
@@ -1237,8 +1246,7 @@
       await this.refresh().catch(() => null); return j;
     },
     async start(di, bet) {
-      const clientSeed = randomHex(8), told = this.seeds.next;
-      const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
+      const { j, clientSeed, told } = await this.seeded('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9) });
       this.runId = j.runId;
       return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, levelSeed: j.levelSeed, missions: this.mfrom(j.missions) };
     },
@@ -1293,7 +1301,7 @@
       },
       async state() { return this.view(await ServerBank.api('/api/special')); },
       async start(slot, stake) {
-        const clientSeed = randomHex(8), told = ServerBank.seeds.next, j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+        const { j, clientSeed, told } = await ServerBank.seeded('/api/special/start', { slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
         ServerBank.specId = j.runId;
         return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, seed: j.seed, slot: j.slot, recipe: j.recipe, grade: j.grade, rings: j.rings, chance: j.chance, x: j.prizeLamports / j.feeLamports, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, missions: ServerBank.mfrom(j.missions), special: this.view(j.special) };
       },
@@ -1311,7 +1319,7 @@
       },
       async state() { return this.view(await ServerBank.api('/api/duel')); },
       async start(stake) {
-        const told = ServerBank.seeds.next, j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+        const { j, told } = await ServerBank.seeded('/api/duel/start', { stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
         ServerBank.duelId = j.runId;
         // racing a mark flies the mark's seeds, committed when its player set it; a new mark uses ours
         return { seedHash: j.serverSeedHash, committed: told && !j.rival ? told === j.serverSeedHash : null, clientSeed: j.clientSeed, nonce: j.nonce, seed: j.seed, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, rival: j.rival || null, missions: ServerBank.mfrom(j.missions), duel: this.view(j.duel) };

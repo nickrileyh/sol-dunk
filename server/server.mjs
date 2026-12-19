@@ -343,7 +343,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // the hardest course for that client seed (30 tries took the average bot's Hard level 1 from 77% to 56% cleared) and
   // Verify would still pass. The page checks that the seed a start used is the one whose hash it was shown before.
   const newSeed = () => crypto.randomBytes(32).toString('hex');
-  const takeSeed = (u) => { const s = u.seedNext || newSeed(); u.seedNext = newSeed(); return s; };
+  // The page sends the hash it was shown (seedHash). Another window or device may have used that seed since, and
+  // the page would then warn that the server changed its seed: the start is refused instead (nothing is charged, the
+  // whole request rolls back) and the page asks for the current hash and starts again with a new client seed (round 679).
+  const takeSeed = (u, req) => {
+    const seen = (req && req.body || {}).seedHash;
+    if (typeof seen === 'string' && u.seedNext && seen !== sha256Hex(u.seedNext)) throw new HttpError(409, 'You played in another window or on another device. Try again.', 'seed');
+    const s = u.seedNext || newSeed(); u.seedNext = newSeed(); return s;
+  };
   const publicMe = (u) => ({ address: u.address, balance: u.balance, nextSeedHash: u.seedNext ? sha256Hex(u.seedNext) : null, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u), closed: closedView(u) });
   // a new account: made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house (duel and pot
   // stakes left out, and runs cashed out at checkpoint 1, which risk nothing for a player who never misses there). New accounts share one budget for winnings taken out (see /api/withdraw), and can lose in duels
@@ -2043,7 +2050,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const ready = [];
       const run = {
         id: runId, address: u.address, kind: 'run', di, bet, exposure, pc: 1,
-        serverSeed: takeSeed(u), clientSeed, nonce: u.nonce++,
+        serverSeed: takeSeed(u, req), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, streak: 0, status: 'playing', levels: [],
         createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
@@ -2240,7 +2247,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const run = {
         id: runId, address: u.address, kind: 'special', slot, recipe: s.recipe.id, grade: s.g, rings: s.n, chance: s.chance,
         day, di: SP.GRADES[s.g][0], bet: fee, prize: s.prize, exposure: s.prize,
-        serverSeed: takeSeed(u), clientSeed, nonce: u.nonce++,
+        serverSeed: takeSeed(u, req), clientSeed, nonce: u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now()
       };
       if (src) Object.assign(run, src);
@@ -2527,7 +2534,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const run = {
         id: runId, address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
         // a rival flies the mark's own course, so the seeds are the mark's
-        serverSeed: mark ? mark.serverSeed : takeSeed(u), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
+        serverSeed: mark ? mark.serverSeed : takeSeed(u, req), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now(),
         net: netLimitOn() ? netOf(req) : null, // the network it came from (a keyed hash), for the duel pair check
         // and its IPv6 /48 (security round 635: one free tunnel /48 is 65,536 /64s, so two accounts on it never shared a net)

@@ -38,8 +38,10 @@ test('racing a mark names the mark\'s seed and leaves the player\'s own next has
 });
 
 test('the three server starts compare against the hash held before they ask', () => {
-  const n = (gameSrc.match(/told = (?:this|ServerBank)\.seeds\.next/g) || []).length;
-  assert.equal(n, 3, 'run, special and duel starts read the held hash before sending');
+  const n = (gameSrc.match(/await (?:this|ServerBank)\.seeded\('\/api\/(?:run|special|duel)\/start'/g) || []).length;
+  assert.equal(n, 3, 'run, special and duel starts go through seeded(), which sends the held hash');
+  assert.ok(/const clientSeed = randomHex\(8\), told = this\.seeds\.next;/.test(gameSrc), 'seeded() reads the held hash and a new client seed on each try');
+  assert.ok(/if \(e\.code !== 'seed' \|\| k\) throw e; await this\.refresh\(\);/.test(gameSrc), 'a refused start reads the current hash and tries once more');
   assert.ok(/committed: told && !j\.rival \? told === j\.serverSeedHash : null/.test(gameSrc), 'a duel that races a mark is not compared');
   assert.ok(/h\.committed === false/.test(gameSrc), 'Verify warns when a start used a different seed');
 });

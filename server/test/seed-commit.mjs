@@ -35,8 +35,26 @@ try {
   }
   check((await P.api('/api/me')).nextSeedHash === told, '/api/me follows the latest commitment');
 
+  // round 679: a page that was shown a seed another window has since used is refused, with nothing charged, and the
+  // current hash stands; the right hash, or none (an older page), starts as before
+  const bal0 = (await P.api('/api/me')).balance;
+  const stale = await P.api('/api/run/start', { difficulty: 0, lamports: 20_000_000, clientSeed: 'commitstale', seedHash: me0.nextSeedHash });
+  check(stale.status === 409 && stale.code === 'seed', 'a start with a used seed hash is refused: ' + stale.status + ' ' + stale.code);
+  const after = await P.api('/api/me');
+  check(after.balance === bal0 && after.nextSeedHash === told && !after.open, 'nothing was charged, no run opened, and the next seed is unchanged');
+  const ok = await P.api('/api/run/start', { difficulty: 0, lamports: 20_000_000, clientSeed: 'commitright', seedHash: told });
+  check(!ok.error && ok.serverSeedHash === told, 'the current hash starts the run with that seed');
+  { let r = await P.api('/api/run/level', { runId: ok.runId, level: 1, taps: [0] }); if (r.status === 'checkpoint' || r.status === 'playing') await P.api('/api/run/cashout', { runId: ok.runId }); }
+  told = ok.nextSeedHash;
+  const old = await P.api('/api/run/start', { difficulty: 0, lamports: 20_000_000, clientSeed: 'commitold' });
+  check(!old.error && old.serverSeedHash === told, 'a page that sends no hash still starts (and uses the committed seed)');
+  { let r = await P.api('/api/run/level', { runId: old.runId, level: 1, taps: [0] }); if (r.status === 'checkpoint' || r.status === 'playing') await P.api('/api/run/cashout', { runId: old.runId }); }
+  told = old.nextSeedHash;
+
   // duels: a new mark uses the committed seed; a rival racing it flies the mark's and keeps their own next seed
-  const d = await P.api('/api/duel/start', { clientSeed: 'commitduel', stakeLamports: 50_000_000 });
+  const dBad = await P.api('/api/duel/start', { clientSeed: 'commitduelbad', stakeLamports: 50_000_000, seedHash: 'e'.repeat(64) });
+  check(dBad.status === 409 && dBad.code === 'seed', 'a new duel mark with a wrong hash is refused');
+  const d = await P.api('/api/duel/start', { clientSeed: 'commitduel', stakeLamports: 50_000_000, seedHash: told });
   if (d.error) check(false, 'duel start: ' + d.error);
   else {
     check(d.serverSeedHash === told && !d.rival, 'a new duel mark uses the seed shown before it');
