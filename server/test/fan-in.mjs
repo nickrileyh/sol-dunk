@@ -54,6 +54,33 @@ console.log('honest duels', JSON.stringify(hres));
 check(hres.filter((x) => x === 'won').length >= 8, 'the strong player won most of its duels ' + JSON.stringify(hres));
 check(!/duel-fan-in/.test(reasons(await holdOf(H))), 'a strong player beating rivals who flew and play the game too is not held: ' + reasons(await holdOf(H)));
 
+// duels and the pot (security round 486): feeders lose in duels and in the pot. Whichever check came second counted
+// the other's losses as play elsewhere and let its winner go; only what they lose to the house counts as playing
+// elsewhere now.
+{
+  const advance = () => fetch(s.url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const feedPot = async (fs, W, tag) => {
+    const p0 = await W.api('/api/pot'), pdef = POTS.course(p0.seed, p0.theme ? p0.theme.id : undefined);
+    for (const f of fs) for (let j = 0; j < 40; j++) { const st = await f.api('/api/pot/start', {}); if (!st.runId) break; await f.api('/api/pot/finish', { runId: st.runId, taps: oneRing(pdef, tag + (++salt)) }); }
+    const sw = await W.api('/api/pot/start', {}); await W.api('/api/pot/finish', { runId: sw.runId, taps: best(pdef, tag + 'w') });
+    await advance(); return ((await W.api('/api/pot')).last || {}).me?.place;
+  };
+  const lost = async (fs) => (await db.query(`select -sum(delta)::bigint as l from ledger where address = any($1::text[]) and kind like 'pot%'`, [await Promise.all(fs.map(async (f) => (await f.api('/api/me')).address))])).rows[0].l / SOL / fs.length;
+  // duels first, each feeder to a winner of its own (no duel check trips), then the pot: its check saw their duel losses
+  const W2 = await wallet(1), fs = []; for (let i = 0; i < 5; i++) fs.push(await wallet(6));
+  const rd = []; for (const f of fs) { const R = await wallet(1); for (let k = 0; k < 2; k++) rd.push(await duel(f, R, SOL, 'one')); }
+  const pl = await feedPot(fs, W2, 'pa');
+  console.log('duels then pot', JSON.stringify(rd), 'pot lost each', await lost(fs), 'pot winner place', pl);
+  check(rd.every((x) => x === 'won') && pl === 1 && /pot-fan-in/.test(reasons(await holdOf(W2))), 'the pot winner of feeders who lost in duels first is held: ' + reasons(await holdOf(W2)));
+  // the pot first, two days of it, then duels to one winner: the duels' check saw their settled pot losses
+  const W3 = await wallet(1), W4 = await wallet(1), W5 = await wallet(1), gs = []; for (let i = 0; i < 5; i++) gs.push(await wallet(6));
+  const pl2 = await feedPot(gs, W4, 'pb'), pl3 = await feedPot(gs, W5, 'pc');
+  const rd2 = []; for (const f of gs) for (let k = 0; k < 2; k++) { if (/duel-fan-in/.test(reasons(await holdOf(W3)))) break; rd2.push(await duel(f, W3, SOL / 2, 'one')); }
+  console.log('pot then duels', JSON.stringify(rd2), 'pot lost each', await lost(gs), 'pot winner places', pl2, pl3);
+  check(pl2 === 1 && pl3 === 1 && /pot-fan-in/.test(reasons(await holdOf(W4))) && /pot-fan-in/.test(reasons(await holdOf(W5))), "both pots' winners are held: " + reasons(await holdOf(W4)) + reasons(await holdOf(W5)));
+  check(/duel-fan-in/.test(reasons(await holdOf(W3))), 'the duel winner of feeders who lost in the pot first is held: ' + reasons(await holdOf(W3)));
+}
+
 // duels, the dodge: five feeders each fly one ring and stop (security round 421); they only ever duel
 const W1 = await wallet(2), f1 = []; for (let i = 0; i < 5; i++) f1.push(await wallet(3));
 const r1 = []; for (const f of f1) for (let k = 0; k < 2; k++) r1.push(await duel(f, W1, SOL, 'one'));
@@ -208,6 +235,25 @@ check(k2 === 120 && L3 && L3.me && L3.me.place === 1 && /pot-fan-in/.test(reason
   console.log('casual retriers pot: their extra entries', n, 'winner place', L4 && L4.me && L4.me.place, 'won', L4 && L4.me && L4.me.wonLamports / SOL, 'hold', reasons(w4h));
   check(n === 38 && L4 && L4.me && L4.me.place === 1 && L4.me.wonLamports >= 0.55 * SOL, 'the winner took first of a pot mostly paid by two casual players who retried 20 times');
   check(!/pot-fan-in/.test(reasons(w4h)), 'and is not held: they scored above the bottom third: ' + reasons(w4h));
+}
+
+// pot, two days (security round 487): four feeders enter 30 times a day with one-ring flights. On the first day a
+// winner takes it and is held; on the second another winner takes it, and the feeders' losses in the first day's pot
+// counted as play elsewhere, so it went free. Only what they lose to the house counts now, so it is held too.
+{
+  const fs7 = []; for (let i = 0; i < 4; i++) fs7.push(await wallet(6));
+  const day = async (tag) => {
+    const p = await Q.api('/api/pot'), def = POTS.course(p.seed, p.theme ? p.theme.id : undefined), W = await wallet(1);
+    let k = 0; for (let j = 0; j < 30; j++) for (const [i, c] of fs7.entries()) { const st = await c.api('/api/pot/start', {}); if (!st.runId) continue; await c.api('/api/pot/finish', { runId: st.runId, taps: oneRing(def, tag + i + ':' + j) }); k++; }
+    const sw = await W.api('/api/pot/start', {}); await W.api('/api/pot/finish', { runId: sw.runId, taps: best(def, tag + 'w') });
+    await fetch(s.url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const L = (await W.api('/api/pot')).last, h = await holdOf(W);
+    console.log('pot day', tag, 'feeder entries', k, 'winner place', L && L.me && L.me.place, 'hold', reasons(h));
+    return { k, place: L && L.me && L.me.place, h };
+  };
+  const d1 = await day('d1'), d2 = await day('d2');
+  check(d1.k === 120 && d1.place === 1 && /pot-fan-in/.test(reasons(d1.h)), "the first day's winner of 120 one-ring entries is held: " + reasons(d1.h));
+  check(d2.k === 120 && d2.place === 1 && /pot-fan-in/.test(reasons(d2.h)), "and so is the second day's, fed by the same wallets: " + reasons(d2.h));
 }
 
 await db.end();
