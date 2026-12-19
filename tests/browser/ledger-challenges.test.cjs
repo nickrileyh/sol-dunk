@@ -59,7 +59,7 @@ test('demo ledger on Challenges: a duel, a special and a pot attempt each take t
     assert.ok(s.result === 'won' ? s.payout > s.bet : s.payout === 0, 'a special pays its prize when cleared and nothing when missed ' + JSON.stringify(s));
 
     const now = new Date();
-    if (!(now.getUTCHours() === 23 && now.getUTCMinutes() >= 30)) { // the pot stops taking attempts just before midnight UTC
+    if (!((now.getUTCHours() === 23 && now.getUTCMinutes() >= 30) || (now.getUTCHours() === 0 && now.getUTCMinutes() < 2))) { // the pot stops taking attempts just before midnight UTC and closes just after
       const p = adds('pot attempt', await play(page, '#chPot', 'pot'), 'pot');
       assert.equal(p.payout, 0, 'a pot attempt pays nothing until the pot closes');
     }

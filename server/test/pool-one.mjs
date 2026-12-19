@@ -3,7 +3,7 @@
 // busy: round 372's pot board froze the whole server that way after 40 reads. With DB_POOL_MAX=1 any such wait hangs at
 // once, so every request below must answer.
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, admin as adminClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs'), POTS = require('../../src/pots.cjs'), SP = require('../../src/special.cjs');
 const SOL = 1e9, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,7 +18,7 @@ const must = async (label, p) => {
   return r.x;
 };
 try {
-  const s = await bootServer({ DB_POOL_MAX: '1', MIN_REALTIME: '0', RATE_LIMIT: '0', ADMIN_TOKEN: ADMIN, SPECIAL_ENTRY_LAMPORTS: '2000000', SPECIAL_MAX_STAKE_LAMPORTS: '2000000' });
+  const s = await bootServer({ DB_POOL_MAX: '1', MIN_REALTIME: '0', RATE_LIMIT: '0', ADMIN_TOKEN: ADMIN, SPECIAL_ENTRY_LAMPORTS: '2000000', SPECIAL_MAX_STAKE_LAMPORTS: '2000000' }); await clearOfMidnight(s.url); // its pot tries stay on one day
   const A = adminClient(s.url, ADMIN);
   const a = apiClient(s.url), b = apiClient(s.url), anon = apiClient(s.url);
   await must('sign-in', a.signIn()); await must('a second sign-in', b.signIn());

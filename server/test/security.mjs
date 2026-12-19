@@ -922,7 +922,7 @@ function runConfig(env) {
   // looked at it. A flight that swishes at nearly every ring now holds the account for a person.
   {
     const POTS = require('../../src/pots.cjs');
-    const sv = await bootServer({ POT_THEME: 'storm', POT_ENTRY_LAMPORTS: String(0.05 * SOL), MIN_REALTIME: '0' });
+    const sv = await bootServer({ POT_THEME: 'storm', POT_ENTRY_LAMPORTS: String(0.05 * SOL), MIN_REALTIME: '0' }); await clearOfMidnight(sv.url); // the plan is for today's course
     const at = (def, taps, end) => { const st = E.createState(def); let i = 0; while (!st.done && st.tick < end) { const tap = i < taps.length && taps[i] === st.tick; if (tap) i++; E.step(st, tap); } return st; };
     const tryOn = (def, taps, end, salt) => { // a human-like bot flies on from there to its next ring
       const st = at(def, taps, end), n0 = st.outcomes.length, bot = B.createBot('good', E.makeRng(salt)), out = taps.slice();

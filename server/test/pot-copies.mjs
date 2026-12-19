@@ -4,10 +4,10 @@
 // short flights included (round 325).
 import pg from 'pg';
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url); const POTS = require('../../src/pots.cjs'), E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs');
 const SOL = 1e9;
-const s = await bootServer({ POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0' });
+const s = await bootServer({ POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0' }); await clearOfMidnight(s.url); // its pot tries stay on one day
 const db = new pg.Client({ connectionString: s.dbUrl }); await db.connect();
 const mk = async () => { const c = apiClient(s.url); c.address = (await c.signIn()).address; await c.api('/api/dev/faucet', { lamports: 5 * SOL }); return c; };
 const fly = (def, skill, seed) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(seed)), taps = [0]; let tap = true; while (!st.done && st.tick < def.maxTicks) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); } return taps; };
