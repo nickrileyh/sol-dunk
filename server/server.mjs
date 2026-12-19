@@ -1180,11 +1180,25 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // close, a winner who took POT_PAIR_NET_LAMPORTS or more past its own entries from a pot that one other account paid
   // POT_PAIR_SHARE or more of, or who took anything past its entries from a pot that an account on its own network
   // paid into three or more times and lost on, is held for review and the operator is told.
-  // a run that risked nothing (as u.cp1 counts them): cashed out at checkpoint 1, or for no more than its bet. Its doc is
-  // read only for cash-outs.
-  const RISK_FREE = `(status = 'cashout' and (coalesce((case when status = 'cashout' then doc->>'level' end)::int, 0) = 1 or coalesce((case when status = 'cashout' then doc->>'payout' end)::bigint, 0) <= bet))`;
+  // What an account lost on everything but `skip` ('duel' or 'pot') since `from`, from the ledger: its bets less what
+  // they paid back (security round 471: counting bets let feeders pad them for nothing with runs cashed out at
+  // checkpoint 1, round 469, then for close to nothing with Easy runs flown well to checkpoint 3). The ledger rows are
+  // small, so no run's doc is read. A pot not settled yet (and the pot being settled, `day`) counts for nothing, and
+  // stakes still in play (an open run or special, a duel mark waiting) are taken back out, so neither pads it.
+  const LOST_KINDS = { duel: ['bet', 'payout', 'special_entry', 'special_prize', 'pot_entry', 'pot_win', 'pot_refund'],
+    pot: ['bet', 'payout', 'special_entry', 'special_prize', 'duel_entry', 'duel_prize', 'duel_refund', 'pot_entry', 'pot_win', 'pot_refund'] };
+  async function lostElsewhere(t, addrs, from, skip, day = '') {
+    const out = new Map(addrs.map((a) => [a, 0]));
+    const led = (await t.q(`select address, -coalesce(sum(delta), 0)::bigint as lost from ledger where address = any($1::text[]) and created_at >= to_timestamp($2 / 1000.0)
+        and kind = any($3::text[]) and not (kind like 'pot%' and (ref = $4 or ref in (select day from pots where not settled))) group by address`, [addrs, from, LOST_KINDS[skip], day])).rows;
+    for (const r of led) out.set(r.address, Number(r.lost));
+    const open = (await t.q(`select address, coalesce(sum(bet), 0)::bigint as bet from runs where address = any($1::text[]) and created_at >= to_timestamp($2 / 1000.0)
+        and status in ('playing', 'checkpoint', 'waiting', 'matched') and kind <> 'pot' and kind <> $3 group by address`, [addrs, from, skip])).rows;
+    for (const r of open) out.set(r.address, out.get(r.address) - Number(r.bet));
+    return out;
+  }
   // the pot's feeder entries (see the fan-in check in potPair): looked into only when they could make up POT_FANIN_SHARE
-  async function potFeeders(t, es, pays, paid, total) {
+  async function potFeeders(t, es, pays, paid, total, day) {
     const out = new Set(es.filter((e) => !e.best || !(e.best.rings > 0)).map((e) => e.address));
     // a habit feeder scores in the bottom third (launch prep round 135, from security round 467: with the bottom half,
     // honest casual players who retry a lot made up half a pot on 12 of 40 simulated days and held its winners; with the
@@ -1195,17 +1209,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!cand.length || could / total < CFG.potFanInShare) return out;
     const from = Date.now() - CFG.duelPairDays * 86_400_000;
     const top = cand.sort((a, b) => paid(b) - paid(a)).slice(0, 2000);
-    // other bets: what was at risk (security round 469: a run cashed out at checkpoint 1, or for no more than its bet,
-    // gave the stake back, so feeders padded their other bets with them for free)
-    const rows = (await t.q(`select address, coalesce(sum(bet) filter (where kind <> 'pot' and status not in ('refunded', 'void') and not ${RISK_FREE}), 0)::bigint as other
-      from runs where address = any($1::text[]) and created_at >= to_timestamp($2 / 1000.0) group by address`, [top.map((e) => e.address), from])).rows;
-    const otherOf = new Map(rows.map((r) => [r.address, Number(r.other)]));
-    for (const e of top) if ((otherOf.get(e.address) || 0) < paid(e)) out.add(e.address);
+    // it lost less on everything else than in this pot (security rounds 469 and 471: lost, not bet)
+    const lostOf = await lostElsewhere(t, top.map((e) => e.address), from, 'pot', day);
+    for (const e of top) if ((lostOf.get(e.address) || 0) < paid(e) - (pays[e.address] || 0)) out.add(e.address);
     return out;
   }
   async function potPair(t, p, pays, paidIn) {
     const es = (await t.potEntries(p.day)).filter((e) => !screen.has(e.address)), paid = (e) => p.fee * (e.attempts || 0), total = paidIn || 1;
-    const feeders = await potFeeders(t, es, pays, paid, total);
+    const feeders = await potFeeders(t, es, pays, paid, total, p.day);
     for (const w of es) {
       const gain = (pays[w.address] || 0) - paid(w);
       if (gain <= 0) continue;
@@ -1217,7 +1228,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // entering 30 times with one flap paid 6 SOL of a pot one winner took 2.72 SOL of, under the share any one of them
       // paid. A winner whose pot came mostly from feeder entries waits for a person. A feeder never passed a ring, or
       // (launch prep round 131, from security round 421: one ring dodged that, as any count of rings would) entered 3
-      // times or more, won back less than it paid, scored in the bottom third of the field (round 135; it was the bottom half) and bet less on anything else than on the pot
+      // times or more, won back less than it paid, scored in the bottom third of the field (round 135; it was the bottom half) and lost less on anything else than in the pot (round 471)
       // in DUEL_PAIR_DAYS: an account that only exists to pay into it.
       const empty = others.filter((e) => feeders.has(e.address)), emptyPaid = empty.reduce((n, e) => n + paid(e), 0);
       if (!byShare && !near && empty.length >= 2 && emptyPaid / total >= CFG.potFanInShare && gain >= CFG.potPairNet) {
@@ -2349,7 +2360,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // DUEL_FANIN_LAMPORTS from feeders, two or more, and that is most of what it won in duels, it is held.
   // A feeder is a rival that went out at the first ring, or (launch prep round 131, from security round 421: feeders that
   // fly one ring and stop dodged a ring count, and so would any number of rings) one that, in the window, lost most of
-  // its duel money to this winner and bet less on anything else than on duels: an account that only exists to lose to
+  // its duel money to this winner and lost less on anything else than in duels (round 471): an account that only exists to lose to
   // one other. Honest rivals rarely go out at the first ring (bots: novices 8%, average 1.5%, good players never), and an
   // honest weak player spreads its losses over its rivals or plays the game itself; a strong duelist who mostly beats
   // accounts that only duel, and lose mostly to them, does wait for a person (a launch setting, DUEL_FANIN_LAMPORTS).
@@ -2357,18 +2368,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // round 433: reading every win took 346 ms at 50,000 won duels, inside the hand-in): a scheme hidden among more honest
   // wins than that is less than half of what the winner won, which the check needs anyway.
   const FANIN_WINS = 500, FANIN_RIVALS = 40;
-  // a rival's money in the window: its duel stakes, what it lost on them, how many duels it settled, and its bets on
-  // everything else. Summed in the database, and the run's doc (1 to 2.5 KB) is read only for its duels (security round
-  // 465: reading 2,000 whole rows for each of 40 rivals took 1.2 s of a hand-in)
-  // and only bets that were at risk count as its bets on everything else (security round 469: a run cashed out at
-  // checkpoint 1, or for no more than its bet, gave the stake back, so a feeder padded its other bets with them for free)
+  // a rival's money in the window: its duel stakes, what it lost on them and how many duels it settled, summed in the
+  // database with the run's doc (1 to 2.5 KB) read only for its duels (security round 465: reading 2,000 whole rows for
+  // each of 40 rivals took 1.2 s of a hand-in), and what it lost on everything else (lostElsewhere, round 471)
   async function moneyOf(t, address, from) {
-    const r = (await t.q(`select coalesce(sum(bet) filter (where kind = 'duel' and status in ('won', 'lost', 'draw')), 0)::bigint as dstake,
-        coalesce(sum(bet - coalesce((case when kind = 'duel' then doc->>'payout' end)::bigint, 0)) filter (where kind = 'duel' and status in ('won', 'lost', 'draw')), 0)::bigint as dnet,
-        count(*) filter (where kind = 'duel' and status in ('won', 'lost', 'draw'))::int as duels,
-        coalesce(sum(bet) filter (where kind <> 'duel' and status not in ('refunded', 'void') and not ${RISK_FREE}), 0)::bigint as other
-      from (select kind, status, bet, doc from runs where address = $1 and created_at >= to_timestamp($2 / 1000.0) order by created_at desc limit 2000) x`, [address, from])).rows[0];
-    return { dstake: Number(r.dstake), dnet: Number(r.dnet), duels: r.duels, other: Number(r.other) };
+    const r = (await t.q(`select coalesce(sum(bet), 0)::bigint as dstake, coalesce(sum(bet - coalesce((doc->>'payout')::bigint, 0)), 0)::bigint as dnet, count(*)::int as duels
+      from (select bet, doc from runs where address = $1 and kind = 'duel' and status in ('won', 'lost', 'draw') and created_at >= to_timestamp($2 / 1000.0) order by created_at desc limit 2000) x`, [address, from])).rows[0];
+    const otherLost = (await lostElsewhere(t, [address], from, 'duel')).get(address) || 0;
+    return { dstake: Number(r.dstake), dnet: Number(r.dnet), duels: r.duels, otherLost };
   }
   async function duelFanIn(t, run, u, other) {
     const ref = 'fan-in:' + u.address;
@@ -2396,8 +2403,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       let feeder = r.first > 0 && r.first * 2 >= r.duels;
       if (!feeder) {
         const m = await moneyOf(t, addr, from);
-        // most of its duel losses went to this winner (a win here pays 0.8 of the stake it lost), and it bet less on
-        // everything else than on duels
+        // most of its duel losses went to this winner (a win here pays 0.8 of the stake it lost), and it lost less on
+        // everything else than in duels (security round 471: lost, not bet)
         // and (launch prep round 135, from security round 468) lost at least 60% of all the duels it settled to this
         // winner: in a closed beta of 4 to 6 regular duelists each weak player's losses mostly go to the best one, who was
         // held every week; there they are spread over the field (about a third to the best), where a feeder's go to one
@@ -2405,7 +2412,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         // of that: feeders split between two winners gave neither most of their losses or duels, and each winner took 8
         // SOL unreviewed. Honest weak players win enough against each other to stay under 0.8 (sim: no holds in fields of
         // 3 to 12 players, novice to pro, with both rules)
-        feeder = m.dnet > 0 && m.other < m.dstake && ((r.gain >= 0.5 * m.dnet && r.duels >= 0.6 * m.duels) || (m.dnet >= 0.8 * m.dstake && r.gain >= 0.2 * m.dnet));
+        feeder = m.dnet > 0 && m.otherLost < m.dnet && ((r.gain >= 0.5 * m.dnet && r.duels >= 0.6 * m.duels) || (m.dnet >= 0.8 * m.dstake && r.gain >= 0.2 * m.dnet));
         if (feeder) byHabit++;
       } else firstRing++;
       if (feeder) { fed += r.gain; rivals++; duels += r.duels; }

@@ -37,7 +37,10 @@ const A = admin(s.url, ADM);
 const db = new pg.Client({ connectionString: s.dbUrl }); db.on('error', () => {}); await db.connect();
 // an honest player plays the game itself too: regular runs it lost this week, put in as rows (only the money matters here)
 const playsElsewhere = async (c, sol) => { const a = (await c.api('/api/me')).address;
-  await db.query(`insert into runs (id, address, kind, status, bet, doc) values ($1, $2, 'run', 'lost', $3, '{}'::jsonb)`, [crypto.randomUUID(), a, Math.round(sol * SOL)]); };
+  const id = crypto.randomUUID();
+  await db.query(`insert into runs (id, address, kind, status, bet, doc) values ($1, $2, 'run', 'lost', $3, '{}'::jsonb)`, [id, a, Math.round(sol * SOL)]);
+  // and its bet in the ledger, where what an account lost elsewhere is read from (launch prep round 136)
+  await db.query(`insert into ledger (address, delta, kind, ref, balance_after) values ($1, $2, 'bet', $3, 0)`, [a, -Math.round(sol * SOL), id]); };
 const wallet = async (sol) => { const c = apiClient(s.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: sol * SOL }); return c; };
 // what each account is held for: the open reviews on it, by kind (the player's own page only says it's held)
 const kindsOf = async (c) => { const a = (await c.api('/api/me')).address, rv = await A('/reviews'); return (rv.reviews || rv.list || []).filter((r) => r.address === a && r.status !== 'resolved').map((r) => r.kind); };
@@ -118,6 +121,32 @@ await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content
   for (const f of fs) for (let k = 0; k < 2; k++) { ra.push(await duel(f, WA, SOL / 2, 'one')); rb.push(await duel(f, WB, SOL / 2, 'one')); } // a stake no earlier case left marks at
   console.log('split one-ring duels', JSON.stringify({ a: ra, b: rb }));
   check(/duel-fan-in/.test(reasons(await holdOf(WA))) && /duel-fan-in/.test(reasons(await holdOf(WB))), 'two winners sharing the same feeders are both held: ' + reasons(await holdOf(WA)) + ' ' + reasons(await holdOf(WB)));
+}
+
+// duels, padded with real play (security round 471): five feeders play Easy runs well to checkpoint 3 and cash out
+// there (at risk, but a good flyer breaks even), then fly one ring and stop. What counts is money lost, not bet.
+{
+  const lv3 = (seed, L) => { const st = E.createState(E.generateLevel(seed, 0, L)), bot = B.createBot('pro', E.makeRng('p3' + (++salt))), t = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) t.push(st.tick); } return t; };
+  const W4 = await wallet(2), f4 = []; let bet = 0, back = 0;
+  for (let i = 0; i < 5; i++) {
+    const c = await wallet(8);
+    for (let j = 0; j < 4; j++) {
+      const r = await c.api('/api/run/start', { difficulty: 0, lamports: SOL / 2, clientSeed: 'p3x' + (++salt) });
+      if (!r.runId) break;
+      bet += SOL / 2; let seed = r.levelSeed, out = null;
+      for (let L = 1; L <= 3; L++) {
+        const lv = await c.api('/api/run/level', { runId: r.runId, level: L, taps: lv3(seed, L) });
+        if (lv.status !== 'checkpoint') { out = lv; break; }
+        if (L < 3) seed = (await c.api('/api/run/continue', { runId: r.runId })).levelSeed;
+      }
+      back += out ? out.payoutLamports || 0 : (await c.api('/api/run/cashout', { runId: r.runId })).payoutLamports || 0;
+    }
+    f4.push(c);
+  }
+  const r4 = []; for (const f of f4) for (let k = 0; k < 6; k++) r4.push(await duel(f, W4, SOL / 5, 'one')); // 0.2 SOL: a stake no earlier case left marks at; 30 duels, 4.8 SOL
+  console.log('checkpoint-3 padded duels', JSON.stringify(r4), 'padding', bet / SOL, 'back', back / SOL);
+  check(bet >= 8 * SOL, 'the feeders padded their other bets with real play: ' + bet / SOL + ' bet, ' + back / SOL + ' back');
+  check(/duel-fan-in/.test(reasons(await holdOf(W4))), 'a winner fed by wallets that padded with play they broke even on is still held: ' + reasons(await holdOf(W4)));
 }
 
 // pot: four feeders enter 30 times each and fly one flap; one winner flies well
