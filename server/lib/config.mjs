@@ -220,6 +220,12 @@ export function loadConfig(env = process.env) {
     newWinResults: num('NEW_WIN_RESULTS', 75),                 // ... and until it has this many results against the house, for the winner check
                                                                // (SHARP_Z_MIN_RUNS) to judge it: a bot that plans each level from its seed flies
                                                                // like a person, so only its winning shows it (0 = rings only)
+    newWinSoftX: num('NEW_WIN_SOFT_X', 2),                    // ... and past that, until NEW_WIN_RESULTS times this many results, while the account is
+                                                               // more than NEW_WIN_SOFT_Z standard errors ahead (1 = off). The winner check first judges
+                                                               // at SHARP_Z_MIN_RUNS (75), so with the review ending there too a deep-flying pro could
+                                                               // take its winnings out unreviewed in the runs before it is limited (security round 537);
+                                                               // a fixed 100 or 150 instead holds 40-60% of honest good players longer (round 539)
+    newWinSoftZ: num('NEW_WIN_SOFT_Z', 2),
     winReview: num('WIN_REVIEW_LAMPORTS', sol(10)),             // any account: taking out more than this beyond what it put in, counted from where it
                                                                // stood when a person last approved one of its withdrawals, waits for review. A bot
                                                                // that picks its own results can stay under the winner check for a long time (round
@@ -360,6 +366,8 @@ export function loadConfig(env = process.env) {
   if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
   if (!(Number.isInteger(CFG.sendTriesReview) && CFG.sendTriesReview >= 2)) errors.push('SEND_TRIES_REVIEW must be a whole number, 2 or more: a withdrawal that fails to go out this many times is held for a person (an expiry in a busy minute is normal, so one failure is too few)');
   if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
+  if (!(CFG.newWinSoftX >= 1)) errors.push('NEW_WIN_SOFT_X must be 1 or more (1 = off)');
+  if (!(CFG.newWinSoftZ >= 0)) errors.push('NEW_WIN_SOFT_Z must be 0 or more');
   // the winner check (lib/sharp.mjs): a slip that turns it off or flags everyone (security round 161). A regular run counts
   // at most SHARP_RUN_CAP x its bet toward the line, so at or below SHARP_RTP no run, however good, can push an account
   // over the line: a steady 114% player (1.9x on 6 runs in 10) was flagged at about 150 runs at the default cap of 2 and
@@ -592,6 +600,7 @@ export function loadConfig(env = process.env) {
     // turns one off or sets it past where it was measured: say so before real SOL rides on it (launch prep round 62)
     if (!CFG.newWinReview) warnings.push('NEW_WIN_REVIEW_LAMPORTS is 0: a new account can take its winnings out before the tap and winner checks can judge it (a bot that plans each level from its seed won 88x on Easy, security round 119)');
     else if (!CFG.newWinResults) warnings.push('NEW_WIN_RESULTS is 0: the new-account review ends as soon as the tap check has its rings, before the winner check can judge the account (a bot that plans each level flies like a person)');
+    else if (CFG.newWinSoftX <= 1 || CFG.newWinSoftZ > 3) warnings.push(`NEW_WIN_SOFT_X is ${CFG.newWinSoftX} and NEW_WIN_SOFT_Z ${CFG.newWinSoftZ}: the new-account review ends when the winner check first judges, so a pro that has not crossed its line yet can take its winnings out unreviewed in the runs before it does (security rounds 537 and 539; defaults 2 and 2)`);
     if (!CFG.youngProfit) warnings.push('YOUNG_PROFIT_LAMPORTS is 0: one skilled player with many fresh wallets takes the edge of each until the winner check catches it, with no shared budget for new accounts');
     if (CFG.sharpRtp > 1.15) warnings.push(`SHARP_RTP is ${CFG.sharpRtp}: above 1.15 an Easy pro who cashes out at checkpoint 3 keeps about 112% and is never limited (1.08 was measured)`);
     if (CFG.sharpZ > 6 || CFG.sharpZMinRuns > 300 || CFG.sharpMinRuns > 500) warnings.push(`The winner check is set looser than was measured (SHARP_Z ${CFG.sharpZ}, SHARP_Z_MIN_RUNS ${CFG.sharpZMinRuns}, SHARP_MIN_RUNS ${CFG.sharpMinRuns}; measured at 4.5, 75 and 150): a steady winner plays much longer before it is limited`);

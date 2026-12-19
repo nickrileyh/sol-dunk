@@ -238,7 +238,7 @@ Before real money:
   rival's stake goes into an account under review. A duel already being flown finishes.
 
   The checks that hold a bot's winnings are on by default: the new-account review (`NEW_WIN_REVIEW_LAMPORTS`,
-  `NEW_WIN_RESULTS`), the new-account budget (`YOUNG_PROFIT_LAMPORTS`), the winner check (`SHARP_RTP`, `SHARP_Z` and
+  `NEW_WIN_RESULTS`, `NEW_WIN_SOFT_X`, `NEW_WIN_SOFT_Z`), the new-account budget (`YOUNG_PROFIT_LAMPORTS`), the winner check (`SHARP_RTP`, `SHARP_Z` and
   their run counts), the tap check (`BOT_SCORE_REVIEW`) and the big-win hold (`BIG_WIN_LAMPORTS`). A mainnet server
   warns at start-up when one of them is set to 0 or looser than it was measured at, so a slip in the settings doesn't
   quietly let winnings out.

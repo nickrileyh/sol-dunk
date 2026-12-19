@@ -363,6 +363,13 @@ function runConfig(env) {
     check(early.status === 'review' && JSON.stringify(early.reasons) === '["new account ahead"]', 'its winnings wait for review while it has few results, though its taps pass: ' + JSON.stringify(early));
     const judged = await planner({ NEW_WIN_RESULTS: '1' });
     check(judged.status === 'sent', 'once the winner check can judge an account (here after 1 result), the same withdrawal goes out: ' + JSON.stringify(judged));
+    // past NEW_WIN_RESULTS an account that is already well ahead stays new until NEW_WIN_SOFT_X times as many results
+    // (round 539): the winner check first judges at the same count, so a pro could take its winnings out in the runs
+    // before it crosses its line (round 537). Here the soft window runs to 100 results and the bot is far ahead.
+    const ahead = await planner({ NEW_WIN_RESULTS: '1', NEW_WIN_SOFT_X: '100' });
+    check(ahead.status === 'review' && JSON.stringify(ahead.reasons) === '["new account ahead"]', 'an account well ahead past NEW_WIN_RESULTS still waits for review while in the soft window: ' + JSON.stringify(ahead));
+    const notFar = await planner({ NEW_WIN_RESULTS: '1', NEW_WIN_SOFT_X: '100', NEW_WIN_SOFT_Z: '1000' });
+    check(notFar.status === 'sent', 'one in the soft window that is not that far ahead is not held: ' + JSON.stringify(notFar));
     // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
     const padded = await planner({}, 75);
     check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));

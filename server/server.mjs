@@ -21,7 +21,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
-import { sharpAdd, sharpPvp, sharpWhy, sharpResults } from './lib/sharp.mjs';
+import { sharpAdd, sharpPvp, sharpWhy, sharpResults, sharpLead } from './lib/sharp.mjs';
 import { createLog, alertParts, redactor } from './lib/log.mjs';
 import { openDb, OPEN, busyError, lostError, unsureError } from './lib/db.mjs';
 import { oneServer } from './lib/single.mjs';
@@ -1072,7 +1072,14 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
       // Results count by stake (sharpResults), or 75 runs at the smallest bet would stand in for them (round 120).
       const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
-      if (CFG.newWinReview && (botScore(u.bot).score == null || sharpResults(u) < CFG.newWinResults)) {
+      // The winner check first judges at SHARP_Z_MIN_RUNS, the same 75 results as NEW_WIN_RESULTS, so a pro that has
+      // not yet crossed its line could take its winnings out unreviewed in the runs before it does (round 537: 1.9 SOL
+      // of winnings at run 76, limited at 77). Past NEW_WIN_RESULTS, an account stays new until NEW_WIN_SOFT_X times that
+      // many results while it is already more than NEW_WIN_SOFT_Z standard errors ahead (round 539: a checkpoint-4 pro
+      // window goes from ~39% of accounts to ~0%, at the cost of ~3% of honest good players waiting longer)
+      const nr = sharpResults(u);
+      const soft = nr < CFG.newWinResults * CFG.newWinSoftX && sharpLead(u) > CFG.newWinSoftZ;
+      if (CFG.newWinReview && (botScore(u.bot).score == null || nr < CFG.newWinResults || soft)) {
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
       }
       // Any account: a bot that plans each level picks its own results, so it can mix deep wins with runs it loses on
