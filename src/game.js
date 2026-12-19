@@ -1125,6 +1125,8 @@
         throw new Error(j.error || ('Server error ' + res.status));
       }
       if (typeof j.balance === 'number') this.bal = j.balance / 1e9;
+      // the hash of the seed the server holds for the next run, shown before the page picks its own (security round 675)
+      if (typeof j.nextSeedHash === 'string' || j.nextSeedHash === null) this.nextHash = j.nextSeedHash;
       if (j.rakeback) { const k = j.rakeback; this.rb = { acc: k.accLamports / 1e9, ready: k.readyLamports / 1e9, paid: k.paidLamports / 1e9, loss: (k.lossLamports || 0) / 1e9, bet: (k.betLamports || 0) / 1e9, share: k.share == null ? LV.LOSS : k.share }; }
       if (j.trophies && j.trophies.list) this.tv = this.tconv(j.trophies); // the server's word on trophy SOL, whenever it sends it
       return j;
@@ -1226,10 +1228,10 @@
       await this.refresh().catch(() => null); return j;
     },
     async start(di, bet) {
-      const clientSeed = randomHex(8);
+      const clientSeed = randomHex(8), told = this.nextHash;
       const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
       this.runId = j.runId;
-      return { seedHash: j.serverSeedHash, clientSeed, nonce: j.nonce, levelSeed: j.levelSeed, missions: this.mfrom(j.missions) };
+      return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, levelSeed: j.levelSeed, missions: this.mfrom(j.missions) };
     },
     async level(L, taps) {
       const j = await this.api('/api/run/level', { runId: this.runId, level: L, taps }, true);
@@ -1282,9 +1284,9 @@
       },
       async state() { return this.view(await ServerBank.api('/api/special')); },
       async start(slot, stake) {
-        const clientSeed = randomHex(8), j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+        const clientSeed = randomHex(8), told = ServerBank.nextHash, j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
         ServerBank.specId = j.runId;
-        return { seedHash: j.serverSeedHash, clientSeed, nonce: j.nonce, seed: j.seed, slot: j.slot, recipe: j.recipe, grade: j.grade, rings: j.rings, chance: j.chance, x: j.prizeLamports / j.feeLamports, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, missions: ServerBank.mfrom(j.missions), special: this.view(j.special) };
+        return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, seed: j.seed, slot: j.slot, recipe: j.recipe, grade: j.grade, rings: j.rings, chance: j.chance, x: j.prizeLamports / j.feeLamports, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, missions: ServerBank.mfrom(j.missions), special: this.view(j.special) };
       },
       async finish(taps) {
         const j = await ServerBank.api('/api/special/finish', { runId: ServerBank.specId, taps }, true);
@@ -1300,9 +1302,10 @@
       },
       async state() { return this.view(await ServerBank.api('/api/duel')); },
       async start(stake) {
-        const j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+        const told = ServerBank.nextHash, j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
         ServerBank.duelId = j.runId;
-        return { seedHash: j.serverSeedHash, clientSeed: j.clientSeed, nonce: j.nonce, seed: j.seed, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, rival: j.rival || null, missions: ServerBank.mfrom(j.missions), duel: this.view(j.duel) };
+        // racing a mark flies the mark's seeds, committed when its player set it; a new mark uses ours
+        return { seedHash: j.serverSeedHash, committed: told && !j.rival ? told === j.serverSeedHash : null, clientSeed: j.clientSeed, nonce: j.nonce, seed: j.seed, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, rival: j.rival || null, missions: ServerBank.mfrom(j.missions), duel: this.view(j.duel) };
       },
       async finish(taps, stop) {
         const j = await ServerBank.api('/api/duel/finish', { runId: ServerBank.duelId, taps, stop: stop == null ? undefined : stop }, true);
@@ -1808,7 +1811,7 @@
   const view = { st: null, offset: 0, prevHoops: [], camX: 0, camY: 0, camV: 0, camT: null, zoom: 1, shake: 0, time: 0, pulse: 0, flash: 0, flashCol: '255,255,255' };
   let phase = 'lobby'; // lobby | ready | play | clearing | checkpoint | over | paused
   let pendingTap = false, acc = 0;
-  const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
+  const run = { mode: 'run', recipe: null, prize: 0, di: 1, bet: 0.1, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, taps: [], seedHash: '', committed: null, clientSeed: '', nonce: 0, serverSeed: '', levelSeed: '', st: null, busy: false,
     score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, dayStreak: null, vsUsual: null, beat: null };
   const RUN_FRESH = { ringFrom: null, near: null, lvTaps: null, bestOf: null, mile: 0, smile: 0, bday: 0, tipped: false, watch: null, cRow: 0, slow: false, swPrac: false, swRun: 0, swFrom: null, newSwBest: false, rattles: 0, centers: 0, shaves: 0, newPracBest: false, tiedPrac: false, lineSaid: false, endSaid: 0, pracFrom: null, pracAt: 1, recHard: 0, drill: null, drillAt: 1, drillFrom: null, newDrillBest: false, drillSet: false, showGuide: false, recOf: null, score: 0, cleared: 0, perfect: 0, perfRow: 0, greens: 0, mov: 0, tilt: 0, fires: 0, novas: 0, lvlSw: 0, newBest: false, prog: null, lost: false, lvlSnap: null, lastTry: null, retryOf: null, raced: null, kt: null, lt: null, plt: null, newPerf: null, perfTry: 0, dayBest: null, dayStreak: null, vsUsual: null, beat: null };
   const attract = { st: null, bot: null, wait: 0, level: 1, streak: 0, acc: 0, tap: false };
@@ -3522,7 +3525,7 @@
     let r;
     try {
       r = await bank.start(prefs.di, bet);
-      Object.assign(run, { mode: 'run', recipe: null, prize: 0, di: prefs.di, bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
+      Object.assign(run, { mode: 'run', recipe: null, prize: 0, di: prefs.di, bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
       run.log = []; run.told = {}; run.share = ''; // every ring of the run, and the goals already announced
       $('lobbyErr').textContent = '';
     } catch (e) {
@@ -3543,7 +3546,7 @@
     let r;
     try {
       r = await bank.special.start(slot, spStake());
-      Object.assign(run, { mode: 'special', slot: r.slot, recipe: r.recipe, g: r.grade, n: r.rings, x: r.x, prize: r.prize, di: SP.GRADES[r.grade][0], bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.seed }, RUN_FRESH);
+      Object.assign(run, { mode: 'special', slot: r.slot, recipe: r.recipe, g: r.grade, n: r.rings, x: r.x, prize: r.prize, di: SP.GRADES[r.grade][0], bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.seed }, RUN_FRESH);
       run.log = []; run.told = {}; run.share = '';
       if (r.special) specState = r.special;
     } catch (e) {
@@ -3565,7 +3568,7 @@
     let r;
     try {
       r = await bank.duel.start(duStake());
-      Object.assign(run, { mode: 'duel', recipe: null, rival: r.rival, prize: r.prize, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.seed }, RUN_FRESH);
+      Object.assign(run, { mode: 'duel', recipe: null, rival: r.rival, prize: r.prize, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.seed }, RUN_FRESH);
       run.log = []; run.told = {}; run.share = '';
       if (r.duel) duelState = r.duel;
     } catch (e) {
@@ -3584,7 +3587,7 @@
     if (!canStart()) return;
     Sound.unlock();
     const r = await PracticeBank.start(prefs.di);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH);
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -3602,7 +3605,7 @@
     if (run.busy || (phase !== 'lobby' && phase !== 'over') || L < 2) return;
     Sound.unlock();
     const di = prefs.di, r = PracticeBank.startFrom(di, L);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: L });
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: L });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -3614,7 +3617,7 @@
     L = Math.max(1, Math.min(NL, L | 0 || 1));
     Sound.unlock();
     const di = prefs.di, r = PracticeBank.startDrill(di, k, L);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, drill: k, drillAt: L });
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, drill: k, drillAt: L });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -3670,7 +3673,7 @@
     if (run.busy || phase !== 'over' || !canPracticeLost()) return;
     Sound.unlock();
     const L = run.level, di = run.di, last = run.lastTry, r = PracticeBank.startAt(di, L, run.levelSeed);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: run.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: last, pracAt: L });
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: run.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: last, pracAt: L });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -3740,7 +3743,7 @@
     if (!rec || !rec.lv[L - 1] || run.busy || phase !== 'over') return;
     Sound.unlock();
     const di = run.di, r = PracticeBank.startAt(di, L, deriveLevelSeed(rec.s, rec.c, 0, L)), lv = new Array(NL).fill(null); lv[L - 1] = rec.lv[L - 1].slice();
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: run.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: L, recHard: L, recOf: { lv, rings: rec.rings, friend: null } });
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: run.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: L, recHard: L, recOf: { lv, rings: rec.rings, friend: null } });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -3767,7 +3770,7 @@
     Sound.unlock();
     if (fr) prefs.di = fr.di;
     const r = PracticeBank.startRec(prefs.di, rec), dk = rec.k && DRILL[rec.k] ? rec.k : null; // a friend's drill flies as that drill (pracAt 0: no practice record)
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { recOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings, friend: fr ? fr.name : null } }, dk ? { pracAt: 0, drill: dk } : {});
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: prefs.di, bet: prefs.bet, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { recOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings, friend: fr ? fr.name : null } }, dk ? { pracAt: 0, drill: dk } : {});
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -4508,7 +4511,7 @@
   function recordDuel(r) {
     stats.returned = round9(stats.returned + r.payout);
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
-    stats.history.unshift({ t: Date.now(), kind: 'duel', di: 0, bet: run.bet, payout: r.payout, level: 1, mult: r.payout / run.bet, result: r.status, rings: r.you.rings, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
+    stats.history.unshift({ t: Date.now(), kind: 'duel', di: 0, bet: run.bet, payout: r.payout, level: 1, mult: r.payout / run.bet, result: r.status, rings: r.you.rings, seedHash: run.seedHash, committed: run.committed, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points, as in a special; a duel doesn't count toward missions, trophies or the pot
     const before = lvlOf(profile.xp), steps = LV.stepsOf(profile.xp), xp = LV.specialXp(run.score, r.status === 'won');
@@ -4541,7 +4544,7 @@
   function recordSpecial(payout, won) {
     stats.returned = round9(stats.returned + payout);
     stats.hoops += run.hoops; stats.swishes += run.swishes; noteWeek();
-    stats.history.unshift({ t: Date.now(), kind: 'special', slot: run.slot, recipe: run.recipe, g: run.g, n: run.n, di: run.di, bet: run.bet, payout, level: 1, mult: won ? run.prize / run.bet : 0, result: won ? 'won' : 'lost', seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
+    stats.history.unshift({ t: Date.now(), kind: 'special', slot: run.slot, recipe: run.recipe, g: run.g, n: run.n, di: run.di, bet: run.bet, payout, level: 1, mult: won ? run.prize / run.bet : 0, result: won ? 'won' : 'lost', seedHash: run.seedHash, committed: run.committed, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     // XP for the points; the special doesn't count toward missions, trophies or the pot
     const before = lvlOf(profile.xp), steps = LV.stepsOf(profile.xp), xp = LV.specialXp(run.score, won);
@@ -4575,7 +4578,7 @@
     Sound.unlock();
     prefs.di = rec.d;
     const r = PracticeBank.startRec(rec.d, rec, L), o = Array.isArray(rec.o) && rec.o.every((l) => typeof l === 'string') ? rec.o.slice() : null;
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: rec.d, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, bestOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings, watch: !!watch, o, at: L, ringsAt: L > 1 && o ? o[L - 1].replace(/X/g, '').length : 0 } });
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di: rec.d, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { pracAt: 0, bestOf: { lv: rec.lv.map((t) => t.slice()), rings: rec.rings, watch: !!watch, o, at: L, ringsAt: L > 1 && o ? o[L - 1].replace(/X/g, '').length : 0 } });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -4599,7 +4602,7 @@
     stats.dayRun = [dr[0], Math.max(nn(dr[1]), hh), nn(dr[2]) + 1, Math.max(nn(dr[3]), bs)];
     if (payout > 0 && run.total > stats.best) { stats.best = run.total; recDay('m'); }
     if ((run.perfect || 0) > was.perf) { stats.perfRun = run.perfect; recDay('p'); } // the most perfect levels in one regular run
-    stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
+    stats.history.unshift({ t: Date.now(), di: run.di, bet: run.bet, payout, level: run.level, mult: payout > 0 ? run.total : 0, result, seedHash: run.seedHash, committed: run.committed, serverSeed: run.serverSeed, clientSeed: run.clientSeed, nonce: run.nonce });
     stats.history.length = Math.min(stats.history.length, 30);
     run.prog = progress(payout, missions);
     // a new record gets a ticket on the result card (not a first one: every first run would set them all)
@@ -8148,7 +8151,7 @@
     if (!f || run.busy || (phase !== 'lobby' && phase !== 'over')) return;
     Sound.unlock();
     const r = PracticeBank.startAt(di, L, f.s);
-    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: { taps: f.t.slice(), rings: NH, of: NH, sw: false, name: 'Your perfect flight' }, pracAt: L });
+    Object.assign(run, { mode: 'practice', recipe: null, prize: 0, di, bet: prefs.bet, level: L, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: r.seedHash, committed: r.committed, clientSeed: r.clientSeed, nonce: r.nonce, serverSeed: '', levelSeed: r.levelSeed }, RUN_FRESH, { retryOf: { taps: f.t.slice(), rings: NH, of: NH, sw: false, name: 'Your perfect flight' }, pracAt: L });
     run.log = []; run.told = {}; run.share = '';
     $('lobbyErr').textContent = '';
     enterRun(null);
@@ -8450,8 +8453,11 @@
       }
       else if (h.kind === 'duel') rows.push(`<li><span>Duel course</span><span class="mono-s">${deriveLevelSeed(h.serverSeed, h.clientSeed, h.nonce, 'duel').slice(0, 16)}…</span></li>`, `<li><span>Course</span><span>${DU.RINGS} rings, the same for both players</span></li>`);
       else for (let L = 1; L <= h.level; L++) rows.push(`<li><span>Level ${L}</span><span class="mono-s">${deriveLevelSeed(h.serverSeed, h.clientSeed, h.nonce, L).slice(0, 16)}…</span></li>`);
+      // committed: the server showed this seed's hash before the page picked its own seed (security round 675)
+      if (h.committed === false) { out.className = 'verify-out bad'; out.textContent = 'The server used a different seed from the one it showed before you started, so it could have picked these rings after seeing yours.'; return; }
       out.className = 'verify-out good';
-      out.innerHTML = `<p><b>Verified.</b> The revealed seed hashes to the value you saw before the run, so the rings were fixed before your first tap.</p><ul class="list group">${rows.join('')}</ul>`;
+      const when = h.committed ? 'The server showed this seed\u2019s hash before your page picked its own seed, so it couldn\u2019t choose the rings to suit your seed, and the rings were fixed before your first tap.' : 'The revealed seed hashes to the value you saw before the run, so the rings were fixed before your first tap.';
+      out.innerHTML = `<p><b>Verified.</b> ${when}</p><ul class="list group">${rows.join('')}</ul>`;
     });
     on('resetBal', () => {
       if (phase !== 'lobby' && phase !== 'over') { toast('Finish this run first.'); return; }

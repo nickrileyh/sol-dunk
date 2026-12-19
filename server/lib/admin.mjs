@@ -405,7 +405,9 @@ export function mountAdmin(app, ctx) {
     const u = await tx((t) => t.peekUser(a));
     if (!u) throw new HttpError(404, 'No such player');
     return {
-      user: { ...u, bot: botScore(u.bot) },
+      // the next run's server seed stays on the server (security round 675): a support person who passed it to the
+      // player would let them pick a client seed for an easy course
+      user: { ...u, seedNext: undefined, bot: botScore(u.bot) },
       blocked: !!(screen && screen.has(a)),
       money: await moneyOf(q, u),
       ledgerCheck: (await q(`select coalesce(sum(delta), 0)::bigint as sum from ledger where address = $1`))[0].sum === u.balance,

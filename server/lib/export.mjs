@@ -84,7 +84,7 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
     });
     const acct = (await q(`select address, balance, kyc, flagged, hold, doc, created_at, updated_at from users where address = $1`))[0];
     if (!acct) throw new Error('no such player');
-    if (full) await field('account', cut(acct));
+    if (full) { const { seedNext, ...doc } = acct.doc || {}; await field('account', cut({ ...acct, doc })); } // eslint-disable-line no-unused-vars -- the next seed stays on the server (security round 675)
     else {
       const doc = acct.doc || {};
       await field('account', cut({ address: acct.address, balance: acct.balance, kyc: acct.kyc, created_at: acct.created_at, ...Object.fromEntries(OWN_DOC.filter(([k]) => doc[k] !== undefined).map(([k, name]) => [name, doc[k]])) }));
