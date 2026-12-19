@@ -110,6 +110,16 @@ await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content
   check(/duel-fan-in/.test(reasons(await holdOf(W3))), 'a winner fed by wallets whose other bets risked nothing is still held: ' + reasons(await holdOf(W3)));
 }
 
+// duels, split (security round 470): five feeders each lose two duels to one winner and two to another, flying one ring,
+// so neither winner gets most of any feeder's losses (4 SOL each past the stakes). Both are held.
+{
+  const WA = await wallet(2), WB = await wallet(2), fs = []; for (let i = 0; i < 5; i++) fs.push(await wallet(5));
+  const ra = [], rb = [];
+  for (const f of fs) for (let k = 0; k < 2; k++) { ra.push(await duel(f, WA, SOL / 2, 'one')); rb.push(await duel(f, WB, SOL / 2, 'one')); } // a stake no earlier case left marks at
+  console.log('split one-ring duels', JSON.stringify({ a: ra, b: rb }));
+  check(/duel-fan-in/.test(reasons(await holdOf(WA))) && /duel-fan-in/.test(reasons(await holdOf(WB))), 'two winners sharing the same feeders are both held: ' + reasons(await holdOf(WA)) + ' ' + reasons(await holdOf(WB)));
+}
+
 // pot: four feeders enter 30 times each and fly one flap; one winner flies well
 const p0 = await W.api('/api/pot'), def = POTS.course(p0.seed, p0.theme ? p0.theme.id : undefined);
 const P = await wallet(1), pf = []; for (let i = 0; i < 4; i++) pf.push(await wallet(3));

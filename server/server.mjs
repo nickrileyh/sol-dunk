@@ -2401,7 +2401,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         // and (launch prep round 135, from security round 468) lost at least 60% of all the duels it settled to this
         // winner: in a closed beta of 4 to 6 regular duelists each weak player's losses mostly go to the best one, who was
         // held every week; there they are spread over the field (about a third to the best), where a feeder's go to one
-        feeder = m.dnet > 0 && r.gain >= 0.5 * m.dnet && m.other < m.dstake && r.duels >= 0.6 * m.duels;
+        // Or (security round 470) it lost nearly all it staked in duels (0.8 of it) and this winner took a fifth or more
+        // of that: feeders split between two winners gave neither most of their losses or duels, and each winner took 8
+        // SOL unreviewed. Honest weak players win enough against each other to stay under 0.8 (sim: no holds in fields of
+        // 3 to 12 players, novice to pro, with both rules)
+        feeder = m.dnet > 0 && m.other < m.dstake && ((r.gain >= 0.5 * m.dnet && r.duels >= 0.6 * m.duels) || (m.dnet >= 0.8 * m.dstake && r.gain >= 0.2 * m.dnet));
         if (feeder) byHabit++;
       } else firstRing++;
       if (feeder) { fed += r.gain; rivals++; duels += r.duels; }
