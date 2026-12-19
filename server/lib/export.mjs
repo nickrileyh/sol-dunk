@@ -21,7 +21,7 @@ const HEX = /^[0-9a-f]+$/;
 export const EXPORT_PAGE = 500;
 const OPEN = ['playing', 'checkpoint', 'waiting', 'matched'];
 // a run's keyed network codes: the cover check's src and src48, the duel pair check's net and onet
-const NET_CODES = ['src', 'src48', 'net', 'onet'];
+const NET_CODES = ['src', 'src48', 'net', 'net48', 'onet'];
 // the account fields a player's own export carries (the rest are the anti-cheat checks' working notes)
 // (the user doc's own key, then the name in the file)
 const OWN_DOC = [['wagered', 'wagered'], ['returned', 'returned'], ['runs', 'runs'], ['hoops', 'hoops'], ['swishes', 'swishes'], ['xp', 'xp'],

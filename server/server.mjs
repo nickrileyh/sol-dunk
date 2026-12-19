@@ -2366,11 +2366,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const from = Math.max(Date.now() - CFG.duelPairDays * 86_400_000, cleared ? new Date(cleared).getTime() + 1 : 0);
     // this duel isn't written yet (its runs still read as playing or matched), so it's added below
     const rows = (await t.q(`select r.bet, coalesce((r.doc->>'payout')::bigint, 0) as payout, coalesce((r.doc->'flight'->>'rings')::int, 0) as rings,
-        coalesce((o.doc->'flight'->>'rings')::int, 0) as orings, coalesce((o.doc->>'payout')::bigint, 0) as opayout, r.doc->>'net' as net, o.doc->>'net' as onet
+        coalesce((o.doc->'flight'->>'rings')::int, 0) as orings, coalesce((o.doc->>'payout')::bigint, 0) as opayout, r.doc->>'net' as net, o.doc->>'net' as onet, r.doc->>'net48' as net48, o.doc->>'net48' as onet48
       from runs r join runs o on o.id = (r.doc->>'rival')::uuid
       where r.kind = 'duel' and r.address = $1 and o.address = $2 and r.status in ('won', 'lost', 'draw') and (r.doc->>'settledAt')::bigint >= $3`, [ua.address, ub.address, from])).rows
-      .map((x) => ({ bet: Number(x.bet), payout: Number(x.payout), opayout: Number(x.opayout), rings: x.rings, orings: x.orings, same: !!x.net && x.net === x.onet }));
-    rows.push({ bet: a.bet, payout: a.payout || 0, opayout: b.payout || 0, rings: a.flight.rings, orings: b.flight.rings, same: !!a.net && a.net === b.net });
+      .map((x) => ({ bet: Number(x.bet), payout: Number(x.payout), opayout: Number(x.opayout), rings: x.rings, orings: x.orings, same: (!!x.net && x.net === x.onet) || (!!x.net48 && x.net48 === x.onet48) }));
+    rows.push({ bet: a.bet, payout: a.payout || 0, opayout: b.payout || 0, rings: a.flight.rings, orings: b.flight.rings, same: (!!a.net && a.net === b.net) || (!!a.net48 && a.net48 === b.net48) });
     // what each account won from the duels, net of its own stakes (both lose the rake, so two who trade wins both end down)
     const n = rows.length, netA = rows.reduce((s, x) => s + x.payout - x.bet, 0), netB = rows.reduce((s, x) => s + x.opayout - x.bet, 0);
     const aUp = netA >= netB, gain = Math.max(netA, netB), same = rows.some((x) => x.same);
@@ -2521,6 +2521,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now(),
         net: netLimitOn() ? netOf(req) : null, // the network it came from (a keyed hash), for the duel pair check
+        // and its IPv6 /48 (security round 635: one free tunnel /48 is 65,536 /64s, so two accounts on it never shared a net)
+        net48: netLimitOn() && net48Key(req.ip) ? hmacHex(TOKEN_SECRET, 'net48:' + net48Key(req.ip)).slice(0, 24) : null,
         onet: netOf(req) // the network it was posted from, always: a sign-out everywhere from another network notes it (round 429)
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
