@@ -448,6 +448,13 @@ export async function createServer(CFG, log) {
       // a person last approved one of its withdrawals (u.winSeen, set in lib/admin.mjs), so an honest big winner waits
       // once per CFG.winReview, not on every withdrawal after.
       if (CFG.winReview && ahead - (u.winSeen || 0) > CFG.winReview) reasons.push('far ahead of deposits');
+      // Duels and the pot are players against each other, so the winner check never judges them, and the new-account
+      // review above ends on results against the house, counted by their own stakes: 75 runs lost at the smallest bet
+      // (0.075 SOL) made a duel-planning bot "judged", and it won 14 of 14 duels at 0.1 SOL and took its winnings out with
+      // no one looking (round 558). So winnings from player games past CFG.newWinReview always wait for a person (what
+      // round 121 meant), counted from where a person last approved one of its withdrawals, like the reviews above.
+      const pvpNet = ((u.sharp && u.sharp.pw) || 0) - ((u.sharp && u.sharp.pb) || 0);
+      if (CFG.newWinReview && pvpNet > CFG.newWinReview && ahead - (u.winSeen || 0) > CFG.newWinReview && !reasons.includes('new account ahead')) reasons.push('player-game winnings ahead');
       // new accounts (made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house) that withdrew in
       // that window share one budget for winnings taken out: one skilled player with many fresh wallets gets the edge of
       // each until the winner flag (a few SOL apiece), and changing networks or waiting out the days doesn't help
