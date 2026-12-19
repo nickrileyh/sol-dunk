@@ -502,9 +502,10 @@ export async function createServer(CFG, log) {
         // is its win rate (round 121: 94% against a mixed field, where a strong player wins 60-70%)
         let playerGames;
         if (reasons.includes('player-game winnings ahead')) {
-          const d = (await t.q(`select count(*) filter (where status = 'won')::int as won, count(*) filter (where status = 'lost')::int as lost,
-            count(*) filter (where status = 'draw')::int as draw from runs where address = $1 and kind = 'duel'`, [u.address])).rows[0];
-          playerGames = { netLamports: ((u.sharp && u.sharp.pw) || 0) - ((u.sharp && u.sharp.pb) || 0), duelsWon: d.won, duelsLost: d.lost, duelsDrawn: d.draw };
+          const d = (await t.q(`select count(*) filter (where kind = 'duel' and status = 'won')::int as won, count(*) filter (where kind = 'duel' and status = 'lost')::int as lost,
+            count(*) filter (where kind = 'duel' and status = 'draw')::int as draw, count(*) filter (where kind = 'pot')::int as pot from runs where address = $1 and kind in ('duel', 'pot')`, [u.address])).rows[0];
+          // and the pot: its attempts and the prizes it took (round 582: a pot planner's prize was held with only an empty duel record to show)
+          playerGames = { netLamports: ((u.sharp && u.sharp.pw) || 0) - ((u.sharp && u.sharp.pb) || 0), duelsWon: d.won, duelsLost: d.lost, duelsDrawn: d.draw, potAttempts: d.pot, potWonLamports: u.potWon || 0 };
         }
         await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }), ...(playerGames ? { playerGames } : {}) });
         t.afterCommit(() => log.alert('review-' + id, `Withdrawal of ${solText(lamports)} SOL by ${u.address} is waiting for review (${reasons.join('; ')}).`));
