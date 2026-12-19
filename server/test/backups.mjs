@@ -55,6 +55,7 @@ try {
     const x = readStatus(path.join(d3, 'status.json'));
     check(code === 0 && x.copy === 'failed' && x.lastOk > 0, 'and counts as a failed copy, so the app alerts: ' + JSON.stringify(x));
     if (code === null) p.kill('SIGKILL');
+    fs.rmSync(d3, { recursive: true, force: true });
   }
   const good = readStatus(path.join(dir, 'status.json'));
   check(run({ PGHOST: '127.0.0.1', PGPORT: '1' }), 'a database it can\'t reach doesn\'t stop the script');

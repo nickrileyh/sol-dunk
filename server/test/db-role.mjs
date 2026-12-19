@@ -76,6 +76,7 @@ try {
   check(/permission denied|must be superuser|privilege/i.test(await as(APP, 'alter role soldunk_app superuser')), 'or make itself a superuser');
   check(await as(urlFor(admin.username, admin.password, 'r_app'), 'select count(*) from users') === 'ok', 'the superuser still reads the app\'s tables (backups run as it)');
   check(await as(urlFor(admin.username, admin.password, 'r_super'), `copy (select 1) to program 'touch ${marker}'`) === 'ok' && fs.existsSync(marker), 'whereas the superuser the app used to connect as runs it');
+  fs.rmSync(mdir, { recursive: true, force: true });
 
   // a power granted later, directly or through another role, is refused by name
   await su('postgres', 'grant pg_execute_server_program to soldunk_app');

@@ -47,6 +47,6 @@ try {
 } finally {
   await stopAll();
 }
-if (failed()) { console.error('duel pair /48: FAILED'); process.exit(1); }
-console.log('duel pair /48: all checks passed');
-process.exit(0);
+if (failed()) console.error('duel pair /48: FAILED');
+else console.log('duel pair /48: all checks passed');
+process.exit(failed() ? 1 : 0);
