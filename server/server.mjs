@@ -498,7 +498,15 @@ export async function createServer(CFG, log) {
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null });
       if (status === 'review') {
         // aheadLamports: how far past what they put in this would take the player (below 0: their own money going back)
-        await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }) });
+        // held for player-game winnings: the person deciding sees the duel record too (round 561), since a duel bot's tell
+        // is its win rate (round 121: 94% against a mixed field, where a strong player wins 60-70%)
+        let playerGames;
+        if (reasons.includes('player-game winnings ahead')) {
+          const d = (await t.q(`select count(*) filter (where status = 'won')::int as won, count(*) filter (where status = 'lost')::int as lost,
+            count(*) filter (where status = 'draw')::int as draw from runs where address = $1 and kind = 'duel'`, [u.address])).rows[0];
+          playerGames = { netLamports: ((u.sharp && u.sharp.pw) || 0) - ((u.sharp && u.sharp.pb) || 0), duelsWon: d.won, duelsLost: d.lost, duelsDrawn: d.draw };
+        }
+        await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }), ...(playerGames ? { playerGames } : {}) });
         t.afterCommit(() => log.alert('review-' + id, `Withdrawal of ${solText(lamports)} SOL by ${u.address} is waiting for review (${reasons.join('; ')}).`));
       }
       return { id, status, u: publicMe(u) };

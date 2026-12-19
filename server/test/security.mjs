@@ -484,6 +484,8 @@ function runConfig(env) {
     const w = await bot.api('/api/withdraw', { lamports: 1.1 * SOL });
     const rv = (await A9('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === w.id);
     check(won >= 10 && w.status === 'review' && rv && JSON.stringify(rv.details.reasons) === '["player-game winnings ahead"]', 'results lost at the smallest bet don\'t lift the review of its duel winnings: ' + JSON.stringify([won, w.status, rv && rv.details.reasons]));
+    const pgv = rv && rv.details.playerGames;
+    check(pgv && pgv.duelsWon === won && pgv.duelsLost + pgv.duelsDrawn === 12 - won && pgv.netLamports > 0.5 * SOL, 'the person deciding sees its duel record (round 561): ' + JSON.stringify(pgv));
     // a person approves it; a small next withdrawal goes out, another 0.5 SOL of duel winnings past that would wait again
     const ap = await A9(`/withdrawals/${w.id}/approve`, {});
     const w2 = await bot.api('/api/withdraw', { lamports: 0.1 * SOL });
