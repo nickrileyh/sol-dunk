@@ -156,7 +156,15 @@ export function mountAdmin(app, ctx) {
     if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);
     u.kyc = b.status;
   });
-  userAction('revoke', async (t, u) => { u.tv = (u.tv || 0) + 1; }); // signs the player out everywhere
+  // signs the player out everywhere; like the player's own sign-out, their duel marks still waiting are noted, so whoever
+  // beats one of 0.1 SOL or more is held for review (security round 411): a thief's marks flown badly with the stolen
+  // token otherwise stayed up after the revoke for the thief's own wallet to win
+  userAction('revoke', async (t, u) => {
+    u.tv = (u.tv || 0) + 1;
+    const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
+    for (const row of w.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = Date.now(); }
+    return { marksWaiting: w.rows.length };
+  });
   userAction('adjust', async (t, u, b, req) => {
     const lamports = Number(b.lamports);
     if (!Number.isSafeInteger(lamports) || lamports === 0) throw bad('lamports must be a whole, non-zero number');

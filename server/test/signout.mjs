@@ -2,7 +2,7 @@
 // but it could lose duels on purpose to the thief's marks and pass the player's balance on, and only an operator could
 // end it. POST /api/auth/signout ends every token of that wallet; signing in with the wallet again gives a fresh one.
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs');
@@ -71,6 +71,24 @@ try {
   const hr = await H.api('/api/duel/start', { clientSeed: 'honest1', stakeLamports: SOL / 100 });
   const hf = hr.rival ? await H.api('/api/duel/finish', { runId: hr.runId, taps: fly(hr.seed, 'honest') }) : {};
   check(hf.status === 'won' && (await H.api('/api/me')).hold === false, 'an honest player who beats a 0.01 SOL mark after its owner signed out isn\'t held (' + hf.status + ')');
+
+  // round 411: the operator's revoke (for a stolen token) notes the waiting marks the same way
+  {
+    const ADM = 'r411-admin-' + 'k'.repeat(40);
+    const sv = await bootServer({ LOG_LEVEL: 'error', ADMIN_TOKEN: ADM });
+    const A = admin(sv.url, ADM);
+    const V2 = apiClient(sv.url); const { address: va } = await V2.signIn(); await V2.api('/api/dev/faucet', { lamports: SOL });
+    const T2 = apiClient(sv.url); await T2.signIn(); await T2.api('/api/dev/faucet', { lamports: SOL });
+    const cp = apiClient(sv.url); cp.setToken(V2.token);
+    const m2 = await cp.api('/api/duel/start', { clientSeed: 'dumped9', stakeLamports: SOL / 10 });
+    await cp.api('/api/duel/finish', { runId: m2.runId, taps: [0] });
+    const rv = await A('/users/' + va + '/revoke', {});
+    check(rv.status === 200 && rv.marksWaiting === 1 && (await cp.api('/api/me')).status === 401, 'the operator\'s revoke ends the copy and names the waiting mark: ' + JSON.stringify([rv.status, rv.marksWaiting]));
+    const r2 = await T2.api('/api/duel/start', { clientSeed: 'taker9', stakeLamports: SOL / 10 });
+    const f2 = r2.rival ? await T2.api('/api/duel/finish', { runId: r2.runId, taps: fly(r2.seed, 't9') }) : {};
+    check(f2.status === 'won' && (await T2.api('/api/me')).hold === true, 'whoever beats that mark is held for review (' + f2.status + ')');
+    sv.kill();
+  }
 
   // round 404: with the rate limits on, a thief flooding the shared per-wallet count with the stolen token, or a stranger
   // using up the sign-in count of the address the player shares, can't stop the player signing out
