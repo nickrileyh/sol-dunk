@@ -309,15 +309,19 @@ export async function createServer(CFG, log) {
     const u = await auth(t, req);
     u.tv = (u.tv || 0) + 1;
     // The player's duel marks still waiting for a rival stay up, noted as posted before this sign-out, and whoever beats
-    // one is held for review (security round 407). A thief could post marks flown badly on purpose with a stolen token
+    // one of MARK_OUT_REVIEW or more is held for review (security round 407). A thief could post marks flown badly on purpose with a stolen token
     // and take them from their own wallet once the player signed out; giving the marks back instead (round 406) let any
     // player take back a badly flown mark for free by signing out.
+    // Only marks posted from another network than this sign-out's (round 429): noting every mark held whoever beat an
+    // honest player's mark after an ordinary sign-out, the usual case, while a thief's marks come from the thief's network.
     const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
+    const here = netOf(req);
+    let marksNoted = 0;
     for (const row of w.rows) {
       const run = await t.run(row.id);
-      if (run && run.status === 'waiting') run.ownerOut = Date.now();
+      if (run && run.status === 'waiting' && run.net !== here) { run.ownerOut = Date.now(); marksNoted++; }
     }
-    return { ok: true, everywhere: true, marksWaiting: w.rows.length };
+    return { ok: true, everywhere: true, marksWaiting: w.rows.length, marksNoted };
   })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
@@ -1432,7 +1436,8 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
         // a rival flies the mark's own course, so the seeds are the mark's
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
-        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
+        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now(),
+        net: netOf(req) // the network it was posted from: a sign-out from another network notes it (round 429)
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
       await t.insertRun(run);
