@@ -3911,6 +3911,11 @@ const utf8 = (s) => new TextEncoder().encode(s);
 const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
 function randomHex(n) { const a = new Uint8Array(n); if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a); else for (let i = 0; i < n; i++) a[i] = (Math.random() * 256) | 0; return hex(a); }
 function deriveLevelSeed(serverSeed, clientSeed, nonce, level) { return hex(hmac256(utf8(serverSeed), utf8(clientSeed + ':' + nonce + ':' + level))); }
+function noteSeedHash(st, j) {
+if (!j) return;
+if ((typeof j.nextSeedHash === 'string' && !st.used.has(j.nextSeedHash)) || j.nextSeedHash === null) st.next = j.nextSeedHash;
+if (typeof j.serverSeedHash === 'string') st.used.add(j.serverSeedHash);
+}
 
 const settings = Object.assign({ sound: true, haptics: true }, store.get('settings', {}));
 const stats = Object.assign({ runs: 0, wagered: 0, returned: 0, best: 0, hoops: 0, swishes: 0, deepest: 0, history: [] }, store.get('stats', {}));
@@ -4816,13 +4821,13 @@ if (j.code === 'terms') { if (this.me && this.me.terms) this.me.terms.accepted =
 throw new Error(j.error || ('Server error ' + res.status));
 }
 if (typeof j.balance === 'number') this.bal = j.balance / 1e9;
-if (typeof j.nextSeedHash === 'string' || j.nextSeedHash === null) this.nextHash = j.nextSeedHash;
+noteSeedHash(this.seeds, j);
 if (j.rakeback) { const k = j.rakeback; this.rb = { acc: k.accLamports / 1e9, ready: k.readyLamports / 1e9, paid: k.paidLamports / 1e9, loss: (k.lossLamports || 0) / 1e9, bet: (k.betLamports || 0) / 1e9, share: k.share == null ? LV.LOSS : k.share }; }
 if (j.trophies && j.trophies.list) this.tv = this.tconv(j.trophies);
 return j;
 },
 wallets: (typeof DunkWallet !== 'undefined' && CFG.serverUrl) ? DunkWallet.createRegistry(window) : null,
-w: null, me: null, unwatch: null,
+w: null, me: null, unwatch: null, seeds: { next: null, used: new Set() },
 list() { return this.wallets ? this.wallets.list() : []; },
 async connect(id) {
 const all = this.list(), w = all.find((x) => x.id === id) || (all.length === 1 ? all[0] : null);
@@ -4900,7 +4905,7 @@ const j = await this.api('/api/withdraw', body, true);
 await this.refresh().catch(() => null); return j;
 },
 async start(di, bet) {
-const clientSeed = randomHex(8), told = this.nextHash;
+const clientSeed = randomHex(8), told = this.seeds.next;
 const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
 this.runId = j.runId;
 return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, levelSeed: j.levelSeed, missions: this.mfrom(j.missions) };
@@ -4954,7 +4959,7 @@ me: j.me || { blocked: false, skill: null, locked: true }
 },
 async state() { return this.view(await ServerBank.api('/api/special')); },
 async start(slot, stake) {
-const clientSeed = randomHex(8), told = ServerBank.nextHash, j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+const clientSeed = randomHex(8), told = ServerBank.seeds.next, j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
 ServerBank.specId = j.runId;
 return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, seed: j.seed, slot: j.slot, recipe: j.recipe, grade: j.grade, rings: j.rings, chance: j.chance, x: j.prizeLamports / j.feeLamports, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, missions: ServerBank.mfrom(j.missions), special: this.view(j.special) };
 },
@@ -4972,7 +4977,7 @@ stakes: (j.stakes || [{ stakeLamports: j.feeLamports, prizeLamports: j.prizeLamp
 },
 async state() { return this.view(await ServerBank.api('/api/duel')); },
 async start(stake) {
-const told = ServerBank.nextHash, j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+const told = ServerBank.seeds.next, j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
 ServerBank.duelId = j.runId;
 return { seedHash: j.serverSeedHash, committed: told && !j.rival ? told === j.serverSeedHash : null, clientSeed: j.clientSeed, nonce: j.nonce, seed: j.seed, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, rival: j.rival || null, missions: ServerBank.mfrom(j.missions), duel: this.view(j.duel) };
 },

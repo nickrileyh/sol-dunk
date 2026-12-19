@@ -4786,6 +4786,15 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function randomHex(n) { const a = new Uint8Array(n); if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a); else for (let i = 0; i < n; i++) a[i] = (Math.random() * 256) | 0; return hex(a); }
   // Level seed = HMAC-SHA256(serverSeed, clientSeed:nonce:level). Same derivation on the server.
   function deriveLevelSeed(serverSeed, clientSeed, nonce, level) { return hex(hmac256(utf8(serverSeed), utf8(clientSeed + ':' + nonce + ':' + level))); }
+  // The server shows the hash of the seed its next start will use (nextSeedHash) before the page picks its client seed,
+  // and a start's answer names the seed it used (serverSeedHash): the page compares the two (security round 675). An
+  // answer can arrive after a later one (a balance refresh sent before a start, answered after it) and carry a hash a
+  // start has since used. A hash is only ever replaced by being used, so a used one is never taken back (round 677).
+  function noteSeedHash(st, j) {
+    if (!j) return;
+    if ((typeof j.nextSeedHash === 'string' && !st.used.has(j.nextSeedHash)) || j.nextSeedHash === null) st.next = j.nextSeedHash;
+    if (typeof j.serverSeedHash === 'string') st.used.add(j.serverSeedHash);
+  }
 
   // ---------------------------------------------------------------- settings / stats / wallet
   const settings = Object.assign({ sound: true, haptics: true }, store.get('settings', {}));
@@ -5825,14 +5834,14 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       }
       if (typeof j.balance === 'number') this.bal = j.balance / 1e9;
       // the hash of the seed the server holds for the next run, shown before the page picks its own (security round 675)
-      if (typeof j.nextSeedHash === 'string' || j.nextSeedHash === null) this.nextHash = j.nextSeedHash;
+      noteSeedHash(this.seeds, j);
       if (j.rakeback) { const k = j.rakeback; this.rb = { acc: k.accLamports / 1e9, ready: k.readyLamports / 1e9, paid: k.paidLamports / 1e9, loss: (k.lossLamports || 0) / 1e9, bet: (k.betLamports || 0) / 1e9, share: k.share == null ? LV.LOSS : k.share }; }
       if (j.trophies && j.trophies.list) this.tv = this.tconv(j.trophies); // the server's word on trophy SOL, whenever it sends it
       return j;
     },
     // the player's Solana wallets (src/wallet.cjs): Wallet Standard ones and the older injected objects
     wallets: (typeof DunkWallet !== 'undefined' && CFG.serverUrl) ? DunkWallet.createRegistry(window) : null,
-    w: null, me: null, unwatch: null,
+    w: null, me: null, unwatch: null, seeds: { next: null, used: new Set() },
     list() { return this.wallets ? this.wallets.list() : []; },
     // connect a wallet (the only one, or the one picked) and sign in with it
     async connect(id) {
@@ -5927,7 +5936,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       await this.refresh().catch(() => null); return j;
     },
     async start(di, bet) {
-      const clientSeed = randomHex(8), told = this.nextHash;
+      const clientSeed = randomHex(8), told = this.seeds.next;
       const j = await this.api('/api/run/start', { difficulty: di, lamports: Math.round(bet * 1e9), clientSeed });
       this.runId = j.runId;
       return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, levelSeed: j.levelSeed, missions: this.mfrom(j.missions) };
@@ -5983,7 +5992,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       },
       async state() { return this.view(await ServerBank.api('/api/special')); },
       async start(slot, stake) {
-        const clientSeed = randomHex(8), told = ServerBank.nextHash, j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+        const clientSeed = randomHex(8), told = ServerBank.seeds.next, j = await ServerBank.api('/api/special/start', { clientSeed, slot, stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
         ServerBank.specId = j.runId;
         return { seedHash: j.serverSeedHash, committed: told ? told === j.serverSeedHash : null, clientSeed, nonce: j.nonce, seed: j.seed, slot: j.slot, recipe: j.recipe, grade: j.grade, rings: j.rings, chance: j.chance, x: j.prizeLamports / j.feeLamports, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, missions: ServerBank.mfrom(j.missions), special: this.view(j.special) };
       },
@@ -6001,7 +6010,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       },
       async state() { return this.view(await ServerBank.api('/api/duel')); },
       async start(stake) {
-        const told = ServerBank.nextHash, j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
+        const told = ServerBank.seeds.next, j = await ServerBank.api('/api/duel/start', { clientSeed: randomHex(8), stakeLamports: stake == null ? undefined : Math.round(stake * 1e9) });
         ServerBank.duelId = j.runId;
         // racing a mark flies the mark's seeds, committed when its player set it; a new mark uses ours
         return { seedHash: j.serverSeedHash, committed: told && !j.rival ? told === j.serverSeedHash : null, clientSeed: j.clientSeed, nonce: j.nonce, seed: j.seed, fee: j.feeLamports / 1e9, prize: j.prizeLamports / 1e9, rival: j.rival || null, missions: ServerBank.mfrom(j.missions), duel: this.view(j.duel) };
