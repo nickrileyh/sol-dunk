@@ -47,6 +47,11 @@ export function linkChecks(CFG) {
   if (CFG.alertWebhook && /^http:\/\//.test(CFG.alertWebhook) && !nearHost((() => { try { return new URL(CFG.alertWebhook).hostname; } catch { return ''; } })())) {
     warnings.push('ALERT_WEBHOOK_URL is plain http: alerts (wallet addresses, amounts) cross the network unencrypted. Use https');
   }
+  // error reports too (security round 497): scrubbed, but still the server's stack traces and the request that failed, and
+  // the DSN's key goes with them, so anyone on the path could send the project made-up errors
+  if (CFG.sentryDsn && /^http:\/\//i.test(CFG.sentryDsn) && !nearHost((() => { try { return new URL(CFG.sentryDsn).hostname; } catch { return ''; } })())) {
+    warnings.push('SENTRY_DSN is plain http: error reports (stack traces, the failed request) and the DSN key cross the network unencrypted. Use https');
+  }
   return { errors, warnings };
 }
 const POTS = require('../../src/pots.cjs');
