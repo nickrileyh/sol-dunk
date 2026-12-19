@@ -84,11 +84,11 @@ try {
   {
     const fly2 = (seed, salt, upto, prof) => { const st = E.createState(DU.generate(seed)), bot = B.createBot(prof, E.makeRng(salt)), taps = [0]; let tap = true;
       while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done && st.tick < upto) taps.push(st.tick); } return taps; };
-    const s2 = await bootServer({ RATE_LIMIT: '0', SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000', BOT_SCORE_REVIEW: '0.3' }); // the bot's score varies run to run; any score that holds will do
+    const s2 = await bootServer({ ADMIN_TOKEN: ADMIN, RATE_LIMIT: '0', SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000', BOT_SCORE_REVIEW: '0.3' }); // the bot's score varies run to run; any score that holds will do
     // the longest precise flight (cut short) that pred accepts, or with first the shortest
     const cutFor = (seed, salt, pred, first) => { let best = null; for (let cut = 300; cut < 7000; cut += 50) { const tp = fly2(seed, salt, cut, 'perfect'), f = DU.fly(DU.generate(seed), tp); if (pred(f)) { best = tp; if (first) break; } } return best || [0]; };
     const st = stakes[0], st1 = stakes[1];
-    const H = apiClient(s2.url), G = apiClient(s2.url), X = apiClient(s2.url); await H.signIn(); await G.signIn(); await X.signIn();
+    const H = apiClient(s2.url), G = apiClient(s2.url), X = apiClient(s2.url); await H.signIn(); const gIn = await G.signIn(); await X.signIn();
     for (const c of [H, G, X]) await c.api('/api/dev/faucet', { lamports: 10 * SOL });
     let n = 0;
     // each prior race against a new helper's well-flown mark: two duels between one pair from one network, or wins over
@@ -110,7 +110,9 @@ try {
     const gf = r.rival && taps ? await G.api('/api/duel/finish', { runId: r.runId, taps }) : {};
     const gme = await G.api('/api/me'), hme = await H.api('/api/me');
     console.log('precise loser | rings before', n, '| bot', gf.status, 'held', gme.hold, '| honest owner held', hme.hold);
-    check(before === false && gf.status === 'lost' && gme.hold === true, 'the precise bot\'s losing flight trips its own hold: ' + JSON.stringify([before, gf.status, gme.hold]));
+    // its tap-precision record, for when this fails: it failed once on CI with nothing to say why (security round 545)
+    const gbot = gme.hold === true ? null : ((await adminClient(s2.url, ADMIN)('/users/' + gIn.address)).user || {}).bot;
+    check(before === false && gf.status === 'lost' && gme.hold === true, 'the precise bot\'s losing flight trips its own hold: ' + JSON.stringify([before, gf.status, gme.hold, gbot, taps && taps.length]));
     check(hme.hold === false, 'the honest player whose mark it lost to isn\'t held for it');
     s2.kill();
   }
