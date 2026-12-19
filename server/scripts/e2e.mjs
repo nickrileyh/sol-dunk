@@ -11,7 +11,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { Connection, Keypair, Message, Transaction, LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { Connection, Keypair, LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { checkDepositMessage } from '../lib/depositcheck.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -54,9 +55,11 @@ const sig = nacl.sign.detached(new TextEncoder().encode(message), kp.secretKey);
 token = (await api('/api/auth/verify', { address: me, signature: bs58.encode(sig) })).token;
 say('signed in; balance', (await api('/api/me')).balance / 1e9, 'SOL');
 
-// deposit: sign the server's message, send it, report it
-const prep = await api('/api/deposit/prepare', { lamports: Math.round(depositSol * LAMPORTS_PER_SOL) });
-const tx = Transaction.populate(Message.from(bs58.decode(prep.message)));
+// deposit: check the server's message (one transfer of this amount to the house address /api/config named, and nothing
+// else: security round 658), sign it, send it, report it
+const depLamports = Math.round(depositSol * LAMPORTS_PER_SOL);
+const prep = await api('/api/deposit/prepare', { lamports: depLamports });
+const tx = checkDepositMessage(prep.message, { payer: me, house: cfg.house, lamports: depLamports });
 tx.sign(kp);
 const depSig = await conn.sendRawTransaction(tx.serialize());
 say('deposit sent', depSig);
