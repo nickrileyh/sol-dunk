@@ -10,6 +10,12 @@ try {
   const c = apiClient(s.url); const { address } = await c.signIn();
   await c.api('/api/dev/faucet', { lamports: 1 * SOL });
   const w = await c.api('/api/withdraw', { lamports: 0.1 * SOL });
+  // under load the send can finish after the answer (it comes back queued): wait for its transaction (security round 637)
+  for (let i = 0; i < 60 && w.id && !w.signature; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const mine = ((await c.api('/api/me')).withdrawals || []).find((x) => x.id === w.id);
+    if (mine && mine.signature) w.signature = mine.signature;
+  }
   check(!!w.signature, 'a withdrawal goes: ' + w.error);
   const run = await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'stmtseed0' });
   check(run.status === 200 && run.runId, 'a run starts');
