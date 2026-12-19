@@ -2340,7 +2340,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       const a = await t.run(run.mark), ua = await t.user(a.address);
       await duelSettle(t, a, ua, run, u);
       // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
-      // flown badly for their own wallet to beat (security round 407): the winner waits for a person
+      // flown badly for their own wallet to beat (security round 407): the winner waits for a person, from MARK_OUT_REVIEW
       if (a.ownerOut && run.status === 'won' && a.bet >= MARK_OUT_REVIEW) await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }

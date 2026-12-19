@@ -8,7 +8,7 @@
 //   a bad mark for free), and whoever beats one is held for review.
 import nacl from 'tweetnacl';
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs');
 const fly = (seed, salt) => { const st = E.createState(DU.generate(seed)), bot = B.createBot('pro', E.makeRng(salt)), taps = [0]; let tap = true;
@@ -82,6 +82,38 @@ try {
   const rr = await R.api('/api/duel/start', { clientSeed: 'honestrival', stakeLamports: SOL / 10 });
   if (rr.runId) await R.api('/api/duel/finish', { runId: rr.runId, taps: fly(rr.seed, 'rr') });
   check((await R.api('/api/me')).hold === false, 'beating a mark whose owner signed out one device holds nobody');
+
+  // round 411: an operator's revoke notes the waiting marks the same way; round 412 (this branch): so does the start of a
+  // wallet move for a stolen key, which signs the old wallet out
+  {
+    const Tk = (c) => c.repeat(40);
+    const sv = await bootServer({ ADMIN_TOKENS: `alice=${Tk('b')},bob=${Tk('c')}`, LOG_LEVEL: 'error' });
+    const alice = admin(sv.url, Tk('b')), bob = admin(sv.url, Tk('c'));
+    const taker = apiClient(sv.url); await taker.signIn(); await taker.api('/api/dev/faucet', { lamports: SOL });
+    const race = async (tag) => {
+      const r = await taker.api('/api/duel/start', { clientSeed: 'take' + tag, stakeLamports: SOL / 10 });
+      return r.rival ? (await taker.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 'tk' + tag) })).status : 'no rival ' + r.error;
+    };
+    const rv = apiClient(sv.url); const { address: ra } = await rv.signIn(); await rv.api('/api/dev/faucet', { lamports: SOL });
+    const m1 = await rv.api('/api/duel/start', { clientSeed: 'revokemark', stakeLamports: SOL / 10 });
+    await rv.api('/api/duel/finish', { runId: m1.runId, taps: [0] });
+    const rk = await alice(`/users/${ra}/revoke`, {});
+    check(rk.status === 200 && rk.marksWaiting === 1, 'an operator\'s revoke names the waiting mark: ' + JSON.stringify(rk).slice(0, 100));
+    const s1 = await race('1');
+    check(s1 === 'won' && (await taker.api('/api/me')).hold === true, 'whoever beats a revoked player\'s waiting mark is held for review (' + s1 + ')');
+    await alice(`/users/${(await taker.api('/api/me')).address}/release`, {});
+    const key = apiClient(sv.url); const { address: oa } = await key.signIn(); await key.api('/api/dev/faucet', { lamports: SOL });
+    const nw = apiClient(sv.url); const { address: na } = await nw.signIn();
+    const T2 = apiClient(sv.url); await T2.signIn(); await T2.api('/api/dev/faucet', { lamports: SOL });
+    const m3 = await key.api('/api/duel/start', { clientSeed: 'dumpmark1', stakeLamports: SOL / 10 });
+    await key.api('/api/duel/finish', { runId: m3.runId, taps: [0] });
+    const rq = await alice(`/users/${oa}/move`, { to: na, mode: 'stolen', note: 'passport and old deposits checked' });
+    const cf = await bob(`/users/${oa}/move`, { to: na, mode: 'stolen', note: 'passport and old deposits checked', approval: rq.approval });
+    check(cf.status === 200 && (await key.api('/api/me')).status !== 200, 'a stolen-wallet move starts and signs the old wallet out: ' + JSON.stringify(cf).slice(0, 100));
+    const r3 = await T2.api('/api/duel/start', { clientSeed: 'takemark1', stakeLamports: SOL / 10 });
+    const f3 = r3.rival ? await T2.api('/api/duel/finish', { runId: r3.runId, taps: fly(r3.seed, 'tw') }) : {};
+    check(f3.status === 'won' && (await T2.api('/api/me')).hold === true, 'whoever beats the stolen wallet\'s waiting mark is held for review (' + f3.status + ')');
+  }
 } catch (e) { console.error(e); check(false, 'no exception'); }
 await stopAll();
 console.log(failed() ? `signout thief: ${failed()} check(s) failed` : 'signout thief: all checks passed'); process.exit(failed() ? 1 : 0);

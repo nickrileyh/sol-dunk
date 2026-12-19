@@ -530,7 +530,15 @@ export function mountAdmin(app, ctx) {
     if (early && (!b.note || String(b.note).length < 5)) throw bad('The closure hasn’t ended. Give a note saying why it’s lifted early');
     u.closed = null;
   });
-  userAction('revoke', async (t, u) => { u.tv = (u.tv || 0) + 1; }); // signs the player out everywhere
+  // signs the player out everywhere; like the player's own sign-out, their duel marks still waiting are noted, so whoever
+  // beats one of 0.1 SOL or more is held for review (security round 411): a thief's marks flown badly with the stolen
+  // token otherwise stayed up after the revoke for the thief's own wallet to win
+  userAction('revoke', async (t, u) => {
+    u.tv = (u.tv || 0) + 1;
+    const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
+    for (const row of w.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = Date.now(); }
+    return { marksWaiting: w.rows.length };
+  });
   userAction('adjust', async (t, u, b, req) => {
     const lamports = Number(b.lamports);
     if (!Number.isSafeInteger(lamports) || lamports === 0) throw bad('lamports must be a whole, non-zero number');
@@ -612,6 +620,11 @@ export function mountAdmin(app, ctx) {
     await t.q(`insert into wallet_moves (id, from_address, to_address, mode, note, requested_by, not_before) values ($1, $2, $3, $4, $5, $6, $7)`, [id, u.address, to, b.mode, note, actor(req), new Date(until)]);
     u.moving = { id, mode: b.mode, to, until };
     u.tv = (u.tv || 0) + 1; // signed out everywhere: the old wallet's sessions can't spend during the wait
+    // and its duel marks still waiting are noted, so whoever beats one of 0.1 SOL or more is held for review (security
+    // round 412): marks a thief flew badly with the stolen key stayed up, and the thief's own wallet beat them unreviewed
+    // while the move waited for them to settle
+    const marks = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
+    for (const row of marks.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = Date.now(); }
     const when = new Date(until).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
     const aheadText = ahead > 0 ? ` The old account is ${ahead / 1e9} SOL ahead of what it put in; that part stays counted as winnings on the new wallet.` : '';
     const heldText = winnerReviews.length ? ` It had withdrawals held for review or turned down: ${winnerReviews.map((r) => `${r.count} ${r.status} (${r.lamports / 1e9} SOL)`).join(', ')}.` : '';

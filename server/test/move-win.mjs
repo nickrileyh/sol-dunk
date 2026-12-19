@@ -9,7 +9,7 @@
 // Round 66: a move waits for a daily pot the old account entered to settle, since its prize or refund goes there.
 import pg from 'pg';
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -99,6 +99,7 @@ try {
   const w4 = await h2.api('/api/withdraw', { lamports: 0.5 * SOL });
   check(w4.status && w4.status !== 'review', 'and goes out with no review: ' + w4.status);
   // ---- round 66: a pot the old account entered pays it when it settles, so the move waits for that
+  await clearOfMidnight(s.url); // its pot attempt stays clear of the pot's last minutes before midnight UTC (it ran into them in launch prep round 128)
   const pp = apiClient(s.url); const pOld = (await pp.signIn()).address; await pp.api('/api/dev/faucet', { lamports: 0.5 * SOL });
   const pst = await pp.api('/api/pot/start', {});
   const pfin = await pp.api('/api/pot/finish', { runId: pst.runId, taps: [0] });

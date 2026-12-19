@@ -5,10 +5,11 @@
 // many of each kind are open.
 import pg from 'pg';
 import { createRequire } from 'node:module';
-import { bootServer, apiClient, admin as adminClient, stopAll, check, failed } from './lib/harness.mjs';
+import { bootServer, clearOfMidnight, apiClient, admin as adminClient, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url); const POTS = require('../../src/pots.cjs'), E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs');
 const SOL = 1e9, ADMIN = 'r331-admin-token-' + 'x'.repeat(32);
 const s = await bootServer({ ADMIN_TOKEN: ADMIN, POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0', BIG_WIN_LAMPORTS: '10000000', RATE_LIMIT: '0', WITHDRAW_REVIEW_OPEN: '0' }); // no limit on withdrawals in review (round 334), to show what the list does with 510
+await clearOfMidnight(s.url); // its pot flights stay clear of midnight UTC (round 417)
 const db = new pg.Client({ connectionString: s.dbUrl }); await db.connect();
 const mk = async (sol = 5) => { const c = apiClient(s.url); c.address = (await c.signIn()).address; await c.api('/api/dev/faucet', { lamports: sol * SOL }); return c; };
 const enter = async (c, taps) => { const st = await c.api('/api/pot/start', {}); return c.api('/api/pot/finish', { runId: st.runId, taps }); };

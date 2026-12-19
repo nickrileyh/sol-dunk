@@ -683,7 +683,7 @@ function runConfig(env) {
     // throw, so 12 endpoints answered with a server error and logged it as one
     {
       const AD = 'fedcba9876543210'.repeat(3);
-      const sO = await bootServer({ ADMIN_TOKEN: AD });
+      const sO = await bootServer({ ADMIN_TOKEN: AD }); await clearOfMidnight(sO.url); // security round 417: its pot flights failed CI at 23:57 UTC
       const cO = apiClient(sO.url); await cO.signIn(); await cO.api('/api/dev/faucet', { lamports: 1e9 });
       const post = (p, body, tok) => fetch(sO.url + p, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.text()]);
       const codes = [];
@@ -799,7 +799,7 @@ function runConfig(env) {
   }
   // ---- the swish-rate flag judges only the rings since an operator last cleared the account
   {
-    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000' });
+    const s8 = await bootServer({ ADMIN_TOKEN: ADMIN, SHARP_MIN_RUNS: '100000', SHARP_Z_MIN_RUNS: '100000' }); await clearOfMidnight(s8.url); // security round 417: its pot flights failed CI at 23:57 UTC
     const c = apiClient(s8.url), me = await c.signIn(), A = adminClient(s8.url, ADMIN);
     await c.api('/api/dev/faucet', { lamports: 5 * SOL });
     const flagOf = async () => (await A(`/users/${me.address}`)).user || {};
@@ -984,7 +984,7 @@ function runConfig(env) {
   // looked at it. A flight that swishes at nearly every ring now holds the account for a person.
   {
     const POTS = require('../../src/pots.cjs');
-    const sv = await bootServer({ POT_THEME: 'storm', POT_ENTRY_LAMPORTS: String(0.05 * SOL), MIN_REALTIME: '0' });
+    const sv = await bootServer({ POT_THEME: 'storm', POT_ENTRY_LAMPORTS: String(0.05 * SOL), MIN_REALTIME: '0' }); await clearOfMidnight(sv.url); // security round 417: its pot flights failed CI at 23:57 UTC
     const at = (def, taps, end) => { const st = E.createState(def); let i = 0; while (!st.done && st.tick < end) { const tap = i < taps.length && taps[i] === st.tick; if (tap) i++; E.step(st, tap); } return st; };
     const tryOn = (def, taps, end, salt) => { // a human-like bot flies on from there to its next ring
       const st = at(def, taps, end), n0 = st.outcomes.length, bot = B.createBot('good', E.makeRng(salt)), out = taps.slice();
