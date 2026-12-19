@@ -67,6 +67,6 @@ M._load = function (req, ...a) { if (/stream-json|jayson/.test(req)) fs.appendFi
   check(!loaded.some((r) => /stream-json/.test(r)), 'and it never loaded stream-json, so its advisories don\'t reach the server: ' + [...new Set(loaded)].join(', '));
   srv.kill(); await rpc.close?.();
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'dependencies: FAILED' : 'dependencies: all checks passed');
 process.exit(failed() ? 1 : 0);
