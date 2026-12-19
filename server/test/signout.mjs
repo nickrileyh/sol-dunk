@@ -125,6 +125,17 @@ try {
     const r2 = await T2.api('/api/duel/start', { clientSeed: 'taker9', stakeLamports: SOL / 10 });
     const f2 = r2.rival ? await T2.api('/api/duel/finish', { runId: r2.runId, taps: fly(r2.seed, 't9') }) : {};
     check(f2.status === 'won' && (await T2.api('/api/me')).hold === true, 'whoever beats that mark is held for review (' + f2.status + ')');
+    // round 448: a mark the thief's wallet is racing at the revoke, and one left unfinished, are noted the same way
+    const V5 = apiClient(sv.url); const { address: v5 } = await V5.signIn(); await V5.api('/api/dev/faucet', { lamports: SOL });
+    const T5 = apiClient(sv.url); await T5.signIn(); await T5.api('/api/dev/faucet', { lamports: SOL });
+    const cp5 = apiClient(sv.url); cp5.setToken(V5.token);
+    const m5 = await cp5.api('/api/duel/start', { clientSeed: 'raced448', stakeLamports: SOL / 10 });
+    await cp5.api('/api/duel/finish', { runId: m5.runId, taps: [0] });
+    const r5 = await T5.api('/api/duel/start', { clientSeed: 'racer448', stakeLamports: SOL / 10 });
+    const o5 = await cp5.api('/api/duel/start', { clientSeed: 'open448', stakeLamports: SOL / 10 });
+    const rv5 = await A('/users/' + v5 + '/revoke', {});
+    const f5 = r5.rival ? await T5.api('/api/duel/finish', { runId: r5.runId, taps: fly(r5.seed, 't448') }) : {};
+    check(r5.rival && o5.runId && rv5.status === 200 && rv5.marksNoted === 2 && f5.status === 'won' && (await T5.api('/api/me')).hold === true, 'the operator\'s revoke notes a raced mark and an unfinished one, and the racer who wins is held: ' + JSON.stringify([!!r5.rival, !!o5.runId, rv5.marksWaiting, rv5.marksNoted, f5.status]));
     sv.kill();
   }
 
