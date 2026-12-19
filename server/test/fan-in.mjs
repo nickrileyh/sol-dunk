@@ -57,6 +57,11 @@ const r1 = []; for (const f of f1) for (let k = 0; k < 2; k++) r1.push(await due
 console.log('one-ring fed duels', JSON.stringify(r1));
 check(r1.filter((x) => x === 'won').length >= 4 && /duel-fan-in/.test(reasons(await holdOf(W1))), 'a winner fed by wallets that fly one ring and stop is held: ' + JSON.stringify(r1) + ' ' + reasons(await holdOf(W1)));
 
+// the one-ring feeders' marks W1 never raced are refunded first (made old, then the sweep), so the next winner races its
+// own feeders: those leftover feeders lost most of their duels to W1, not to it (launch prep round 135)
+await db.query(`update runs set doc = jsonb_set(doc, '{endedAt}', '1'::jsonb) where kind = 'duel' and status = 'waiting'`);
+await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+check((await db.query(`select count(*)::int as n from runs where kind = 'duel' and status = 'waiting'`)).rows[0].n === 0, 'the leftover marks are refunded');
 // duels: five feeders each give the winner two duels by going out at once
 const W = await wallet(2), feeders = []; for (let i = 0; i < 5; i++) feeders.push(await wallet(3));
 const res = []; for (const f of feeders) for (let k = 0; k < 2; k++) res.push(await duel(f, W, SOL, true));
@@ -68,6 +73,20 @@ check(/duel-fan-in/.test(reasons(wh)), 'the winner fed by many wallets is held: 
 check(!/duel-pair/.test(reasons(wh)), 'no single pair reached the pair check (the fan-in check caught it)');
 const wd = await W.api('/api/withdraw', { lamports: Math.floor(((await W.api('/api/me')).balance) - 0.1 * SOL) });
 check(wd.status !== 'queued' && wd.status !== 'sending' && wd.status !== 'sent', 'its withdrawal waits for a person: ' + JSON.stringify({ status: wd.status, error: wd.error }));
+
+// duels: a small beta's regulars (launch prep round 135, from security round 468). Three weak players who only duel
+// race each other as well as the best player, who beats each of them twice. Their losses go mostly to the best player,
+// but they spread their duels over the field, so it is not held; under the rule before, it was, after its fourth win.
+await db.query(`update runs set doc = jsonb_set(doc, '{endedAt}', '1'::jsonb) where kind = 'duel' and status = 'waiting'`);
+await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+{
+  const G = await wallet(2), reg = []; for (let i = 0; i < 3; i++) reg.push(await wallet(9));
+  const among = []; for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) among.push(await duel(reg[i], reg[(i + 1) % 3], SOL, false));
+  const gres = []; for (const c of reg) for (let k = 0; k < 2; k++) gres.push(await duel(c, G, SOL, false));
+  console.log('small beta: among the regulars', JSON.stringify(among), 'the best one', JSON.stringify(gres));
+  check(among.every((x) => x === 'won' || x === 'lost' || x === 'draw') && gres.filter((x) => x === 'won').length >= 5, 'the regulars raced each other six times and the best one won most of its six');
+  check(!/duel-fan-in/.test(reasons(await holdOf(G))), 'the best of a small field of duel-only regulars is not held: ' + reasons(await holdOf(G)));
+}
 
 // pot: four feeders enter 30 times each and fly one flap; one winner flies well
 const p0 = await W.api('/api/pot'), def = POTS.course(p0.seed, p0.theme ? p0.theme.id : undefined);
@@ -107,6 +126,28 @@ await fetch(s.url + '/api/dev/pot/advance', { method: 'POST', headers: { 'conten
 const L3 = (await P2.api('/api/pot')).last, p2h = await holdOf(P2);
 console.log('one-ring pot: feeder entries', k2, 'winner place', L3 && L3.me && L3.me.place, 'hold', reasons(p2h));
 check(k2 === 120 && L3 && L3.me && L3.me.place === 1 && /pot-fan-in/.test(reasons(p2h)), 'the winner of a pot fed by 120 one-ring entries is held: ' + reasons(p2h));
+
+// pot: casual pot-only players who retry a lot, scoring in the bottom half but above the bottom third (launch prep
+// round 135, from security round 467): they make up most of the pot, but they flew like weak players among weaker
+// ones, so the winner is not held. Under the bottom-half rule it was.
+{
+  const p4 = await Q.api('/api/pot'), def4 = POTS.course(p4.seed, p4.theme ? p4.theme.id : undefined);
+  const pool = [];
+  for (const sk of ['novice', 'casual', 'average', 'good']) for (let i = 0; i < 30; i++) { const taps = flyDef(def4, sk, 'f467' + sk + i), f = DU.fly(def4, taps); if (f.rings > 0) pool.push({ taps, score: f.score }); }
+  const byScore = [...new Map(pool.sort((a, b) => a.score - b.score).map((x) => [x.score, x])).values()]; // one flight a score
+  const lows = byScore.slice(0, 4), mids = byScore.slice(4, 6), highs = byScore.slice(6, 11);
+  const W4 = await wallet(1), qt = best(def4, 'w4'), qs = DU.fly(def4, qt).score;
+  check(byScore.length >= 11 && qs > highs[highs.length - 1].score, 'flights picked: ' + JSON.stringify([byScore.length, lows.map((x) => x.score), mids.map((x) => x.score), highs.map((x) => x.score), qs]));
+  const enter = async (c, taps) => { const st = await c.api('/api/pot/start', {}); if (!st.runId) return false; await c.api('/api/pot/finish', { runId: st.runId, taps }); return true; };
+  for (const x of [...lows, ...highs]) { const c = await wallet(1); await enter(c, x.taps); }
+  let n = 0; for (const x of mids) { const c = await wallet(2); await enter(c, x.taps); for (let j = 0; j < 19; j++) if (await enter(c, [0])) n++; }
+  await enter(W4, qt);
+  await fetch(s.url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const L4 = (await W4.api('/api/pot')).last, w4h = await holdOf(W4);
+  console.log('casual retriers pot: their extra entries', n, 'winner place', L4 && L4.me && L4.me.place, 'won', L4 && L4.me && L4.me.wonLamports / SOL, 'hold', reasons(w4h));
+  check(n === 38 && L4 && L4.me && L4.me.place === 1 && L4.me.wonLamports >= 0.55 * SOL, 'the winner took first of a pot mostly paid by two casual players who retried 20 times');
+  check(!/pot-fan-in/.test(reasons(w4h)), 'and is not held: they scored above the bottom third: ' + reasons(w4h));
+}
 
 await db.end();
 await stopAll();
