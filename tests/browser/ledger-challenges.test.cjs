@@ -22,17 +22,19 @@ async function play(page, sel, mode) {
   await toChallenges(page);
   await page.waitForSelector(sel, { state: 'visible', timeout: 15000 });
   const a = await snap(page);
+  // what the card says a win pays: a special's row reads "Win X SOL" beside its Play key
+  const shown = await page.evaluate((q) => { const b = document.querySelector(q); const w = b && b.closest('.spr') && b.closest('.spr').querySelector('.spr-win b'); return w ? w.textContent : null; }, sel);
   await page.click(sel);
   await page.waitForFunction((m) => __solDunk.phase() === 'ready' && __solDunk.mode() === m, mode, { timeout: 15000 });
-  const stake = await page.evaluate(() => __solDunk.run.bet), mid = await snap(page);
+  const stake = await page.evaluate(() => __solDunk.run.bet), prize = await page.evaluate(() => __solDunk.run.prize), mid = await snap(page);
   await page.evaluate(() => { __solDunk.autoplay('good'); __solDunk.tap(); });
   await done(page);
   await page.evaluate(() => __solDunk.autoplay(null));
   await page.waitForTimeout(400);
-  return { a, mid, b: await snap(page), stake };
+  return { a, mid, b: await snap(page), stake, shown, prize };
 }
 
-function adds(what, { a, mid, b, stake }, kind) {
+function adds(what, { a, mid, b, stake }, kind) { // the row's money, whatever the mode
   const tag = what + ' ' + JSON.stringify({ a: { ...a, h: undefined }, mid: { ...mid, h: undefined }, b: { ...b, h: undefined }, row: b.h, stake });
   assert.ok(stake > 0, 'a stake: ' + tag);
   assert.ok(Math.abs(a.bal - mid.bal - stake) < 1e-9, 'starting takes the stake from the balance: ' + tag);
@@ -55,8 +57,12 @@ test('demo ledger on Challenges: a duel, a special and a pot attempt each take t
     if (d.result === 'won') assert.ok(d.payout > d.bet, 'a won duel pays more than its stake');
     else if (d.result === 'lost') assert.equal(d.payout, 0, 'a lost duel pays nothing');
 
-    const s = adds('special', await play(page, '#chSpPlay0', 'special'), 'special');
+    const sp = await play(page, '#chSpPlay0', 'special'), s = adds('special', sp, 'special');
     assert.ok(s.result === 'won' ? s.payout > s.bet : s.payout === 0, 'a special pays its prize when cleared and nothing when missed ' + JSON.stringify(s));
+    // the prize it plays for is the one its row showed, and a clear pays exactly that
+    const tagS = JSON.stringify({ shown: sp.shown, prize: sp.prize, row: s });
+    assert.ok(sp.shown != null && Math.abs(parseFloat(sp.shown) - sp.prize) < 0.00005 + 1e-9, 'the run plays for the prize its row showed: ' + tagS);
+    if (s.result === 'won') assert.ok(Math.abs(s.payout - sp.prize) < 1e-9, 'a cleared special pays exactly its prize: ' + tagS);
 
     const now = new Date();
     if (!((now.getUTCHours() === 23 && now.getUTCMinutes() >= 30) || (now.getUTCHours() === 0 && now.getUTCMinutes() < 2))) { // the pot stops taking attempts just before midnight UTC and closes just after
