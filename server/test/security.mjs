@@ -487,6 +487,36 @@ function runConfig(env) {
     check(w.status === 'review' && rv && JSON.stringify(rv.details.reasons) === '["new account ahead"]', 'its duel winnings wait for a person, though it is no longer new: ' + JSON.stringify([w.status, rv && rv.details.reasons]));
     sv.kill();
   }
+  // round 558: the same bot that first loses 75 runs at the smallest bet (0.075 SOL) has 75 results against the house,
+  // counted by their own stakes, so it was no longer new, and its duel winnings went out with no one looking
+  {
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+    const A9 = adminClient(sv.url, ADMIN);
+    const fly = (def, skill, salt) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(salt)), tp = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); } return tp; };
+    const marks = apiClient(sv.url), bot = apiClient(sv.url);
+    await marks.signIn(); await bot.signIn();
+    await marks.api('/api/dev/faucet', { lamports: 5 * SOL }); await bot.api('/api/dev/faucet', { lamports: 0.5 * SOL });
+    for (let i = 0; i < 75; i++) { const st = await bot.api('/api/run/start', { difficulty: 0, lamports: 0.001 * SOL, clientSeed: 'padlost' + i }); await bot.api('/api/run/level', { runId: st.runId, level: 1, taps: [0] }); }
+    const stake = 0.1 * SOL; let won = 0;
+    for (let n = 0; n < 12; n++) {
+      const m = await marks.api('/api/duel/start', { clientSeed: 'padmark' + n, stakeLamports: stake });
+      await marks.api('/api/duel/finish', { runId: m.runId, taps: fly(DU.generate(m.seed), 'average', 'pm' + n) });
+      const d = await bot.api('/api/duel/start', { clientSeed: 'padduel' + n, stakeLamports: stake });
+      const def = DU.generate(d.seed); let best = null, bf = null;
+      for (let j = 0; j < 30; j++) { const t = fly(def, 'good', 'pp' + n + ':' + j), f = DU.fly(def, t); if (!bf || DU.compare(f, bf) > 0) { bf = f; best = t; } if (DU.compare(f, d.rival) > 0) break; }
+      const r = await bot.api('/api/duel/finish', { runId: d.runId, taps: best });
+      if (r.payoutLamports > stake) won++;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    const w = await bot.api('/api/withdraw', { lamports: 1.1 * SOL });
+    const rv = (await A9('/reviews')).reviews.find((x) => x.kind === 'withdrawal' && x.ref === w.id);
+    check(won >= 10 && w.status === 'review' && rv && JSON.stringify(rv.details.reasons) === '["player-game winnings ahead"]', 'results lost at the smallest bet don\'t lift the review of its duel winnings: ' + JSON.stringify([won, w.status, rv && rv.details.reasons]));
+    // a person approves it; a small next withdrawal goes out, another 0.5 SOL of duel winnings past that would wait again
+    const ap = await A9(`/withdrawals/${w.id}/approve`, {});
+    const w2 = await bot.api('/api/withdraw', { lamports: 0.1 * SOL });
+    check(ap.ok && w2.status === 'sent', 'after a person approves it, a small next withdrawal is not held again: ' + JSON.stringify([ap.ok, w2.status]));
+    sv.kill();
+  }
 
   // ---- new accounts share one budget for winnings taken out, so many fresh wallets can't each take a skilled
   // player's small edge before the winner flag catches each one (changing networks doesn't help: it's one budget)
