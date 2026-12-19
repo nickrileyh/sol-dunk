@@ -55,7 +55,9 @@ Exit check: both pass.
    approving a deposit (the watcher should credit it within a minute), and send SOL to the house address from a
    wallet that never signed in (it should appear in `npm run admin -- reviews` as unmatched).
 5. Deploy it the way production will run (next stage) but with `NETWORK=devnet`, and repeat steps 3 and 4 against
-   the public address.
+   the public address. Against a public address, add `EXPECT_HOUSE=<the house address the server printed>` to the
+   script's line: it then refuses a server that names another house (a typo in SERVER_URL, a look-alike name), and
+   on mainnet it won't run without it (security round 685).
 
 Exit check: the script passes against the deployed server, a Phantom deposit and withdrawal work, and
 `npm run admin -- ledger-check` says `ok: true`.
