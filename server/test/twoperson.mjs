@@ -55,6 +55,9 @@ try {
   // ---- dropped, and too old
   const r2 = await alice(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'maybe a mistake' });
   check((await bob(`/approvals/${r2.approval}/cancel`, {})).ok, 'a request can be dropped');
+  // an id that isn't a whole number is no such request, not a server error (security round 566)
+  { const g = await bob('/approvals/x'), u = await bob('/approvals/00000000-0000-0000-0000-000000000000/cancel', {});
+    check(g.status === 404 && u.status === 404, 'an approval id that isn\'t a number answers 404, not 500: ' + JSON.stringify([g.status, u.status])); }
   check(/is cancelled/.test((await bob(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'maybe a mistake', approval: r2.approval })).error), 'and can\'t be confirmed after');
   const r3 = await alice(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'an old one' });
   await pool.query(`update approvals set created_at = now() - interval '25 hours' where id = $1`, [r3.approval]);

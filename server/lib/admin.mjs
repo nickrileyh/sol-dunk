@@ -165,13 +165,16 @@ export function mountAdmin(app, ctx) {
     return { audit: rows };
   }));
   r.get('/approvals', wrap(async () => ({ approvals: (await db.pool.query(`select * from approvals where status = 'pending' and created_at > now() - interval '1 day' order by id`)).rows })));
+  // an approval id is a whole number: anything else is no such request, not a database error (security round 566: 'x'
+  // or a run's UUID answered 500 and logged a server error)
+  const approvalId = (req) => { const n = Number(req.params.id); if (!Number.isSafeInteger(n) || n < 1) throw new HttpError(404, 'No such request'); return n; };
   r.get('/approvals/:id', wrap(async (req) => {
-    const a = (await db.pool.query(`select * from approvals where id = $1`, [Number(req.params.id)])).rows[0];
+    const a = (await db.pool.query(`select * from approvals where id = $1`, [approvalId(req)])).rows[0];
     if (!a) throw new HttpError(404, 'No such request');
     return { approval: a };
   }));
   r.post('/approvals/:id/cancel', wrap(async (req) => tx(async (t) => {
-    const u = await t.q(`update approvals set status = 'cancelled', decided_by = $2, decided_at = now() where id = $1 and status = 'pending' returning id`, [Number(req.params.id), actor(req)]);
+    const u = await t.q(`update approvals set status = 'cancelled', decided_by = $2, decided_at = now() where id = $1 and status = 'pending' returning id`, [approvalId(req), actor(req)]);
     if (!u.rowCount) throw new HttpError(404, 'No pending request with that id');
     await t.audit(actor(req), 'approval.cancel', String(req.params.id), {});
     return { ok: true };
