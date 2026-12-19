@@ -32,6 +32,14 @@ check(/WITHDRAW_COMMITMENT=confirmed counts a withdrawal as sent before it is fi
 check(/RESERVE_GAP_LAMPORTS is 100000000000/.test(warn({ RESERVE_GAP_LAMPORTS: String(100e9) })), 'a 100 SOL reserve gap is warned about on mainnet');
 
 // ---- the operator can find every setting: each one the server reads is in deploy/.env.example
+// ---- security round 496: the network cover cap and the house-loss pauses set to 0 (as the test servers do) said nothing
+check(!/NET_COVER_SHARE|HOUSE_LOSS/.test(warn({})), 'the mainnet defaults raise no warning about the cover cap or the house-loss pauses');
+check(/NET_COVER_SHARE=0/.test(warn({ NET_COVER_SHARE: '0' })), 'NET_COVER_SHARE=0 is warned about on mainnet');
+check(/HOUSE_LOSS_HOUR_SHARE=0 and HOUSE_LOSS_DAY_SHARE=0: play never pauses/.test(warn({ HOUSE_LOSS_HOUR_SHARE: '0', HOUSE_LOSS_DAY_SHARE: '0' })), 'both house-loss pauses off is warned about');
+check(/HOUSE_LOSS_DAY_SHARE=0: play pauses itself on the house's hourly losses only/.test(warn({ HOUSE_LOSS_DAY_SHARE: '0' })), 'and one of them off');
+check(/MAX_LATE_MS and LATE_RATIO can't be below 0/.test(loadConfig({ MAX_LATE_MS: '-1' }).errors.join(' ')) && /can't be below 0/.test(loadConfig({ LATE_RATIO: '-0.1' }).errors.join(' ')), 'a negative MAX_LATE_MS or LATE_RATIO (every level void) is refused anywhere');
+check(!/NET_COVER_SHARE|HOUSE_LOSS/.test(loadConfig({ NET_COVER_SHARE: '0', HOUSE_LOSS_HOUR_SHARE: '0', HOUSE_LOSS_DAY_SHARE: '0' }).warnings.join(' ')), 'off mainnet they stay quiet (the test servers use them)');
+
 const src = fs.readFileSync(path.join(here, '..', 'lib', 'config.mjs'), 'utf8');
 const example = fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8');
 const names = new Set([...src.matchAll(/(?:\b(?:num|list)\(\s*'([A-Z][A-Z_0-9]+)'|env\.([A-Z][A-Z_0-9]+)|env\[['"]([A-Z][A-Z_0-9]+))/g)].map((m) => m[1] || m[2] || m[3]));

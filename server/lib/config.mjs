@@ -374,6 +374,8 @@ export function loadConfig(env = process.env) {
   for (const k of ['HOUSE_LOSS_HOUR_SHARE', 'HOUSE_LOSS_DAY_SHARE']) { const v = CFG[k === 'HOUSE_LOSS_HOUR_SHARE' ? 'houseLossHourShare' : 'houseLossDayShare']; if (!(v >= 0 && v <= 1)) errors.push(k + ' must be from 0 to 1 (0: off)'); }
   if (!(Number.isSafeInteger(CFG.houseLossMinLamports) && CFG.houseLossMinLamports >= 0)) errors.push('HOUSE_LOSS_MIN_LAMPORTS must be a whole number');
   if (!(CFG.netCoverShare >= 0 && CFG.netCoverShare <= 1)) errors.push('NET_COVER_SHARE must be between 0 and 1');
+  // a negative one voided every level handed in (security round 496)
+  if (!(CFG.maxLateMs >= 0) || !(CFG.lateRatio >= 0)) errors.push('MAX_LATE_MS and LATE_RATIO can\'t be below 0 (every level would be void)');
   if (!(CFG.net48CoverShare >= 0 && CFG.net48CoverShare <= 1)) errors.push('NET48_COVER_SHARE must be between 0 and 1');
   if (!(CFG.minBet > 0 && CFG.minBet <= CFG.maxBet)) errors.push('MIN_BET_LAMPORTS must be above 0 and at most MAX_BET_LAMPORTS');
   if (!(CFG.easyMaxBet >= CFG.minBet)) errors.push('EASY_MAX_BET_LAMPORTS must be at least MIN_BET_LAMPORTS');
@@ -525,6 +527,12 @@ export function loadConfig(env = process.env) {
     if (!(CFG.clockDriftMaxS > 0 && CFG.clockDriftMaxS <= 3600)) errors.push('CLOCK_DRIFT_MAX_S must be between 1 and 3600 on mainnet');
     if (!(CFG.maxLateMs <= 30_000) || !(CFG.lateRatio <= 0.5)) errors.push('MAX_LATE_MS can\'t be above 30000, or LATE_RATIO above 0.5, on mainnet (they bound slow-motion play)');
     // launch prep round 85: switches that turn a protection off for everyone, which nothing on mainnet refused
+    // security round 496: three more that turned one off with nothing said (a .env copied from a test setup, where they
+    // are 0 to keep tests quick): the cap on open bets from one network (round 135: without it a flood of tiny parked bets
+    // from new wallets ties up all the house's cover), and the pauses when the house loses far more than chance allows
+    if (!(CFG.netCoverShare > 0)) warnings.push('NET_COVER_SHARE=0: open bets from one network can hold all the cover the house has free, so a flood of small bets from new wallets on one network can stop everyone else playing the bigger bets. The bundled value is 0.2');
+    if (!CFG.houseLossHourShare && !CFG.houseLossDayShare) warnings.push('HOUSE_LOSS_HOUR_SHARE=0 and HOUSE_LOSS_DAY_SHARE=0: play never pauses itself, however much the house loses in an hour or a day (a bug in the payouts, or a bot nobody has caught yet, keeps being paid). The bundled values are 0.2 and 0.35');
+    else if (!CFG.houseLossHourShare || !CFG.houseLossDayShare) warnings.push(`${!CFG.houseLossHourShare ? 'HOUSE_LOSS_HOUR_SHARE' : 'HOUSE_LOSS_DAY_SHARE'}=0: play pauses itself on the house's ${!CFG.houseLossHourShare ? 'daily' : 'hourly'} losses only (the bundled values are 0.2 an hour and 0.35 a day)`);
     if (!CFG.rateLimit) errors.push('RATE_LIMIT=0 can\'t be used on mainnet: it lets anyone try sign-ins, claims, withdrawals and operator tokens as fast as they like');
     if (CFG.csp === 'off') errors.push('CSP=off can\'t be used on mainnet: a script slipped into the page (an ad, a hacked CDN file) could ask the wallet to sign anything. Use report-only while you look into what it blocks');
     else if (CFG.csp === 'report-only') warnings.push('CSP=report-only: the page\'s script rules are reported but not enforced. Turn it back on once the reports are clean');
