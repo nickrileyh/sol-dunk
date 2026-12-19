@@ -113,6 +113,21 @@ try {
   check(O.account.wagered > 0 && O.account.balance === me.balance && O.account.missions && O.account.trophies, 'with the record of play, missions and trophies (bet in all ' + O.account.wagered + ')');
   check(O.account.skill === undefined && O.account.tv === undefined && O.account.out === undefined, 'without the skill rating or sign-in bookkeeping');
   check(!O.potEntries.some((e) => e.doc.nets), 'the network codes on pot entries stay out');
+  // security round 591: behind a proxy the pot entry and a duel flight carry the network codes the pair checks compare
+  {
+    const px = await bootServer({ TRUST_PROXY: '1', POT_ENTRY_LAMPORTS: '50000000', LOG_LEVEL: 'warn' });
+    const h = { 'x-forwarded-for': '1.1.1.1' }, N = apiClient(px.url), api = N.api;
+    N.api = (p, b) => api(p, b, h);
+    await N.signIn(); await N.api('/api/dev/faucet', { lamports: 2 * SOL });
+    const pa = await N.api('/api/pot/start', {}); await N.api('/api/pot/finish', { runId: pa.runId, taps: [0] });
+    const d = await N.api('/api/duel/start', { clientSeed: 'r591', stakeLamports: 10_000_000 }); await N.api('/api/duel/finish', { runId: d.runId, taps: [0] });
+    const res = await fetch(px.url + '/api/me/export', { headers: { authorization: 'Bearer ' + N.token, ...h } });
+    const X = JSON.parse(await res.text());
+    const pdb = new pg.Client({ connectionString: px.dbUrl }); pdb.on('error', () => {}); await pdb.connect();
+    const raw = (await pdb.query('select doc from runs where id = $1', [d.runId])).rows[0]; await pdb.end();
+    check(raw && raw.doc.net && X.runs.some((r) => r.kind === 'duel'), 'behind a proxy a duel flight has its network code kept (' + res.status + ')');
+    check(!X.runs.some((r) => r.net || r.onet) && !X.potEntries.some((e) => e.doc.pnets || e.doc.nets), 'a player\'s own export leaves out the network codes the duel and pot pair checks compare');
+  }
   check(!own.text.includes(R.address), 'no other player\'s address');
   check((await getRaw(`${srv.url}/api/me/export`, '')).status === 401, 'without a sign-in, nothing');
   check((await A('/audit?limit=5')).audit.some((a) => a.action === 'player.export' && a.target === P.address), 'the player\'s own export is noted in the audit log too');

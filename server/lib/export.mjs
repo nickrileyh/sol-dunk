@@ -106,11 +106,14 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
       const taps = rows.length ? await q(`select run_id, level, taps, stop, created_at from run_taps where run_id = any($1::uuid[]) order by run_id, level`, [rows.map((x) => x.id)]) : [];
       return rows.map((x) => {
         const { serverSeed, reply, ...doc } = x.doc || {};
+        // the network codes the duel pair check compares stay in the operator's copy only (security round 591): in a
+        // player's own, a farm could see which of its accounts the server takes for one network before pairing them
+        if (!full) { delete doc.net; delete doc.onet; }
         return { id: x.id, kind: x.kind, status: x.status, bet: x.bet, created_at: x.created_at, ...doc, serverSeed: OPEN.includes(x.status) ? undefined : serverSeed,
           taps: taps.filter((t) => t.run_id === x.id).map(({ run_id, ...t }) => t) };
       });
     });
-    counts.potEntries = await list('potEntries', (o) => q(`select day, doc from pot_entries where address = $1 order by day ${P(o)}`).then((rows) => rows.map((x) => { if (full) return x; const { nets, ...d } = x.doc || {}; return { day: x.day, doc: d }; })));
+    counts.potEntries = await list('potEntries', (o) => q(`select day, doc from pot_entries where address = $1 order by day ${P(o)}`).then((rows) => rows.map((x) => { if (full) return x; const { nets, pnets, ...d } = x.doc || {}; return { day: x.day, doc: d }; })));
     if (full) {
       counts.reviews = await list('reviews', (o) => q(`select id, kind, ref, details, status, created_at, resolved_at, note from reviews where address = $1 order by id ${P(o)}`));
       counts.operatorActions = await list('operatorActions', (o) => q(`select id, action, details, created_at from audit where target = $1 order by id ${P(o)}`));
