@@ -50,7 +50,11 @@ try {
   const pool = new pg.Pool({ connectionString: s.dbUrl }); pool.on('error', () => {});
   const trail = (await pool.query(`select actor, action from audit where action like 'approval.%' or action = 'user.adjust' order by id`)).rows.map((r) => r.actor.split('@')[0] + ':' + r.action);
   check(trail.join() === 'alice:user.adjust,alice:approval.request,bob:approval.confirm,bob:user.adjust', 'the audit log has who asked and who confirmed: ' + trail.join());
-  check((await alice(`/users/${address}/adjust`, { lamports: -1 * SOL, note: 'taking back a mistake' })).ok && await bal() === 1.3 * SOL, 'taking SOL back needs no second person');
+  // taking SOL back is held like a credit of the same size (security round 711: a stolen admin token could empty every
+  // balance alone, and putting it back takes two admins)
+  const back = await alice(`/users/${address}/adjust`, { lamports: -1 * SOL, note: 'taking back a mistake' });
+  check(back.pending === true && await bal() === 2.3 * SOL, 'taking 1 SOL back needs a second person too');
+  check((await bob(`/users/${address}/adjust`, { lamports: -1 * SOL, note: 'taking back a mistake', approval: back.approval })).ok && await bal() === 1.3 * SOL, 'and happens once one confirms it');
 
   // ---- dropped, and too old
   const r2 = await alice(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'maybe a mistake' });

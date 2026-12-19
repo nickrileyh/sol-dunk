@@ -2,6 +2,7 @@
 // one admin (or one stolen admin token) could credit 0.49 SOL again and again, alone, and withdraw it; withdrawal
 // approvals under TWO_PERSON_WITHDRAW_LAMPORTS were the same. Now what each admin does alone is counted over 24 hours:
 // past TWO_PERSON_DAY_LAMPORTS of credits (or TWO_PERSON_WITHDRAW_DAY_LAMPORTS of approvals), every one needs a second admin.
+// Debits by hand count toward the same budget as credits (security round 711).
 import pg from 'pg';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 import { loadConfig } from '../lib/config.mjs';
@@ -37,7 +38,13 @@ try {
   const conf = await bob(`/users/${address}/adjust`, { lamports: 0.3 * SOL, note: 'one more small one', approval: fourth.approval });
   check(conf.ok && !conf.pending && await bal() === 1.2 * SOL, 'a second admin confirms it, and it happens');
   check((await adj(bob, 0.3 * SOL)).ok && await bal() === 1.5 * SOL, 'the other admin has a count of his own');
-  check((await adj(alice, -0.2 * SOL, 'taking back a mistake')).ok && await bal() === 1.3 * SOL, 'taking SOL back is never held');
+  // taking SOL off counts toward the same budget (security round 711: a stolen admin token could otherwise empty every
+  // balance alone, in a loop, and putting it back takes two admins)
+  const back = await adj(alice, -0.2 * SOL, 'taking back a mistake');
+  check(back.pending === true && back.soloUsedLamports === 0.9 * SOL && await bal() === 1.5 * SOL, 'taking SOL back counts toward her day too: past 1 SOL it waits: ' + JSON.stringify(back).slice(0, 160));
+  check((await bob(`/users/${address}/adjust`, { lamports: -0.2 * SOL, note: 'taking back a mistake', approval: back.approval })).ok && await bal() === 1.3 * SOL, 'and a second admin confirms it');
+  check((await adj(bob, -0.1 * SOL, 'a small correction')).ok && await bal() === 1.2 * SOL, 'a small correction within the day\'s budget happens at once');
+  check((await adj(bob, -0.6 * SOL, 'a big correction')).pending === true && await bal() === 1.2 * SOL, 'a debit of TWO_PERSON_LAMPORTS or more needs a second admin, like a credit');
   check((await adj(alice, 2 * SOL)).pending === true, 'a big one still needs a second admin as before');
 
   // ---- an unmatched deposit is a credit too, and shares the count
@@ -73,6 +80,15 @@ try {
   check(ap2.pending === true && ap2.soloUsedLamports === 0.8 * SOL && ap2.soloLimitLamports === 1.5 * SOL && await st(w2.id) === 'review', 'the second would take her past 1.5 SOL of approvals, so it waits: ' + JSON.stringify(ap2).slice(0, 160));
   const ap3 = await bob(`/withdrawals/${w2.id}/approve`, { note: 'checked', approval: ap2.approval });
   check(ap3.ok && await st(w2.id) !== 'review', 'a second admin sends it');
+
+  // ---- one stolen admin token emptying balances in a loop (security round 711): stopped at the day's budget
+  await pool.query(`update approvals set created_at = now() - interval '25 hours' where status = 'solo'`);
+  const vs = [];
+  for (let i = 0; i < 4; i++) { const v = apiClient(s.url); const { address: va } = await v.signIn(); await v.api('/api/dev/faucet', { lamports: 0.4 * SOL }); vs.push([v, va]); }
+  let taken = 0, held = 0;
+  for (const [, va] of vs) { const r = await alice(`/users/${va}/adjust`, { lamports: -0.4 * SOL, note: 'emptying it' }); if (r.ok && !r.pending) taken++; else if (r.pending) held++; }
+  const left = (await Promise.all(vs.map(([v]) => v.api('/api/me')))).map((m) => m.balance / SOL);
+  check(taken === 2 && held === 2 && left.filter((x) => x === 0.4).length === 2, `one admin alone empties balances only up to the day's 1 SOL: ${taken} emptied, ${held} wait (${left.join(', ')})`);
   await pool.end();
   s.kill();
 

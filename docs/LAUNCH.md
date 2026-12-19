@@ -248,8 +248,10 @@ Before real money:
   warns at start-up when one of them is set to 0 or looser than it was measured at, so a slip in the settings doesn't
   quietly let winnings out.
 
-  Small ones add up, so each admin's credits and approvals done alone are counted over 24 hours. Past 1 SOL of
-  credits (`TWO_PERSON_DAY_LAMPORTS`) or 20 SOL of withdrawal approvals (`TWO_PERSON_WITHDRAW_DAY_LAMPORTS`) by one
+  Small ones add up, so each admin's credits and approvals done alone are counted over 24 hours. Taking SOL off a
+  balance by hand counts with the credits, at its size, so a stolen token can't empty every balance in a loop, and a
+  debit of `TWO_PERSON_LAMPORTS` or more needs a second admin like a credit. Past 1 SOL of credits and debits
+  (`TWO_PERSON_DAY_LAMPORTS`) or 20 SOL of withdrawal approvals (`TWO_PERSON_WITHDRAW_DAY_LAMPORTS`) by one
   admin alone, every further one is a request too, however small, and the alert says how much that admin has done
   alone. If you see that alert and nobody on the team expected it, treat that admin's token as stolen: take it out
   and restart, then look at the audit log (`npm run admin -- audit --who <name>`) for what it did.

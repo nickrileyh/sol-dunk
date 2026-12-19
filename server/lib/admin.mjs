@@ -114,16 +114,20 @@ export function mountAdmin(app, ctx) {
     const b = req.body || {};
     let over = null;
     if (b.approval == null && !always) {
-      if (!(lamports > 0)) return null; // taking SOL off an account isn't a way to take it out
-      if (lamports < threshold) {
+      // Taking SOL off an account isn't a way to take it out, but one stolen admin token could empty every balance in a
+      // loop, and putting it back takes two admins (security round 711). A debit by hand counts against the same
+      // 24-hour budget as credits, at its size, so a single small correction stays quick and a run of them stops.
+      const debit = action === 'user.adjust' && lamports < 0, size = debit ? -lamports : lamports;
+      if (!(size > 0)) return null;
+      if (size < threshold) {
         const kind = SOLO[action];
         if (!kind) return null;
         const name = nameOf(req), acts = Object.keys(SOLO).filter((k) => SOLO[k] === kind);
         await t.q(`select pg_advisory_xact_lock(hashtext($1))`, ['solo:' + name]); // two calls at once can't both slip under
         const used = Number((await t.q(`select coalesce(sum(lamports), 0)::bigint as s from approvals where status = 'solo' and requested_by = $1 and action = any($2::text[]) and created_at > now() - interval '1 day'`, [name, acts])).rows[0].s);
-        if (used + lamports <= soloDay(kind)) {
+        if (used + size <= soloDay(kind)) {
           await t.q(`insert into approvals (action, target, lamports, path, body, requested_by, status, decided_by, decided_at) values ($1, $2, $3, $4, '{}'::jsonb, $5, 'solo', $6, now())`,
-            [action, String(target), lamports, req.originalUrl.replace(/^.*\/api\/admin/, '').split('?')[0], name, actor(req)]);
+            [action, String(target), size, req.originalUrl.replace(/^.*\/api\/admin/, '').split('?')[0], name, actor(req)]);
           return null;
         }
         over = { used, limit: soloDay(kind) };
