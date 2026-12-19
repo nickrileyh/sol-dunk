@@ -19,6 +19,8 @@ try {
   const ok = await bob(`/users/${address}/reopen`, { note: 'checked with the player', approval: ask.approval });
   check(ok.ok && !ok.pending && Math.abs(new Date(ok.closedUntil).getTime() - (Date.now() + 86_400_000)) < 60_000, 'bob confirms it, and it ends in 24 hours: ' + JSON.stringify(ok).slice(0, 200));
   check((await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'reopenwait1' })).code === 'closed', 'play still waits');
+  const own = await fetch(s.url + '/api/me/export', { headers: { authorization: 'Bearer ' + c.token } }).then((r) => r.text());
+  check(own.length > 100 && !/bob|alice|127\.0\.0\.1|checked with the player/.test(own), 'the player\'s own export names no operator, address or reopening note');
   for (let h = 0; h < 25; h++) await fetch(s.url + '/api/dev/clock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ shift: 3_600_000 }) });
   const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'reopenwait2' });
   check(!st.error && st.runId, '25 hours later play starts again: ' + (st.error || ''));

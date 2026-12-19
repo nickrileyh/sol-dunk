@@ -543,7 +543,7 @@ export function mountAdmin(app, ctx) {
     const wait = await second(t, req, { action: 'user.reopen', target: u.address, lamports: 0, always: true });
     if (wait) return wait;
     const until = Date.now() + REOPEN_WAIT_MS;
-    u.closed = { ...u.closed, until: u.closed.until == null ? until : Math.min(u.closed.until, until), reopening: { by: actor(req), at: Date.now(), note: String(b.note).slice(0, 200) } };
+    u.closed = { ...u.closed, until: u.closed.until == null ? until : Math.min(u.closed.until, until), reopening: { at: Date.now() } }; // who and why go in the audit log only: the player's export carries closed
     tellOwner(t, req, `Self-exclusion of ${u.address} lifted early: it ends ${new Date(u.closed.until).toISOString()} (note: ${String(b.note).slice(0, 120)})`);
     return { closedUntil: new Date(u.closed.until).toISOString() };
   });
