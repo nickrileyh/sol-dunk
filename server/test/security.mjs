@@ -313,7 +313,7 @@ function runConfig(env) {
       }
       return best;
     };
-    const planner = async (env, pad = 0) => {
+    const planner = async (env, pad = 0, after = null) => {
       const sv = await bootServer({ ADMIN_TOKEN: ADMIN, ...env });
       const c = apiClient(sv.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 0.5 * SOL });
       for (let i = 0; i < pad; i++) { // results at the smallest bet first, each lost at once (round 120)
@@ -334,8 +334,9 @@ function runConfig(env) {
       const bal = (await c.api('/api/me')).balance;
       const w = await c.api('/api/withdraw', { lamports: 1.1 * SOL }); // 0.6 SOL beyond the 0.5 it put in
       const rv = (await adminClient(sv.url, ADMIN)('/reviews')).reviews.find((r) => r.kind === 'withdrawal' && r.ref === w.id);
+      const more = after ? await after(c, sv, w) : undefined;
       sv.kill();
-      return { runs, bal, status: w.status, reasons: rv && rv.details.reasons };
+      return { runs, bal, status: w.status, reasons: rv && rv.details.reasons, more };
     };
     const early = await planner({});
     check(early.bal >= 1.2 * SOL && early.runs < 12, 'a planning bot gets well ahead in a few runs: ' + JSON.stringify(early));
@@ -349,6 +350,18 @@ function runConfig(env) {
     check(ahead.status === 'review' && JSON.stringify(ahead.reasons) === '["new account ahead"]', 'an account well ahead past NEW_WIN_RESULTS still waits for review while in the soft window: ' + JSON.stringify(ahead));
     const notFar = await planner({ NEW_WIN_RESULTS: '1', NEW_WIN_SOFT_X: '100', NEW_WIN_SOFT_Z: '1000' });
     check(notFar.status === 'sent', 'one in the soft window that is not that far ahead is not held: ' + JSON.stringify(notFar));
+    // once a person approves its withdrawal, the soft window counts on from there (round 545): a small next withdrawal
+    // goes out, and only another NEW_WIN_REVIEW_LAMPORTS of winnings past what was seen waits again
+    const seen = await planner({ NEW_WIN_RESULTS: '1', NEW_WIN_SOFT_X: '100' }, 0, async (c, sv, w) => {
+      const adm = adminClient(sv.url, ADMIN);
+      const ok = (await adm(`/withdrawals/${w.id}/approve`, {})).ok;
+      const small = await c.api('/api/withdraw', { lamports: 0.2 * SOL });
+      const bal = (await c.api('/api/me')).balance;
+      const big = bal >= 0.6 * SOL ? await c.api('/api/withdraw', { lamports: 0.6 * SOL }) : { status: 'too little', bal };
+      return { ok, small: small.status, big: big.status };
+    });
+    check(seen.status === 'review' && seen.more && seen.more.ok && seen.more.small === 'sent', 'after a person approves it, a small next withdrawal is not held again: ' + JSON.stringify(seen));
+    check(seen.more && (seen.more.big === 'review' || seen.more.big === 'too little'), 'another 0.5 SOL past what was seen still waits: ' + JSON.stringify(seen));
     // results count by stake: 75 lost at the smallest bet first don't let the winner check judge play at 0.05 SOL
     const padded = await planner({}, 75);
     check(padded.bal >= 1.2 * SOL && padded.status === 'review' && JSON.stringify(padded.reasons) === '["new account ahead"]', 'results padded at the smallest bet don\'t lift that review: ' + JSON.stringify(padded));

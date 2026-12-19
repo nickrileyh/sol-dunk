@@ -129,6 +129,8 @@ requests for the same player run one after the other.
   `NEW_WIN_RESULTS` an account stays new until `NEW_WIN_SOFT_X` (2) times that many results while it is more than
   `NEW_WIN_SOFT_Z` (2) standard errors ahead: in the round 539 simulation that left ~0% of checkpoint-4 pros and ~12% of
   checkpoint-3 pros a window, and held ~1-3% of honest good players longer (a fixed 100 or 150 held 40-60% of them).
+  That later part counts from where a person last approved one of the account's withdrawals (security round 545), so
+  an honest player who is simply well ahead isn't held again for winnings a person has already seen.
 - **Once an account is judged, the same bot can still hide from the winner check.** It picks its own results, so it
   mixes deep wins with runs it loses on purpose: its return stays under the line and its spread stays wide. On a local
   server, one win (about 30x, under the big-win hold) to 16 lost runs at 0.08 SOL on Easy was up 95 SOL after 1,500

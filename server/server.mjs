@@ -433,11 +433,14 @@ export async function createServer(CFG, log) {
       // of winnings at run 76, limited at 77). Past NEW_WIN_RESULTS, an account stays new until NEW_WIN_SOFT_X times that
       // many results while it is already more than NEW_WIN_SOFT_Z standard errors ahead (round 539: a checkpoint-4 pro
       // window goes from ~39% of accounts to ~0%, at the cost of ~3% of honest good players waiting longer)
+      // That later part counts from where a person last approved one of its withdrawals (u.winSeen), as the far-ahead
+      // review does: an honest player who is simply well ahead isn't held again for winnings a person has already seen
+      // (round 545), while each further NEW_WIN_REVIEW_LAMPORTS of winnings still waits.
       const nr = sharpResults(u);
       const soft = nr < CFG.newWinResults * CFG.newWinSoftX && sharpLead(u) > CFG.newWinSoftZ;
-      if (CFG.newWinReview && (botScore(u.bot).score == null || nr < CFG.newWinResults || soft)) {
+      if (CFG.newWinReview && (botScore(u.bot).score == null || nr < CFG.newWinResults)) {
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
-      }
+      } else if (CFG.newWinReview && soft && ahead - (u.winSeen || 0) > CFG.newWinReview) reasons.push('new account ahead');
       // Any account: a bot that plans each level picks its own results, so it can mix deep wins with runs it loses on
       // purpose, keeping its return under the line and its spread wide enough that the winner check takes a long time
       // (round 125: +95 SOL over 1,500 Easy runs at 0.08 SOL, never limited, nothing for a person to look at). So winnings
