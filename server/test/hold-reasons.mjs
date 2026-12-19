@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url); const POTS = require('../../src/
 const SOL = 1e9;
 // a small big-win line stands in for a large pot: the tied places each win more than it
 const ADMIN = 'hold-reasons-test-admin-token-' + 'h'.repeat(32);
-const s = await bootServer({ ADMIN_TOKEN: ADMIN, POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0', BIG_WIN_LAMPORTS: '10000000' }); await clearOfMidnight(s.url); // its pot tries stay on one day
+const s = await bootServer({ ADMIN_TOKEN: ADMIN, POT_ENTRY_LAMPORTS: '50000000', MIN_REALTIME: '0', BIG_WIN_LAMPORTS: '10000000' }); await clearOfMidnight(s.url); // its pot flights stay clear of midnight UTC (round 417)
 const db = new pg.Client({ connectionString: s.dbUrl }); await db.connect();
 const mk = async () => { const c = apiClient(s.url); c.address = (await c.signIn()).address; await c.api('/api/dev/faucet', { lamports: 5 * SOL }); return c; };
 const fly = (def, skill, seed) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(seed)), taps = [0]; let tap = true; while (!st.done && st.tick < def.maxTicks) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); } return taps; };

@@ -18,7 +18,7 @@ const must = async (label, p) => {
   return r.x;
 };
 try {
-  const s = await bootServer({ DB_POOL_MAX: '1', MIN_REALTIME: '0', RATE_LIMIT: '0', ADMIN_TOKEN: ADMIN, SPECIAL_ENTRY_LAMPORTS: '2000000', SPECIAL_MAX_STAKE_LAMPORTS: '2000000' }); await clearOfMidnight(s.url); // its pot tries stay on one day
+  const s = await bootServer({ DB_POOL_MAX: '1', MIN_REALTIME: '0', RATE_LIMIT: '0', ADMIN_TOKEN: ADMIN, SPECIAL_ENTRY_LAMPORTS: '2000000', SPECIAL_MAX_STAKE_LAMPORTS: '2000000' }); await clearOfMidnight(s.url); // its pot flights stay clear of midnight UTC (round 417)
   const A = adminClient(s.url, ADMIN);
   const a = apiClient(s.url), b = apiClient(s.url), anon = apiClient(s.url);
   await must('sign-in', a.signIn()); await must('a second sign-in', b.signIn());
