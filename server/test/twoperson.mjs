@@ -63,6 +63,10 @@ try {
   await pool.query(`update approvals set created_at = now() - interval '25 hours' where id = $1`, [r3.approval]);
   check(/more than a day old/.test((await bob(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'an old one', approval: r3.approval })).error) && await bal() === 1.3 * SOL, 'a request more than a day old can\'t be confirmed');
   check((await bob('/approvals')).approvals.length === 0, 'and none is left waiting');
+  // security round 704: a confirmation whose approval isn't a request number is refused plainly, not a server error
+  { const odd = [];
+    for (const v of ['x', 1.5, 1e308, '99999999999999999999', {}, ['1']]) odd.push((await bob(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'odd approval', approval: v })).status);
+    check(odd.every((x) => x === 400), 'an approval that isn\'t a request number is refused with 400, never 500: ' + odd.join(',')); }
 
   // ---- withdrawal approvals
   const w = await c.api('/api/withdraw', { lamports: 1.2 * SOL });

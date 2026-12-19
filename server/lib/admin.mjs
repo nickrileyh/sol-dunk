@@ -130,7 +130,11 @@ export function mountAdmin(app, ctx) {
       }
     }
     if (b.approval != null) {
-      const a = (await t.q(`select * from approvals where id = $1 for update`, [Number(b.approval)])).rows[0];
+      // a request's number, or a plain refusal (security round 704): a word, a fraction or a number past bigint reached
+      // the database as it was and came back as a server error
+      const aid = Number(b.approval);
+      if (!(Number.isSafeInteger(aid) && aid > 0) || typeof b.approval === 'object') throw bad('approval must be the number of a request (npm run admin -- confirm <id>)');
+      const a = (await t.q(`select * from approvals where id = $1 for update`, [aid])).rows[0];
       if (!a) throw new HttpError(404, 'No such request');
       if (a.status !== 'pending') throw bad('That request is ' + a.status);
       if (Date.now() - new Date(a.created_at).getTime() > APPROVAL_TTL_MS) { await t.q(`update approvals set status = 'expired' where id = $1`, [a.id]); throw bad('That request is more than a day old: ask again'); }
