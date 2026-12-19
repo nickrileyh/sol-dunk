@@ -616,6 +616,9 @@ export function loadConfig(env = process.env) {
     if (CFG.playingTimeoutMs > 120_000) warnings.push(`PLAYING_TIMEOUT_MS is ${CFG.playingTimeoutMs}: a level left unplayed holds the house's cover for its whole bet that long, so a flood of tiny bets from new wallets can stop everyone else's play for less (security round 142 measured about 2.7 SOL an hour per 100 SOL of cover at 60000, the default)`);
     if (CFG.checkpointTimeoutMs > 60 * 60_000) warnings.push(`CHECKPOINT_TIMEOUT_MS is ${CFG.checkpointTimeoutMs}: a run left at a checkpoint holds cover for its cash-out that long (the default is 600000, 10 minutes)`);
     if (CFG.specialUnlock < Math.round(SP.UNLOCK * CFG.specialEntry)) warnings.push(`SPECIAL_UNLOCK_LAMPORTS is below ${Math.round(SP.UNLOCK * CFG.specialEntry)}: a strong player reaches the specials before their regular runs have raised where their levels start, so their first attempts there pay them more than about 90%`);
+    // security round 122: a bot that plans each special from its seed cleared about 25 times the top stake per account
+    // before the levels climbed to it (5 SOL at 0.2 SOL), all held for a person only while the account is new
+    if (Math.max(...CFG.specialStakes) > 0.2 * LAMPORTS) warnings.push(`SPECIAL_MAX_STAKE_LAMPORTS is ${Math.max(...CFG.specialStakes) / LAMPORTS} SOL: a bot that plans each special from its seed clears about 25 times the top stake per account before the levels catch up (5 SOL at the bundled 0.2 SOL; security round 662)`);
     if (CFG.bigWin > 5 * LAMPORTS) warnings.push(`BIG_WIN_LAMPORTS is ${CFG.bigWin / LAMPORTS} SOL: past 5 SOL a deep Easy pro takes about 67 SOL an account before a person looks (about 42 at the 3 SOL the owner chose)`);
     // A check set far past its default is as off as one set to 0, which is warned about, but it went by without a word
     // (security round 173: a sweep of every setting at 0 and at 1e15 on mainnet). Past ten times the default, say so.

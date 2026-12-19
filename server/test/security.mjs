@@ -97,7 +97,7 @@ function runConfig(env) {
   // is warned about on mainnet (all are on by default, so the complete configuration above has no warning)
   for (const [env, re] of [[{ NEW_WIN_REVIEW_LAMPORTS: '0' }, /NEW_WIN_REVIEW_LAMPORTS is 0/], [{ NEW_WIN_RESULTS: '0' }, /NEW_WIN_RESULTS is 0/], [{ YOUNG_PROFIT_LAMPORTS: '0' }, /YOUNG_PROFIT_LAMPORTS is 0.*lose in duels and the pot more than it put in/],
     [{ SHARP_RTP: '1.2' }, /SHARP_RTP is 1\.2/], [{ SHARP_Z: '9' }, /winner check is set looser/], [{ SHARP_Z_MIN_RUNS: '1000' }, /winner check is set looser/], [{ SHARP_MIN_RUNS: '2000' }, /winner check is set looser/],
-    [{ BOT_SCORE_REVIEW: '1' }, /BOT_SCORE_REVIEW is 1 or more/], [{ NET48_COVER_SHARE: '0' }, /NET48_COVER_SHARE=0/], [{ BIG_WIN_LAMPORTS: '10000000000' }, /BIG_WIN_LAMPORTS is 10 SOL/]]) {
+    [{ BOT_SCORE_REVIEW: '1' }, /BOT_SCORE_REVIEW is 1 or more/], [{ NET48_COVER_SHARE: '0' }, /NET48_COVER_SHARE=0/], [{ SPECIAL_MAX_STAKE_LAMPORTS: '1000000000' }, /SPECIAL_MAX_STAKE_LAMPORTS is 1 SOL/], [{ BIG_WIN_LAMPORTS: '10000000000' }, /BIG_WIN_LAMPORTS is 10 SOL/]]) {
     const r = loadConfig({ ...full.env0, ...env });
     check(r.errors.length === 0 && r.warnings.length === 1 && re.test(r.warnings[0]), `mainnet warns, once, about ${Object.entries(env)[0].join('=')}: ` + JSON.stringify(r.warnings).slice(0, 160));
     check(!loadConfig({ NETWORK: 'devnet', ...env }).warnings.some((w) => re.test(w)), `devnet says nothing about ${Object.keys(env)[0]}`);
