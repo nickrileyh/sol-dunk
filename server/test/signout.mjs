@@ -2,6 +2,7 @@
 // but it could lose duels on purpose to the thief's marks and pass the player's balance on, and only an operator could
 // end it. POST /api/auth/signout ends every token of that wallet; signing in with the wallet again gives a fresh one.
 import { createRequire } from 'node:module';
+import pg from 'pg';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -62,6 +63,18 @@ try {
   check(won >= 1 && tm.hold === true, 'the thief\'s wallet that beat one is held for review (' + won + ' won, hold ' + tm.hold + ')');
   const wd = await T.api('/api/withdraw', { lamports: SOL });
   check(wd.status !== 200 || (wd.withdrawal && wd.withdrawal.status !== 'sent') || wd.status === undefined && wd.error, 'its withdrawal doesn\'t go out: ' + JSON.stringify(wd).slice(0, 160));
+
+  // round 432: a mark the thief started and left unfinished (it lands as a flight of no rings when swept) is noted too
+  {
+    const V3 = apiClient(srv.url); await V3.signIn(); await V3.api('/api/dev/faucet', { lamports: SOL });
+    const cp3 = apiClient(srv.url); cp3.setToken(V3.token);
+    const open = await cp3.api('/api/duel/start', { clientSeed: 'leftopen1', stakeLamports: SOL / 10 }, THIEF_NET);
+    const so3 = await V3.api('/api/auth/signout', {});
+    const db = new pg.Pool({ connectionString: srv.dbUrl, max: 1 });
+    const row = (await db.query(`select status, doc->>'ownerOut' as out from runs where id = $1`, [open.runId])).rows[0];
+    await db.end();
+    check(open.runId && so3.marksNoted === 1 && so3.marksWaiting === 0 && row.status === 'playing' && Number(row.out) > 0, 'a mark still being flown from the thief\'s network is noted at the sign-out: ' + JSON.stringify([so3, row]));
+  }
 
   // round 429: an ordinary sign-out (marks posted from the same network) notes nothing, so the honest winner isn't held
   const Op = apiClient(srv.url); await Op.signIn(); await Op.api('/api/dev/faucet', { lamports: SOL });
