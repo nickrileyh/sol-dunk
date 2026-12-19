@@ -88,6 +88,28 @@ await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content
   check(!/duel-fan-in/.test(reasons(await holdOf(G))), 'the best of a small field of duel-only regulars is not held: ' + reasons(await holdOf(G)));
 }
 
+await db.query(`update runs set doc = jsonb_set(doc, '{endedAt}', '1'::jsonb) where kind = 'duel' and status = 'waiting'`);
+await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+// duels, padded (security round 469): five feeders pad their other bets with Easy runs cashed out at checkpoint 1 (the
+// stake comes back, so it costs nothing), then fly one ring and stop. Bets that risked nothing don't count.
+{
+  const lvTaps = (seed, L) => { const st = E.createState(E.generateLevel(seed, 0, L)), bot = B.createBot('perfect', E.makeRng('lv' + (++salt))), t = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) t.push(st.tick); } return t; };
+  const W3 = await wallet(2), f3 = []; let padBack = 0, padBet = 0;
+  for (let i = 0; i < 5; i++) {
+    const c = await wallet(5);
+    for (let j = 0; j < 5; j++) {
+      const r = await c.api('/api/run/start', { difficulty: 0, lamports: 0.5 * SOL, clientSeed: 'pad' + (++salt) });
+      const lv = r.runId ? await c.api('/api/run/level', { runId: r.runId, level: 1, taps: lvTaps(r.levelSeed, 1) }) : {};
+      if (lv.status === 'checkpoint') { padBack += (await c.api('/api/run/cashout', { runId: r.runId })).payoutLamports || 0; padBet += 0.5 * SOL; }
+    }
+    f3.push(c);
+  }
+  const r3 = []; for (const f of f3) for (let k = 0; k < 2; k++) r3.push(await duel(f, W3, SOL, 'one'));
+  console.log('padded one-ring duels', JSON.stringify(r3), 'padding', padBet / SOL, 'back', padBack / SOL);
+  check(padBet >= 10 * SOL && padBack === padBet, 'each feeder padded its other bets at no cost: ' + padBet / SOL + ' bet, ' + padBack / SOL + ' back');
+  check(/duel-fan-in/.test(reasons(await holdOf(W3))), 'a winner fed by wallets whose other bets risked nothing is still held: ' + reasons(await holdOf(W3)));
+}
+
 // pot: four feeders enter 30 times each and fly one flap; one winner flies well
 const p0 = await W.api('/api/pot'), def = POTS.course(p0.seed, p0.theme ? p0.theme.id : undefined);
 const P = await wallet(1), pf = []; for (let i = 0; i < 4; i++) pf.push(await wallet(3));

@@ -1180,6 +1180,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // close, a winner who took POT_PAIR_NET_LAMPORTS or more past its own entries from a pot that one other account paid
   // POT_PAIR_SHARE or more of, or who took anything past its entries from a pot that an account on its own network
   // paid into three or more times and lost on, is held for review and the operator is told.
+  // a run that risked nothing (as u.cp1 counts them): cashed out at checkpoint 1, or for no more than its bet. Its doc is
+  // read only for cash-outs.
+  const RISK_FREE = `(status = 'cashout' and (coalesce((case when status = 'cashout' then doc->>'level' end)::int, 0) = 1 or coalesce((case when status = 'cashout' then doc->>'payout' end)::bigint, 0) <= bet))`;
   // the pot's feeder entries (see the fan-in check in potPair): looked into only when they could make up POT_FANIN_SHARE
   async function potFeeders(t, es, pays, paid, total) {
     const out = new Set(es.filter((e) => !e.best || !(e.best.rings > 0)).map((e) => e.address));
@@ -1192,7 +1195,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (!cand.length || could / total < CFG.potFanInShare) return out;
     const from = Date.now() - CFG.duelPairDays * 86_400_000;
     const top = cand.sort((a, b) => paid(b) - paid(a)).slice(0, 2000);
-    const rows = (await t.q(`select address, coalesce(sum(bet) filter (where kind <> 'pot' and status not in ('refunded', 'void')), 0)::bigint as other
+    // other bets: what was at risk (security round 469: a run cashed out at checkpoint 1, or for no more than its bet,
+    // gave the stake back, so feeders padded their other bets with them for free)
+    const rows = (await t.q(`select address, coalesce(sum(bet) filter (where kind <> 'pot' and status not in ('refunded', 'void') and not ${RISK_FREE}), 0)::bigint as other
       from runs where address = any($1::text[]) and created_at >= to_timestamp($2 / 1000.0) group by address`, [top.map((e) => e.address), from])).rows;
     const otherOf = new Map(rows.map((r) => [r.address, Number(r.other)]));
     for (const e of top) if ((otherOf.get(e.address) || 0) < paid(e)) out.add(e.address);
@@ -2355,11 +2360,13 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // a rival's money in the window: its duel stakes, what it lost on them, how many duels it settled, and its bets on
   // everything else. Summed in the database, and the run's doc (1 to 2.5 KB) is read only for its duels (security round
   // 465: reading 2,000 whole rows for each of 40 rivals took 1.2 s of a hand-in)
+  // and only bets that were at risk count as its bets on everything else (security round 469: a run cashed out at
+  // checkpoint 1, or for no more than its bet, gave the stake back, so a feeder padded its other bets with them for free)
   async function moneyOf(t, address, from) {
     const r = (await t.q(`select coalesce(sum(bet) filter (where kind = 'duel' and status in ('won', 'lost', 'draw')), 0)::bigint as dstake,
         coalesce(sum(bet - coalesce((case when kind = 'duel' then doc->>'payout' end)::bigint, 0)) filter (where kind = 'duel' and status in ('won', 'lost', 'draw')), 0)::bigint as dnet,
         count(*) filter (where kind = 'duel' and status in ('won', 'lost', 'draw'))::int as duels,
-        coalesce(sum(bet) filter (where kind <> 'duel' and status not in ('refunded', 'void')), 0)::bigint as other
+        coalesce(sum(bet) filter (where kind <> 'duel' and status not in ('refunded', 'void') and not ${RISK_FREE}), 0)::bigint as other
       from (select kind, status, bet, doc from runs where address = $1 and created_at >= to_timestamp($2 / 1000.0) order by created_at desc limit 2000) x`, [address, from])).rows[0];
     return { dstake: Number(r.dstake), dnet: Number(r.dnet), duels: r.duels, other: Number(r.other) };
   }
