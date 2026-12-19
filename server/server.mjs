@@ -315,12 +315,13 @@ export async function createServer(CFG, log) {
     // Only marks posted from another network than this sign-out's (round 429): noting every mark held whoever beat an
     // honest player's mark after an ordinary sign-out, the usual case, while a thief's marks come from the thief's network.
     // A mark still being flown counts too (round 432): left unfinished, it lands as a flight of no rings once it's swept.
-    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and (status = 'waiting' or (status = 'playing' and doc->>'mark' is null)) order by created_at for update`, [u.address]);
+    // So does a mark a rival is racing right now (round 447): the thief's own wallet could be mid-flight on it.
+    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and doc->>'mark' is null and status in ('waiting', 'playing', 'matched') order by created_at for update`, [u.address]);
     const here = netOf(req);
     let marksNoted = 0;
     for (const row of w.rows) {
       const run = await t.run(row.id);
-      if (run && (run.status === 'waiting' || (run.status === 'playing' && !run.mark)) && run.net !== here) { run.ownerOut = Date.now(); marksNoted++; }
+      if (run && !run.mark && ['waiting', 'playing', 'matched'].includes(run.status) && run.net !== here) { run.ownerOut = Date.now(); marksNoted++; }
     }
     return { ok: true, everywhere: true, marksWaiting: w.rows.filter((x) => x.status === 'waiting').length, marksNoted };
   })));
