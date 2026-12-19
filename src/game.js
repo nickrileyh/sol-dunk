@@ -1830,7 +1830,7 @@
     if (run.mode === 'pot') { // points so far, and where that would place on today's board
       const pl = run.place || potPlace();
       setMult(run.score, fmtPts, animate);
-      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? potChaseText(pl) : run.others && run.others.length ? 'Leader: ' + pointsText(run.others.reduce((a, o) => Math.max(a, o.score), 0)) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
+      ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? potChaseText(pl) : potLeadText(); potShown = 0;
       return;
     }
     if (run.mode === 'dunk') { // a free score course: points so far, and the ghost's points to beat
@@ -2379,10 +2379,19 @@
   function potPlace() { return POTS.placeOf({ rings: run.hoops, score: run.score }, run.others || []); }
   // the live board is open (fun round 61): the HUD says your place and the points to the next place up
   function potChaseText(pl) {
+    // a flight still behind your own best can't move you on the board: it races your best first (fun round 65)
+    if (run.myBest && run.score <= run.myBest.score) return (run.myBest.score - run.score + 1) + ' to your best';
     const c = pl > 1 ? POTS.chase({ rings: run.hoops, score: run.score }, run.others || []) : null;
     return c ? ordinal(pl) + ' · ' + c.points + ' to ' + ordinal(c.place) : ordinal(pl) + ' place';
   }
   const potTop = () => (run.others || []).reduce((a, o) => Math.max(a, o.score), -1);
+  // the HUD before the first ring: the leader's score, or yours when you lead (fun round 65: it showed the runner-up's
+  // score as the leader's when the leader was you, since your own best isn't among the others)
+  function potLeadText() {
+    const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
+    if (mine >= 0 && mine >= top) return 'You lead · ' + pointsText(mine);
+    return top >= 0 ? 'Leader: ' + pointsText(top) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board';
+  }
   // before the first tap: the leader's score to beat, or your own best when you lead
   function potPrompt() {
     const top = potTop(), mine = run.myBest ? run.myBest.score : -1;

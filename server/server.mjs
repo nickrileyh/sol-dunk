@@ -315,12 +315,13 @@ export async function createServer(CFG, log) {
     // Only marks posted from another network than this sign-out's (round 429): noting every mark held whoever beat an
     // honest player's mark after an ordinary sign-out, the usual case, while a thief's marks come from the thief's network.
     // A mark still being flown counts too (round 432): left unfinished, it lands as a flight of no rings once it's swept.
-    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and (status = 'waiting' or (status = 'playing' and doc->>'mark' is null)) order by created_at for update`, [u.address]);
+    // So does a mark a rival is racing right now (round 447): the thief's own wallet could be mid-flight on it.
+    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and doc->>'mark' is null and status in ('waiting', 'playing', 'matched') order by created_at for update`, [u.address]);
     const here = netOf(req);
     let marksNoted = 0;
     for (const row of w.rows) {
       const run = await t.run(row.id);
-      if (run && (run.status === 'waiting' || (run.status === 'playing' && !run.mark)) && run.net !== here) { run.ownerOut = Date.now(); marksNoted++; }
+      if (run && !run.mark && ['waiting', 'playing', 'matched'].includes(run.status) && run.net !== here) { run.ownerOut = Date.now(); marksNoted++; }
     }
     return { ok: true, everywhere: true, marksWaiting: w.rows.filter((x) => x.status === 'waiting').length, marksNoted };
   })));
@@ -1395,6 +1396,12 @@ export async function createServer(CFG, log) {
       // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
       // flown badly for their own wallet to beat (security round 407): the winner waits for a person, from MARK_OUT_REVIEW
       if (a.ownerOut && run.status === 'won' && a.bet >= MARK_OUT_REVIEW) await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
+      // A hold or a limit stops an account starting duels and gives back its waiting marks (round 341), but one landing
+      // while a partner was already racing its mark, or while it was racing a partner's mark and could lose on purpose,
+      // let the duel settle and pass the stake on (round 450): the winner of a duel against an account under a hold or a
+      // limit waits for a person too
+      const loser = run.status === 'won' ? ua : run.status === 'lost' ? u : null, winner = loser === ua ? u : loser === u ? ua : null;
+      if (loser && winner && (loser.hold || loser.flagged)) await hold(t, winner, 'won a duel against an account under a hold or limit (passing its money on?)', { ref: run.id, other: loser.address });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }
     await review(t, u);
