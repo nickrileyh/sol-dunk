@@ -63,8 +63,8 @@ try {
   await op('/pause', { play: false });
 
   // the day's line: losses spread over the day
-  await pool.query(`update settings set value = '{"at": 0}'::jsonb where key = 'houseLossFrom'`);
   await pool.query(`delete from ledger where address = 'LossTestWallet'`);
+  await pool.query(`update settings set value = '{"at": 0}'::jsonb where key = 'houseLossFrom'`);
   await paid(3 * SOL, 'payout', '3 hours'); await paid(3 * SOL, 'mission', '9 hours'); await paid(1.5 * SOL, 'special_prize', '20 hours');
   await wait(2500);
   check(await paused() && lines(/7\.4\d* SOL in the last 24 hours \(the line is 7 SOL\)/).length === 1, 'down 7.5 SOL over the day, none of it this hour: play pauses (rewards and specials count)');
@@ -73,8 +73,8 @@ try {
   // runs kept open past the hour (security round 499): every cleared level is a checkpoint, held up to 10 minutes, so one
   // run can last over an hour. Ten 0.5 SOL runs staked 65 minutes ago and cashed out now for their stakes lost the house
   // nothing, but the hour saw only the payouts: 5 SOL, past the 4 SOL line
-  await pool.query(`update settings set value = '{"at": 0}'::jsonb where key = 'houseLossFrom'`);
   await pool.query(`delete from ledger where address = 'LossTestWallet'`);
+  await pool.query(`update settings set value = '{"at": 0}'::jsonb where key = 'houseLossFrom'`);
   for (let i = 0; i < 10; i++) { await paid(-0.5 * SOL, 'bet', '65 minutes', 'long-' + i); await paid(0.5 * SOL, 'payout', '0 seconds', 'long-' + i); }
   await wait(2500);
   check(!(await paused()), 'runs staked over an hour ago and cashed out now for their stakes are no loss, and play goes on');
