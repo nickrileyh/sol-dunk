@@ -7,6 +7,7 @@
 // 3. a duel that races a mark flies the mark's seed and leaves the player's own next seed as it was;
 // 4. the seed itself stays on the server: not in the player's export, the operator's export or the operator's view.
 import crypto from 'node:crypto';
+import pg from 'pg';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const SOL = 1e9, ADM = 'seed-commit-admin-' + 'c'.repeat(40);
@@ -66,6 +67,17 @@ try {
     check(!rd.error && rd.rival && rd.serverSeedHash === d.serverSeedHash, 'a rival flies the mark\'s seed: ' + (rd.error || JSON.stringify(rd.rival)));
     check(rd.nextSeedHash === rTold, 'and keeps their own next seed for their own next start');
   }
+
+  // round 682: a restored backup drops the held seeds; a page still holding the old hash is refused (not given a fresh
+  // seed it would then call different), reads no hash, and starts without one
+  { const db = new pg.Client({ connectionString: srv.dbUrl }); db.on('error', () => {}); await db.connect();
+    await db.query(`update users set doc = doc - 'seedNext' where address = $1`, [P.address]); await db.end(); }
+  const gone = await P.api('/api/run/start', { difficulty: 0, lamports: 20_000_000, clientSeed: 'commitgone', seedHash: told });
+  check(gone.status === 409 && gone.code === 'seed', 'with no seed held, a start that names a hash is refused: ' + gone.status + ' ' + gone.code);
+  check((await P.api('/api/me')).nextSeedHash === null, 'and /api/me then shows no hash');
+  const fresh = await P.api('/api/run/start', { difficulty: 0, lamports: 20_000_000, clientSeed: 'commitfresh' });
+  check(!fresh.error && /^[0-9a-f]{64}$/.test(fresh.nextSeedHash || ''), 'a start with no hash goes ahead and a new seed is held after it');
+  { const r = await P.api('/api/run/level', { runId: fresh.runId, level: 1, taps: [0] }); if (r.status === 'checkpoint' || r.status === 'playing') await P.api('/api/run/cashout', { runId: fresh.runId }); }
 
   // the seed stays on the server
   const raw = JSON.stringify(await A('/users/' + P.address));

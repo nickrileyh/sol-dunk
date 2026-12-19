@@ -348,7 +348,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // whole request rolls back) and the page asks for the current hash and starts again with a new client seed (round 679).
   const takeSeed = (u, req) => {
     const seen = (req && req.body || {}).seedHash;
-    if (typeof seen === 'string' && u.seedNext && seen !== sha256Hex(u.seedNext)) throw new HttpError(409, 'You played in another window or on another device. Try again.', 'seed');
+    // no seed held (a restored backup drops them, round 682) is refused too: the page then reads no hash and starts
+    // without one, rather than comparing a fresh seed with the old hash and warning
+    if (typeof seen === 'string' && (!u.seedNext || seen !== sha256Hex(u.seedNext))) throw new HttpError(409, 'You played in another window or on another device. Try again.', 'seed');
     const s = u.seedNext || newSeed(); u.seedNext = newSeed(); return s;
   };
   const publicMe = (u) => ({ address: u.address, balance: u.balance, nextSeedHash: u.seedNext ? sha256Hex(u.seedNext) : null, flagged: !!u.flagged, hold: !!u.hold, kyc: u.kyc || 'none', rakeback: rakeView(u), terms: termsView(u), closed: closedView(u) });

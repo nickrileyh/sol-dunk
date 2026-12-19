@@ -55,6 +55,10 @@ as_app pg_restore --no-owner --no-privileges --exit-on-error --dbname="$new" "$w
 bad=$(as_app psql -v ON_ERROR_STOP=1 -d "$new" -At -c "select count(*) from users u left join (select address, sum(delta) s from ledger group by address) l using (address) where u.balance <> coalesce(l.s, 0)")
 if [ "$bad" != "0" ]; then echo "REFUSED: $bad account(s) in this backup don't match their ledger. The live database is untouched."; exit 1; fi
 as_app psql -v ON_ERROR_STOP=1 -d "$new" -At -c "select 'users ' || count(*) || ', balances ' || coalesce(sum(balance), 0) || ' lamports' from users"
+# each player's next run seed (security round 675) may have been used, and shown to them when that run ended, after
+# this backup was made: a player who knows the seed of their next run can pick a client seed for an easy course. Drop
+# them all; each player gets a fresh one at their next start (security round 682)
+as_app psql -v ON_ERROR_STOP=1 -d "$new" -qAt -c "update users set doc = doc - 'seedNext' where doc ? 'seedNext'"
 busy=$(su_sql -c "select count(*) from pg_stat_activity where datname = '$live' and pid <> pg_backend_pid()")
 if [ "$busy" != "0" ]; then echo "REFUSED: something connected to $live while restoring. Stop the app and run this again."; exit 1; fi
 su_sql -c "alter database \"$live\" rename to \"${live}_before_$t\"" -c "alter database \"$new\" rename to \"$live\""

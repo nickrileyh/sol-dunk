@@ -64,6 +64,7 @@ try {
   check(bal > 0, 'the player has a balance: ' + bal);
   srv.kill(); await sleep(300);
   const users = sql('live', 'select count(*) || \':\' || sum(balance) from users');
+  check(sql('live', `select count(*) from users where doc ? 'seedNext'`) === '1', 'the live player holds a next run seed before the backup');
   const good = path.join(tmp, 'good.dump'); dump('live', good);
   const goodSum = sha(good);
 
@@ -126,6 +127,8 @@ try {
   check(g.status === 0 && /restored/.test(g.stdout), 'the noted backup is restored: ' + say(g));
   check(/users 1, balances \d+ lamports/.test(g.stdout), 'and its totals are printed');
   check(before() === '1', 'the database it replaced is kept beside it');
+  // security round 682: a player's next run seed in the backup may have been used and shown since; the restore drops them
+  check(sql('live', `select count(*) from users where doc ? 'seedNext'`) === '0', 'the restore drops every player\'s next run seed (they may have seen it since the backup)');
   const notApp = sql('live', `select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and pg_get_userbyid(c.relowner) <> 'soldunk_app'`);
   check(notApp === '0', 'every table, index and sequence in the restored database belongs to the app\'s role: ' + notApp + ' don\'t');
   check(sql('postgres', `select pg_get_userbyid(datdba) from pg_database where datname = 'live'`) === 'soldunk_app', 'and so does the database');
