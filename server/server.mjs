@@ -2218,6 +2218,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // takes on within CFG.duelWaitMs is refunded in full. The entry counts as play (missions, rakeback, trophy SOL)
   // only once a duel settles, so parking marks that get refunded earns nothing.
   const DUEL_MARKS = 3; // marks one player can have waiting at once
+  // A mark whose owner signed out everywhere after posting it holds whoever beats it for review (round 407), but only at
+  // this stake or more (round 408): at 0.01 SOL a griefer posted 3 bad marks, signed out and held 12 honest players for
+  // 0.12 SOL. Below it a thief's leftover marks take at most DUEL_MARKS x 0.05 SOL; at it each held winner costs 0.1 SOL.
+  const MARK_OUT_REVIEW = 100_000_000;
   const duelDef = (run) => DU.generate(levelSeed(run, 'duel'));
   const duelDay = (u) => { const day = SP.dayKey(potNow()); if (!u.duel || u.duel.day !== day) u.duel = { day, w: 0, l: 0, d: 0, last: u.duel ? u.duel.last : null }; return u.duel; };
   async function duelView(t, u) {
@@ -2337,7 +2341,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       await duelSettle(t, a, ua, run, u);
       // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
       // flown badly for their own wallet to beat (security round 407): the winner waits for a person
-      if (a.ownerOut && run.status === 'won') await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
+      if (a.ownerOut && run.status === 'won' && a.bet >= MARK_OUT_REVIEW) await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }
     await review(t, u);

@@ -60,6 +60,17 @@ try {
   check(won >= 1 && tm.hold === true, 'the thief\'s wallet that beat one is held for review (' + won + ' won, hold ' + tm.hold + ')');
   const wd = await T.api('/api/withdraw', { lamports: SOL });
   check(!['queued', 'sending', 'sent'].includes(wd.status), 'its withdrawal doesn\'t go out: ' + JSON.stringify(wd).slice(0, 160));
+  // round 408: below 0.1 SOL a mark whose owner signed out holds nobody (a griefer posting 0.01 SOL marks and signing
+  // out held 12 honest players for 0.12 SOL)
+  const gk = nacl.sign.keyPair();
+  const G = apiClient(srv.url); await G.signIn(gk); await G.api('/api/dev/faucet', { lamports: SOL });
+  const gm = await G.api('/api/duel/start', { clientSeed: 'griefmark', stakeLamports: SOL / 100 });
+  await G.api('/api/duel/finish', { runId: gm.runId, taps: [0] });
+  await G.api('/api/auth/signout', { everywhere: true });
+  const H = apiClient(srv.url); await H.signIn(); await H.api('/api/dev/faucet', { lamports: SOL });
+  const hr = await H.api('/api/duel/start', { clientSeed: 'griefrival', stakeLamports: SOL / 100 });
+  const hf = hr.runId && hr.rival ? await H.api('/api/duel/finish', { runId: hr.runId, taps: fly(hr.seed, 'g') }) : null;
+  check(hf && hf.status === 'won' && (await H.api('/api/me')).hold === false, 'beating a 0.01 SOL mark whose owner signed out holds nobody: ' + JSON.stringify(hf && hf.status));
   // a player who signed out only one device has nothing noted: a mark beaten after that holds nobody
   const nk = nacl.sign.keyPair();
   const N = apiClient(srv.url); await N.signIn(nk); await N.api('/api/dev/faucet', { lamports: 2 * SOL });
