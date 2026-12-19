@@ -62,6 +62,16 @@ try {
   const wd = await T.api('/api/withdraw', { lamports: SOL });
   check(wd.status !== 200 || (wd.withdrawal && wd.withdrawal.status !== 'sent') || wd.status === undefined && wd.error, 'its withdrawal doesn\'t go out: ' + JSON.stringify(wd).slice(0, 160));
 
+  // round 408: below MARK_OUT_REVIEW (0.1 SOL) the winner isn't held, or 0.01 SOL marks and a sign-out froze honest players
+  const Gf = apiClient(srv.url); await Gf.signIn(); await Gf.api('/api/dev/faucet', { lamports: SOL });
+  const gm = await Gf.api('/api/duel/start', { clientSeed: 'grief1', stakeLamports: SOL / 100 });
+  await Gf.api('/api/duel/finish', { runId: gm.runId, taps: [0] });
+  await Gf.api('/api/auth/signout', {});
+  const H = apiClient(srv.url); await H.signIn(); await H.api('/api/dev/faucet', { lamports: SOL });
+  const hr = await H.api('/api/duel/start', { clientSeed: 'honest1', stakeLamports: SOL / 100 });
+  const hf = hr.rival ? await H.api('/api/duel/finish', { runId: hr.runId, taps: fly(hr.seed, 'honest') }) : {};
+  check(hf.status === 'won' && (await H.api('/api/me')).hold === false, 'an honest player who beats a 0.01 SOL mark after its owner signed out isn\'t held (' + hf.status + ')');
+
   // round 404: with the rate limits on, a thief flooding the shared per-wallet count with the stolen token, or a stranger
   // using up the sign-in count of the address the player shares, can't stop the player signing out
   const lim = await bootServer({ LOG_LEVEL: 'error', RATE_LIMIT: '1' });
