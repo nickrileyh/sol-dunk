@@ -2765,6 +2765,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // read an alert, and every SOL it paid would be owed. Runs, specials and rewards only (duels and the pot are players
   // against each other, and a pot paid out at midnight would look like a loss of all of it).
   const HOUSE_KINDS = ['bet', 'payout', 'special_entry', 'special_prize', 'mission', 'trophy', 'rakeback'];
+  const RUN_SPAN_MS = E.LEVELS * (CFG.playingTimeoutMs + CFG.checkpointTimeoutMs) + 15 * 60_000; // the longest a run can stay open
   async function watchHouseLoss(b) {
     const reserves = Number(b.reserves.total);
     if (!(reserves > 0) || (!CFG.houseLossHourShare && !CFG.houseLossDayShare)) return;
@@ -2776,8 +2777,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const lost = async (ms) => {
       const since = new Date(Math.max(Date.now() - ms, from));
       const r = (await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at > $1 and kind = any($2::text[])`, [since, HOUSE_KINDS])).rows[0];
-      const early = (await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at <= $1 and created_at > $1::timestamptz - interval '1 day'
-        and kind in ('bet', 'special_entry') and ref in (select ref from ledger where created_at > $1 and kind in ('payout', 'special_prize') and ref is not null)`, [since])).rows[0];
+      // a run lasts at most RUN_SPAN_MS (every level and checkpoint held to its timeout, and some slack), so only payouts
+      // that soon after the window's start can have a stake before it, and only that far back: the look reads minutes of
+      // the ledger, not a day of it (security round 501: at a million ledger rows a day it added 80 ms a minute)
+      const early = (await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at <= $1 and created_at > $1::timestamptz - make_interval(secs => $2)
+        and kind in ('bet', 'special_entry') and ref in (select ref from ledger where created_at > $1 and created_at <= $1::timestamptz + make_interval(secs => $2) and kind in ('payout', 'special_prize') and ref is not null)`, [since, RUN_SPAN_MS / 1000])).rows[0];
       return Number(r.s) + Number(early.s);
     };
     const hour = await lost(3_600_000), day = await lost(86_400_000);
