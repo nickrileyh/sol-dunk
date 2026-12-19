@@ -2769,9 +2769,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     const reserves = Number(b.reserves.total);
     if (!(reserves > 0) || (!CFG.houseLossHourShare && !CFG.houseLossDayShare)) return;
     const from = Number((await tx((t) => t.setting('houseLossFrom', {}))).at) || 0;
+    // A run's stake comes back with its payout, and a run can stay open past an hour (every cleared level is a checkpoint,
+    // held up to CHECKPOINT_TIMEOUT_MS): a stake placed before the window whose payout lands in it is counted with it
+    // (security round 499: ten 0.5 SOL runs kept open 65 minutes and cashed out for their stakes read as 5 SOL lost and
+    // paused play for everyone, at no cost)
     const lost = async (ms) => {
       const since = new Date(Math.max(Date.now() - ms, from));
-      return Number((await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at > $1 and kind = any($2::text[])`, [since, HOUSE_KINDS])).rows[0].s);
+      const r = (await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at > $1 and kind = any($2::text[])`, [since, HOUSE_KINDS])).rows[0];
+      const early = (await db.pool.query(`select coalesce(sum(delta), 0)::bigint as s from ledger where created_at <= $1 and created_at > $1::timestamptz - interval '1 day'
+        and kind in ('bet', 'special_entry') and ref in (select ref from ledger where created_at > $1 and kind in ('payout', 'special_prize') and ref is not null)`, [since])).rows[0];
+      return Number(r.s) + Number(early.s);
     };
     const hour = await lost(3_600_000), day = await lost(86_400_000);
     const line = (share) => Math.max(CFG.houseLossMinLamports, Math.floor(share * reserves));
