@@ -183,9 +183,17 @@ export function mountAdmin(app, ctx) {
     return { approval: a };
   }));
   r.post('/approvals/:id/cancel', wrap(async (req) => tx(async (t) => {
-    const u = await t.q(`update approvals set status = 'cancelled', decided_by = $2, decided_at = now() where id = $1 and status = 'pending' returning id`, [approvalId(req), actor(req)]);
+    const u = await t.q(`update approvals set status = 'cancelled', decided_by = $2, decided_at = now() where id = $1 and status = 'pending' returning id, action, target, lamports, requested_by`, [approvalId(req), actor(req)]);
     if (!u.rowCount) throw new HttpError(404, 'No pending request with that id');
     await t.audit(actor(req), 'approval.cancel', String(req.params.id), {});
+    // any admin may drop any request, so one stolen token could quietly drop the team's own (a hot key change, a
+    // withdrawal someone was waiting for) again and again: dropping another admin's request is told to the team, so the
+    // person who asked hears of it (security round 740)
+    const a = u.rows[0], by = nameOf(req);
+    if (a.requested_by !== by) {
+      const what = `${a.action.replace('.', ' ')} ${Number(a.lamports) ? Number(a.lamports) / 1e9 + ' SOL (' + a.target + ')' : a.target}`;
+      t.afterCommit(() => log.alert('approval-cancel-' + a.id, `${by} dropped ${a.requested_by}'s request ${a.id} (${what}). If ${a.requested_by} didn't expect that, treat ${by}'s token as stolen: take it out of ADMIN_TOKENS and restart, then look at the audit log.`, { everyMs: 0 }));
+    }
     return { ok: true };
   })));
 

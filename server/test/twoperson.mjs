@@ -59,6 +59,14 @@ try {
   // ---- dropped, and too old
   const r2 = await alice(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'maybe a mistake' });
   check((await bob(`/approvals/${r2.approval}/cancel`, {})).ok, 'a request can be dropped');
+  // dropping another admin's request is told to the team (security round 740): a stolen token could otherwise quietly
+  // drop the team's own requests again and again; dropping your own isn't
+  await new Promise((res) => setTimeout(res, 200));
+  check(new RegExp(`bob dropped alice's request ${r2.approval} \\(user adjust 1 SOL`).test(s.output()), 'dropping another admin\'s request raises an alert naming both');
+  { const own = await alice(`/users/${address}/adjust`, { lamports: 1 * SOL, note: 'my own mistake' });
+    check((await alice(`/approvals/${own.approval}/cancel`, {})).ok, 'an admin can drop their own request');
+    await new Promise((res) => setTimeout(res, 200));
+    check(!new RegExp(`dropped alice's request ${own.approval}\\b`).test(s.output()), 'and dropping your own raises no alert'); }
   // an id that isn't a whole number is no such request, not a server error (security round 566)
   { const g = await bob('/approvals/x'), u = await bob('/approvals/00000000-0000-0000-0000-000000000000/cancel', {});
     check(g.status === 404 && u.status === 404, 'an approval id that isn\'t a number answers 404, not 500: ' + JSON.stringify([g.status, u.status])); }
