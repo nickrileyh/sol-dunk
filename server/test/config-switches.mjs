@@ -43,6 +43,10 @@ check(!/NET_COVER_SHARE|HOUSE_LOSS/.test(loadConfig({ NET_COVER_SHARE: '0', HOUS
 // ---- security round 497: an error-report address over plain http, like the alert webhook's
 check(/SENTRY_DSN is plain http/.test(warn({ SENTRY_DSN: 'http://k@sentry.example/1' })) && !/SENTRY_DSN/.test(warn({ SENTRY_DSN: 'https://k@sentry.example/1' })), 'a plain-http SENTRY_DSN is warned about on mainnet, an https one is not');
 
+// ---- security round 670: the dev endpoints need no sign-in, so a test server with them on warns
+check(/DEV_ENDPOINTS is on: anyone who can reach this server/.test(loadConfig({ NETWORK: 'devnet', RPC_URL: 'https://api.devnet.solana.com', MOCK_CHAIN: '0', DEV_ENDPOINTS: '1' }).warnings.join(' ')), 'DEV_ENDPOINTS on a real test network is warned about');
+check(!/DEV_ENDPOINTS/.test(loadConfig({}).warnings.join(' ')), 'a mock server (tests) stays quiet about it');
+
 const src = fs.readFileSync(path.join(here, '..', 'lib', 'config.mjs'), 'utf8');
 const example = fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8');
 const names = new Set([...src.matchAll(/(?:\b(?:num|list)\(\s*'([A-Z][A-Z_0-9]+)'|env\.([A-Z][A-Z_0-9]+)|env\[['"]([A-Z][A-Z_0-9]+))/g)].map((m) => m[1] || m[2] || m[3]));

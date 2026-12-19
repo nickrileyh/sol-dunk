@@ -499,6 +499,9 @@ export function loadConfig(env = process.env) {
   // out of their own API at the worst moment, told only that someone may be guessing tokens (security round 271)
   { const odd = CFG.adminIps.filter((a) => !isIP(a));
     if (odd.length) (mainnet ? errors : warnings).push(`ADMIN_IPS holds ${odd.map((a) => JSON.stringify(a.slice(0, 60))).join(', ')}, which ${odd.length > 1 ? 'aren\'t IP addresses' : 'isn\'t an IP address'}: only single addresses, separated by commas, are read (no ranges like 203.0.113.0/24, no host names), so the operator API would refuse every request meant to come from there`); }
+  // the dev endpoints (/api/dev/*) need no sign-in: on a test server others can reach, a stranger could hold it frozen
+  // for two minutes a call, move its clock an hour a call and close today's pot (security round 670)
+  if (!mainnet && !mock && env.DEV_ENDPOINTS === '1') warnings.push('DEV_ENDPOINTS is on: anyone who can reach this server can freeze it for two minutes at a time, move its clock and close today\'s pot without signing in. Keep it to servers only you can reach');
   if (mainnet) {
     // a real-money server: refuse anything that would be unsafe with real SOL
     if (mock) errors.push('MOCK_CHAIN can\'t be used on mainnet');
