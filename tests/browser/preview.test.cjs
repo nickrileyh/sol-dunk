@@ -46,8 +46,12 @@ async function preview(query, mode) {
 }
 
 const cases = [['', 'practice'], ['?special=0', 'special'], ['?page=duel', 'duel'], ['?page=pot', 'pot']];
+// The daily pot takes no new attempt in its last 4 minutes and closes just after midnight UTC, so a pot run started
+// then never flies (it failed across midnight on Dec 18). From 23:55 to 00:02 UTC the pot case waits for the new day.
+const potWait = () => { const t = Date.now() % 864e5, from = 864e5 - 5 * 60000, to = 2 * 60000; return t >= from ? 864e5 - t + to : t < to ? to - t : 0; };
 for (const [q, mode] of cases) {
-  test(`preview${q || ' (no query)'} flies a ${mode} run in its frame with no errors`, { skip, timeout: 90000 }, async () => {
+  test(`preview${q || ' (no query)'} flies a ${mode} run in its frame with no errors`, { skip, timeout: mode === 'pot' ? 90000 + 8 * 60000 : 90000 }, async () => {
+    if (mode === 'pot' && potWait() > 0) await new Promise((r) => setTimeout(r, potWait()));
     const { got, errors } = await preview(q, mode);
     assert.equal(got.mode, mode);
     assert.ok(got.rings >= 1, 'the autopilot is flying it');

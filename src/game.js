@@ -1116,15 +1116,17 @@
     // forgets it here and lets the wallet go. The page signs out even if the server can't be reached; the answer says
     // whether the server heard, so the player knows if other devices may still be signed in.
     async signOut() {
-      const token = this.token; let heard = false;
+      const token = this.token; let heard = false, marks = 0;
       if (token) {
         const res = await fetch(CFG.serverUrl.replace(/\/$/, '') + '/api/auth/signout', { method: 'POST', keepalive: true,
           headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ everywhere: true }) }).catch(() => null);
         heard = !!(res && (res.ok || res.status === 401)); // 401: that sign-in had already ended
+        const j = res && res.ok ? await res.json().catch(() => null) : null;
+        marks = j && Number.isInteger(j.marksWaiting) && j.marksWaiting > 0 ? j.marksWaiting : 0; // duel marks stay up for rivals
       }
       this.token = null; this.address = null; this.bal = 0; this.runId = null; this.specId = null; this.tv = null;
       const p = this.provider(); try { if (p && p.disconnect) await p.disconnect(); } catch (e) { /* the wallet keeps its own connection */ }
-      return heard;
+      return { heard, marks };
     },
     balance() { return this.bal; },
     async deposit(sol) {
@@ -8278,9 +8280,10 @@
       const b = $('wSignOutAll'); if (!b || b.disabled) return;
       if (phase !== 'lobby' && phase !== 'over') { $('wErr').textContent = 'Finish your run first, then sign out.'; return; }
       b.disabled = true;
-      const heard = await ServerBank.signOut();
+      const { heard, marks } = await ServerBank.signOut();
       bank = LocalBank; setBalance(); refreshLobby(); refreshPot(); refreshSpecial(); renderPage(true);
-      toast(heard ? 'Signed out on every device' : 'Signed out here. The server couldn’t be reached, so other devices may still be signed in.');
+      toast(!heard ? 'Signed out here. The server couldn’t be reached, so other devices may still be signed in.'
+        : 'Signed out on every device' + (marks ? '. Your ' + (marks === 1 ? 'duel mark is' : marks + ' duel marks are') + ' still up for rivals to race.' : ''));
     });
     on('wWithdraw', async () => { try { const j = await ServerBank.withdraw(parseFloat($('wAmt').value)); setBalance(); renderPage(true); toast(j.message || 'Withdrawal sent'); } catch (e) { $('wErr').textContent = e.message; } });
   }

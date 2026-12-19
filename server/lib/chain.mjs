@@ -45,7 +45,7 @@ export function loadHouseKey(CFG, log) {
   if (fs.existsSync(f)) return parse(fs.readFileSync(f, 'utf8'), f);
   fs.mkdirSync(CFG.dataDir, { recursive: true });
   const kp = Keypair.generate();
-  fs.writeFileSync(f, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
+  fs.writeFileSync(f, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600, flag: 'wx' }); // new or not at all (round 443)
   log.info('made a new house wallet for ' + CFG.network, { address: kp.publicKey.toBase58(), file: f });
   return kp;
 }
