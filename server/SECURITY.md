@@ -123,6 +123,12 @@ requests for the same player run one after the other.
   `NEW_WIN_RESULTS` (75) results as well as ~80 rings, and a limited account's withdrawals always do. Results count
   by stake (`sharpResults`): 75 runs lost at the smallest bet first (0.075 SOL) used to lift that review, and the same
   bot then took out 23.7 SOL in 24 runs at 0.3 SOL before the shared new-account budget stopped it.
+  The winner check first judges at the same 75 results, so a pro bot that cashes out at checkpoint 3 or 4 could take
+  its winnings out unreviewed in the runs before it crossed its line (security round 537: 1.9 SOL of winnings at run
+  76, limited at 77; simulated, ~40% of checkpoint-4 pros and ~75% of checkpoint-3 pros had such a window). Past
+  `NEW_WIN_RESULTS` an account stays new until `NEW_WIN_SOFT_X` (2) times that many results while it is more than
+  `NEW_WIN_SOFT_Z` (2) standard errors ahead: in the round 539 simulation that left ~0% of checkpoint-4 pros and ~12% of
+  checkpoint-3 pros a window, and held ~1-3% of honest good players longer (a fixed 100 or 150 held 40-60% of them).
 - **Once an account is judged, the same bot can still hide from the winner check.** It picks its own results, so it
   mixes deep wins with runs it loses on purpose: its return stays under the line and its spread stays wide. On a local
   server, one win (about 30x, under the big-win hold) to 16 lost runs at 0.08 SOL on Easy was up 95 SOL after 1,500

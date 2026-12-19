@@ -56,6 +56,16 @@ export function sharpReset(u) {
   u.sharpBase = { n: s.n, dev: s.dev, sq: s.sq, over: s.over, pb: s.pb || 0, pw: s.pw || 0, wagered: u.wagered, returned: u.returned, runs: u.runs, cb: x.b || 0, cr: x.r || 0, cn: x.n || 0, ce: x.e || 0 };
 }
 
+// how far ahead of an even game the account's results put it, in standard errors (dev / sqrt(sq)), counted from where it
+// stood when an operator last cleared it: the 'steady winner' check limits at SHARP_Z (4.5) once it has SHARP_Z_MIN_RUNS
+// results; the new-account review uses a lower line to keep an account that is already well ahead under review for a
+// while longer (security round 539)
+export function sharpLead(u) {
+  const t = u.sharp || { dev: 0, sq: 0 }, b = u.sharpBase;
+  const dev = t.dev - (b ? b.dev : 0), sq = t.sq - (b ? b.sq : 0);
+  return sq > 0 ? dev / Math.sqrt(sq) : 0;
+}
+
 // the reason to limit this account, or null
 export function sharpWhy(u, cfg) {
   const t = u.sharp || { n: 0, dev: 0, sq: 0, over: 0 }, b = u.sharpBase;
