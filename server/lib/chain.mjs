@@ -109,8 +109,12 @@ export const GENESIS = {
   devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
   testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
 };
+// with the dev endpoints on (a free faucet) off mainnet, a provider that won't say which cluster it serves isn't trusted
+export const unnamedRefused = (CFG) => !!(CFG.devEndpoints && !CFG.mock && CFG.network !== 'mainnet-beta');
 // null when a provider with this genesis hash (null: it wouldn't say) fits NETWORK; otherwise the cluster it is on
-export function networkMismatch(network, genesis) {
+// (strict: the dev endpoints are on, so a provider that won't name its cluster isn't used either: it could be mainnet)
+export function networkMismatch(network, genesis, strict = false) {
+  if (strict && !genesis && network !== 'mainnet-beta') return 'a cluster it won\'t name';
   const on = Object.keys(GENESIS).find((k) => GENESIS[k] === genesis) || (genesis ? 'a private or local cluster' : 'a cluster it won\'t name');
   if (network === 'mainnet-beta') return genesis === GENESIS['mainnet-beta'] ? null : on;
   if (genesis === GENESIS['mainnet-beta']) return 'mainnet-beta'; // never test or develop against real SOL
@@ -146,7 +150,7 @@ export class RpcFailover {
       let g = null;
       const c = this.conns[i];
       if (typeof c.getGenesisHash === 'function') try { g = await c.getGenesisHash(); } catch (e) { if (noAnswer(e)) throw e; } // no such method: unnamed
-      const on = networkMismatch(this.CFG.network, g);
+      const on = networkMismatch(this.CFG.network, g, unnamedRefused(this.CFG));
       this.net[i] = on || 'ok';
       if (!on) return;
     }
@@ -735,21 +739,38 @@ export function noKeys(text, ...urls) {
   for (const u of urls) if (u) t = t.split(u).join(host(u));
   return t.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)'"]+/gi, (m) => host(m));
 }
-// asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell
+// asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell.
+// Every provider is asked, RPC_URL_BACKUP too (launch prep round 135): the server moves to a backup whenever RPC_URL
+// stops answering, so a backup on mainnet would carry a dev server's faucet SOL there just the same.
 export async function checkNetwork(CFG, fetchImpl = fetch) {
+  const warnings = [];
+  for (const [i, url] of [CFG.rpc, ...(CFG.rpcBackup || [])].entries()) {
+    const n = await checkOne(CFG, url, i === 0 ? 'RPC_URL' : 'RPC_URL_BACKUP', i === 0 ? 'the RPC node' : `the backup RPC node (${rpcHost(url)})`, fetchImpl);
+    if (n.error) return n;
+    if (n.warning) warnings.push(n.warning);
+  }
+  return warnings.length ? { warning: warnings.join('; ') } : {};
+}
+async function checkOne(CFG, url, which, node, fetchImpl) {
   let hash;
+  // With the dev endpoints on (a free faucet), not knowing is refused too (security round 457): an RPC node that
+  // wouldn't say which network it is on (a blocked method, a timeout at start) left a server with NETWORK=devnet and
+  // DEV_ENDPOINTS=1 running on whatever node RPC_URL named, a mainnet one included, where faucet SOL could be withdrawn
+  const unknown = (why) => (unnamedRefused(CFG)
+    ? { error: `${why}, and DEV_ENDPOINTS is on: its faucet must never run on a mainnet node, so the server only starts once ${node} says it isn't one` }
+    : { warning: why });
   try {
-    const r = await fetchImpl(CFG.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), signal: AbortSignal.timeout(5000) });
+    const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), signal: AbortSignal.timeout(5000) });
     hash = (await r.json()).result;
-  } catch (e) { return { warning: `couldn't ask the RPC node which network it is on (${noKeys(e.message || e, CFG.rpc)})` }; }
-  if (typeof hash !== 'string') return { warning: 'the RPC node didn\'t say which network it is on' };
+  } catch (e) { return unknown(`couldn't ask ${node} which network it is on (${noKeys(e.message || e, url)})`); }
+  if (typeof hash !== 'string') return unknown(`${node} didn't say which network it is on`);
   const actual = Object.keys(GENESIS).find((k) => GENESIS[k] === hash);
   if (actual === CFG.network) return {};
-  if (actual === 'mainnet-beta') return { error: `RPC_URL is a mainnet node but NETWORK is ${CFG.network}: set NETWORK=mainnet-beta, so the checks real SOL needs apply` };
-  if (CFG.network === 'mainnet-beta') return { error: `NETWORK is mainnet-beta but RPC_URL is ${actual ? 'a ' + actual : 'not a mainnet'} node` };
-  if (actual && CFG.network !== 'localnet') return { error: `NETWORK is ${CFG.network} but RPC_URL is a ${actual} node` };
+  if (actual === 'mainnet-beta') return { error: `${which} is a mainnet node but NETWORK is ${CFG.network}: set NETWORK=mainnet-beta, so the checks real SOL needs apply` };
+  if (CFG.network === 'mainnet-beta') return { error: `NETWORK is mainnet-beta but ${which} is ${actual ? 'a ' + actual : 'not a mainnet'} node` };
+  if (actual && CFG.network !== 'localnet') return { error: `NETWORK is ${CFG.network} but ${which} is a ${actual} node` };
   if (actual) return {};
-  return CFG.network === 'localnet' ? {} : { warning: `RPC_URL isn't a public ${CFG.network} node (an unknown genesis hash)` };
+  return CFG.network === 'localnet' ? {} : { warning: `${which} isn't a public ${CFG.network} node (an unknown genesis hash)` };
 }
 
 // no network: unlimited reserves, deposits off (use /api/dev/faucet), withdrawals land at once

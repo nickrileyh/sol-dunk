@@ -89,6 +89,17 @@ try {
   gen.main = G.devnet; gen.backup = G.devnet;
   const ok = mkNet('devnet', { main: 3, backup: 4 });
   check(await ok.proxy().getBalance() === 3 && (await ok.checkAll()).length === 0, 'providers on the right cluster are used as before');
+  // launch prep round 135: with the dev endpoints on (a free faucet), a provider that won't say which cluster it serves
+  // could be mainnet, so it isn't used; without them it still is (a test provider that won't say)
+  calls.main = calls.backup = 0;
+  check(networkMismatch('devnet', null, true) === 'a cluster it won\'t name' && networkMismatch('devnet', null) === null, 'with the dev endpoints on, a provider that won\'t say is refused off mainnet');
+  const mkDev = (dev) => new RpcFailover({ network: 'devnet', devEndpoints: dev, rpc: 'https://main.example/', rpcBackup: ['https://backup.example/'], rpcTimeoutMs: 1000, rpcRetryPrimaryMs: 200 },
+    fakeLog, (url) => { const k = url.includes('main') ? 'main' : 'backup'; return { getGenesisHash: async () => { if (k === 'backup') throw new Error('Method not found'); return G.devnet; }, getBalance: async () => { calls[k]++; if (k === 'main') throw new TypeError('fetch failed'); return 6; } }; });
+  err = null; try { await mkDev(true).proxy().getBalance(); } catch (e) { err = e; }
+  check(err && calls.backup === 0, 'dev endpoints on, RPC_URL down and a backup that won\'t name its cluster: the backup is never asked: ' + (err && err.message));
+  check((await mkDev(true).checkAll()).some((m) => /RPC_URL_BACKUP \(backup\.example\) serves a cluster it won't name/.test(m)), 'and the start-up check names it');
+  calls.main = calls.backup = 0;
+  check(await mkDev(false).proxy().getBalance() === 6 && calls.backup === 1, 'without the dev endpoints the backup is used as before');
 
   // ---- settings
   const cfg = (env) => loadConfig({ NETWORK: 'devnet', MOCK_CHAIN: '1', ...env });
