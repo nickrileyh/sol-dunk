@@ -105,8 +105,9 @@ try {
     const hm = await H.api('/api/duel/start', { clientSeed: 'r452h' + (++salt), stakeLamports: st });
     const hf = await H.api('/api/duel/finish', { runId: hm.runId, taps: fly(hm.seed, 'h' + salt) });
     const r = await G.api('/api/duel/start', { clientSeed: 'r452r' + (++salt), stakeLamports: st });
-    // 96 to 98 rings so far leave its score just short of counting; ten more precise rings put it over
-    const taps = r.rival ? cutFor(r.seed, 'gr', (x) => x.rings >= 10 && DU.compare(hf.you, x) > 0, true) : null;
+    // 96 to 98 rings so far leave its score just short of counting; its longest precise flight that still loses puts it
+    // over (the first of 10 rings or more was sometimes too few, the bot's score varying run to run: launch prep round 142)
+    const taps = r.rival ? cutFor(r.seed, 'gr', (x) => x.rings >= 10 && DU.compare(hf.you, x) > 0) : null;
     const gf = r.rival && taps ? await G.api('/api/duel/finish', { runId: r.runId, taps }) : {};
     const gme = await G.api('/api/me'), hme = await H.api('/api/me');
     console.log('precise loser | rings before', n, '| bot', gf.status, 'held', gme.hold, '| honest owner held', hme.hold);
