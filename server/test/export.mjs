@@ -121,12 +121,15 @@ try {
     await N.signIn(); await N.api('/api/dev/faucet', { lamports: 2 * SOL });
     const pa = await N.api('/api/pot/start', {}); await N.api('/api/pot/finish', { runId: pa.runId, taps: [0] });
     const d = await N.api('/api/duel/start', { clientSeed: 'r591', stakeLamports: 10_000_000 }); await N.api('/api/duel/finish', { runId: d.runId, taps: [0] });
+    const rs = await N.api('/api/run/start', { difficulty: 0, lamports: 20_000_000, clientSeed: 'r610' }); // open: its cover is counted by network
     const res = await fetch(px.url + '/api/me/export', { headers: { authorization: 'Bearer ' + N.token, ...h } });
     const X = JSON.parse(await res.text());
     const pdb = new pg.Client({ connectionString: px.dbUrl }); pdb.on('error', () => {}); await pdb.connect();
     const raw = (await pdb.query('select doc from runs where id = $1', [d.runId])).rows[0]; await pdb.end();
     check(raw && raw.doc.net && X.runs.some((r) => r.kind === 'duel'), 'behind a proxy a duel flight has its network code kept (' + res.status + ')');
-    check(!X.runs.some((r) => r.net || r.onet) && !X.potEntries.some((e) => e.doc.pnets || e.doc.nets), 'a player\'s own export leaves out the network codes the duel and pot pair checks compare');
+    const rawRun = (await (async () => { const c = new pg.Client({ connectionString: px.dbUrl }); c.on('error', () => {}); await c.connect(); const r = (await c.query('select doc from runs where id = $1', [rs.runId])).rows[0]; await c.end(); return r; })());
+    check(rs.runId && rawRun && rawRun.doc.src, 'behind a proxy an open run keeps its cover network code (' + (rs.error || '') + ')');
+    check(!X.runs.some((r) => r.net || r.onet || r.src || r.src48) && !X.potEntries.some((e) => e.doc.pnets || e.doc.nets), 'a player\'s own export leaves out the network codes the duel pair, pot pair and cover checks compare');
   }
   check(!own.text.includes(R.address), 'no other player\'s address');
   check((await getRaw(`${srv.url}/api/me/export`, '')).status === 401, 'without a sign-in, nothing');

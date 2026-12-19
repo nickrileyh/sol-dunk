@@ -20,6 +20,8 @@ const BASE58_ADDR = /(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9
 const HEX = /^[0-9a-f]+$/;
 export const EXPORT_PAGE = 500;
 const OPEN = ['playing', 'checkpoint', 'waiting', 'matched'];
+// a run's keyed network codes: the cover check's src and src48, the duel pair check's net and onet
+const NET_CODES = ['src', 'src48', 'net', 'onet'];
 // the account fields a player's own export carries (the rest are the anti-cheat checks' working notes)
 // (the user doc's own key, then the name in the file)
 const OWN_DOC = [['wagered', 'wagered'], ['returned', 'returned'], ['runs', 'runs'], ['hoops', 'hoops'], ['swishes', 'swishes'], ['xp', 'xp'],
@@ -106,9 +108,9 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
       const taps = rows.length ? await q(`select run_id, level, taps, stop, created_at from run_taps where run_id = any($1::uuid[]) order by run_id, level`, [rows.map((x) => x.id)]) : [];
       return rows.map((x) => {
         const { serverSeed, reply, ...doc } = x.doc || {};
-        // the network codes the duel pair check compares stay in the operator's copy only (security round 591): in a
-        // player's own, a farm could see which of its accounts the server takes for one network before pairing them
-        if (!full) { delete doc.net; delete doc.onet; }
+        // the network codes the duel pair and cover checks compare stay in the operator's copy only (security rounds 591,
+        // 610): in a player's own, a farm could see which of its accounts the server takes for one network (or IPv6 /48)
+        if (!full) for (const k of NET_CODES) delete doc[k];
         return { id: x.id, kind: x.kind, status: x.status, bet: x.bet, created_at: x.created_at, ...doc, serverSeed: OPEN.includes(x.status) ? undefined : serverSeed,
           taps: taps.filter((t) => t.run_id === x.id).map(({ run_id, ...t }) => t) };
       });
