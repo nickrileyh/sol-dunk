@@ -150,7 +150,7 @@ function runConfig(env) {
   // with the dev endpoints allowed and every mainnet check off
   {
     let genesis = GENESIS['mainnet-beta'];
-    const fake = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: genesis })); }); });
+    const fake = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(genesis === null ? { jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'Method not found' } } : { jsonrpc: '2.0', id: 1, result: genesis })); }); });
     await new Promise((r) => fake.listen(0, '127.0.0.1', r));
     const rpcUrl = `http://127.0.0.1:${fake.address().port}`;
     const devOnMain = await runConfig({ NETWORK: 'devnet', RPC_URL: rpcUrl, DEV_ENDPOINTS: '1' });
@@ -161,6 +161,14 @@ function runConfig(env) {
     check(!(await checkNetwork({ rpc: rpcUrl, network: 'devnet' })).error && !(await checkNetwork({ rpc: rpcUrl, network: 'localnet' })).error, 'a devnet node is fine for devnet and localnet');
     genesis = 'LocalTestValidatorGenesis11111111111111111';
     check(!(await checkNetwork({ rpc: rpcUrl, network: 'localnet' })).error, 'a local validator is fine for localnet');
+    // round 457: a node that won't say which network it is on, with the dev endpoints (a free faucet) on, is refused: it
+    // could be a mainnet node, where faucet SOL could be withdrawn
+    genesis = null;
+    const blind = await runConfig({ NETWORK: 'devnet', RPC_URL: rpcUrl, DEV_ENDPOINTS: '1' });
+    check(blind.code === 1 && /didn't say which network it is on, and DEV_ENDPOINTS is on/.test(blind.out), 'with the dev endpoints on, a node that won\'t say its network is refused: ' + blind.code);
+    check(/DEV_ENDPOINTS is on/.test((await checkNetwork({ rpc: 'http://127.0.0.1:9', network: 'devnet', devEndpoints: true })).error || ''), 'and so is a node that can\'t be reached');
+    const quiet = await checkNetwork({ rpc: rpcUrl, network: 'devnet' });
+    check(!quiet.error && /didn't say/.test(quiet.warning || ''), 'without the dev endpoints it stays a warning');
     fake.close();
   }
 
