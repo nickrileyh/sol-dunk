@@ -10,6 +10,9 @@ const file = process.argv[2];
 if (!file) { console.error('Usage: node scripts/keygen.mjs <file>'); process.exit(2); }
 if (fs.existsSync(file)) { console.error(`${file} already exists: refusing to overwrite a key`); process.exit(1); }
 const kp = Keypair.generate();
-fs.writeFileSync(file, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
+// 'wx': made new or not at all, never through a link left at that name (security round 442: a dangling symlink passed
+// the check above, and the key was written wherever it pointed)
+try { fs.writeFileSync(file, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600, flag: 'wx' }); }
+catch (e) { console.error(`${file} can't be made new (${e.code}): refusing to write a key there`); process.exit(1); }
 console.log(`hot wallet ${kp.publicKey.toBase58()}\nkey file  ${file} (mode 600)`);
 if (process.getuid && process.getuid() !== 1000) console.log(`the Docker app runs as uid 1000: sudo chown 1000 ${file}`);

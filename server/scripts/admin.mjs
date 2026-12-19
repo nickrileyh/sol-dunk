@@ -211,10 +211,14 @@ const cmds = {
     const res = await adminFetch(base + '/api/admin/users/' + encodeURIComponent(a[0]) + '/export', { headers: { authorization: 'Bearer ' + token, ...(process.env.ORIGIN_SECRET ? { 'x-origin-secret': process.env.ORIGIN_SECRET } : {}) } });
     if (!res.ok) { console.error(res.status, (await res.json().catch(() => ({}))).error); process.exit(1); }
     const text = await res.text();
+    // it holds a player's records: written to a new file readable by you only, then moved into place (security round
+    // 443: writing straight to the name kept a file that was already there readable by others, mode only applying to a
+    // new file, and wrote through a link left at that name)
+    const keep = (to) => { const tmp = `${to}.part-${process.pid}`; fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' }); fs.renameSync(tmp, to); };
     let j = null;
     try { j = JSON.parse(text); } catch { /* cut short */ }
-    if (!j || j.complete !== true) { fs.writeFileSync(file + '.partial', text, { mode: 0o600 }); console.error(`The export was cut short; what arrived is in ${file}.partial. Run it again.`); process.exit(1); }
-    fs.writeFileSync(file, text, { mode: 0o600 }); // it holds a player's records: readable by you only
+    if (!j || j.complete !== true) { keep(file + '.partial'); console.error(`The export was cut short; what arrived is in ${file}.partial. Run it again.`); process.exit(1); }
+    keep(file);
     console.log(`wrote ${file}: ${Object.entries(j.counts).map(([k, n]) => `${n} ${k}`).join(', ')}`);
     console.log('It holds a player\'s records: send it to them only at the address their request came from, and delete your copy once it\'s sent.');
   },

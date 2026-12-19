@@ -91,6 +91,16 @@ try {
   const said = execFileSync(process.execPath, [SCRIPT, 'export', P.address, file], { env: { ...process.env, ADMIN_URL: srv.url, ADMIN_TOKEN: ADM }, encoding: 'utf8' });
   const st = fs.statSync(file);
   check(JSON.parse(fs.readFileSync(file, 'utf8')).complete === true && /ledger/.test(said) && (st.mode & 0o077) === 0, 'the CLI writes the file for its owner only and says what\'s in it: ' + said.split('\n')[0]);
+  // security round 443: a file already there and readable by others kept its permissions (mode only applies to a new
+  // file), and a link at that name was written through
+  const wide = path.join(dir, 'open.json'); fs.writeFileSync(wide, '{}', { mode: 0o644 }); fs.chmodSync(wide, 0o644);
+  execFileSync(process.execPath, [SCRIPT, 'export', P.address, wide], { env: { ...process.env, ADMIN_URL: srv.url, ADMIN_TOKEN: ADM }, encoding: 'utf8' });
+  check((fs.statSync(wide).mode & 0o077) === 0 && JSON.parse(fs.readFileSync(wide, 'utf8')).complete === true, 'an export over a file others could read leaves it readable by its owner only: ' + (fs.statSync(wide).mode & 0o777).toString(8));
+  fs.mkdirSync(path.join(dir, 'shared'), { mode: 0o755 });
+  const away = path.join(dir, 'shared', 'copy.json'); fs.writeFileSync(away, '{}', { mode: 0o644 }); fs.chmodSync(away, 0o644);
+  fs.symlinkSync(away, path.join(dir, 'link.json'));
+  execFileSync(process.execPath, [SCRIPT, 'export', P.address, path.join(dir, 'link.json')], { env: { ...process.env, ADMIN_URL: srv.url, ADMIN_TOKEN: ADM }, encoding: 'utf8' });
+  check(fs.readFileSync(away, 'utf8') === '{}' && !fs.lstatSync(path.join(dir, 'link.json')).isSymbolicLink(), 'an export to a link replaces the link and writes nothing where it pointed');
 
   // ---- 3. the player's own copy
   const own = await getRaw(`${srv.url}/api/me/export`, P.token);

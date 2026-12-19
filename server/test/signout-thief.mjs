@@ -86,6 +86,19 @@ try {
   const hwr = await Hw.api('/api/duel/start', { clientSeed: 'honestw1', stakeLamports: SOL / 10 });
   const hwf = hwr.rival ? await Hw.api('/api/duel/finish', { runId: hwr.runId, taps: fly(hwr.seed, 'hw') }) : {};
   check(hwf.status === 'won' && (await Hw.api('/api/me')).hold === false, 'the honest player who beats the player\'s own mark isn\'t held (' + hwf.status + ')');
+  // round 447: a mark the thief's own wallet is already racing (matched) when the player signs out everywhere is noted
+  // too, and the race it wins is held
+  const mk = nacl.sign.keyPair();
+  const Mp = apiClient(srv.url); await Mp.signIn(mk); await Mp.api('/api/dev/faucet', { lamports: SOL });
+  const Mc = apiClient(srv.url); await Mc.signIn(mk);
+  const Tm = apiClient(srv.url); await Tm.signIn(); await Tm.api('/api/dev/faucet', { lamports: SOL });
+  const mm = await Mc.api('/api/duel/start', { clientSeed: 'racedmark', stakeLamports: SOL / 5 }, THIEF_NET);
+  await Mc.api('/api/duel/finish', { runId: mm.runId, taps: [0] }, THIEF_NET);
+  const tr2 = await Tm.api('/api/duel/start', { clientSeed: 'racing1', stakeLamports: SOL / 5 }, THIEF_NET);
+  const mo = await Mp.api('/api/auth/signout', { everywhere: true });
+  check(tr2.rival && mo.marksNoted === 1, 'a mark being raced at the sign-out is noted: ' + JSON.stringify(mo));
+  const tf2 = await Tm.api('/api/duel/finish', { runId: tr2.runId, taps: fly(tr2.seed, 'tm') }, THIEF_NET);
+  check(tf2.status === 'won' && (await Tm.api('/api/me')).hold === true, 'the wallet that was racing it and won is held (' + tf2.status + ')');
   // a player who signed out only one device has nothing noted: a mark beaten after that holds nobody
   const nk = nacl.sign.keyPair();
   const N = apiClient(srv.url); await N.signIn(nk); await N.api('/api/dev/faucet', { lamports: 2 * SOL });
@@ -117,6 +130,16 @@ try {
     const s1 = await race('1');
     check(s1 === 'won' && (await taker.api('/api/me')).hold === true, 'whoever beats a revoked player\'s waiting mark is held for review (' + s1 + ')');
     await alice(`/users/${(await taker.api('/api/me')).address}/release`, {});
+    // round 448: revoke notes a mark already being raced too
+    const rv2 = apiClient(sv.url); const { address: ra2 } = await rv2.signIn(); await rv2.api('/api/dev/faucet', { lamports: SOL });
+    const m2 = await rv2.api('/api/duel/start', { clientSeed: 'revokemark2', stakeLamports: SOL / 5 });
+    await rv2.api('/api/duel/finish', { runId: m2.runId, taps: [0] });
+    const T3 = apiClient(sv.url); await T3.signIn(); await T3.api('/api/dev/faucet', { lamports: SOL });
+    const r2 = await T3.api('/api/duel/start', { clientSeed: 'take2x', stakeLamports: SOL / 5 });
+    const rk2 = await alice(`/users/${ra2}/revoke`, {});
+    check(r2.rival && rk2.marksNoted === 1, 'an operator\'s revoke notes a mark already being raced: ' + JSON.stringify(rk2).slice(0, 100));
+    const f2 = await T3.api('/api/duel/finish', { runId: r2.runId, taps: fly(r2.seed, 't3') });
+    check(f2.status === 'won' && (await T3.api('/api/me')).hold === true, 'whoever was racing it and won is held (' + f2.status + ')');
     const key = apiClient(sv.url); const { address: oa } = await key.signIn(); await key.api('/api/dev/faucet', { lamports: SOL });
     const nw = apiClient(sv.url); const { address: na } = await nw.signIn();
     const T2 = apiClient(sv.url); await T2.signIn(); await T2.api('/api/dev/faucet', { lamports: SOL });

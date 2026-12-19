@@ -535,9 +535,12 @@ export function mountAdmin(app, ctx) {
   // token otherwise stayed up after the revoke for the thief's own wallet to win
   userAction('revoke', async (t, u) => {
     u.tv = (u.tv || 0) + 1;
-    const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
-    for (const row of w.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = Date.now(); }
-    return { marksWaiting: w.rows.length };
+    // as at the player's own sign-out, a mark being flown (round 432) or raced (round 447) counts too (round 448); the
+    // operator acts on a suspected theft, so every network's marks are noted
+    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and doc->>'mark' is null and status in ('waiting', 'playing', 'matched') order by created_at for update`, [u.address]);
+    let marksNoted = 0;
+    for (const row of w.rows) { const run = await t.run(row.id); if (run && !run.mark && ['waiting', 'playing', 'matched'].includes(run.status)) { run.ownerOut = Date.now(); marksNoted++; } }
+    return { marksWaiting: w.rows.filter((x) => x.status === 'waiting').length, marksNoted };
   });
   userAction('adjust', async (t, u, b, req) => {
     const lamports = Number(b.lamports);
@@ -623,8 +626,9 @@ export function mountAdmin(app, ctx) {
     // and its duel marks still waiting are noted, so whoever beats one of 0.1 SOL or more is held for review (security
     // round 412): marks a thief flew badly with the stolen key stayed up, and the thief's own wallet beat them unreviewed
     // while the move waited for them to settle
-    const marks = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
-    for (const row of marks.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = Date.now(); }
+    // (marks being flown or raced too, round 448)
+    const marks = await t.q(`select id from runs where address = $1 and kind = 'duel' and doc->>'mark' is null and status in ('waiting', 'playing', 'matched') order by created_at for update`, [u.address]);
+    for (const row of marks.rows) { const run = await t.run(row.id); if (run && !run.mark && ['waiting', 'playing', 'matched'].includes(run.status)) run.ownerOut = Date.now(); }
     const when = new Date(until).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
     const aheadText = ahead > 0 ? ` The old account is ${ahead / 1e9} SOL ahead of what it put in; that part stays counted as winnings on the new wallet.` : '';
     const heldText = winnerReviews.length ? ` It had withdrawals held for review or turned down: ${winnerReviews.map((r) => `${r.count} ${r.status} (${r.lamports / 1e9} SOL)`).join(', ')}.` : '';
