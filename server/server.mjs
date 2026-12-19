@@ -1530,11 +1530,13 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       await t.addToPot(day, 'attempts', 1);
       const e = (await t.potEntry(day, u.address)) || { at: potNow(), attempts: 0, best: null };
       e.attempts = (e.attempts || 0) + 1;
-      if (netLimitOn()) { const n = netOf(req); e.nets = [n, ...(e.nets || []).filter((x) => x !== n)].slice(0, 3); }
+      // with the IPv6 /48 as a network of its own (security round 636: one free tunnel /48 is 65,536 /64s)
+      const n48 = net48Key(req.ip) ? hmacHex(TOKEN_SECRET, 'net48:' + net48Key(req.ip)).slice(0, 24) : null, here = [netOf(req), n48].filter(Boolean);
+      if (netLimitOn()) e.nets = [...here, ...(e.nets || []).filter((x) => !here.includes(x))].slice(0, 6);
       // the public networks it played from (the last few): at the close, two paid places from one network wait for a person
       // (only where the server sees players' own addresses: on mainnet with no TRUST_PROXY they may all be the proxy's)
       // (kept apart from nets, which the pot pair check records under NET_COVER_SHARE's rule)
-      if (publicIp(req.ip) && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta')) e.pnets = [...new Set([...(e.pnets || []), netOf(req)])].slice(-4);
+      if (publicIp(req.ip) && (CFG.trustProxy || CFG.ipHeader || CFG.network !== 'mainnet-beta')) e.pnets = [...new Set([...(e.pnets || []), ...here])].slice(-8);
       await t.putPotEntry(day, u.address, e);
       const run = {
         id: crypto.randomUUID(), address: u.address, kind: 'pot', day, di: 0, bet: p.fee, exposure: 0,

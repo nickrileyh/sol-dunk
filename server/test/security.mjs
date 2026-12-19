@@ -607,6 +607,24 @@ function runConfig(env) {
     check(hs.filter((x) => x === 'pot places share a network').length === 1 && !hs[2], 'one of two paid pot places from one network waits for review, the other network\'s place doesn\'t: ' + JSON.stringify(hs));
     s10.kill();
   }
+  // ---- the same for two /64s of one IPv6 /48 (security round 636: a free tunnel /48 is 65,536 /64s)
+  {
+    const s11 = await bootServer({ ADMIN_TOKEN: ADMIN, TRUST_PROXY: '1', POT_THEME: 'doors' }); await clearOfMidnight(s11.url);
+    const A11 = adminClient(s11.url, ADMIN);
+    const enter = async (ip, taps) => {
+      const c = apiClient(s11.url); await c.signIn(); await c.api('/api/dev/faucet', { lamports: 1 * SOL });
+      const st = await c.api('/api/pot/start', {}, { 'x-forwarded-for': ip });
+      await c.api('/api/pot/finish', { runId: st.runId, taps }, { 'x-forwarded-for': ip });
+      return c;
+    };
+    const y1 = await enter('2606:4700:30:1::7', [0, 40, 80]), y2 = await enter('2606:4700:30:2::7', [0, 40]), h = await enter('2a00:1450:4001:1::7', [0]);
+    const p0 = await y1.api('/api/pot');
+    await y1.api('/api/dev/pot/advance', { ms: p0.closesAt - Date.now() + 60_000 });
+    const held = async (c) => { const me = await c.api('/api/me'); return me.hold ? ((await A11(`/users/${me.address}`)).user.hold || {}).reason : null; };
+    const hs = [await held(y1), await held(y2), await held(h)];
+    check(hs.filter((x) => x === 'pot places share a network').length === 1 && !hs[2], 'two paid pot places from one IPv6 /48 (different /64s): one waits for review, another /48\'s place doesn\'t: ' + JSON.stringify(hs));
+    s11.kill();
+  }
 
   // ---- many tiny open bets from one network can't tie up the house's cover (each Hard run holds 1000x its bet)
   {
