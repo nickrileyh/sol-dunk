@@ -2396,12 +2396,12 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     t.afterCommit(() => log.alert('duel-fan-in-' + u.address, `${u.address} is up ${solText(fed)} SOL from ${duels} duels against ${rivals} rivals that went out at the first ring or lost most of their duel money to it while hardly playing anything else (of ${solText(won)} SOL it won in duels in ${CFG.duelPairDays} days). That can be one person passing SOL from many accounts to one. It is held: look at the account and its rivals (admin money and reviews), then release it or keep it held.`, { level: 'error', everyMs: 0 }));
   }
   // one flight is over: a mark waits for a rival, a rival's flight settles the duel
-  async function duelFinish(t, u, run, f, taps) {
+  async function duelFinish(t, u, run, f, taps, wasOut = !!(u.hold || u.flagged)) {
     run.flight = { rings: f.rings, score: f.score, cleared: f.cleared }; run.taps = taps; run.endedAt = Date.now();
     run.levels.push({ level: 1, taps: taps.length, outcomes: f.outcomes.join(''), result: f.result, ticks: f.ticks });
     u.runs++;
     if (run.mark) {
-      const a = await t.run(run.mark), ua = await t.user(a.address);
+      const a = await t.run(run.mark), ua = await t.user(a.address), aWasOut = !!(ua.hold || ua.flagged);
       await duelSettle(t, a, ua, run, u);
       // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
       // flown badly for their own wallet to beat (security round 407): the winner waits for a person, from MARK_OUT_REVIEW
@@ -2409,9 +2409,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // A hold or a limit stops an account starting duels and gives back its waiting marks (round 341), but one landing
       // while a partner was already racing its mark, or while it was racing a partner's mark and could lose on purpose,
       // let the duel settle and pass the stake on (round 450): the winner of a duel against an account under a hold or a
-      // limit waits for a person too
+      // limit waits for a person too. Only a hold or limit in place before this flight's own checks and the settle counts
+      // (round 452): a precise bot could trip its own tap-precision hold with a losing flight and so have the honest
+      // player whose mark it lost to held
       const loser = run.status === 'won' ? ua : run.status === 'lost' ? u : null, winner = loser === ua ? u : loser === u ? ua : null;
-      if (loser && winner && (loser.hold || loser.flagged)) await hold(t, winner, 'won a duel against an account under a hold or limit (passing its money on?)', { ref: run.id, other: loser.address });
+      if (loser && winner && (loser === ua ? aWasOut : wasOut)) await hold(t, winner, 'won a duel against an account under a hold or limit (passing its money on?)', { ref: run.id, other: loser.address });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }
     await review(t, u);
@@ -2498,6 +2500,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         await t.putTaps(run.id, 1, packTaps(taps), run.mark && stop != null ? stop : null);
         // a player already past a rival who's out stops there; a mark is always flown to its end
         let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
+        const wasOut = !!(u.hold || u.flagged); // before this flight's own checks (round 452)
         const tb = badTiming(f.ticks * E.DT * 1000, run);
         // the mark's flight was handed over as the ghost: a rival flight that replays it counts for nothing (DU.copied)
         const mk = run.mark ? await t.run(run.mark) : null, cp = mk ? DU.copied(mk.taps, taps) : null;
@@ -2513,7 +2516,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
           await flightCheck(t, u, f, DU.RINGS, run.id);
           await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
         }
-        await duelFinish(t, u, run, f, taps);
+        await duelFinish(t, u, run, f, taps, wasOut);
         await t.flush(); // the view below reads the runs table
         const a = run.mark ? await t.run(run.mark) : null;
         return {
