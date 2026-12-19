@@ -334,7 +334,7 @@ export function mountAdmin(app, ctx) {
       // well ahead takes two admins (user.release), so approving the withdrawal it held, which takes the same SOL out
       // with the hold still on, must too, however small: one admin could otherwise pay it out alone under the line
       const u = await t.user(w.address, { create: false });
-      const held = !!u && !!(u.hold || u.flagged || /new account|far ahead of deposits/.test(w.reason || ''));
+      const held = !!u && !!(u.hold || u.flagged || /new account|far ahead of deposits|player-game winnings/.test(w.reason || ''));
       const ahead = u ? Number(u.balance) + Number(await t.stakedTotal(u.address)) + Number(await t.withdrawnTotal(u.address)) - Number(await t.paidInTotal(u.address)) : 0;
       const guarded = held && ahead >= CFG.twoPersonLamports;
       await seenGuard(t, req, 'withdrawal.approve', id, whyAll(u), ahead);
@@ -612,7 +612,7 @@ export function mountAdmin(app, ctx) {
     // withdrawals a winner review held or a person turned down (a move asked for right after one is worth a closer look)
     const ahead = Number(u.balance) + Number(await t.sentTotal(u.address)) - Number(await t.paidInTotal(u.address));
     const held = (await t.q(`select status, count(*)::int as n, coalesce(sum(lamports), 0)::bigint as s from withdrawals
-      where address = $1 and status in ('review', 'rejected') and reason ~ '(new account ahead|far ahead of deposits|winnings limit|hold:|limited account)' group by status`, [u.address])).rows;
+      where address = $1 and status in ('review', 'rejected') and reason ~ '(new account ahead|far ahead of deposits|player-game winnings ahead|winnings limit|hold:|limited account)' group by status`, [u.address])).rows;
     const winnerReviews = held.map((r) => ({ status: r.status, count: r.n, lamports: Number(r.s) }));
     const seen = { aheadLamports: ahead, winnerReviews };
     const pend = await second(t, req, { action: 'wallet.move', target: u.address + '>' + to + ':' + b.mode, lamports: 0, always: true });
