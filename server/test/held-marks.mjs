@@ -51,5 +51,32 @@ try {
   const o = await A('/overview');
   console.log('overview counts', JSON.stringify({ held: o.counts.held, limited: o.counts.limited }));
   check(o.counts.held === 1 && o.counts.limited === 1, 'the overview counts the one held and the one limited account, not every account');
+  // round 450: a hold or a limit landing while a partner is already racing the account's mark (or while the account is
+  // racing the partner's mark) let the race settle and the partner keep the held account's stake. The winner of a duel
+  // against an account under a hold or limit now waits for a person too.
+  for (const [k, how] of ['hold', 'flag'].entries()) {
+    const st = stakes[2 + k] || stakes[stakes.length - 1];
+    const held = apiClient(s.url), partner = apiClient(s.url), h = await held.signIn(); await partner.signIn();
+    await held.api('/api/dev/faucet', { lamports: 1 * SOL }); await partner.api('/api/dev/faucet', { lamports: 1 * SOL });
+    await mark(held, st);
+    const r = await partner.api('/api/duel/start', { clientSeed: 'r450r' + (++salt), stakeLamports: st });
+    await A(`/users/${h.address}/${how}`, { reason: 'checking' });
+    const f = r.rival ? await partner.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 'g' + salt) }) : {};
+    const pm = await partner.api('/api/me');
+    console.log(how, 'mid-race | partner', f.status, '| partner held', pm.hold);
+    check(r.rival && f.status === 'won' && pm.hold === true, `the partner who beats the mark of an account put under a ${how} mid-race waits for a person`);
+    // the other way round: the account under review was racing the partner's mark and loses it on purpose
+    const held2 = apiClient(s.url), partner2 = apiClient(s.url), h2 = await held2.signIn(); await partner2.signIn();
+    await held2.api('/api/dev/faucet', { lamports: 1 * SOL }); await partner2.api('/api/dev/faucet', { lamports: 1 * SOL });
+    const st2 = stakes[stakes.length - 1 - k];
+    const pmk = await partner2.api('/api/duel/start', { clientSeed: 'r450p' + (++salt), stakeLamports: st2 });
+    await partner2.api('/api/duel/finish', { runId: pmk.runId, taps: fly(pmk.seed, 'p' + salt) });
+    const r2 = await held2.api('/api/duel/start', { clientSeed: 'r450h' + (++salt), stakeLamports: st2 });
+    await A(`/users/${h2.address}/${how}`, { reason: 'checking' });
+    const f2 = r2.rival ? await held2.api('/api/duel/finish', { runId: r2.runId, taps: [0] }) : {};
+    const p2 = await partner2.api('/api/me');
+    console.log(how, 'racing | account', f2.status, '| partner held', p2.hold);
+    check(r2.rival && f2.status === 'lost' && p2.hold === true, `the partner whose mark an account under a ${how} lost to on purpose waits for a person`);
+  }
 } catch (e) { check(false, 'threw ' + (e.stack || e)); }
 s.kill(); await stopAll(); console.log(failed() ? 'held marks: FAILED ' + failed() : 'held marks: all checks passed'); process.exit(failed() ? 1 : 0);
