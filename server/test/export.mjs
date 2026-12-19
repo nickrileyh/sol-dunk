@@ -88,6 +88,7 @@ try {
 
   // ---- the CLI writes the file, readable by its owner only, and checks it
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-export-')), file = path.join(dir, 'p.json');
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true })); // left nothing in /tmp (launch prep round 142)
   const said = execFileSync(process.execPath, [SCRIPT, 'export', P.address, file], { env: { ...process.env, ADMIN_URL: srv.url, ADMIN_TOKEN: ADM }, encoding: 'utf8' });
   const st = fs.statSync(file);
   check(JSON.parse(fs.readFileSync(file, 'utf8')).complete === true && /ledger/.test(said) && (st.mode & 0o077) === 0, 'the CLI writes the file for its owner only and says what\'s in it: ' + said.split('\n')[0]);

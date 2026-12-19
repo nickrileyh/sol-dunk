@@ -31,6 +31,7 @@ try {
   const waitFor = async (re, ms = 6000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(200)) { const m = got.find((x) => re.test(x)); if (m) return m; } return null; };
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocked-play-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true })); // left nothing in /tmp (launch prep round 142)
   const file = path.join(dir, 'blocked.txt');
   fs.writeFileSync(file, '# test list\n11111111111111111111111111111112\n');
   const srv = await bootServer({ ADMIN_TOKEN: ADM, ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/`, LOG_LEVEL: 'warn', BLOCKED_WALLETS_FILE: file, POT_THEME: 'doors', POT_ENTRY_LAMPORTS: String(fee) });
