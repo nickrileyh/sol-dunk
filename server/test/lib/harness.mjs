@@ -46,7 +46,16 @@ export async function clearOfMidnight(url) {
 
 // a server in mock mode unless env says otherwise; returns { port, url, proc, dbUrl, kill() }. server: another copy of
 // server.mjs (an older release, for the upgrade test); dbUrl and dataDir: carry on with an earlier server's database
-export async function bootServer(env = {}, { quiet = true, server = SERVER, dbUrl: useDb = null, dataDir: useDir = null, waitMs = 20_000 } = {}) {
+// freePort finds a port that is free now, but another process can take it before the server listens on it: the server
+// then exits with EADDRINUSE (a launch suite stopped on this, Dec 19). Start again on a new port (security round 578).
+export async function bootServer(env = {}, opts = {}) {
+  for (let tries = 1; ; tries++) {
+    try { return await bootOnce(env, opts); } catch (e) {
+      if (tries >= 3 || !/EADDRINUSE/.test(String(e && e.message))) throw e;
+    }
+  }
+}
+async function bootOnce(env = {}, { quiet = true, server = SERVER, dbUrl: useDb = null, dataDir: useDir = null, waitMs = 20_000 } = {}) {
   const port = await freePort();
   const p = await testPostgres();
   const dbUrl = useDb || await p.createDb('t' + process.pid + '_' + (++dbN));
