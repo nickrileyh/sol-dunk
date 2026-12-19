@@ -217,7 +217,10 @@ export function loadConfig(env = process.env) {
     botReview: num('BOT_SCORE_REVIEW', 0.8),                   // tap-timing score (0-1) that holds withdrawals for review
     newWinReview: num('NEW_WIN_REVIEW_LAMPORTS', sol(0.5)),    // until the tap check has enough rings to judge an account, taking out more than
                                                                // this beyond what it put in waits for review (0 = off)
-    newWinResults: num('NEW_WIN_RESULTS', 75),                 // ... and until it has this many results against the house, for the winner check
+    // ... and until it has this many results against the house, past the winner check's first look (SHARP_Z_MIN_RUNS): at
+    // 75 each, a pro bot at Easy checkpoint 4 took 4.9 SOL out at run 76, a run before it was limited (launch prep round
+    // 140, from security round 537)
+    newWinResults: num('NEW_WIN_RESULTS', 100),
                                                                // (SHARP_Z_MIN_RUNS) to judge it: a bot that plans each level from its seed flies
                                                                // like a person, so only its winning shows it (0 = rings only)
     winReview: num('WIN_REVIEW_LAMPORTS', sol(10)),             // any account: taking out more than this beyond what it put in, counted from where it
@@ -592,6 +595,7 @@ export function loadConfig(env = process.env) {
     // turns one off or sets it past where it was measured: say so before real SOL rides on it (launch prep round 62)
     if (!CFG.newWinReview) warnings.push('NEW_WIN_REVIEW_LAMPORTS is 0: a new account can take its winnings out before the tap and winner checks can judge it (a bot that plans each level from its seed won 88x on Easy, security round 119)');
     else if (!CFG.newWinResults) warnings.push('NEW_WIN_RESULTS is 0: the new-account review ends as soon as the tap check has its rings, before the winner check can judge the account (a bot that plans each level flies like a person)');
+    else if (CFG.newWinResults <= CFG.sharpZMinRuns) warnings.push(`NEW_WIN_RESULTS (${CFG.newWinResults}) isn't past SHARP_Z_MIN_RUNS (${CFG.sharpZMinRuns}): the new-account review ends before the winner check has judged the account, so a winning bot can take a withdrawal out in between (a pro bot at Easy checkpoint 4 took 4.9 SOL at run 76). Set it a little past, as the default 100 is`);
     if (!CFG.youngProfit) warnings.push('YOUNG_PROFIT_LAMPORTS is 0: one skilled player with many fresh wallets takes the edge of each until the winner check catches it, with no shared budget for new accounts');
     if (CFG.sharpRtp > 1.15) warnings.push(`SHARP_RTP is ${CFG.sharpRtp}: above 1.15 an Easy pro who cashes out at checkpoint 3 keeps about 112% and is never limited (1.08 was measured)`);
     if (CFG.sharpZ > 6 || CFG.sharpZMinRuns > 300 || CFG.sharpMinRuns > 500) warnings.push(`The winner check is set looser than was measured (SHARP_Z ${CFG.sharpZ}, SHARP_Z_MIN_RUNS ${CFG.sharpZMinRuns}, SHARP_MIN_RUNS ${CFG.sharpMinRuns}; measured at 4.5, 75 and 150): a steady winner plays much longer before it is limited`);

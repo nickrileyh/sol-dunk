@@ -262,7 +262,8 @@ requests for the same player run one after the other.
   and it clears nearly every level: on a local server, best-of-200 "good" flights on Easy were up 26 SOL over 75 runs
   at 0.03 SOL (more than 12x what they bet), avoiding the swish flag, until the winner check limited the account at its
   75th result. So a new account's winnings past `NEW_WIN_REVIEW_LAMPORTS` wait for a person until it has
-  `NEW_WIN_RESULTS` (75) results as well as ~80 rings, and a limited account's withdrawals always do. Results count
+  `NEW_WIN_RESULTS` (100; it was 75, the same count the winner check first judges at, so a pro bot at Easy checkpoint 4
+  took 4.9 SOL out at run 76, a run before it was limited: security round 537, launch prep round 140) results as well as ~80 rings, and a limited account's withdrawals always do. Results count
   by stake (`sharpResults`): 75 runs lost at the smallest bet first (0.075 SOL) used to lift that review, and the same
   bot then took out 23.7 SOL in 24 runs at 0.3 SOL before the shared new-account budget stopped it.
 - **Once an account is judged, the same bot can still hide from the winner check.** It picks its own results, so it
