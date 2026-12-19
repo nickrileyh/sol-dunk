@@ -2,6 +2,7 @@
 // but it could lose duels on purpose to the thief's marks and pass the player's balance on, and only an operator could
 // end it. POST /api/auth/signout ends every token of that wallet; signing in with the wallet again gives a fresh one.
 import { createRequire } from 'node:module';
+import pg from 'pg';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -11,7 +12,8 @@ const fly = (seed, salt) => { const st = E.createState(DU.generate(seed)), bot =
 
 const SOL = 1e9;
 try {
-  const srv = await bootServer({ LOG_LEVEL: 'error' });
+  const srv = await bootServer({ LOG_LEVEL: 'error', IP_HEADER: 'x-real-ip' }); // round 429: a thief's requests come from another network
+  const THIEF_NET = { 'x-real-ip': '203.0.113.7' };
   const A = apiClient(srv.url); const me = await A.signIn(); await A.api('/api/dev/faucet', { lamports: SOL });
   const phone = A.token;
   const stolen = apiClient(srv.url); stolen.setToken(phone);
@@ -42,12 +44,12 @@ try {
   const copy = apiClient(srv.url); copy.setToken(V.token);
   let posted = 0;
   for (let i = 0; i < 3; i++) {
-    const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL });
-    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }); posted++; }
+    const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL }, THIEF_NET);
+    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }, THIEF_NET); posted++; }
   }
-  check(posted === 3, 'the copied token posted 3 marks of 1 SOL, flown badly');
+  check(posted === 3, 'the copied token posted 3 marks of 1 SOL, flown badly, from the thief\'s network');
   const vo = await V.api('/api/auth/signout', {});
-  check(vo.ok === true && vo.marksWaiting === 3 && vo.marksRefunded === undefined, 'signing out everywhere names the waiting marks and gives none back: ' + JSON.stringify(vo));
+  check(vo.ok === true && vo.marksWaiting === 3 && vo.marksNoted === 3 && vo.marksRefunded === undefined, 'signing out everywhere from the player\'s own network notes the 3 marks posted from another and gives none back: ' + JSON.stringify(vo));
   await V.signIn(V.kp);
   check((await V.api('/api/me')).balance === 1 * SOL, 'a bad mark can\'t be taken back by signing out (the 3 SOL stay staked)');
   let won = 0;
@@ -61,6 +63,29 @@ try {
   check(won >= 1 && tm.hold === true, 'the thief\'s wallet that beat one is held for review (' + won + ' won, hold ' + tm.hold + ')');
   const wd = await T.api('/api/withdraw', { lamports: SOL });
   check(wd.status !== 200 || (wd.withdrawal && wd.withdrawal.status !== 'sent') || wd.status === undefined && wd.error, 'its withdrawal doesn\'t go out: ' + JSON.stringify(wd).slice(0, 160));
+
+  // round 432: a mark the thief started and left unfinished (it lands as a flight of no rings when swept) is noted too
+  {
+    const V3 = apiClient(srv.url); await V3.signIn(); await V3.api('/api/dev/faucet', { lamports: SOL });
+    const cp3 = apiClient(srv.url); cp3.setToken(V3.token);
+    const open = await cp3.api('/api/duel/start', { clientSeed: 'leftopen1', stakeLamports: SOL / 10 }, THIEF_NET);
+    const so3 = await V3.api('/api/auth/signout', {});
+    const db = new pg.Pool({ connectionString: srv.dbUrl, max: 1 });
+    const row = (await db.query(`select status, doc->>'ownerOut' as out from runs where id = $1`, [open.runId])).rows[0];
+    await db.end();
+    check(open.runId && so3.marksNoted === 1 && so3.marksWaiting === 0 && row.status === 'playing' && Number(row.out) > 0, 'a mark still being flown from the thief\'s network is noted at the sign-out: ' + JSON.stringify([so3, row]));
+  }
+
+  // round 429: an ordinary sign-out (marks posted from the same network) notes nothing, so the honest winner isn't held
+  const Op = apiClient(srv.url); await Op.signIn(); await Op.api('/api/dev/faucet', { lamports: SOL });
+  const omk = await Op.api('/api/duel/start', { clientSeed: 'ordinary1', stakeLamports: SOL / 10 });
+  await Op.api('/api/duel/finish', { runId: omk.runId, taps: [0, 20, 40] });
+  const oo = await Op.api('/api/auth/signout', {});
+  check(oo.marksWaiting === 1 && oo.marksNoted === 0, 'an ordinary sign-out notes none of the player\'s own marks: ' + JSON.stringify(oo));
+  const Hw = apiClient(srv.url); await Hw.signIn(); await Hw.api('/api/dev/faucet', { lamports: SOL });
+  const hwr = await Hw.api('/api/duel/start', { clientSeed: 'honestw1', stakeLamports: SOL / 10 });
+  const hwf = hwr.rival ? await Hw.api('/api/duel/finish', { runId: hwr.runId, taps: fly(hwr.seed, 'hw') }) : {};
+  check(hwf.status === 'won' && (await Hw.api('/api/me')).hold === false, 'the honest player who beats that mark isn\'t held (' + hwf.status + ')');
 
   // round 408: below MARK_OUT_REVIEW (0.1 SOL) the winner isn't held, or 0.01 SOL marks and a sign-out froze honest players
   const Gf = apiClient(srv.url); await Gf.signIn(); await Gf.api('/api/dev/faucet', { lamports: SOL });
