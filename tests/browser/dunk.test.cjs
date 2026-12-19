@@ -9,6 +9,9 @@ test.before(launch);
 test.after(close);
 
 const T = { skip, timeout: 240000 }; // room for a few warm-ups before a counted try
+// Every test here is about today's course, and the day turns at midnight UTC: a test that starts in the last 10
+// minutes of the day waits for the new one, or its try can land on tomorrow's course (two failed at 00:00 UTC on Dec 19)
+test.beforeEach(async () => { const left = 864e5 - (Date.now() % 864e5); if (left < 10 * 60000) await new Promise((r) => setTimeout(r, left + 30000)); }, { timeout: 11 * 60000 });
 
 async function toChallenges(page) {
   await page.evaluate(() => { const t = [...document.querySelectorAll('[role=tab]')].find((e) => /Challenges/.test(e.textContent)); t.click(); });
