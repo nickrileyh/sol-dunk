@@ -740,7 +740,7 @@ export function noKeys(text, ...urls) {
   return t.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)'"]+/gi, (m) => host(m));
 }
 // asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell.
-// Every provider is asked, RPC_URL_BACKUP too (launch prep round 135): the server moves to a backup whenever RPC_URL
+// Every provider is asked, RPC_URL_BACKUP too (launch prep round 134): the server moves to a backup whenever RPC_URL
 // stops answering, so a backup on mainnet would carry a dev server's faucet SOL there just the same.
 export async function checkNetwork(CFG, fetchImpl = fetch) {
   const warnings = [];

@@ -89,7 +89,7 @@ try {
   gen.main = G.devnet; gen.backup = G.devnet;
   const ok = mkNet('devnet', { main: 3, backup: 4 });
   check(await ok.proxy().getBalance() === 3 && (await ok.checkAll()).length === 0, 'providers on the right cluster are used as before');
-  // launch prep round 135: with the dev endpoints on (a free faucet), a provider that won't say which cluster it serves
+  // launch prep round 134: with the dev endpoints on (a free faucet), a provider that won't say which cluster it serves
   // could be mainnet, so it isn't used; without them it still is (a test provider that won't say)
   calls.main = calls.backup = 0;
   check(networkMismatch('devnet', null, true) === 'a cluster it won\'t name' && networkMismatch('devnet', null) === null, 'with the dev endpoints on, a provider that won\'t say is refused off mainnet');
@@ -100,6 +100,15 @@ try {
   check((await mkDev(true).checkAll()).some((m) => /RPC_URL_BACKUP \(backup\.example\) serves a cluster it won't name/.test(m)), 'and the start-up check names it');
   calls.main = calls.backup = 0;
   check(await mkDev(false).proxy().getBalance() === 6 && calls.backup === 1, 'without the dev endpoints the backup is used as before');
+  // security round 458's case: RPC_URL itself won't name its cluster, with the dev endpoints on
+  calls.main = calls.backup = 0; alerts.length = 0;
+  const gen2 = { main: null, backup: G.devnet };
+  const mkDev2 = (dev) => new RpcFailover({ network: 'devnet', devEndpoints: dev, rpc: 'https://main.example/', rpcBackup: ['https://backup.example/'], rpcTimeoutMs: 1000, rpcRetryPrimaryMs: 200 },
+    fakeLog, (url) => { const k = url.includes('main') ? 'main' : 'backup'; return { getGenesisHash: async () => gen2[k], getBalance: async () => { calls[k]++; return k === 'main' ? 11 : 12; } }; });
+  check(await mkDev2(true).proxy().getBalance() === 12 && calls.main === 0, 'with DEV_ENDPOINTS on, RPC_URL that won\'t name its cluster is never asked');
+  check(alerts.some(([k, t]) => k === 'rpc-wrong-network-0' && /a cluster it won't name/.test(t)), 'and the operator hears why');
+  check((await mkDev2(true).checkAll()).length === 1, 'at start-up the check names it');
+  check(await mkDev2(false).proxy().getBalance() === 11, 'without the dev endpoints such a provider is used as before');
 
   // ---- settings
   const cfg = (env) => loadConfig({ NETWORK: 'devnet', MOCK_CHAIN: '1', ...env });

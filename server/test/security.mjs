@@ -167,7 +167,7 @@ function runConfig(env) {
     check(/DEV_ENDPOINTS is on/.test((await checkNetwork({ rpc: 'http://127.0.0.1:9', network: 'devnet', devEndpoints: true })).error || ''), 'and so is a node that can\'t be reached');
     const quiet = await checkNetwork({ rpc: rpcUrl, network: 'devnet' });
     check(!quiet.error && /didn't say/.test(quiet.warning || ''), 'without the dev endpoints it stays a warning');
-    // launch prep round 135: RPC_URL_BACKUP is asked too. The server moves to a backup when RPC_URL stops answering, so a
+    // launch prep round 134: RPC_URL_BACKUP is asked too. The server moves to a backup when RPC_URL stops answering, so a
     // backup on mainnet (or one that won't say, with the dev endpoints on) would carry the faucet's SOL there just the same
     let bgen = GENESIS['mainnet-beta'];
     const fake2 = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(bgen === null ? { jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'Method not found' } } : { jsonrpc: '2.0', id: 1, result: bgen })); }); });
