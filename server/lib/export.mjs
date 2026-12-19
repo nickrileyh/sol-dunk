@@ -104,7 +104,14 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
     });
     counts.deposits = await list('deposits', (o) => q(`select signature, lamports, slot, source, created_at from deposits where address = $1 order by created_at, signature ${P(o)}`));
     if (full) counts.depositsSetAside = await list('depositsSetAside', (o) => q(`select signature, lamports, slot, status, note, created_at from unmatched_deposits where from_address = $1 order by created_at, signature ${P(o)}`));
-    counts.withdrawals = await list('withdrawals', (o) => q(`select id, lamports, status, ${full ? 'reason, ' : ''}signature, history, ${full ? 'error, ' : ''}created_at, sent_at, updated_at from withdrawals where address = $1 order by created_at, id ${P(o)}`));
+    // a withdrawal's history in the player's copy (security round 698): each transaction tried and when, and that a
+    // person approved it, but not who (the operator's name and address) nor the send errors, which are the server's
+    // working notes (and the reason and error columns already stay in the operator's copy)
+    const ownHistory = (h) => (Array.isArray(h) ? h : []).map((e) => (e && e.reviewed ? { reviewed: true, at: e.at } : { signature: e && e.signature, at: e && e.at }));
+    counts.withdrawals = await list('withdrawals', async (o) => {
+      const rows = await q(`select id, lamports, status, ${full ? 'reason, ' : ''}signature, history, ${full ? 'error, ' : ''}created_at, sent_at, updated_at from withdrawals where address = $1 order by created_at, id ${P(o)}`);
+      return full ? rows : rows.map((x) => ({ ...x, history: ownHistory(x.history) }));
+    });
     let runsAfter = ['-infinity', '00000000-0000-0000-0000-000000000000']; // created_at as text keeps its microseconds
     counts.runs = await list('runs', async () => {
       const rows = await q(`select id, kind, status, bet, doc, created_at, created_at::text as after from runs where address = $1 and (created_at, id) > ($2::timestamptz, $3::uuid) order by created_at, id limit ${EXPORT_PAGE}`, [a, ...runsAfter]);

@@ -142,6 +142,17 @@ try {
   check(!/QQ(adjust|close)noteQQ/.test(mine) && /"kind": ?"adjust"/.test(mine) && /"closed": ?\{[^}]*"until"/.test(mine), 'the player\'s copy shows the adjustment and the closure without the operator\'s notes');
   check(/QQadjustnoteQQ/.test(ops) && /QQclosenoteQQ/.test(ops), 'the operator\'s copy keeps them');
   await A(`/users/${P.address}/reopen`, { note: 'end of the export test' });
+  // security round 698: a withdrawal a person approved shows that it was approved, not who (name and address) approved it
+  const Q = await mk(1);
+  await A(`/users/${Q.address}/hold`, { reason: 'export test hold' });
+  const qw = await Q.api('/api/withdraw', { lamports: 0.1 * SOL });
+  const wid = qw.id || ((await A('/reviews')).withdrawals || []).map((x) => x.id)[0];
+  const ap = await A(`/withdrawals/${wid}/approve`, { note: 'export test approve' });
+  const qx = JSON.parse((await getRaw(`${srv.url}/api/me/export`, Q.token)).text);
+  const hist = (qx.withdrawals[0] || {}).history || [];
+  check(!ap.error && hist.some((e) => e.reviewed === true) && !JSON.stringify(qx).includes('ana@') && !JSON.stringify(qx).includes('127.0.0.1'), 'an approved withdrawal says a person approved it, not who or from where: ' + JSON.stringify(hist).slice(0, 160) + ' ' + (ap.error || ''));
+  const qo = JSON.parse((await getRaw(`${srv.url}/api/admin/users/${Q.address}/export`, ADM)).text);
+  check(JSON.stringify(qo.withdrawals).includes('ana@'), 'the operator\'s copy names who approved it');
 
   // ---- 4. a big history comes out whole, a page at a time
   await db.query(`insert into ledger (address, delta, kind, ref, balance_after) select $1, 0, 'adjust', 'filler ' || g, $2 from generate_series(1, 1234) g`, [P.address, me.balance]).catch(async (e) => {
