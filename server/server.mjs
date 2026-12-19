@@ -755,9 +755,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // one is held for review (security round 407). A thief could post marks flown badly on purpose with a stolen token
       // and take them from their own wallet once the player signed out; giving the marks back instead (round 406) let any
       // player take back a badly flown mark for free by signing out.
-      const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
-      for (const row of w.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = now; }
-      return { ok: true, everywhere: true, marksWaiting: w.rows.length };
+      // Only marks posted from another network than this sign-out's (round 429): noting every mark held whoever beat an
+      // honest player's mark after an ordinary sign-out, the usual case, while a thief's marks come from the thief's
+      // network. A mark still being flown counts too (round 432): left unfinished, it lands as a flight of no rings once
+      // it's swept. A mark from before its network was kept (onet) is noted, as before.
+      const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and (status = 'waiting' or (status = 'playing' and doc->>'mark' is null)) order by created_at for update`, [u.address]);
+      const here = netOf(req);
+      let marksNoted = 0;
+      for (const row of w.rows) {
+        const run = await t.run(row.id);
+        if (run && (run.status === 'waiting' || (run.status === 'playing' && !run.mark)) && run.onet !== here) { run.ownerOut = now; marksNoted++; }
+      }
+      return { ok: true, everywhere: true, marksWaiting: w.rows.filter((x) => x.status === 'waiting').length, marksNoted };
     }
     // ending one sign-in takes it off the player's list, and notes it as ended (until it would have expired), so the copy
     // that's refused from now on isn't mistaken for a forged one
@@ -2389,7 +2398,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
         // a rival flies the mark's own course, so the seeds are the mark's
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
         level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), levelMono: clock.mark(), updatedAt: Date.now(),
-        net: netLimitOn() ? netOf(req) : null // the network it came from (a keyed hash), for the duel pair check
+        net: netLimitOn() ? netOf(req) : null, // the network it came from (a keyed hash), for the duel pair check
+        onet: netOf(req) // the network it was posted from, always: a sign-out everywhere from another network notes it (round 429)
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
       await t.insertRun(stamp(run));

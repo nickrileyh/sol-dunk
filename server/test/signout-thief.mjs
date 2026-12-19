@@ -33,7 +33,8 @@ try {
   check(ended <= 30, 'the thief\'s own sign-outs are limited (' + ended + ' of 40 answered)');
 
   // round 407
-  const srv = await bootServer({ LOG_LEVEL: 'error' });
+  const srv = await bootServer({ LOG_LEVEL: 'error', IP_HEADER: 'x-real-ip' }); // round 429: a thief's requests come from another network
+  const THIEF_NET = { 'x-real-ip': '203.0.113.7' };
   const vk = nacl.sign.keyPair();
   const V = apiClient(srv.url); await V.signIn(vk); await V.api('/api/dev/faucet', { lamports: 4 * SOL });
   const Vl = apiClient(srv.url); await Vl.signIn(vk);
@@ -41,12 +42,12 @@ try {
   const copy = apiClient(srv.url); copy.setToken(Vl.token);
   let posted = 0;
   for (let i = 0; i < 3; i++) {
-    const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL });
-    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }); posted++; }
+    const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL }, THIEF_NET);
+    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }, THIEF_NET); posted++; }
   }
-  check(posted === 3, 'the copied sign-in posted 3 marks of 1 SOL, flown badly');
+  check(posted === 3, 'the copied sign-in posted 3 marks of 1 SOL, flown badly, from the thief\'s network');
   const vo = await V.api('/api/auth/signout', { everywhere: true });
-  check(vo.everywhere === true && vo.marksWaiting === 3, 'signing out everywhere names the waiting marks and gives none back: ' + JSON.stringify(vo));
+  check(vo.everywhere === true && vo.marksWaiting === 3 && vo.marksNoted === 3, 'signing out everywhere from the player\'s own network notes the 3 marks from another and gives none back: ' + JSON.stringify(vo));
   await V.signIn(vk);
   check((await V.api('/api/me')).balance === 1 * SOL, 'a bad mark can\'t be taken back by signing out (the 3 SOL stay staked)');
   let won = 0;
@@ -71,6 +72,20 @@ try {
   const hr = await H.api('/api/duel/start', { clientSeed: 'griefrival', stakeLamports: SOL / 100 });
   const hf = hr.runId && hr.rival ? await H.api('/api/duel/finish', { runId: hr.runId, taps: fly(hr.seed, 'g') }) : null;
   check(hf && hf.status === 'won' && (await H.api('/api/me')).hold === false, 'beating a 0.01 SOL mark whose owner signed out holds nobody: ' + JSON.stringify(hf && hf.status));
+  // round 429: an ordinary sign-out everywhere (the player's own marks, from the same network) notes nothing, so whoever
+  // beats one isn't held; round 432: a thief's mark still being flown is noted too
+  const ok_ = nacl.sign.keyPair();
+  const Op = apiClient(srv.url); await Op.signIn(ok_); await Op.api('/api/dev/faucet', { lamports: SOL });
+  const Opc = apiClient(srv.url); await Opc.signIn(ok_);
+  const omk = await Op.api('/api/duel/start', { clientSeed: 'ordinary1', stakeLamports: SOL / 10 });
+  await Op.api('/api/duel/finish', { runId: omk.runId, taps: [0, 20, 40] });
+  const half = await Opc.api('/api/duel/start', { clientSeed: 'halfflown', stakeLamports: SOL / 10 }, THIEF_NET); // left unfinished
+  const oo = await Op.api('/api/auth/signout', { everywhere: true });
+  check(half.runId && oo.marksWaiting === 1 && oo.marksNoted === 1, 'a sign-out everywhere notes the mark still being flown from another network, not the player\'s own: ' + JSON.stringify(oo));
+  const Hw = apiClient(srv.url); await Hw.signIn(); await Hw.api('/api/dev/faucet', { lamports: SOL });
+  const hwr = await Hw.api('/api/duel/start', { clientSeed: 'honestw1', stakeLamports: SOL / 10 });
+  const hwf = hwr.rival ? await Hw.api('/api/duel/finish', { runId: hwr.runId, taps: fly(hwr.seed, 'hw') }) : {};
+  check(hwf.status === 'won' && (await Hw.api('/api/me')).hold === false, 'the honest player who beats the player\'s own mark isn\'t held (' + hwf.status + ')');
   // a player who signed out only one device has nothing noted: a mark beaten after that holds nobody
   const nk = nacl.sign.keyPair();
   const N = apiClient(srv.url); await N.signIn(nk); await N.api('/api/dev/faucet', { lamports: 2 * SOL });
