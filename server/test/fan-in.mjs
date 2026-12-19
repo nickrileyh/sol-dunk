@@ -21,14 +21,17 @@ const flew = (def, skill, salt) => { for (let i = 0; i < 40; i++) { const taps =
 const best = (def, salt) => { let b = null, bs = -1; for (let i = 0; i < 12; i++) { const taps = flyDef(def, 'pro', salt + ':' + i), f = DU.fly(def, taps); if (f.score > bs) { bs = f.score; b = taps; } } return b; };
 let salt = 0;
 // one duel: `mark` sets it, `rival` races it and wins; the mark either goes out at once (dump) or flies as a weak player
-async function duel(mark, rival, stake, dump) { // dump: true goes out at once, 'one' flies one ring and stops
+async function duel(mark, rival, stake, dump, strong) { // dump: true goes out at once, 'one' flies one ring and stops; strong: the rival flies its best of 8 pro flights
   const m = await mark.api('/api/duel/start', { clientSeed: 'mark' + (++salt), stakeLamports: stake });
   if (!m.runId) return 'mark ' + m.status + ' ' + m.error;
   const def = DU.generate(m.seed);
   await mark.api('/api/duel/finish', { runId: m.runId, taps: dump === 'one' ? oneRing(def, 'm' + salt) : dump ? [0] : flew(def, 'novice', 'm' + salt) });
   const r = await rival.api('/api/duel/start', { clientSeed: 'rival' + salt, stakeLamports: stake });
   if (!r.runId || !r.rival) return 'rival ' + r.status + ' ' + r.error;
-  const f = await rival.api('/api/duel/finish', { runId: r.runId, taps: flyDef(DU.generate(r.seed), 'pro', 'r' + salt) });
+  const rdef = DU.generate(r.seed);
+  let rt = flyDef(rdef, 'pro', 'r' + salt);
+  if (strong) for (let i = 1; i < 8; i++) { const t2 = flyDef(rdef, 'pro', 'r' + salt + ':' + i); if (DU.fly(rdef, t2).rings > DU.fly(rdef, rt).rings) rt = t2; }
+  const f = await rival.api('/api/duel/finish', { runId: r.runId, taps: rt });
   return f.status;
 }
 const ADM = 'fanin-admin-' + 'k'.repeat(40);
@@ -113,7 +116,8 @@ await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content
 {
   const G = await wallet(2), reg = []; for (let i = 0; i < 3; i++) reg.push(await wallet(9));
   const among = []; for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) among.push(await duel(reg[i], reg[(i + 1) % 3], SOL, false));
-  const gres = []; for (const c of reg) for (let k = 0; k < 2; k++) gres.push(await duel(c, G, SOL, false));
+  // the best player flies its best of 8 pro flights, so it wins enough to pass the check's 3 SOL (a single pro flight once won only 4 of 6)
+  const gres = []; for (const c of reg) for (let k = 0; k < 2; k++) gres.push(await duel(c, G, SOL, false, true));
   console.log('small beta: among the regulars', JSON.stringify(among), 'the best one', JSON.stringify(gres));
   check(among.every((x) => x === 'won' || x === 'lost' || x === 'draw') && gres.filter((x) => x === 'won').length >= 5, 'the regulars raced each other six times and the best one won most of its six');
   check(!/duel-fan-in/.test(reasons(await holdOf(G))), 'the best of a small field of duel-only regulars is not held: ' + reasons(await holdOf(G)));
