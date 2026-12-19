@@ -29,7 +29,7 @@ import { streamExport } from './lib/export.mjs';
 import { createMetrics } from './lib/metrics.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
 import { createPayments } from './lib/payments.mjs';
-import { pinCold, pinReserves } from './lib/cold.mjs';
+import { pinCold, pinReserves, pinHot } from './lib/cold.mjs';
 import { createScreen, BLOCKED_TEXT } from './lib/screen.mjs';
 import { levelSignals, addSignals, botScore, swishWhy, flightWhy } from './lib/botcheck.mjs';
 import { securityHeaders, pagePolicy, createLimiter, geoGate, originGuard, clientIp, requestLog, safeEqual, countryOf, netKey, net48Key, publicIp, proxyCheck, trustProxyFn, bodyDepth, logPath } from './lib/http.mjs';
@@ -158,7 +158,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (Date.now() - pauseCache.at > 2000) pauseCache = { at: Date.now(), v: Object.assign({ play: false, deposits: false, withdrawals: false }, await tx((t) => t.setting('pause', {}))) };
     return pauseCache.v;
   }
-  const isPaused = async (k) => !!(await pauses())[k];
+  // a hot wallet key this database hasn't run with pauses deposits and withdrawals until it is confirmed (lib/cold.mjs)
+  let hot = { pending: null };
+  const isPaused = async (k) => !!(await pauses())[k] || (!!hot.pending && (k === 'deposits' || k === 'withdrawals'));
   const screen = createScreen(CFG, log, { seedFollows: true });
   // every background job runs through jobs: it alerts when one keeps failing, and the heartbeat goes quiet when one stops
   const jobs = createJobs(log, { failAlertAfter: CFG.jobFailAlert, stuckMs: CFG.jobStuckMs, redact: redactor(CFG) });
@@ -167,6 +169,8 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   let cold;
   try { cold = await pinCold({ db, CFG, log, house: chain.address }); }
   catch (e) { await db.close?.(); await lock.release(); throw e; }
+  // and the hot wallet's own address: a different key pauses deposits and withdrawals until confirmed
+  hot = await pinHot({ db, CFG, log, house: chain.address });
   // and the other addresses the bankroll counts: one added to RESERVE_ADDRESSES waits for the same confirmation
   const reserves = await pinReserves({ db, CFG, log, house: chain.address, cold });
   if (CFG.reservesFromCold && cold.address) chain.reserveList = [cold.address];
@@ -2635,7 +2639,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }
 
   // the operator's API (review queue, approvals, pauses, the allowlist, solvency)
-  mountAdmin(app, { db, tx, chain, payments, cold, reserves, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings, restarts: { count: recentStarts, windowMs: CFG.restartLoopMs } });
+  mountAdmin(app, { db, tx, chain, payments, cold, reserves, hot, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels: () => sweepDuels(), resetPauses: () => { pauseCache.at = 0; }, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings, restarts: { count: recentStarts, windowMs: CFG.restartLoopMs } });
 
   // abandoned runs: a waiting checkpoint is cashed out for the player; an abandoned level is lost
   // a flight or level the player may still hand in on time (badTiming): its course's time, the late allowance, then 30 s

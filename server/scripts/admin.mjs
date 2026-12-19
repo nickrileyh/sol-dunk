@@ -35,6 +35,8 @@
 //                                                        with the top fee, and pause withdrawals
 //   node scripts/admin.mjs cold-address <address>         after changing COLD_ADDRESS in .env and restarting: confirm the new cold
 //                                                        wallet (until then sweeps keep going to the old one; two admins: a second confirms)
+//   node scripts/admin.mjs hot-address <address>          after a new hot wallet key (HOUSE_SECRET or HOUSE_KEY_FILE) and a restart:
+//                                                        confirm it (deposits and withdrawals wait until then; two admins: a second confirms)
 //   node scripts/admin.mjs behind [done]                 what the start check found when the database was behind the chain (a restored
 //                                                        backup): sends matched to waiting withdrawals, and sends that match nothing; done clears it
 //   node scripts/admin.mjs alert-test                    send a test alert now and say whether the webhook took it
@@ -122,6 +124,7 @@ const cmds = {
     console.log(`hot ${o.house}  ${sol(b.reserves.hot)}`);
     for (const c of b.reserves.cold) console.log(`cold ${c.address}  ${sol(c.lamports)}`);
     if (o.reservesPending) console.log(`RESERVE_ADDRESSES adds ${o.reservesPending.join(' ')}, not counted yet (npm run admin -- reserve-addresses ${o.reservesPending.join(' ')})`);
+    if (o.hotPending) console.log(`The hot wallet key is now ${o.hotPending.now}, not confirmed: deposits and withdrawals are paused (it ran with ${o.hotPending.pinned}; npm run admin -- hot-address ${o.hotPending.now})`);
     if (o.coldPending) console.log(`COLD_ADDRESS is now ${o.coldPending}, not confirmed: sweeps still go to ${o.cold} (npm run admin -- cold-address ${o.coldPending})`);
     console.log(`reserves ${sol(b.reserves.total)}  owed ${sol(b.owed.total)} (balances ${sol(b.owed.balances)}, open runs at max win ${sol(b.owed.runs)}, pots ${sol(b.owed.pots)}, unsent withdrawals ${sol(b.owed.withdrawals)}, rakeback set aside ${sol(b.owed.rakeback || 0)}, mission SOL to claim ${sol(b.owed.missions || 0)}, trophy SOL to claim ${sol(b.owed.trophies || 0)}, sent after this reserves reading ${sol(b.owed.sentLately || 0)}, set aside for support ${sol(b.owed.setAside || 0)})`);
     console.log(`free ${sol(b.free)}  house rake ${sol(o.houseRake)}  mission SOL claimed ${sol(o.missionPaid)}  rakeback claimed ${sol(o.rakebackPaid || 0)}`);
@@ -225,6 +228,7 @@ const cmds = {
   sweep: async () => show(await call('/sweep', {})),
   evacuate: async () => show(await call('/evacuate', { why: a.join(' ') || undefined })),
   'cold-address': async () => show(await call('/cold-address', { address: a[0] })),
+  'hot-address': async () => show(await call('/hot-address', { address: a[0] })),
   'reserve-addresses': async () => show(await call('/reserve-addresses', { addresses: a })),
   async behind() {
     if (a[0] === 'done') return show(await call('/behind/done', {}));

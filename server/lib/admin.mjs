@@ -8,7 +8,7 @@ import { canonIp } from './config.mjs';
 import { botScore, swishReset, swishWhy } from './botcheck.mjs';
 import { sharpReset, sharpWhy } from './sharp.mjs';
 import { streamExport } from './export.mjs';
-import { confirmCold, confirmReserves } from './cold.mjs';
+import { confirmCold, confirmReserves, confirmHot } from './cold.mjs';
 import { createRequire } from 'node:module';
 const TR = createRequire(import.meta.url)('../../src/trophies.cjs');
 
@@ -28,7 +28,7 @@ export function refusedCounter(windowMs = 10 * 60_000, slotMs = 10_000) {
 }
 
 export function mountAdmin(app, ctx) {
-  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels = async () => {}, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings = [], restarts = null } = ctx;
+  const { tx, db, chain, payments, cold = { address: '' }, reserves = { list: [], pending: [] }, hot = { pending: null }, CFG, log, wrap, HttpError, bankroll, settlePots, verifyRun, sweepDuels = async () => {}, resetPauses, publicMe, rakeView, claimAll, screen, syncScreen, jobs, backups, configWarnings = [], restarts = null } = ctx;
   const bad = (m) => new HttpError(400, m);
   const r = express.Router();
   const limit = createLimiter(CFG);
@@ -196,7 +196,7 @@ export function mountAdmin(app, ctx) {
       (select count(*) from wallet_moves where status = 'waiting')::int as moves`);
     const s = await tx(async (t) => ({ pause: await t.setting('pause', {}), houseRake: Number(await t.setting('houseRake', 0)), missionPaid: Number(await t.setting('missionPaid', 0)), rakebackPaid: Number(await t.setting('rakebackPaid', 0)), trophyPaid: Number(await t.setting('trophyPaid', 0)) }));
     const h = jobs ? jobs.health() : { ok: true, bad: [] };
-    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), tokens: (await q(`select count(*)::int as n from token_deposits where status in ('open', 'returning', 'frozen', 'evacuated')`))[0].n, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}), configWarnings, restarts };
+    return { network: CFG.network, house: chain.address, cold: cold.address || null, coldPending: cold.pending || null, hotPending: hot.pending ? { now: hot.pending, pinned: hot.address } : null, reservesPending: reserves.pending.length ? reserves.pending : null, access: CFG.access, bankroll: b, counts, ...s, jobs: { ok: h.ok, unwell: h.bad.map((x) => x.name) }, heartbeat: !!CFG.heartbeatUrl, alerts: alertView(), behind: await behindView(), tokens: (await q(`select count(*)::int as n from token_deposits where status in ('open', 'returning', 'frozen', 'evacuated')`))[0].n, approvalsPending: (await q(`select count(*)::int as n from approvals where status = 'pending' and created_at > now() - interval '1 day'`))[0].n, ...(backups ? await backups.view() : {}), configWarnings, restarts };
   }));
 
   // The money report, by UTC day, straight from the ledger (every balance change has a line): what was staked and paid
@@ -923,6 +923,22 @@ export function mountAdmin(app, ctx) {
       log.alert('cold-change-' + Date.now(), `The cold wallet is now ${address} (was ${v.from}), confirmed by ${nameOf(req)}. Sweeps and evacuations go there from now on.`, { everyMs: 0 });
     });
     return { ok: true, cold: address, was: v.from };
+  })));
+  // a new hot wallet key: the server started with a key this database hasn't run with, and deposits and withdrawals wait
+  // until this confirms it (lib/cold.mjs, launch prep round 138). The address must be the one the server now runs with,
+  // so the change takes both the key on the host and this; with two admin tokens a second person confirms it.
+  r.post('/hot-address', wrap(async (req) => tx(async (t) => {
+    const address = String(req.body?.address || '');
+    if (!hot.pending) throw bad(`No hot wallet key is waiting: the server runs with the one it has always used (${chain.address}).`);
+    if (address !== hot.pending) throw bad(`That isn't the hot wallet the server now runs with (${hot.pending}). Type its address exactly.`);
+    const pend = await second(t, req, { action: 'hot.change', target: address, lamports: 0, always: true });
+    if (pend) return pend;
+    const v = await confirmHot(t, hot, address, actor(req));
+    t.afterCommit(() => {
+      hot.address = address; hot.pending = null;
+      log.alert('hot-change-' + Date.now(), `The hot wallet is now ${address} (was ${v.from}), confirmed by ${nameOf(req)}. Deposits and withdrawals go on. Put ${v.from} in RETIRED_HOUSE_ADDRESSES and move what's left in it to the cold wallet.`, { everyMs: 0 });
+    });
+    return { ok: true, hot: address, was: v.from };
   })));
   // addresses added to RESERVE_ADDRESSES: counted in the bankroll only once confirmed here (lib/cold.mjs), exactly the
   // ones the .env added, by a second admin when there are two

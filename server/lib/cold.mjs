@@ -92,3 +92,39 @@ export async function confirmReserves(t, holder, by) {
   await t.audit(by, 'reserves.add', holder.pending.join(','), { counted: addresses });
   return addresses;
 }
+
+// The hot wallet's address, pinned the same way (launch prep round 138, from security round 494). A start with a
+// different HOUSE_SECRET or key file (a .env copied from devnet or staging, whose key others may hold, or a typo) used
+// it at once: players were shown it for deposits and withdrawals were paid from it, with only a daily warning. So the
+// first hot address a database runs with is recorded, and with a different one deposits and withdrawals pause, with an
+// error alert, until it is confirmed through the operator API (`npm run admin -- hot-address <address>`; with two
+// admin tokens a second person confirms it). Play and sweeps go on. After a theft, evacuate first (the old key, still
+// pinned), then start with the new key and confirm it: deposits and withdrawals are paused in between anyway.
+const HKEY = 'hotAddress';
+export async function pinHot({ db, CFG, log, house }) {
+  const holder = { address: house, current: house, pending: null };
+  if (!CFG.hotPin || CFG.mock || !house) return holder;
+  const pin = await db.tx(async (t) => {
+    const cur = await t.setting(HKEY, null);
+    if (cur && cur.address) return { cur, fresh: false };
+    const v = { address: house, at: new Date().toISOString(), by: 'system' };
+    await t.putSetting(HKEY, v);
+    await t.audit('system', 'hot.pin', house, {});
+    return { cur: v, fresh: true };
+  });
+  holder.address = pin.cur.address;
+  if (pin.fresh) log.alert('hot-pinned', `The hot wallet is ${house}. Check that this is the key you made for this server: from now on a start with a different key pauses deposits and withdrawals until it is confirmed (npm run admin -- hot-address <address>).`, { everyMs: 0 });
+  if (holder.address !== house) {
+    holder.pending = house;
+    log.alert('hot-changed', `The hot wallet key is now ${house}, but this server has been running with ${holder.address}. Deposits and withdrawals are paused until the new key is confirmed with npm run admin -- hot-address ${house} (play goes on). If nobody on your team changed HOUSE_SECRET or HOUSE_KEY_FILE, someone has edited the server's settings or a .env from another server was copied in: put the right key back and look at who can reach the host.`, { level: 'error', everyMs: 6 * 60 * 60 * 1000 });
+  }
+  return holder;
+}
+// the confirmed change, inside the operator's transaction
+export async function confirmHot(t, holder, address, by) {
+  const from = holder.address;
+  const v = { address, at: new Date().toISOString(), by, from };
+  await t.putSetting(HKEY, v);
+  await t.audit(by, 'hot.change', address, { from });
+  return v;
+}

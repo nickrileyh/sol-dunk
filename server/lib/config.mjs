@@ -253,6 +253,9 @@ export function loadConfig(env = process.env) {
     alertRetryMs: num('ALERT_RETRY_MS', 15_000),          // an alert the webhook didn't take is sent once more after this long
     alertWindowMs: num('ALERT_WINDOW_MS', 10 * 60 * 1000),   // holds, limits and reviews (alerts players can cause): 10 sent one by one per window, the rest as one count
     alertFailHold: num('ALERT_FAIL_HOLD', 3),             // after this many alerts in a row fail to arrive, the heartbeat is held back
+    // the hot wallet's address is pinned like COLD_ADDRESS: a different key at a start pauses deposits and withdrawals
+    // until two admins confirm it (launch prep round 138, from security round 494). On by default on mainnet.
+    hotPin: env.HOT_PIN ? env.HOT_PIN === '1' : mainnet,
     alertOnStart: env.ALERT_ON_START ? env.ALERT_ON_START === '1' : mainnet, // say "started" on the alert channel, so a broken webhook shows at deploy
     // a server that crashes at start (a bad setting, a broken release, a full disk) is started again by Docker every few
     // seconds, and each start looks like any other: alert when it has started this many times in RESTART_LOOP_MS (0: never)
@@ -626,5 +629,6 @@ export function loadConfig(env = process.env) {
   if (CFG.blockedCountries.length === 1 && CFG.blockedCountries[0] === 'NONE') CFG.blockedCountries = [];
   CFG.reservesFromCold = !CFG.reserveAddresses.length && !!CFG.coldAddress;
   if (CFG.reservesFromCold) CFG.reserveAddresses = [CFG.coldAddress];
+  if (CFG.mainnet && !CFG.hotPin) warnings.push('HOT_PIN=0: a different hot wallet key at a start (a .env copied from devnet or staging, a key others may hold) is used at once for deposits and withdrawals. Leave HOT_PIN on, and confirm a new key with npm run admin -- hot-address <address>');
   return { CFG: Object.freeze(CFG), errors, warnings };
 }
