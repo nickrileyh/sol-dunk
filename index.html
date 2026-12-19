@@ -5496,7 +5496,7 @@ if (practicing()) { const bt = !run.slow && run.bestOf && !run.watch && run.best
 if (run.mode === 'pot') {
 const pl = run.place || potPlace();
 setMult(run.score, fmtPts, animate);
-ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? potChaseText(pl) : run.others && run.others.length ? 'Leader: ' + pointsText(run.others.reduce((a, o) => Math.max(a, o.score), 0)) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board'; potShown = 0;
+ui.pot._cu = (ui.pot._cu || 0) + 1; ui.pot.textContent = run.hoops ? potChaseText(pl) : potLeadText(); potShown = 0;
 return;
 }
 if (run.mode === 'dunk') {
@@ -5985,10 +5985,16 @@ enterRun(r.missions);
 }
 function potPlace() { return POTS.placeOf({ rings: run.hoops, score: run.score }, run.others || []); }
 function potChaseText(pl) {
+if (run.myBest && run.score <= run.myBest.score) return (run.myBest.score - run.score + 1) + ' to your best';
 const c = pl > 1 ? POTS.chase({ rings: run.hoops, score: run.score }, run.others || []) : null;
 return c ? ordinal(pl) + ' · ' + c.points + ' to ' + ordinal(c.place) : ordinal(pl) + ' place';
 }
 const potTop = () => (run.others || []).reduce((a, o) => Math.max(a, o.score), -1);
+function potLeadText() {
+const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
+if (mine >= 0 && mine >= top) return 'You lead · ' + pointsText(mine);
+return top >= 0 ? 'Leader: ' + pointsText(top) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board';
+}
 function potPrompt() {
 const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
 if (top > mine) return 'The leader has ' + pointsText(top) + '. Beat it.';
