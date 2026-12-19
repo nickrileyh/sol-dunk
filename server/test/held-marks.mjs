@@ -103,7 +103,11 @@ try {
     await X.api('/api/dev/duel/sweep', {});
     const before = (await G.api('/api/me')).hold;
     const hm = await H.api('/api/duel/start', { clientSeed: 'r452h' + (++salt), stakeLamports: st });
-    const hf = await H.api('/api/duel/finish', { runId: hm.runId, taps: fly(hm.seed, 'h' + salt) });
+    // the honest mark has to reach past the bot's ten rings, or no flight of the bot can both fly them and lose (it then
+    // handed in [0] and flew too few rings to count: CI, Dec 19); the seed is known at the start, so pick a flight that does
+    let htaps = null;
+    for (let k = 0; k < 30 && !htaps; k++) { const tp = fly(hm.seed, 'h' + salt + ':' + k); if (DU.fly(DU.generate(hm.seed), tp).rings >= 15) htaps = tp; }
+    const hf = await H.api('/api/duel/finish', { runId: hm.runId, taps: htaps || fly(hm.seed, 'h' + salt) });
     const r = await G.api('/api/duel/start', { clientSeed: 'r452r' + (++salt), stakeLamports: st });
     // 96 to 98 rings so far leave its score just short of counting; its longest precise flight that still loses puts it
     // over (the first of 10 rings or more was sometimes too few, the bot's score varying run to run: launch prep round 142)
