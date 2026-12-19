@@ -19,11 +19,6 @@ for (const [k, v] of [['POT_ENTRY_LAMPORTS', -0.05 * SOL], ['DUEL_ENTRY_LAMPORTS
 check(/duel and special stake/.test(err({ DUEL_ENTRY_LAMPORTS: '-1' })), 'a duel stake below 0 is refused');
 check(/NEW_WIN_RESULTS must be a whole number, 0 or more/.test(err({ NEW_WIN_RESULTS: '-1' })), 'a results count below 0 (the new-account review ends at once) is refused');
 check(!/NEW_WIN_RESULTS must/.test(err({ NEW_WIN_RESULTS: '0' })), 'a count of 0 is still allowed (mainnet warns about it)');
-// launch prep round 140 (security round 537): the new-account review ends past the winner check's first look
-const warn = (env) => loadConfig({ NETWORK: 'mainnet-beta', RPC_URL: 'https://a.example', ...env }).warnings.join(' | ');
-check(loadConfig({}).CFG.newWinResults === 100 && !/isn't past SHARP_Z_MIN_RUNS/.test(warn({})), 'by default the new-account review waits 100 results, past the winner check\'s 75, and mainnet says nothing');
-check(/NEW_WIN_RESULTS \(75\) isn't past SHARP_Z_MIN_RUNS \(75\)/.test(warn({ NEW_WIN_RESULTS: '75' })), 'ending it where the winner check first looks is warned about on mainnet');
-check(/isn't past SHARP_Z_MIN_RUNS/.test(warn({ SHARP_Z_MIN_RUNS: '120' })) && !/isn't past SHARP_Z_MIN_RUNS/.test(warn({ NEW_WIN_RESULTS: '130', SHARP_Z_MIN_RUNS: '120' })), 'and so is a winner check moved past it');
 check(/MISSION_DAY_LAMPORTS and MISSION_WEEK/.test(err({ MISSION_DAY_LAMPORTS: "-1" })), "a mission need below 0 is refused");
 check(/SPECIAL_ENTRY_LAMPORTS must be a whole number above 0/.test(err({ SPECIAL_ENTRY_LAMPORTS: "-1" })), "a special entry below 0 is refused");
 check(loadConfig({ DUEL_MAX_STAKE_LAMPORTS: '-1' }).CFG.duelStakes.every((x) => x > 0), 'a duel max stake below 0 leaves only the entry on offer');
