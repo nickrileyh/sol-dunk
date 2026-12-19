@@ -171,6 +171,9 @@ Before real money:
   it in. The database it replaced is kept as `soldunk_before_<time>`; drop it once you're sure. A copy kept off the
   server is a `.dump.gpg`: decrypt it where the private key lives, copy the `.dump` into `deploy/backups`, and check
   its sha256 against the one you noted for that backup.
+  `restore.sh` also drops every player's held next-run seed, since a player may have been shown it after the backup was
+  made. If you restore any other way (a disk snapshot, your provider's point-in-time restore), run the same step before
+  you start the app: `docker compose exec -T db psql -U soldunk -d soldunk -c "update users set doc = doc - 'seedNext' where doc ? 'seedNext'"`.
   Run a failover drill once on devnet too: with a few people playing, press your provider’s
   failover or reboot button. Expect a few "busy, try again" answers and the "lost its connection to the database"
   alert, no "Server error", the server still running, and `ledger-check` clean after. `node test/dblost.mjs` plays the
