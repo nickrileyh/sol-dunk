@@ -135,6 +135,14 @@ try {
   check((await getRaw(`${srv.url}/api/me/export`, '')).status === 401, 'without a sign-in, nothing');
   check((await A('/audit?limit=5')).audit.some((a) => a.action === 'player.export' && a.target === P.address), 'the player\'s own export is noted in the audit log too');
 
+  // ---- security round 697: what an operator wrote (an adjustment's note, a closure's note) stays in the operator's copy
+  await A(`/users/${P.address}/adjust`, { lamports: 1000, note: 'QQadjustnoteQQ' });
+  await A(`/users/${P.address}/close`, { days: 2, note: 'QQclosenoteQQ' });
+  const mine = (await getRaw(`${srv.url}/api/me/export`, P.token)).text, ops = (await getRaw(`${srv.url}/api/admin/users/${P.address}/export`, ADM)).text;
+  check(!/QQ(adjust|close)noteQQ/.test(mine) && /"kind": ?"adjust"/.test(mine) && /"closed": ?\{[^}]*"until"/.test(mine), 'the player\'s copy shows the adjustment and the closure without the operator\'s notes');
+  check(/QQadjustnoteQQ/.test(ops) && /QQclosenoteQQ/.test(ops), 'the operator\'s copy keeps them');
+  await A(`/users/${P.address}/reopen`, { note: 'end of the export test' });
+
   // ---- 4. a big history comes out whole, a page at a time
   await db.query(`insert into ledger (address, delta, kind, ref, balance_after) select $1, 0, 'adjust', 'filler ' || g, $2 from generate_series(1, 1234) g`, [P.address, me.balance]).catch(async (e) => {
     // the ledger may refuse a line that doesn't move a balance: fill with a pair that nets to nothing

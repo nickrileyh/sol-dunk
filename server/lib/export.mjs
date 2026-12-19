@@ -74,7 +74,7 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
     await field('about', {
       account: full ? 'The account: balance, when it was made, identity check status, holds and flags, and the game\'s record of play and its checks on it. Networks are kept only as one-way codes, never as IP addresses.'
         : 'The account: balance, when it was made, identity check status and the game\'s record of play.',
-      ledger: 'Every change to the balance, with what it was for and the balance after it.',
+      ledger: 'Every change to the balance, with what it was for and the balance after it.' + (full ? '' : ' A change made by the team shows without the team\'s own note.'),
       deposits: 'SOL received from this wallet' + (full ? ', and any set aside for the operator.' : '.'),
       withdrawals: 'SOL sent to this wallet, with the transactions on chain.',
       runs: 'Every run, special attempt, pot attempt and duel flight, with the taps kept for each level so it can be replayed. The server seed of one still open is left out.',
@@ -87,7 +87,10 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
     if (full) { const { seedNext, ...doc } = acct.doc || {}; await field('account', cut({ ...acct, doc })); } // eslint-disable-line no-unused-vars -- the next seed stays on the server (security round 675)
     else {
       const doc = acct.doc || {};
-      await field('account', cut({ address: acct.address, balance: acct.balance, kyc: acct.kyc, created_at: acct.created_at, ...Object.fromEntries(OWN_DOC.filter(([k]) => doc[k] !== undefined).map(([k, name]) => [name, doc[k]])) }));
+      // what an operator wrote stays in the operator's copy (security round 697): a closure's note, as the statement
+      // already leaves an adjustment's note out; the player's copy says when it closed and until when
+      const own = (k) => k === 'closed' && doc.closed ? { at: doc.closed.at, until: doc.closed.until } : doc[k];
+      await field('account', cut({ address: acct.address, balance: acct.balance, kyc: acct.kyc, created_at: acct.created_at, ...Object.fromEntries(OWN_DOC.filter(([k]) => doc[k] !== undefined).map(([k, name]) => [name, own(k)])) }));
     }
     const counts = {};
     // the two lists that grow with play are read after the last row seen, not by offset (security round 240): an offset
@@ -96,7 +99,8 @@ export async function streamExport({ db, CFG, chain, log }, a, res, { full = fal
     counts.ledger = await list('ledger', async () => {
       const rows = await q(`select id, delta, kind, ref, balance_after, created_at from ledger where address = $1 and id > $2 order by id limit ${EXPORT_PAGE}`, [a, ledgerAfter]);
       if (rows.length) ledgerAfter = rows[rows.length - 1].id;
-      return rows;
+      // an adjustment's ref is the operator's note (security round 697): the player's copy shows the line without it
+      return full ? rows : rows.map((x) => (x.kind === 'adjust' ? { ...x, ref: null } : x));
     });
     counts.deposits = await list('deposits', (o) => q(`select signature, lamports, slot, source, created_at from deposits where address = $1 order by created_at, signature ${P(o)}`));
     if (full) counts.depositsSetAside = await list('depositsSetAside', (o) => q(`select signature, lamports, slot, status, note, created_at from unmatched_deposits where from_address = $1 order by created_at, signature ${P(o)}`));
