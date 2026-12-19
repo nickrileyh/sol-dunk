@@ -1,0 +1,76 @@
+// Launch prep round 129 (from security rounds 404 and 407), with this branch's sign-out (one sign-in, or every one with
+// everywhere: true). A thief holding a copy of one of the player's sign-ins:
+// - round 404: flooding the shared per-wallet count with it made the player's own Sign out on every device answer "too
+//   many requests". Sign-out now skips that count and has one of its own, kept per sign-in, because a per-wallet one
+//   (main's) let the thief end their copy and go on filling it, so the player still couldn't sign out everywhere.
+// - round 407: duel marks the thief posted from the player's account, flown badly on purpose, stayed up after the player
+//   signed out everywhere, and the thief's own wallet took them. They stay up (giving them back let any player take back
+//   a bad mark for free), and whoever beats one is held for review.
+import nacl from 'tweetnacl';
+import { createRequire } from 'node:module';
+import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
+const require = createRequire(import.meta.url);
+const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs'), DU = require('../../src/duel.cjs');
+const fly = (seed, salt) => { const st = E.createState(DU.generate(seed)), bot = B.createBot('pro', E.makeRng(salt)), taps = [0]; let tap = true;
+  while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) taps.push(st.tick); } return taps; };
+const SOL = 1e9;
+try {
+  // round 404, with the rate limits on
+  const lim = await bootServer({ LOG_LEVEL: 'error', RATE_LIMIT: '1' });
+  const kp = nacl.sign.keyPair();
+  const phone = apiClient(lim.url); await phone.signIn(kp);
+  const laptop = apiClient(lim.url); await laptop.signIn(kp);
+  const thief = apiClient(lim.url); thief.setToken(laptop.token); // a copy of the laptop's sign-in
+  let shut = 0;
+  for (let i = 0; i < 650; i++) if ((await thief.api('/api/me')).status === 429) shut++;
+  check(shut > 0 && (await phone.api('/api/me')).status === 429, 'the flood fills the wallet\'s count for the player too (' + shut + ' refused)');
+  // the thief ends its own copy, then keeps asking to sign out with it
+  let ended = 0; for (let i = 0; i < 40; i++) if ((await thief.api('/api/auth/signout', {})).status === 200) ended++;
+  const so = await phone.api('/api/auth/signout', { everywhere: true });
+  check(so.status === 200 && so.everywhere === true, 'the player can still sign out on every device: ' + JSON.stringify(so));
+  const tr = await thief.api('/api/me');
+  check(tr.status === 401 || tr.status === 429, 'the thief\'s copy is refused (' + tr.status + ')');
+  check(ended <= 30, 'the thief\'s own sign-outs are limited (' + ended + ' of 40 answered)');
+
+  // round 407
+  const srv = await bootServer({ LOG_LEVEL: 'error' });
+  const vk = nacl.sign.keyPair();
+  const V = apiClient(srv.url); await V.signIn(vk); await V.api('/api/dev/faucet', { lamports: 4 * SOL });
+  const Vl = apiClient(srv.url); await Vl.signIn(vk);
+  const T = apiClient(srv.url); await T.signIn(); await T.api('/api/dev/faucet', { lamports: 4 * SOL });
+  const copy = apiClient(srv.url); copy.setToken(Vl.token);
+  let posted = 0;
+  for (let i = 0; i < 3; i++) {
+    const m = await copy.api('/api/duel/start', { clientSeed: 'dumped' + i, stakeLamports: SOL });
+    if (m.runId) { await copy.api('/api/duel/finish', { runId: m.runId, taps: [0] }); posted++; }
+  }
+  check(posted === 3, 'the copied sign-in posted 3 marks of 1 SOL, flown badly');
+  const vo = await V.api('/api/auth/signout', { everywhere: true });
+  check(vo.everywhere === true && vo.marksWaiting === 3, 'signing out everywhere names the waiting marks and gives none back: ' + JSON.stringify(vo));
+  await V.signIn(vk);
+  check((await V.api('/api/me')).balance === 1 * SOL, 'a bad mark can\'t be taken back by signing out (the 3 SOL stay staked)');
+  let won = 0;
+  for (let i = 0; i < 3; i++) {
+    const r = await T.api('/api/duel/start', { clientSeed: 'taker' + i, stakeLamports: SOL });
+    if (r.runId && r.rival) { const f = await T.api('/api/duel/finish', { runId: r.runId, taps: fly(r.seed, 't' + i) }); if (f.status === 'won') won++; }
+    else if (r.runId) await T.api('/api/duel/finish', { runId: r.runId, taps: [0] });
+    else break; // held: no more duels
+  }
+  const tm = await T.api('/api/me');
+  check(won >= 1 && tm.hold === true, 'the thief\'s wallet that beat one is held for review (' + won + ' won, hold ' + tm.hold + ')');
+  const wd = await T.api('/api/withdraw', { lamports: SOL });
+  check(!['queued', 'sending', 'sent'].includes(wd.status), 'its withdrawal doesn\'t go out: ' + JSON.stringify(wd).slice(0, 160));
+  // a player who signed out only one device has nothing noted: a mark beaten after that holds nobody
+  const nk = nacl.sign.keyPair();
+  const N = apiClient(srv.url); await N.signIn(nk); await N.api('/api/dev/faucet', { lamports: 2 * SOL });
+  const N2 = apiClient(srv.url); await N2.signIn(nk);
+  const nm = await N.api('/api/duel/start', { clientSeed: 'honestmark', stakeLamports: SOL / 10 });
+  await N.api('/api/duel/finish', { runId: nm.runId, taps: fly(nm.seed, 'n') });
+  await N2.api('/api/auth/signout', {});
+  const R = apiClient(srv.url); await R.signIn(); await R.api('/api/dev/faucet', { lamports: 2 * SOL });
+  const rr = await R.api('/api/duel/start', { clientSeed: 'honestrival', stakeLamports: SOL / 10 });
+  if (rr.runId) await R.api('/api/duel/finish', { runId: rr.runId, taps: fly(rr.seed, 'rr') });
+  check((await R.api('/api/me')).hold === false, 'beating a mark whose owner signed out one device holds nobody');
+} catch (e) { console.error(e); check(false, 'no exception'); }
+await stopAll();
+console.log(failed() ? `signout thief: ${failed()} check(s) failed` : 'signout thief: all checks passed'); process.exit(failed() ? 1 : 0);

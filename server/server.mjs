@@ -430,7 +430,11 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // 165), and on their balance and withdrawals for as long as the stranger kept going (round 166). A stranger can't
   // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
   // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
-  app.use('/api', limit('ip', 600, 60_000, who));
+  // Except signing out everywhere (security round 404): a thief flooding this count with a stolen token filled it for the
+  // player too (same wallet, same sign-in count), so the player got "too many requests" when they tried to end it. It has
+  // a limit of its own by wallet, and a thief can't use it to block anyone: their first call ends the token.
+  const perPlayer = limit('ip', 600, 60_000, who);
+  app.use('/api', (req, res, next) => (req.method === 'POST' && req.path === '/auth/signout' ? next() : perPlayer(req, res, next)));
   // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
   // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
   // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
@@ -733,16 +737,28 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }));
   // Sign out: the page drops its token, and the server stops taking it too, so a copy of it (a shared computer, a
   // browser extension, a proxy's log) can't be used for the rest of its days. everywhere: every sign-in of this wallet.
-  // counted by the wallet signing out, like the terms (launch prep round 101), so a stranger on a shared address can't
-  // stop a player ending a sign-in on a shared computer; a request with no sign-in falls back to its address
-  app.post('/api/auth/signout', limit('account', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
+  // Counted by the sign-in itself (launch prep round 129, from security round 404): it skips the per-wallet count above,
+  // which a thief flooding with a stolen token filled for the player too, and a count by wallet (round 404 on main) let
+  // the thief go on filling it with the copy after ending it, since ending one sign-in leaves the others' version as it
+  // was. By sign-in, a thief fills only the stolen token's own count; a request with no sign-in counts by its address.
+  const signoutKey = (req) => { const h = req.get('authorization') || '', tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null; return tk ? 's:' + tk.address + ':' + sidOf(tk.id) : 'ip:' + netKey(req.ip); };
+  app.post('/api/auth/signout', limit('signout', 30, 60_000, signoutKey), wrap(async (req) => tx(async (t) => {
     const h = req.get('authorization') || '';
     const tk = h.startsWith('Bearer ') ? readToken(h.slice(7)) : null;
     if (!tk) return { ok: true }; // nothing to end
     const u = await t.user(tk.address, { create: false });
     if (!u || (u.tv || 0) !== tk.ver) return { ok: true }; // already ended
     const now = Date.now();
-    if (req.body && req.body.everywhere === true) { u.tv = (u.tv || 0) + 1; u.sids = []; u.ended = []; delete u.out; return { ok: true, everywhere: true }; }
+    if (req.body && req.body.everywhere === true) {
+      u.tv = (u.tv || 0) + 1; u.sids = []; u.ended = []; delete u.out;
+      // The player's duel marks still waiting for a rival stay up, noted as posted before this sign-out, and whoever beats
+      // one is held for review (security round 407). A thief could post marks flown badly on purpose with a stolen token
+      // and take them from their own wallet once the player signed out; giving the marks back instead (round 406) let any
+      // player take back a badly flown mark for free by signing out.
+      const w = await t.q(`select id from runs where address = $1 and kind = 'duel' and status = 'waiting' order by created_at for update`, [u.address]);
+      for (const row of w.rows) { const run = await t.run(row.id); if (run && run.status === 'waiting') run.ownerOut = now; }
+      return { ok: true, everywhere: true, marksWaiting: w.rows.length };
+    }
     // ending one sign-in takes it off the player's list, and notes it as ended (until it would have expired), so the copy
     // that's refused from now on isn't mistaken for a forged one
     const sid = sidOf(tk.id), had = (Array.isArray(u.sids) ? u.sids : []).find((x) => x && x.h === sid);
@@ -2319,6 +2335,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     if (run.mark) {
       const a = await t.run(run.mark), ua = await t.user(a.address);
       await duelSettle(t, a, ua, run, u);
+      // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
+      // flown badly for their own wallet to beat (security round 407): the winner waits for a person
+      if (a.ownerOut && run.status === 'won') await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }
     await review(t, u);

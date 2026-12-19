@@ -2460,7 +2460,7 @@
       r = await bank.pot.start();
       const others = (r.pot.marks || []).map(([rings, score]) => ({ rings, score })), me = r.pot.me && r.pot.me.best;
       if (me) { const i = others.findIndex((o) => o.rings === me.rings && o.score === me.score); if (i >= 0) others.splice(i, 1); } // race the others, not your own best
-      Object.assign(run, { mode: 'pot', recipe: null, theme: r.theme, potSeed: r.seed, ghostOf: r.ghost, others, myBest: me || null, prize: 0, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: r.seed, levelSeed: r.seed, place: 0 }, RUN_FRESH);
+      Object.assign(run, { mode: 'pot', recipe: null, theme: r.theme, potSeed: r.seed, ghostOf: r.ghost, others, myBest: me || null, potFrom: (r.pot.me && r.pot.me.place) || 0, prize: 0, di: 0, bet: r.fee, level: 1, total: 1, streak: 0, best: 0, hoops: 0, swishes: 0, rims: 0, seedHash: '', clientSeed: '', nonce: 0, serverSeed: r.seed, levelSeed: r.seed, place: 0 }, RUN_FRESH);
       run.log = []; run.told = {}; run.share = '';
       potState = Object.assign(r.pot, { last: potState && potState.last });
     } catch (e) {
@@ -2529,7 +2529,9 @@
     // a flight that ends within a few points of first or of the paying places says how close it came (fun round 62)
     const t3 = r.place > 3 ? potTop3Gap(best, marks) : 0;
     const gap = t3 && t3 <= POT_CLOSE ? pointsText(t3) + ' short of the top three' : c && c.points <= POT_CLOSE && c.place <= 3 ? pointsText(c.points) + ' short of ' + ordinal(c.place) : c ? pointsText(c.points) + ' to ' + ordinal(c.place) : '';
-    if (r.improved) return r.place === 1 ? '1st place on today’s board · ' + ringsText(you.rings) : ordinal(r.place) + ' place' + (gap ? ' · ' + gap : '');
+    // how many places a new best climbed since the attempt began (fun round 64)
+    const up = run.potFrom > r.place ? ', up ' + (run.potFrom - r.place) : '';
+    if (r.improved) return r.place === 1 ? '1st place on today’s board' + (up ? up : ' · ' + ringsText(you.rings)) : ordinal(r.place) + ' place' + up + (gap ? ' · ' + gap : '');
     return r.place === 1 ? 'Your best of ' + pointsText(best.score) + ' still leads' : 'Your best is ' + ordinal(r.place) + (gap ? ' · ' + gap : '');
   }
   function recordPot(r) {

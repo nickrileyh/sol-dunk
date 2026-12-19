@@ -47,8 +47,8 @@ test('daily pot: the board is live, with the leader\'s score, your place and the
     liveView(r.v);
     assert.ok(r.v.me && r.v.me.best && r.v.me.place >= 1, 'your own place shows while the pot is open: ' + JSON.stringify(r.v.me));
     const pl = r.v.me.place;
-    if (pl === 1) assert.match(r.sub, /^1st place on today’s board · |still leads$/, r.sub);
-    else assert.match(r.sub, new RegExp('^(' + ORD + ' place|Your best is ' + ORD + ')( · ' + PTS + ' (to ' + ORD + '|short of (' + ORD + '|the top three)))?$'), r.sub);
+    if (pl === 1) assert.match(r.sub, /^1st place on today’s board( · |, up \d+$)|still leads$/, r.sub);
+    else assert.match(r.sub, new RegExp('^(' + ORD + ' place(, up \\d+)?|Your best is ' + ORD + ')( · ' + PTS + ' (to ' + ORD + '|short of (' + ORD + '|the top three)))?$'), r.sub);
     if (r.rings > 0) assert.match(r.hud, new RegExp('^(' + ORD + ' place|' + ORD + ' · \\d+ to ' + ORD + ')$'), 'the HUD says your place and the gap: ' + r.hud);
 
     // the pot page: the board, your place and how far the next place is
