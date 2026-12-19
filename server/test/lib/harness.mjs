@@ -45,7 +45,16 @@ export async function clearOfMidnight(url) {
   try { await fetch(url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ms: left + 60000 }) }); } catch { /* no dev endpoints: nothing to move */ }
 }
 
-export async function bootServer(env = {}, { quiet = true } = {}) {
+// freePort finds a port that is free now, but another process can take it before the server listens on it: the server
+// then exits with EADDRINUSE (a launch suite stopped on this, Dec 19). Start again on a new port, same database.
+export async function bootServer(env = {}, opts = {}) {
+  for (let tries = 1; ; tries++) {
+    try { return await bootOnce(env, opts); } catch (e) {
+      if (tries >= 3 || !/EADDRINUSE/.test(String(e && e.message))) throw e;
+    }
+  }
+}
+async function bootOnce(env = {}, { quiet = true } = {}) {
   const port = await freePort();
   const p = await testPostgres();
   const dbUrl = await p.createDb('t' + process.pid + '_' + (++dbN));
