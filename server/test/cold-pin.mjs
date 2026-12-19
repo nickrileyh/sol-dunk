@@ -112,12 +112,26 @@ try {
   const r1 = Keypair.generate().publicKey.toBase58(), big = O; // O holds 100 SOL: counted by mistake it would raise every max bet
   await rpc.ctl({ airdrop: { address: r1, lamports: 2 * SOL } });
   check(loadConfig({ RESERVE_ADDRESSES: r1 + ',' + r1.slice(0, -4) }).errors.some((e) => /RESERVE_ADDRESSES: .* is not a Solana address/.test(e)), 'a reserve address cut short is refused');
+  // this database has only counted the cold wallet so far: an address first written into RESERVE_ADDRESSES now waits too
+  // (security round 493: with nothing recorded for the cold wallet alone, the first list was counted at once, so a
+  // copied .env naming a wallet with 100 SOL in it raised every max bet with no one asked)
   got.length = 0;
-  let rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1}` }, { dbUrl, dataDir });
+  let rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${big}` }, { dbUrl, dataDir });
   let RA = admin(rs.url, T('a')), RB = admin(rs.url, T('b'));
   ov = await RA('/overview');
-  check(ov.bankroll.reserves.cold.map((c) => c.address).sort().join() === [V, r1].sort().join() && !ov.reservesPending, 'the first RESERVE_ADDRESSES are counted: ' + JSON.stringify(ov.bankroll.reserves.cold));
-  check(got.some((t) => /The bankroll counts these house addresses .*Check that each one is yours/.test(t)), 'and the operator is told to check them');
+  check(!ov.bankroll.reserves.cold.some((c) => c.address === big) && JSON.stringify(ov.reservesPending) === JSON.stringify([big]), 'after the cold wallet alone, the first address added to RESERVE_ADDRESSES is not counted until confirmed: ' + JSON.stringify([ov.bankroll.reserves.cold, ov.reservesPending]));
+  check(got.some((t) => new RegExp(`RESERVE_ADDRESSES now also lists ${big}`).test(t)), 'and an alert names it');
+  rs.kill(); await sleep(300);
+  // the operator's own first list: confirmed through the operator API, then counted
+  got.length = 0;
+  rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1}` }, { dbUrl, dataDir });
+  RA = admin(rs.url, T('a')); RB = admin(rs.url, T('b'));
+  ov = await RA('/overview');
+  check(JSON.stringify(ov.reservesPending) === JSON.stringify([r1]), 'the address that was never confirmed is forgotten, and the new one waits: ' + JSON.stringify(ov.reservesPending));
+  r = await RA('/reserve-addresses', { addresses: [r1] });
+  r = await RB('/reserve-addresses', { addresses: [r1], approval: r.approval });
+  ov = await RA('/overview');
+  check(r.ok && ov.bankroll.reserves.cold.map((c) => c.address).sort().join() === [V, r1].sort().join() && !ov.reservesPending, 'once confirmed, both are counted: ' + JSON.stringify(ov.bankroll.reserves.cold));
   rs.kill(); await sleep(300);
   got.length = 0;
   rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1},${big}` }, { dbUrl, dataDir });
@@ -142,6 +156,12 @@ try {
   rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1},${big}` }, { dbUrl, dataDir });
   ov = await admin(rs.url, T('a'))('/overview');
   check(!ov.bankroll.reserves.cold.some((c) => c.address === big) && JSON.stringify(ov.reservesPending) === JSON.stringify([big]), 'putting it back later needs confirming again');
+  rs.kill(); await sleep(300);
+  // going back to the cold wallet alone forgets the others too (security round 493), so listing one again waits
+  rs = await bootServer({ ...base, COLD_ADDRESS: V }, { dbUrl, dataDir }); rs.kill(); await sleep(300);
+  rs = await bootServer({ ...base, COLD_ADDRESS: V, RESERVE_ADDRESSES: `${V},${r1}` }, { dbUrl, dataDir });
+  ov = await admin(rs.url, T('a'))('/overview');
+  check(!ov.bankroll.reserves.cold.some((c) => c.address === r1) && JSON.stringify(ov.reservesPending) === JSON.stringify([r1]), 'after a start on the cold wallet alone, an address listed again needs confirming again: ' + JSON.stringify([ov.bankroll.reserves.cold, ov.reservesPending]));
   rs.kill(); await sleep(300);
 
   // ---- the hot wallet itself is never the cold wallet

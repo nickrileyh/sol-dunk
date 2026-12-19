@@ -168,7 +168,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   try { cold = await pinCold({ db, CFG, log, house: chain.address }); }
   catch (e) { await db.close?.(); await lock.release(); throw e; }
   // and the other addresses the bankroll counts: one added to RESERVE_ADDRESSES waits for the same confirmation
-  const reserves = await pinReserves({ db, CFG, log, house: chain.address });
+  const reserves = await pinReserves({ db, CFG, log, house: chain.address, cold });
   if (CFG.reservesFromCold && cold.address) chain.reserveList = [cold.address];
   else if (!CFG.reservesFromCold && CFG.reserveAddresses.length) chain.reserveList = reserves.list;
   const payments = createPayments({ db, chain, CFG, log, isPaused, screen, jobs, cold, fence: lock.fence });
