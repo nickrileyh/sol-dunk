@@ -490,10 +490,12 @@ function runConfig(env) {
   // round 558: the same bot that first loses 75 runs at the smallest bet (0.075 SOL) has 75 results against the house,
   // counted by their own stakes, so it was no longer new, and its duel winnings went out with no one looking
   {
-    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0' });
+    // two networks and the duel-pair line out of reach, as in the block above: this is the review check alone
+    const sv = await bootServer({ ADMIN_TOKEN: ADMIN, YOUNG_DAYS: '0.00001', YOUNG_WAGERED_LAMPORTS: '0', TRUST_PROXY: '1', DUEL_PAIR_NET_LAMPORTS: String(1000 * SOL) });
     const A9 = adminClient(sv.url, ADMIN);
     const fly = (def, skill, salt) => { const st = E.createState(def), bot = B.createBot(skill, E.makeRng(salt)), tp = [0]; let tap = true; while (!st.done) { E.step(st, tap); tap = B.decide(bot, st); if (tap && !st.done) tp.push(st.tick); } return tp; };
     const marks = apiClient(sv.url), bot = apiClient(sv.url);
+    for (const [cl, ip] of [[marks, '203.0.113.8'], [bot, '198.51.100.10']]) { const api = cl.api; cl.api = (p, body, h = {}) => api(p, body, { 'x-forwarded-for': ip, ...h }); }
     await marks.signIn(); await bot.signIn();
     await marks.api('/api/dev/faucet', { lamports: 5 * SOL }); await bot.api('/api/dev/faucet', { lamports: 0.5 * SOL });
     for (let i = 0; i < 75; i++) { const st = await bot.api('/api/run/start', { difficulty: 0, lamports: 0.001 * SOL, clientSeed: 'padlost' + i }); await bot.api('/api/run/level', { runId: st.runId, level: 1, taps: [0] }); }
