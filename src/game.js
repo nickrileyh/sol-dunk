@@ -7889,10 +7889,14 @@
     const last = h && !h.seedHash ? `<h3>Your last run</h3><span>${h.kind === 'pot' ? 'A daily pot attempt: the day’s one course, the same for everyone' : 'This run has no seed to check'}</span>${h.serverSeed ? `<span class="mono">course ${h.serverSeed}</span>` : ''}`
       : h ? `<h3>Your last run</h3><span class="mono">hash ${h.seedHash}</span><span class="mono">seed ${h.serverSeed || 'revealed when the run ends'}</span><span class="mono">client ${h.clientSeed} · nonce ${h.nonce}</span>
       ${canVerify ? '<button class="btn btn-plain verify" id="fairVerify">Verify this run</button><div class="verify-out" id="fairOut"></div>' : ''}` : '';
+    // signed in to the server: the hash of the seed it holds for the next start, shown before the page picks its own seed,
+    // so a player can note it and check it against the next run without trusting this page (security round 680)
+    const nextHash = typeof ServerBank !== 'undefined' && ServerBank.token && ServerBank.seeds && ServerBank.seeds.next;
+    const next = nextHash ? `<h3>Your next run</h3><span class="mono">hash ${esc(nextHash)}</span><span>The server holds this seed for your next run, special or duel mark, before your page picks its own seed. Note it and it should match the next run’s hash.</span>` : '';
     return rulesHtml([
-      ['mission', 'Every ring comes from a seed locked in before you tap. You see its SHA-256 hash first, and the seed when the run ends.'],
+      ['mission', 'Every ring comes from a seed locked in before you tap' + (nextHash ? ', and before your page picks its own seed' : '') + '. You see its SHA-256 hash first, and the seed when the run ends.'],
       ['level', 'Each level is built from <b>HMAC-SHA256(seed, client seed:nonce:level)</b>; a special level’s ends in <b>:special</b>, a duel’s in <b>:duel</b>.'],
-      ['back', 'Every payout is checked by replaying your taps through the same physics.']], null) + (last ? `<div class="prose fair-last">${last}</div>` : '');
+      ['back', 'Every payout is checked by replaying your taps through the same physics.']], null) + (last ? `<div class="prose fair-last">${last}</div>` : '') + (next ? `<div class="prose fair-last">${next}</div>` : '');
   }
   function walletHtml() {
     if (!CFG.serverUrl) {

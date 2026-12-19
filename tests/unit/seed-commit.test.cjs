@@ -45,3 +45,8 @@ test('the three server starts compare against the hash held before they ask', ()
   assert.ok(/committed: told && !j\.rival \? told === j\.serverSeedHash : null/.test(gameSrc), 'a duel that races a mark is not compared');
   assert.ok(/h\.committed === false/.test(gameSrc), 'Verify warns when a start used a different seed');
 });
+
+test('the fairness page shows the next run\'s seed hash to a signed-in player, escaped', () => {
+  assert.ok(/<h3>Your next run<\/h3><span class="mono">hash \$\{esc\(nextHash\)\}<\/span>/.test(gameSrc), 'Odds & fairness shows the held hash');
+  assert.ok(/const nextHash = typeof ServerBank !== 'undefined' && ServerBank\.token && ServerBank\.seeds && ServerBank\.seeds\.next;/.test(gameSrc), 'only when signed in to the server');
+});
