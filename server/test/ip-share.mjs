@@ -60,6 +60,10 @@ try {
   for (let n = 1; n <= 12; n++) { const all = await Promise.all(Array.from({ length: 260 }, () => get('/api/config', `2001:db8:77:${n}::1`))); for (const c of all) codes[c] = (codes[c] || 0) + 1; }
   check(codes[200] === 3000 && codes[429] === 120, 'one /48 over 12 of its /64s gets 3,000 answers a minute with no sign-in, not 3,120: ' + JSON.stringify(codes));
   check(await get('/api/me', '2001:db8:77:5::1', W.token) === 200, 'a signed-in player on that /48 is not held back');
+  // security round 693: once the /48 is full, a /64 in it that hasn't asked yet is refused at once, with how long to wait
+  { const r = await fetch(s4.url + '/api/config', { headers: { 'x-real-ip': '2001:db8:77:99::1' } }); await r.arrayBuffer();
+    const ra = Number(r.headers.get('retry-after'));
+    check(r.status === 429 && ra >= 1 && ra <= 60, 'a new /64 in the full /48 is refused, told to wait ' + ra + ' s'); }
   check(await get('/api/config', '2001:db8:78:1::1') === 200 && await get('/api/config', '198.51.100.44') === 200, 'another /48 and an IPv4 address are not held back');
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();

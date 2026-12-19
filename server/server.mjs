@@ -452,12 +452,20 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   // Except signing out everywhere (security round 404): a thief flooding this count with a stolen token filled it for the
   // player too (same wallet, same sign-in count), so the player got "too many requests" when they tried to end it. It has
   // a limit of its own by wallet, and a thief can't use it to block anyone: their first call ends the token.
-  const perPlayer = limit('ip', 600, 60_000, who);
+  const perPlayer = limit('ip', 600, 60_000, who), ANON48 = 3000;
+  // A request with no sign-in from a /48 already at its cap (below) is refused here, before it gets a count of its own
+  // by /64: 100,000 such requests from different /64s kept about 200 MB of counts until the minute's sweep (security
+  // round 693). Only a /48 already full is refused early; the counts are otherwise as before.
+  app.use('/api', (req, res, next) => {
+    const k = net48Key(req.ip), left = k ? limit.full('ip48', k, ANON48) : 0;
+    if (left && who(req).startsWith('ip:')) { res.set('retry-after', String(Math.ceil(left / 1000))); return res.status(429).json({ error: 'Too many requests. Wait a moment and try again.' }); }
+    next();
+  });
   app.use('/api', (req, res, next) => (req.method === 'POST' && req.path === '/auth/signout' ? next() : perPlayer(req, res, next)));
   // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
   // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
   // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
-  const anon48 = limit('ip48', 3000, 60_000, (req) => net48Key(req.ip));
+  const anon48 = limit('ip48', ANON48, 60_000, (req) => net48Key(req.ip));
   app.use('/api', (req, res, next) => (net48Key(req.ip) && who(req).startsWith('ip:') ? anon48(req, res, next) : next()));
   const geo = geoGate(CFG);
   // the database too busy to take a request now (a lock held past DB_LOCK_MS, a query past DB_STATEMENT_MS, every

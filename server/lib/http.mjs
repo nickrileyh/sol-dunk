@@ -79,7 +79,7 @@ export function net48Key(ip) {
 export function createLimiter(CFG) {
   const buckets = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, b] of buckets) if (b.reset < now) buckets.delete(k); }, 60_000).unref();
-  return (name, max, windowMs, keyOf = (req) => netKey(req.ip)) => (req, res, next) => {
+  const limit = (name, max, windowMs, keyOf = (req) => netKey(req.ip)) => (req, res, next) => {
     if (!CFG.rateLimit) return next();
     const key = name + ':' + keyOf(req), now = Date.now();
     let b = buckets.get(key);
@@ -90,6 +90,10 @@ export function createLimiter(CFG) {
     }
     next();
   };
+  // when a key's count is already at max in its current window: the ms left in it (0 if not full), without counting
+  // this request (security round 693)
+  limit.full = (name, key, max) => { if (!CFG.rateLimit) return 0; const b = buckets.get(name + ':' + key), now = Date.now(); return b && b.reset >= now && b.n >= max ? Math.max(1, b.reset - now) : 0; };
+  return limit;
 }
 
 export function countryOf(CFG, req) { return String(req.get(CFG.geoHeader) || '').trim().toUpperCase(); }
