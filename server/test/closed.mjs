@@ -1,5 +1,6 @@
 // An account closed to play at the player's request (self-exclusion, set by an operator): deposits and paid play stop,
-// for some days or for good; withdrawals, claims and finishing a run already open go on. Reopening early needs a note.
+// for some days or for good; withdrawals, claims and finishing a run already open go on. Reopening early needs a note,
+// and ends the closure 24 hours later (security round 695).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -50,9 +51,10 @@ try {
   // reopening before the end needs a note; the audit log keeps who and why
   check((await op(`/users/${address}/reopen`, {})).status === 400, 'reopening early without a note is refused');
   const ro = await op(`/users/${address}/reopen`, { note: 'player showed a mistake in the dates' });
-  check(ro.ok && ro.closed === null, 'with a note it reopens');
-  check((await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'closedseed2' })).status === 200, 'and play starts again');
-  check((await op(`/users/${address}/reopen`, {})).status === 400, 'reopening an open account is refused');
+  // security round 695: lifted early, it ends 24 hours later, not at once (test/reopen-wait.mjs has the second admin)
+  check(ro.ok && ro.closed && Math.abs(ro.closed.until - (Date.now() + 86_400_000)) < 60_000, 'with a note it ends in 24 hours: ' + JSON.stringify(ro.closed));
+  check((await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'closedseed2' })).code === 'closed', 'and play waits until then');
+  check((await op(`/users/${address}/reopen`, { note: 'again please now' })).status === 400, 'lifting it again while it counts down is refused');
 
   // for good: no end date, and the words say so
   const forGood = apiClient(s.url); const g = await forGood.signIn();

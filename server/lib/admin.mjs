@@ -99,6 +99,7 @@ export function mountAdmin(app, ctx) {
   // when a second admin sends the same call with { approval: <id> } (`npm run admin -- confirm <id>`). The request
   // keeps the amount and the target, so the second person confirms exactly what the first asked for, within a day.
   const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+  const REOPEN_WAIT_MS = 24 * 60 * 60 * 1000; // a self-exclusion lifted early ends this long after (security round 695)
   const adminCount = keys.filter((k) => k.role === 'admin').length;
   const nameOf = (req) => (req.res && req.res.locals.who) || 'admin';
   // One person's own small credits add up, though: one leaked admin token (or one person) could otherwise credit 0.49
@@ -526,14 +527,25 @@ export function mountAdmin(app, ctx) {
     // result decided after they asked to stop. A duel already under way finishes, like a run already open.
     return marksBack(t, u, 'closure');
   });
-  userAction('reopen', async (t, u, b) => {
+  userAction('reopen', async (t, u, b, req) => {
     if (!u.closed) throw bad('This account isn’t closed');
     // a moved account is closed for good: its record and its balance went to the new wallet, and a lost wallet may now
     // be in someone else's hands (launch prep round 67)
     if (u.moved) throw bad(`This account’s balance was moved to ${u.moved.to}, so it stays closed: the player plays from that wallet`);
     const early = u.closed.until == null || u.closed.until > Date.now();
-    if (early && (!b.note || String(b.note).length < 5)) throw bad('The closure hasn’t ended. Give a note saying why it’s lifted early');
-    u.closed = null;
+    if (!early) { u.closed = null; return; }
+    if (!b.note || String(b.note).length < 5) throw bad('The closure hasn’t ended. Give a note saying why it’s lifted early');
+    // A self-exclusion lifted early (security round 695): on one operator's word, with a short note, a player who asked
+    // to be kept from playing could be let back in at once, by a mistake, a persuasive call or a leaked token. It now
+    // needs a second admin (when there are two), and even then it ends 24 hours later, not at once, as a cooling-off
+    // period; a reopen already counting down is left as it is.
+    if (u.closed.reopening) throw bad(`This closure is already being lifted: it ends at ${new Date(u.closed.until).toISOString()}`);
+    const wait = await second(t, req, { action: 'user.reopen', target: u.address, lamports: 0, always: true });
+    if (wait) return wait;
+    const until = Date.now() + REOPEN_WAIT_MS;
+    u.closed = { ...u.closed, until: u.closed.until == null ? until : Math.min(u.closed.until, until), reopening: { by: actor(req), at: Date.now(), note: String(b.note).slice(0, 200) } };
+    tellOwner(t, req, `Self-exclusion of ${u.address} lifted early: it ends ${new Date(u.closed.until).toISOString()} (note: ${String(b.note).slice(0, 120)})`);
+    return { closedUntil: new Date(u.closed.until).toISOString() };
   });
   // signs the player out everywhere; like the player's own sign-out, their duel marks still waiting are noted, so whoever
   // beats one of 0.1 SOL or more is held for review (security round 411): a thief's marks flown badly with the stolen

@@ -15,7 +15,8 @@
 //   node scripts/admin.mjs money <address>               where their SOL is: balance, bets in play, withdrawals on the way, SOL to claim
 //   node scripts/admin.mjs hold|release|flag|unflag|revoke <address> [reason]
 //   node scripts/admin.mjs close <address> [days] [note]   closed to play (self-exclusion); no days = for good
-//   node scripts/admin.mjs reopen <address> [note]       a note is needed before the closure ends
+//   node scripts/admin.mjs reopen <address> [note]       a note is needed before the closure ends; lifted early it ends
+//                                                        24 hours later, and with two admins a second one confirms it
 //   node scripts/admin.mjs kyc <address> none|pending|verified|rejected
 //   node scripts/admin.mjs adjust <address> <lamports> <note>
 //   node scripts/admin.mjs move <old address> <new address> lost|stolen <how they proved who they are>
