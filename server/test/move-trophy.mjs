@@ -46,6 +46,6 @@ try {
   check(both <= 0.002 * bets * 1.01, 'the two wallets together claimed no more than the share of all their bets (' + both / SOL + ' of ' + 0.002 * bets / SOL + ' SOL)');
   check((await claimAll(ctl, 'fresh wallet, same 8 runs')).got === 0, 'a fresh wallet with the same 8 small runs claims nothing yet');
 } catch (e) { check(false, 'error: ' + e.stack); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'moved trophy SOL: FAILED' : 'moved trophy SOL: all checks passed');
 process.exit(failed() ? 1 : 0);

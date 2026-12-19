@@ -44,6 +44,6 @@ try {
   check(!posted.some((b) => b.includes(KEY)), 'and no alert holds the key');
   check(!srv.output().includes(KEY), 'nor does the log'); if (srv.output().includes(KEY)) console.log(srv.output().split('\n').filter((l) => l.includes(KEY)).map((l) => l.slice(0, 260).replace(KEY, '<KEY>')).join('\n'));
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-hook.close(); stopAll();
+hook.close(); await stopAll();
 console.log(failed() ? 'rpc key in alerts: FAILED' : 'rpc key in alerts: all checks passed');
 process.exit(failed() ? 1 : 0);

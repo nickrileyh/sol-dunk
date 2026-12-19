@@ -129,6 +129,6 @@ check(/NEW_ACCOUNTS_DAY_ALERT must be a whole number/.test(err({ NEW_ACCOUNTS_DA
 check(/NEW_ACCOUNTS_DAY_ALERT is not above NEW_ACCOUNTS_HOUR_ALERT/.test(loadConfig({ NEW_ACCOUNTS_DAY_ALERT: '200' }).warnings.join(' ')), 'a daily line at or under the hourly one is warned about');
 check(!/NEW_ACCOUNTS_DAY_ALERT/.test(warn({})), 'the daily default raises no mainnet warning');
 check(/NEW_ACCOUNTS_DAY_ALERT is 0/.test(warn({ NEW_ACCOUNTS_DAY_ALERT: '0' })), 'turning the daily alert off on mainnet is warned about');
-stopAll();
+await stopAll();
 console.log(failed() ? 'new-account flood alert: FAILED' : 'new-account flood alert: all checks passed');
 process.exit(failed() ? 1 : 0);

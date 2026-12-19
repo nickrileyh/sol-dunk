@@ -22,6 +22,6 @@ try {
   const out = await p.api('/api/auth/signout', {});
   check(out.status === 200 && out.ok, 'and can sign out: ' + JSON.stringify([out.status, out.error]));
   check((await p.api('/api/me')).status === 401, 'which ends that sign-in');
-} finally { stopAll(); }
+} finally { await stopAll(); }
 if (failed()) { console.log(`auth shared ip: ${failed()} check(s) failed`); process.exit(1); }
 console.log('auth shared ip: all checks passed');

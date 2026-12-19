@@ -83,6 +83,6 @@ try {
   const rj = await A(`/withdrawals/${w2.id}/reject`, { note: 'test' });
   check(rj.ok && (await c.api('/api/me')).balance === before, 'rejected: the 0.1 SOL is back on the balance');
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'a withdrawal that keeps failing: FAILED' : 'a withdrawal that keeps failing: all checks passed');
 process.exit(failed() ? 1 : 0);

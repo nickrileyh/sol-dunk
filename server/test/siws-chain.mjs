@@ -28,7 +28,7 @@ try {
     check(CHAINS.includes(c.CFG.signinChain), network + ' signs in with Chain ID ' + c.CFG.signinChain);
   }
 } finally {
-  stopAll();
+  await stopAll();
   console.log(failed() ? 'siws-chain: ' + failed() + ' FAILED' : 'siws-chain: all checks passed');
   process.exit(failed() ? 1 : 0);
 }

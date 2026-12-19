@@ -23,6 +23,6 @@ try {
   const bad = await fetch(S.url + '/api/auth/nonce', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{nope' });
   check(bad.status === 400, 'malformed JSON is still a plain 400: ' + bad.status);
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'aborted body: FAILED' : 'aborted body: all checks passed');
 process.exit(failed() ? 1 : 0);

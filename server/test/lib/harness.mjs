@@ -14,16 +14,23 @@ export const SERVER = path.join(here, '..', '..', 'server.mjs');
 
 let pg = null, dbN = 0;
 const procs = new Set();
+// every temporary folder a test makes (the database cluster, each server's DATA_DIR), removed when the test stops: the
+// database's own clean-up runs in an exit hook that process.exit skips, so each run left 50-100 MB behind and repeated
+// suite runs filled the disk until a run died mid-suite with "No space left on device" (security round 548)
+const temps = new Set();
+const tempDir = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); temps.add(d); return d; };
+const removeTemps = () => { for (const d of temps) try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* in use or gone */ } temps.clear(); };
 export async function testPostgres() {
-  if (!pg) pg = await startDevPostgres(fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-pg-')) + '/data', { persistent: false });
+  if (!pg) pg = await startDevPostgres(tempDir('soldunk-pg-') + '/data', { persistent: false });
   return pg;
 }
 export async function stopAll() {
   for (const p of procs) p.kill('SIGKILL');
   procs.clear();
   if (pg) { await pg.stop().catch(() => {}); pg = null; }
+  removeTemps();
 }
-process.on('exit', () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } });
+process.on('exit', () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } if (!pg) removeTemps(); });
 
 // The daily pot takes no entry in its last minutes (POTS.CUTOFF_MS) and closes at midnight UTC, so a test that enters a
 // pot fails when CI happens to run just before midnight (Dec 16 23:56). A pot test calls this on its server: that close
@@ -43,7 +50,7 @@ export async function bootServer(env = {}, { quiet = true, server = SERVER, dbUr
   const port = await freePort();
   const p = await testPostgres();
   const dbUrl = useDb || await p.createDb('t' + process.pid + '_' + (++dbN));
-  const dataDir = useDir || fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-data-'));
+  const dataDir = useDir || tempDir('soldunk-data-');
   const proc = spawn(process.execPath, [server], {
     env: { ...process.env, MOCK_CHAIN: '1', PORT: String(port), DATABASE_URL: dbUrl, DATA_DIR: dataDir, MIN_REALTIME: '0', RATE_LIMIT: '0', LOG_LEVEL: quiet ? 'error' : 'info', ...env },
     stdio: ['ignore', 'pipe', 'pipe']

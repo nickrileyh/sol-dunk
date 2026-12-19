@@ -56,6 +56,6 @@ try {
   if (S.proc.exitCode !== 0) console.log(out.split('\n').filter((l) => /shut|cut|error/.test(l)).slice(-6).join('\n'));
   stuck.sock.destroy(); soon.sock.destroy();
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'slow body at a restart: FAILED' : 'slow body at a restart: all checks passed');
 process.exit(failed() ? 1 : 0);

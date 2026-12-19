@@ -127,6 +127,6 @@ try {
 
   await pool.end();
   s.kill();
-} finally { stopAll(); }
+} finally { await stopAll(); }
 if (failed()) { console.log(`moved winnings: ${failed()} check(s) failed`); process.exit(1); }
 console.log('moved winnings: all checks passed');

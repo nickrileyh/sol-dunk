@@ -69,6 +69,6 @@ try {
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
 if (pool) await pool.end().catch(() => {});
 if (rpc) rpc.close();
-stopAll();
+await stopAll();
 console.log(failed() ? 'set-aside SOL is owed: FAILED' : 'set-aside SOL is owed: all checks passed');
 process.exit(failed() ? 1 : 0);

@@ -52,7 +52,7 @@ try {
   }
   await db.end();
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failed() ? 'migrations shifted by main: FAILED' : 'migrations shifted by main: all checks passed');
 process.exit(failed() ? 1 : 0);

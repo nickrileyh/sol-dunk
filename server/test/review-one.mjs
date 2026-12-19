@@ -36,6 +36,6 @@ try {
   const w3 = await p.api('/api/withdraw', { lamports: 1.2 * SOL });
   check(w3.status === 'review', 'after the first is rejected a new one can wait: ' + JSON.stringify(w3).slice(0, 120));
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'one withdrawal in review: FAILED' : 'one withdrawal in review: all checks passed');
 process.exit(failed() ? 1 : 0);

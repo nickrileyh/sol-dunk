@@ -29,6 +29,6 @@ try {
   let more = 0;
   for (let i = 0; i < 10; i++) if ((await post(srv.url, '/api/auth/nonce', { address: bs58.encode(nacl.sign.keyPair().publicKey) })).status === 429) more++;
   check(more >= 5, 'asking for sign-in messages is still limited by address: ' + more + ' of 10 refused');
-} finally { stopAll(); }
+} finally { await stopAll(); }
 if (failed()) { console.log(`signin shared ip: ${failed()} check(s) failed`); process.exit(1); }
 console.log('signin shared ip: all checks passed');

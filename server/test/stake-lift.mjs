@@ -44,6 +44,6 @@ try {
   const kyc = await alice(`/users/${a}/kyc`, { status: 'verified' });
   check(kyc.pending === true, 'and so is marking its identity verified: ' + JSON.stringify(kyc).slice(0, 120));
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'stake then lift: FAILED' : 'stake then lift: all checks passed');
 process.exit(failed() ? 1 : 0);

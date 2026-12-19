@@ -54,6 +54,6 @@ try {
 // 4. the setting
 check(loadConfig({}).CFG.exportStallMs === 30_000, 'the default is 30 s');
 check(/EXPORT_STALL_MS must be from 1000 to 600000/.test(loadConfig({ EXPORT_STALL_MS: '0' }).errors.join(' ')), 'a stall time of 0 is refused');
-stopAll();
+await stopAll();
 console.log(failed() ? 'export stall: FAILED' : 'export stall: all checks passed');
 process.exit(failed() ? 1 : 0);

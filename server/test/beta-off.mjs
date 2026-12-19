@@ -32,6 +32,6 @@ try {
   await A('/allowlist', { add: [addr] });
   const back = await c2.api('/api/run/start', { difficulty: 0, lamports: 10_000_000, clientSeed: 'betaoff2' });
   check(!!back.runId, 'put back on the list, it plays again: ' + JSON.stringify([back.status, back.error]));
-} finally { stopAll(); }
+} finally { await stopAll(); }
 if (failed()) { console.log(`beta off: ${failed()} check(s) failed`); process.exit(1); }
 console.log('beta off: all checks passed');

@@ -47,6 +47,6 @@ try {
   const ln = await alice(`/users/${lme.address}/adjust`, { lamports: -0.1 * SOL, note: 'fee taken back' });
   check(ln.ok && !ln.pending, 'taking SOL off an account behind what it put in needs one admin, as before: ' + JSON.stringify(ln).slice(0, 120));
 } catch (e) { check(false, 'error: ' + (e.stack || e)); }
-stopAll();
+await stopAll();
 console.log(failed() ? 'lower then lift: FAILED' : 'lower then lift: all checks passed');
 process.exit(failed() ? 1 : 0);
