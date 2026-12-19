@@ -13,6 +13,6 @@ try {
   const ri = await ci.signIn(inKp), ro = await co.signIn(outKp);
   check(!!ri.r.token, 'the listed wallet still signs in');
   check(!ro.r.token && ro.r.status === 403 && /closed beta/.test(ro.r.error || ''), 'the unlisted wallet is refused once it has signed: ' + JSON.stringify([ro.r.status, ro.r.error]));
-} finally { stopAll(); }
+} finally { await stopAll(); }
 if (failed()) { console.log(`allowlist oracle: ${failed()} check(s) failed`); process.exit(1); }
 console.log('allowlist oracle: ok');
