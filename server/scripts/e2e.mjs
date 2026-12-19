@@ -7,12 +7,13 @@
 // PLAYER_KEY is a keypair file (the Solana CLI's JSON format; scripts/keygen.mjs makes one). On devnet the script
 // asks the faucet for SOL if the wallet is low; if the faucet refuses, use https://faucet.solana.com. RPC_URL
 // defaults to the network's public endpoint (the server's /api/config says which network).
+// EXPECT_HOUSE=<house address> makes the script refuse a server that names another house (required on mainnet).
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { Connection, Keypair, LAMPORTS_PER_SOL } from '@solana/web3.js';
-import { checkDepositMessage } from '../lib/depositcheck.mjs';
+import { checkDepositMessage, houseToCheck } from '../lib/depositcheck.mjs';
 
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs');
@@ -37,6 +38,8 @@ if (!process.env.PLAYER_KEY) { console.error('Set PLAYER_KEY to a keypair file (
 const kp = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.PLAYER_KEY, 'utf8'))));
 const me = kp.publicKey.toBase58();
 say(`server ${base} on ${cfg.network}, house ${cfg.house}; player ${me}`);
+let house; // the address the deposit may go to: EXPECT_HOUSE when set, and required on mainnet (security round 685)
+try { house = houseToCheck(cfg, process.env); } catch (e) { console.error(e.message); process.exit(2); }
 
 let onChain = await conn.getBalance(kp.publicKey);
 const need = Math.round((depositSol + 0.01) * LAMPORTS_PER_SOL);
@@ -59,7 +62,7 @@ say('signed in; balance', (await api('/api/me')).balance / 1e9, 'SOL');
 // else: security round 658), sign it, send it, report it
 const depLamports = Math.round(depositSol * LAMPORTS_PER_SOL);
 const prep = await api('/api/deposit/prepare', { lamports: depLamports });
-const tx = checkDepositMessage(prep.message, { payer: me, house: cfg.house, lamports: depLamports });
+const tx = checkDepositMessage(prep.message, { payer: me, house: house, lamports: depLamports });
 tx.sign(kp);
 const depSig = await conn.sendRawTransaction(tx.serialize());
 say('deposit sent', depSig);

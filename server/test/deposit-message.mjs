@@ -3,7 +3,7 @@
 // No server or network: the messages are built here the way lib/chain.mjs builds them, then changed one way each.
 import { Keypair, Transaction, SystemProgram, ComputeBudgetProgram } from '@solana/web3.js';
 import bs58 from 'bs58';
-import { checkDepositMessage } from '../lib/depositcheck.mjs';
+import { checkDepositMessage, houseToCheck } from '../lib/depositcheck.mjs';
 import { RpcChain } from '../lib/chain.mjs';
 import { check, failed } from './lib/harness.mjs';
 
@@ -36,6 +36,14 @@ check(refused(build([limit(250_000), send(50_000_000)], other), /another fee pay
 check(refused(build([limit(5_000_000), send(50_000_000)]), /unexpected compute unit limit/), 'a unit limit outside the server\'s range is refused');
 check(refused(build([limit(250_000)]), /no transfer/), 'a message with no transfer is refused');
 check(refused('not-a-message', /could not be read/), 'a message that can\'t be read is refused');
+
+// security round 685: the house to check against can be pinned, and must be on mainnet
+const H = house.toBase58(), O = other.toBase58();
+const refusedBy = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
+check(houseToCheck({ house: H, network: 'devnet' }, {}) === H, 'with no pin, a test network\'s own house is used');
+check(houseToCheck({ house: H, network: 'devnet' }, { EXPECT_HOUSE: H }) === H, 'a pin that matches is used');
+check(refusedBy(() => houseToCheck({ house: O, network: 'devnet' }, { EXPECT_HOUSE: H }), /names .* as its house, not/), 'a server naming another house than the pin is refused');
+check(refusedBy(() => houseToCheck({ house: H, network: 'mainnet-beta' }, {}), /set EXPECT_HOUSE/), 'on mainnet the script needs the pin');
 
 if (failed()) console.log(`deposit message: ${failed()} check(s) failed`); else console.log('deposit message: all checks passed');
 process.exit(failed() ? 1 : 0);

@@ -32,3 +32,14 @@ export function checkDepositMessage(b58, { payer, house, lamports }) {
   if (transfers !== 1) throw new Error('the deposit message has no transfer');
   return tx;
 }
+
+// The house address to check the deposit against (security round 685). /api/config comes from the same server that
+// builds the deposit, so a wrong SERVER_URL (a typo, a look-alike, a hijacked name) names its own house there too and the
+// check above passes. EXPECT_HOUSE pins it: a server naming another house is refused. On mainnet, where the deposit is
+// real SOL, the script won't run without it.
+export function houseToCheck(cfg, env = {}) {
+  const pin = String(env.EXPECT_HOUSE || '').trim();
+  if (pin && pin !== cfg.house) throw new Error(`the server at this address names ${cfg.house} as its house, not ${pin} (EXPECT_HOUSE): check SERVER_URL`);
+  if (!pin && cfg.network === 'mainnet-beta') throw new Error('on mainnet, set EXPECT_HOUSE to the house address you expect: the deposit is real SOL and goes where the server says');
+  return pin || cfg.house;
+}
