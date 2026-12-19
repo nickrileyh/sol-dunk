@@ -321,6 +321,7 @@ export function mountAdmin(app, ctx) {
   async function seenGuard(t, req, action, target, reasons, ahead) {
     const b = req.body || {};
     if (b.approval == null) return;
+    if (!(Number.isSafeInteger(Number(b.approval)) && Number(b.approval) > 0) || typeof b.approval === 'object') return; // second() refuses it (round 704)
     const a = (await t.q(`select requested_by, body from approvals where id = $1 and action = $2 and target = $3 and status = 'pending'`, [Number(b.approval), action, String(target)])).rows[0];
     const seen = a && a.body && a.body.seenAtRequest;
     if (!seen) return;
@@ -544,8 +545,15 @@ export function mountAdmin(app, ctx) {
     // needs a second admin (when there are two), and even then it ends 24 hours later, not at once, as a cooling-off
     // period; a reopen already counting down is left as it is.
     if (u.closed.reopening) throw bad(`This closure is already being lifted: it ends at ${new Date(u.closed.until).toISOString()}`);
+    // the request is for the closure as it stood when asked (security round 706): closed again since (for longer, or for
+    // good, at the player's request), an old request mustn't lift the new closure
+    if (b.approval != null && Number.isSafeInteger(Number(b.approval)) && typeof b.approval !== 'object') {
+      const q = (await t.q(`select requested_by, body from approvals where id = $1 and action = 'user.reopen' and target = $2 and status = 'pending'`, [Number(b.approval), u.address])).rows[0];
+      const was = q && q.body && q.body.seenAtRequest && q.body.seenAtRequest.closedAt;
+      if (q && was !== u.closed.at) throw bad(`The account was closed again after ${q.requested_by} asked to lift it: that request is for the old closure. Ask again if the new one should be lifted too`);
+    }
     const wait = await second(t, req, { action: 'user.reopen', target: u.address, lamports: 0, always: true });
-    if (wait) return wait;
+    if (wait) { await t.q(`update approvals set body = body || $2::jsonb where id = $1`, [wait.approval, JSON.stringify({ seenAtRequest: { closedAt: u.closed.at } })]); return wait; }
     const until = Date.now() + REOPEN_WAIT_MS;
     u.closed = { ...u.closed, until: u.closed.until == null ? until : Math.min(u.closed.until, until), reopening: { at: Date.now() } }; // who and why go in the audit log only: the player's export carries closed
     tellOwner(t, req, `Self-exclusion of ${u.address} lifted early: it ends ${new Date(u.closed.until).toISOString()} (note: ${String(b.note).slice(0, 120)})`);

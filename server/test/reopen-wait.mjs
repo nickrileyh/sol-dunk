@@ -8,6 +8,7 @@ const SOL = 1e9, A1 = 'reopen-alice-' + 'a'.repeat(40), A2 = 'reopen-bob-' + 'b'
 try {
   const s = await bootServer({ ADMIN_TOKENS: `alice=${A1},bob=${A2}` });
   const alice = admin(s.url, A1), bob = admin(s.url, A2);
+  const A0 = async (addr) => { const c = (await alice(`/users/${addr}`)).user.closed; return c ? c.until : 'open'; };
   const c = apiClient(s.url); const { address } = await c.signIn();
   await c.api('/api/dev/faucet', { lamports: 1 * SOL });
   check((await alice(`/users/${address}/close`, { days: 30, note: 'asked by email' })).ok, 'alice closes the account for 30 days');
@@ -21,6 +22,13 @@ try {
   check((await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'reopenwait1' })).code === 'closed', 'play still waits');
   const own = await fetch(s.url + '/api/me/export', { headers: { authorization: 'Bearer ' + c.token } }).then((r) => r.text());
   check(own.length > 100 && !/bob|alice|127\.0\.0\.1|checked with the player/.test(own), 'the player\'s own export names no operator, address or reopening note');
+  // security round 706: a request to lift a closure doesn't lift a later one (closed again, for good, in between)
+  const e = apiClient(s.url); const ee = await e.signIn();
+  check((await alice(`/users/${ee.address}/close`, { days: 30 })).ok, 'another account closed for 30 days');
+  const ask2 = await alice(`/users/${ee.address}/reopen`, { note: 'player says it was a mistake' });
+  check((await bob(`/users/${ee.address}/close`, { note: 'player asked again: for good' })).ok, 'then closed again for good before anyone confirms');
+  const late = await bob(`/users/${ee.address}/reopen`, { note: 'player says it was a mistake', approval: ask2.approval });
+  check(late.status === 400 && /closed again/.test(late.error || '') && (await A0(ee.address)) === null, 'the old request can\'t lift the new closure: ' + (late.error || JSON.stringify(late).slice(0, 120)));
   for (let h = 0; h < 25; h++) await fetch(s.url + '/api/dev/clock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ shift: 3_600_000 }) });
   const st = await c.api('/api/run/start', { difficulty: 0, lamports: 0.02 * SOL, clientSeed: 'reopenwait2' });
   check(!st.error && st.runId, '25 hours later play starts again: ' + (st.error || ''));
