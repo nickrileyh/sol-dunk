@@ -2285,7 +2285,11 @@
     // a pot you played has closed since you last looked: say how it went
     const L = potState && potState.last;
     if (L && L.me && prefs.potSeen !== L.key) {
-      prefs.potSeen = L.key; saveAll();
+      prefs.potSeen = L.key;
+      // the pot's payout counts in the Stats totals, as a duel's or a special's does (its entries already count as
+      // wagered): once, the first time this device sees the closed pot
+      if (L.me.won > 0) stats.returned = round9(stats.returned + L.me.won);
+      saveAll();
       if (L.me.won > 0) { toast('Pot closed: you came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL'); Sound.cash(); setBalance(); celebrate(130); }
       else if (L.refunded) toast('The old challenge pot closed: your entry came back');
       else toast('Pot closed: you came ' + (L.me.place ? ordinal(L.me.place) : 'in') + ' of ' + L.entrants);
