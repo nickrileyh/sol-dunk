@@ -10876,7 +10876,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (PYRO.t >= 0) { PYRO.t += dt; if (PYRO.t > (PYRO.n - 1) * PYRO_GAP + PYRO_T) PYRO.t = -1; }
     { const pv = BEAT.v; BEAT.v = REDUCED ? 0 : Sound.kick(); // the board pulses with the streak groove's kick
       // and the sound button nods along on each kick as it's heard, so the groove has a home in the HUD too
-      if (BEAT.v > 0.6 && pv < 0.3) hudAnim(BEAT.btn || (BEAT.btn = $('muteBtn')), 'beat', [{ transform: 'scale(1.12)', boxShadow: '0 0 12px rgba(153,69,255,0.6)' }, { transform: 'scale(1)', boxShadow: '0 0 0 rgba(153,69,255,0)' }], { duration: 260, easing: 'ease-out' }); }
+      if (BEAT.v > 0.6 && pv < 0.3) hudAnim(BEAT.btn || (BEAT.btn = $('muteBtn')), 'beat', [{ transform: 'scale(1.5)', boxShadow: '0 0 24px rgba(153,69,255,1)' }, { transform: 'scale(1)', boxShadow: '0 0 0 rgba(153,69,255,0)' }], { duration: 520, easing: 'linear' }); }
     { const on = phase === 'play' && !run.lost && !ball.hidden && run.streak >= LASER_FROM ? 1 : 0; LASER.a += (on - LASER.a) * (1 - Math.exp(-dt * (on ? 2.5 : 1.8))); if (!on && LASER.a < 0.003) LASER.a = 0; if (LASER.a > 0 && !REDUCED) LASER.t += dt; }
     if (CROWD.wv >= 0) { CROWD.wv += dt; if (CROWD.wv > WAVE_T) CROWD.wv = -1; }
     if (CROWD.gr >= 0) { CROWD.gr += dt; if (CROWD.gr > GROAN_T) CROWD.gr = -1; }
