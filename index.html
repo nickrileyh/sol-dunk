@@ -7182,6 +7182,7 @@ if (run.slow && run.level < NL) { run.slow = false; callout('Cleared at 3/4 spee
 }
 if (!REDUCED) view.shake = Math.max(view.shake, 2);
 greenLight();
+boardSay('Level ' + run.level + ' cleared');
 confetti(ball.x, ball.y - 30, 56);
 cheer(0.75);
 Sound.checkpoint(); buzz([12, 40, 12]);

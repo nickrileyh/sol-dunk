@@ -4084,6 +4084,7 @@
     }
     if (!REDUCED) view.shake = Math.max(view.shake, 2);
     greenLight();
+    boardSay('Level ' + run.level + ' cleared'); // the board (and the scoreboard up in the roof) says so; a perfect level says that instead
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
     Sound.checkpoint(); buzz([12, 40, 12]);
