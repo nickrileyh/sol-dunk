@@ -8441,6 +8441,10 @@ if (p.life <= 0) continue;
 p.vy += p.g * dt;
 if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; }
 p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+if (p.kind === 1 && !p.land && p.vy > 0 && p.y > W.FLOOR + 3) {
+p.land = 1; p.y = W.FLOOR + 3 + Math.random() * 14; p.vx = p.vy = p.g = p.vr = 0;
+p.life = p.max = Math.max(0.9, Math.min(1.6, p.life + 0.6));
+}
 parts[live++] = p;
 }
 parts.length = live;
@@ -10032,8 +10036,10 @@ const add = p.kind === 0 || p.kind === 3 || p.kind === 5 || p.kind === 12 || p.k
 c.globalCompositeOperation = add ? 'lighter' : 'source-over';
 if (p.kind === 0) { c.globalAlpha = t; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (0.5 + t * 0.5), 0, Math.PI * 2); c.fill(); }
 else if (p.kind === 1) {
-const fl = REDUCED ? 0 : (p.fl || 0) + (p.max - p.life) * (p.vf || 0), cf = Math.cos(fl), al = Math.min(1, t * 2);
-c.globalAlpha = al; c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, 0.18 + 0.82 * Math.abs(cf));
+const fl = REDUCED || p.land ? 0 : (p.fl || 0) + (p.max - p.life) * (p.vf || 0), cf = p.land ? 0.3 : Math.cos(fl), al = Math.min(1, t * 2) * (p.land ? 0.75 : 1);
+c.globalAlpha = al; c.save(); c.translate(p.x, p.y);
+if (p.land) c.scale(1, 0.3);
+c.rotate(p.rot); c.scale(1, 0.18 + 0.82 * Math.abs(cf));
 c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
 const gl = cf > 0.8 ? (cf - 0.8) * 5 : 0;
 if (gl > 0.05) { c.globalAlpha = al * 0.55 * gl * gl; c.fillStyle = '#fff'; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
