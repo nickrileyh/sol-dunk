@@ -6372,6 +6372,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     STK.heat.forEach((i, k) => i.classList.toggle('f', k < Math.min(s, 5)));
     STK.next.textContent = 'Next swish ' + fmtX(E.hoopMultiplier(PAY.PAYTABLE[run.di][run.level - 1], 'S', s + 1));
     if (mode === 'pump' && !REDUCED) hudAnim(el, 'pump', [{ transform: 'scale(1)' }, { transform: 'scale(1.09)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 350, easing: 'ease-out' });
+    // reaching a new heat (3 in a row, then 5) sends a ring of the flame's light out from the badge's edge, once
+    if (mode === 'pump' && !REDUCED && (s === 3 || s === 5)) {
+      const c = s === 5 ? '20,241,149' : '153,69,255';
+      hudAnim(el, 'tier', [{ outline: '2px solid rgba(' + c + ',0.85)', outlineOffset: '0px' }, { outline: '2px solid rgba(' + c + ',0)', outlineOffset: '12px' }], { duration: 600, easing: 'ease-out' });
+    }
   }
 
   function hideStreak() { clearTimeout(STK.timer); STK.el.classList.remove('on', 'pump', 'broke', 'tuck'); }
