@@ -1814,6 +1814,12 @@
   // of jumping, in the same short roll as the pot; anything else (a new run, a loss, rings against rings) is set
   const fmtPts = (v) => String(Math.round(v));
   function setMult(v, fmt, animate) {
+    // the multiplier passing a whole number from 2× up (2×, 3×, …) is a moment: the number glints green and the LED
+    // board says it. Display only
+    if (animate && fmt === fmtMult && multShown != null && multShown.f === fmt && v >= 2 && Math.floor(v) > Math.floor(multShown.v)) {
+      if (!REDUCED) hudAnim(ui.mult, 'mile', [{ filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }, { filter: 'drop-shadow(0 0 14px rgba(20,241,149,0.85))', offset: 0.25 }, { filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }], { duration: 1100, easing: 'ease-out' });
+      boardSay(Math.floor(v) + '×');
+    }
     if (animate && multShown != null && multShown.f === fmt && v > multShown.v) countUp(ui.mult, multShown.v, v, fmt, 320);
     else { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = fmt(v); }
     multShown = { v, f: fmt };
