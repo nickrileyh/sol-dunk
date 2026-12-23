@@ -5086,7 +5086,15 @@
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
-      if (shave) { Sound.shave(); buzz([4, 20, 4]); }
+      if (shave) {
+        Sound.shave(); buzz([4, 20, 4]);
+        if (!REDUCED) {
+          // the edge of the rim it slipped past catches the light: a small violet bloom there and a few motes blown back
+          const sg = (b.x - h.x) * h.c + (b.y - hy) * h.s < 0 ? -1 : 1, er = E.hoopW(h, st.tick * DT) / 2, ex = hx + sg * er * h.c, ey = hy + sg * er * h.s;
+          spawn({ x: ex, y: ey, kind: 13, life: 0.35, max: 0.35, size: 3, grow: 16, a: 0.4, color: h.cp ? RING_GLOW.cp : '180,138,255' });
+          for (let i = 0; i < 4; i++) spawn({ x: ex, y: ey, vx: -rnd(60, 130), vy: rnd(-40, 40), life: 0.35, max: 0.35, size: 1.4, color: h.cp ? '#4cf0ae' : '#b48aff', kind: 0, drag: 3 });
+        }
+      }
       if (center) {
         Sound.center();
         if (!REDUCED) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; spawn({ x: hx, y: hy, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, life: 0.45, max: 0.45, size: 1.8, color: '#ffffff', kind: 0, drag: 3 }); }
