@@ -1175,6 +1175,8 @@ body.hud-play.card-up #dim { opacity: 1; }
   transition: opacity 0.3s, transform 0.7s cubic-bezier(.2, .9, .2, 1) 0.08s; }
 #banner.show .b1::after { opacity: 0.8; transform: none; }
 @media (prefers-reduced-motion: reduce) { #banner .b1::after { transition: opacity 0.3s; transform: none; } }
+#banner.ground .b2 { color: rgb(var(--nova-text)); text-shadow: 0 0 12px rgba(var(--nova), 0.45), 0 1px 8px rgba(0, 0, 0, 0.6); }  /* new ground: the line under the level's name, and its bar, in green */
+#banner.ground .b1::after { background: linear-gradient(90deg, rgba(var(--nova), 0), rgba(var(--nova-hi), 0.95) 50%, rgba(var(--nova), 0)); box-shadow: 0 0 10px rgba(var(--nova), 0.7); }
 
 /* cards over the court: lit from above, with the hall's purple round them; they spring in */
 .card { background: linear-gradient(180deg, #1e1833 0%, #141020 44%, #100c19 100%);
@@ -6633,6 +6635,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   let bannerTimer = 0, bannerUntil = 0;
   function banner(t, s, ms) {
     ui.bannerT.textContent = t; ui.bannerS.textContent = s || '';
+    ui.banner.classList.toggle('ground', /^New ground/.test(s || '')); // a level never reached before is lit green, the colour of progress
     ui.banner.classList.add('show'); clearTimeout(bannerTimer);
     bannerUntil = performance.now() + (ms || 1300) + 350; // until it has faded out
     bannerTimer = setTimeout(() => ui.banner.classList.remove('show'), ms || 1300);
