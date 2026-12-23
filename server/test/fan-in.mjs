@@ -150,7 +150,7 @@ await fetch(s.url + '/api/dev/duel/sweep', { method: 'POST', headers: { 'content
 {
   const WA = await wallet(2), WB = await wallet(2), fs = []; for (let i = 0; i < 5; i++) fs.push(await wallet(5));
   const ra = [], rb = [];
-  for (const f of fs) for (let k = 0; k < 2; k++) { ra.push(await duel(f, WA, SOL / 2, 'one')); rb.push(await duel(f, WB, SOL / 2, 'one')); } // a stake no earlier case left marks at
+  for (const f of fs) for (let k = 0; k < 2; k++) { ra.push(await duel(f, WA, SOL / 2, 'one', true)); rb.push(await duel(f, WB, SOL / 2, 'one', true)); } // the winners fly their best of 8: a pro flight out at ring 2 with a rim on ring 1 lost to a feeder's swish once, and that winner stayed under the line // a stake no earlier case left marks at
   console.log('split one-ring duels', JSON.stringify({ a: ra, b: rb }));
   check(/duel-fan-in/.test(reasons(await holdOf(WA))) && /duel-fan-in/.test(reasons(await holdOf(WB))), 'two winners sharing the same feeders are both held: ' + reasons(await holdOf(WA)) + ' ' + reasons(await holdOf(WB)));
 }
