@@ -5071,7 +5071,7 @@
       // colours on a streak; the wider second ripple is the deeper tone, so it reads as light, not a grey line (the
       // first is tinted enough to read as violet too: a near-white #ebe2ff looked like a thin grey line on the court)
       const rc = nova ? heatHex(1, 'inner') : hot ? heatHex(0, 'inner') : h.cp ? '#a6ffd6' : '#cdb0ff';
-      const rc2 = hot ? rc : h.cp ? '#4cf0ae' : '#b28aff', lc = h.cp ? RING_GLOW.cp : nova ? heatRgb(1) : hot ? heatRgb(0) : '214,196,255';
+      const rc2 = hot ? rc : h.cp ? '#4cf0ae' : '#b28aff', lc = h.cp ? RING_GLOW.cp : nova ? heatRgb(1) : hot ? heatRgb(0) : '180,138,255'; // the rings' violet, a touch lighter: pale lavender read as a grey smudge under the ring
       const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0; // an upright ring's ripple stands up with it
       spawn({ x: hx, y: hy, kind: 3, life: 0.5, max: 0.5, size: hw / 2 + P.RP, color: rc, rot });
       if (!REDUCED) {
@@ -5101,7 +5101,7 @@
       if (rat) {
         Sound.cheer(0.18); buzz([6, 30, 10]);
         if (!REDUCED) {
-          const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0, lc = h.cp ? RING_GLOW.cp : '214,196,255';
+          const hw = E.hoopW(h, st.tick * DT), rot = h.v ? -Math.PI / 2 : 0, lc = h.cp ? RING_GLOW.cp : '180,138,255';
           spawn({ x: hx, y: hy, kind: 3, life: 0.55, max: 0.55, size: hw / 2 + P.RP, grow: 40, lw: 4, a: 0.4, color: h.cp ? '#4cf0ae' : '#b28aff', rot });
           if (h.v) spawn({ x: hx + 24, y: hy, kind: 13, life: 0.45, max: 0.45, size: 20, grow: 34, ry: 0.45, a: 0.16, color: lc });
           else spawn({ x: hx, y: hy, kind: 12, life: 0.45, max: 0.45, size: 38, w: hw * 0.3, a: 0.13, color: lc });
