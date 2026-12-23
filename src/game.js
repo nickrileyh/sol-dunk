@@ -1814,6 +1814,12 @@
   // of jumping, in the same short roll as the pot; anything else (a new run, a loss, rings against rings) is set
   const fmtPts = (v) => String(Math.round(v));
   function setMult(v, fmt, animate) {
+    // the multiplier passing a whole number from 2× up (2×, 3×, …) is a moment: the number glints green and the LED
+    // board says it. Display only
+    if (animate && fmt === fmtMult && multShown != null && multShown.f === fmt && v >= 2 && Math.floor(v) > Math.floor(multShown.v)) {
+      if (!REDUCED) hudAnim(ui.mult, 'mile', [{ color: '#14f195', filter: 'drop-shadow(0 0 12px rgba(20,241,149,0.8))' }, { color: '#14f195', filter: 'drop-shadow(0 0 12px rgba(20,241,149,0.8))', offset: 0.3 }, { filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }], { duration: 1100, easing: 'ease-out' });
+      boardSay(Math.floor(v) + '×');
+    }
     if (animate && multShown != null && multShown.f === fmt && v > multShown.v) countUp(ui.mult, multShown.v, v, fmt, 320);
     else { ui.mult._cu = (ui.mult._cu || 0) + 1; ui.mult.textContent = fmt(v); }
     multShown = { v, f: fmt };
@@ -4093,6 +4099,8 @@
     if (!REDUCED) view.shake = Math.max(view.shake, 2);
     greenLight();
     boardSay('Level ' + run.level + ' cleared'); // the board (and the scoreboard up in the roof) says so; a perfect level says that instead
+    // the level's name in the HUD lights green for a moment, the green ring's colour, as the level is cleared
+    if (!REDUCED) hudAnim(ui.level, 'clr', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7), 0 1px 8px rgba(0,0,0,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7), 0 1px 8px rgba(0,0,0,0.7)', offset: 0.35 }, {}], { duration: 1400, easing: 'ease-out' });
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
     Sound.checkpoint(); buzz([12, 40, 12]);
@@ -5089,7 +5097,15 @@
       if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
       if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9); // each swish feeds the fire
       Sound.swish(streak); buzz(10);
-      if (shave) { Sound.shave(); buzz([4, 20, 4]); }
+      if (shave) {
+        Sound.shave(); buzz([4, 20, 4]);
+        if (!REDUCED) {
+          // the edge of the rim it slipped past catches the light: a small violet bloom there and a few motes blown back
+          const sg = (b.x - h.x) * h.c + (b.y - hy) * h.s < 0 ? -1 : 1, er = E.hoopW(h, st.tick * DT) / 2, ex = hx + sg * er * h.c, ey = hy + sg * er * h.s;
+          spawn({ x: ex, y: ey, kind: 13, life: 0.35, max: 0.35, size: 3, grow: 16, a: 0.4, color: h.cp ? RING_GLOW.cp : '180,138,255' });
+          for (let i = 0; i < 4; i++) spawn({ x: ex, y: ey, vx: -rnd(60, 130), vy: rnd(-40, 40), life: 0.35, max: 0.35, size: 1.4, color: h.cp ? '#4cf0ae' : '#b48aff', kind: 0, drag: 3 });
+        }
+      }
       if (center) {
         Sound.center();
         if (!REDUCED) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; spawn({ x: hx, y: hy, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, life: 0.45, max: 0.45, size: 1.8, color: '#ffffff', kind: 0, drag: 3 }); }
