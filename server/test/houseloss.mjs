@@ -26,6 +26,9 @@ try {
   // each start from a fresh player, so no run is left open in the way
   const start = async () => { const p = apiClient(s.url); await p.signIn(); await p.api('/api/dev/faucet', { lamports: 0.1 * SOL }); return p.api('/api/run/start', { difficulty: 0, lamports: 0.005 * SOL, clientSeed: 'lossseed' + seed++ }); };
   const paid = (lamports, kind = 'payout', ago = '0 seconds', ref = 'test') => pool.query(`insert into ledger (address, delta, kind, ref, balance_after, created_at) values ('LossTestWallet', $1, $2, $4, 0, now() - $3::interval)`, [lamports, kind, ago, ref]);
+  // the ledger refuses removals (migration 16, security round 624): the test's own made-up rows go as the superuser,
+  // with triggers set aside for that one transaction
+  const clearLoss = async () => { const k = await pool.connect(); try { await k.query('begin'); await k.query(`set local session_replication_role = replica`); await k.query(`delete from ledger where address = 'LossTestWallet'`); await k.query('commit'); } catch (e) { await k.query('rollback'); throw e; } finally { k.release(); } };
   const paused = async () => !!(await op('/overview')).pause.play;
   if (process.env.DEBUG_LOSS) setTimeout(() => console.log(s.output().slice(-3000)), 4000);
   const lines = (re) => s.output().split('\n').filter((l) => re.test(l));
@@ -63,7 +66,7 @@ try {
   await op('/pause', { play: false });
 
   // the day's line: losses spread over the day
-  await pool.query(`delete from ledger where address = 'LossTestWallet'`);
+  await clearLoss();
   await pool.query(`update settings set value = '{"at": 0}'::jsonb where key = 'houseLossFrom'`);
   await paid(3 * SOL, 'payout', '3 hours'); await paid(3 * SOL, 'mission', '9 hours'); await paid(1.5 * SOL, 'special_prize', '20 hours');
   await wait(2500);
@@ -73,7 +76,7 @@ try {
   // runs kept open past the hour (security round 499): every cleared level is a checkpoint, held up to 10 minutes, so one
   // run can last over an hour. Ten 0.5 SOL runs staked 65 minutes ago and cashed out now for their stakes lost the house
   // nothing, but the hour saw only the payouts: 5 SOL, past the 4 SOL line
-  await pool.query(`delete from ledger where address = 'LossTestWallet'`);
+  await clearLoss();
   await pool.query(`update settings set value = '{"at": 0}'::jsonb where key = 'houseLossFrom'`);
   for (let i = 0; i < 10; i++) { await paid(-0.5 * SOL, 'bet', '65 minutes', 'long-' + i); await paid(0.5 * SOL, 'payout', '0 seconds', 'long-' + i); }
   await wait(2500);

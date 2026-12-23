@@ -2868,6 +2868,16 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       log.alert('owed-drift', `The running total of what's owed (${solText(a.balances)} SOL in balances) doesn't match a full count (${solText(c.balances)} SOL). Bets are sized from it: pause play and run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
     }
     await watchHouseLoss(b);
+    await watchAddOnly();
+  }
+  // the ledger and the audit log refuse changes and removals (migration 16, security round 624), but the app's role owns
+  // them and could switch a trigger off: say so at once, since nothing the server does needs that
+  async function watchAddOnly() {
+    const r = (await db.pool.query(`select c.relname, t.tgname, t.tgenabled from pg_class c left join pg_trigger t on t.tgrelid = c.oid and t.tgname in ('ledger_add_only', 'ledger_no_truncate', 'audit_add_only', 'audit_no_truncate')
+      where c.relname in ('ledger', 'audit') and c.relkind = 'r' and c.relnamespace = 'public'::regnamespace`)).rows;
+    const on = new Set(r.filter((x) => x.tgname && x.tgenabled !== 'D').map((x) => x.tgname));
+    const off = ['ledger_add_only', 'ledger_no_truncate', 'audit_add_only', 'audit_no_truncate'].filter((n) => !on.has(n));
+    if (off.length) log.alert('add-only-off', `The ledger's or audit log's add-only guard is off or missing (${off.join(', ')}). Nothing the server does turns it off: someone with the database's app role did. Check the audit log and the ledger (ledger-check), then switch it back on: alter table <ledger|audit> enable trigger <name>.`, { level: 'error', everyMs: 60 * 60 * 1000 });
   }
   // every balance against the sum of its ledger lines: a mismatch means a balance changed without a ledger line
   async function watchLedger() {

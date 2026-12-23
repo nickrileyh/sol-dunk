@@ -296,6 +296,21 @@ const MIGRATIONS = [
     primary key (signature, from_address, address)
   );
   create index deposit_claims_by_address on deposit_claims(address);
+  `,
+  // 16: the ledger and the audit log are add-only (security round 624). The app's role owns its tables, so a bug that
+  // let SQL through, or anyone running code as the app, could rewrite a balance's history or wipe who did what. No code
+  // path changes or removes a row of either; now the database refuses to. The owner can still switch a trigger off,
+  // so the books watch alerts while one is off (server.mjs watchLedger); a separate owner role for migrations, with
+  // the app given only add and read on these two, is on the launch checklist.
+  `
+  create or replace function soldunk_add_only() returns trigger language plpgsql as $$
+  begin
+    raise exception 'the % is add-only: rows are never changed or removed (security round 624)', tg_table_name using errcode = '42501';
+  end $$;
+  create trigger ledger_add_only before update or delete on ledger for each row execute function soldunk_add_only();
+  create trigger ledger_no_truncate before truncate on ledger for each statement execute function soldunk_add_only();
+  create trigger audit_add_only before update or delete on audit for each row execute function soldunk_add_only();
+  create trigger audit_no_truncate before truncate on audit for each statement execute function soldunk_add_only();
   `
 ];
 
