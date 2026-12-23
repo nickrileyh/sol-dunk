@@ -9523,7 +9523,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
         // upright one, a burst of light out the far side)
         spawn({ x: hx, y: hy, kind: 3, life: 0.75, max: 0.75, size: hw / 2 + P.RP, grow: 64 + 8 * Math.min(streak, 5), lw: 5, a: 0.34, color: rc2, rot });
         if (h.v) spawn({ x: hx + 30, y: hy, kind: 13, life: 0.5, max: 0.5, size: 26, grow: 46 + 6 * Math.min(streak, 5), ry: 0.45, a: 0.24 + 0.035 * Math.min(streak, 5), color: lc });
-        else spawn({ x: hx, y: hy, kind: 12, life: 4, max: 4, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
+        else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
       }
       cheer(streak >= 10 ? 1 : streak >= 5 ? 0.85 : streak >= 3 ? 0.6 : 0.18 * streak, streak >= 3 ? null : 0);
       boardRipple(hx);
