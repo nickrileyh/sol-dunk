@@ -759,6 +759,35 @@ test('result: a run that beats today\'s longest streak says so', OPTS, async () 
   } finally { await ctx.close(); }
 });
 
+// Round 81: the last regular run on this difficulty went out on level 2, and this one gets through it: it says so
+test('result: a run past the level where the last run went out says so', OPTS, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('soldunk.prefs', JSON.stringify({ tour: 1, di: 0 })); localStorage.setItem('soldunk.stats', JSON.stringify({ runs: 10, hoops: 300, swishes: 100, ringRun: 60, history: [{ t: Date.now() - 60000, di: 0, bet: 0.01, payout: 0, level: 2, mult: 0, result: 'bust' }] })); localStorage.setItem('soldunk.profile', JSON.stringify({ tot: { streak: 99, rbest: 99 } })); } catch { /* storage off */ } });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  try {
+    await page.goto(PAGE);
+    await page.waitForFunction(() => window.__solDunk && __solDunk.phase() === 'lobby', null, { timeout: 15000 });
+    await page.click('#playBtn');
+    await page.waitForFunction(() => __solDunk.phase() === 'ready', null, { timeout: 10000 });
+    await page.evaluate(() => { __solDunk.autoplay('perfect'); __solDunk.tap(); });
+    let cps = 0;
+    for (let i = 0; i < 2400; i++) {
+      const ph = await page.evaluate(() => __solDunk.phase());
+      if (ph === 'checkpoint') { cps++; await page.waitForTimeout(500); await page.click(cps >= 2 ? '#cashBtn' : '#goBtn'); await page.waitForTimeout(300); }
+      if (ph === 'ready' && cps === 1) await page.evaluate(() => __solDunk.tap()); // level 2 waits for a tap
+      if (ph === 'over') break;
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => __solDunk.autoplay(null));
+    await page.waitForFunction(() => { const r = document.getElementById('result'); return r && !r.classList.contains('hide'); }, null, { timeout: 15000 });
+    const r = await page.evaluate(() => ({ hl: [...document.querySelectorAll('#resHl > *')].map((e) => e.textContent), level: __solDunk.run.level }));
+    assert.ok(r.level >= 2, 'the run reached level ' + r.level);
+    assert.ok(r.hl.includes('Past level 2, where your last run went out'), JSON.stringify(r.hl));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 // Round 50: "Watch your best run" flies the best run by itself from its own taps and ends where it did
 test('stats: "Watch your best run" replays the best run by itself, ring for ring', OPTS, async () => {
   const ctx = await browser.newContext(PHONE);
