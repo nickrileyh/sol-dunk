@@ -6026,6 +6026,26 @@
     if (e > 0.01) softGlow(c, x0 + JUMBO_W / 2, y0 + 20, JUMBO_W * 0.45, 12, '20,241,149', 0.16 * e, 0); // lifts with a cheer
     c.globalCompositeOperation = 'source-over';
   }
+  // Now and then a seat light up in the far deck twinkles, brightening for a moment and fading, a few at a time
+  // across the view, so the upper hall feels lived in (in the deck, y 90 to 126, far above the ring band; held still,
+  // a few on, with reduced motion). Drawn only.
+  const TWINK = (() => { const r = E.makeRng('twinkles'), out = []; for (let i = 0; i < 12; i++) out.push({ u: r() * RAFT_W, y: DECK_Y - 28 + r() * 32, per: 3.5 + r() * 5, ph: r() }); return out; })();
+  function drawTwinkles(c, left, width, shift) {
+    const t = view.time;
+    c.globalCompositeOperation = 'lighter';
+    for (let u0 = Math.floor((left - shift) / RAFT_W) * RAFT_W; u0 < left - shift + width; u0 += RAFT_W) {
+      for (const s of TWINK) {
+        const x = u0 + shift + s.u;
+        if (x < left - 6 || x > left + width + 6) continue;
+        const q = REDUCED ? (s.ph < 0.3 ? 0.08 : 1) : (t / s.per + s.ph) % 1;
+        if (q >= 0.16) continue; // lit for a sixth of its time
+        const a = Math.sin(Math.PI * q / 0.16);
+        softGlow(c, x, s.y, 5, 5, '214,196,255', 0.22 * a, 0);
+        c.globalAlpha = 0.7 * a; c.fillStyle = '#efe8ff'; c.fillRect(x - 0.7, s.y - 0.7, 1.4, 1.4);
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   function drawRafters(c, left, width) {
     drawBlimps(c, left, width);
     drawBanners(c, left, width);
@@ -6033,6 +6053,7 @@
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
+    drawTwinkles(c, left, width, shift);
     if (LASER.a > 0.01) drawLasers(c, left, width, shift);
     const e = CROWD.e;
     if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
@@ -6581,6 +6602,15 @@
       const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt), near = (1 - hgt) * (1 - hgt);
       softGlow(c, bx, F + 3, sw * (1.25 + 0.6 * hgt), sw * (0.24 + 0.08 * hgt), '0,0,0', 0.3 + 0.45 * (1 - hgt), 0.25);
       softGlow(c, bx, F + 3, sw * 0.72, sw * 0.11, '0,0,0', 0.7 * near, 0.45);
+      if (ball.fire > 0.02) {
+        // while it burns, the flame's light reaches the boards round the shadow: purple on fire, green at supernova,
+        // brighter the lower the ball flies (on the floor only, far below every ring)
+        const nv = ball.nova, fa = 0.16 * ball.fire * (0.35 + 0.65 * (1 - hgt));
+        const rgb = Math.round(153 - 133 * nv) + ',' + Math.round(69 + 172 * nv) + ',' + Math.round(255 - 106 * nv);
+        c.globalCompositeOperation = 'lighter';
+        softGlow(c, bx, F + 4, sw * (2.2 + 0.8 * hgt), sw * 0.32, rgb, fa, 0);
+        c.globalCompositeOperation = 'source-over';
+      }
       c.globalAlpha = 1;
       // the ball seen again in the polished boards once it comes down near them: a faint copy of its body, mirrored
       // and squashed like the board's reflection, only within a few ball widths of the floor (far below every ring),
