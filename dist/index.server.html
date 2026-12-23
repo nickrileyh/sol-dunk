@@ -136,8 +136,8 @@ width: max-content; max-width: min(calc(100vw - 32px), max(calc(var(--col, 100vw
 #prompt .s { margin-top: 4px; font-size: 14px; color: var(--label-2); }
 #prompt .s:empty { display: none; }
 #prompt .ring { position: relative; width: 46px; height: 46px; margin: 0 auto 12px; }
-#prompt .ring::before { content: ''; position: absolute; top: 16px; right: 16px; bottom: 16px; left: 16px; border-radius: 50%; background: #fff; animation: tapDot 1.3s ease-in-out infinite; }
-#prompt .ring::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.85); animation: tapHint 1.3s ease-out infinite; }
+#prompt .ring::before { content: ''; position: absolute; top: 16px; right: 16px; bottom: 16px; left: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px rgba(153, 69, 255, 0.75); animation: tapDot 1.3s ease-in-out infinite; }
+#prompt .ring::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; border: 1.5px solid rgba(180, 138, 255, 0.95); box-shadow: 0 0 8px rgba(153, 69, 255, 0.55), inset 0 0 6px rgba(153, 69, 255, 0.35); animation: tapHint 1.3s ease-out infinite; }
 #prompt.watch .ring { display: none; }
 #prompt:not(.show) .ring::before, #prompt:not(.show) .ring::after { animation-play-state: paused; }
 @keyframes tapHint { 0% { transform: scale(0.36); opacity: 0.95; } 100% { transform: scale(1.35); opacity: 0; } }
@@ -5297,7 +5297,11 @@ if (s <= 1) { el.classList.remove('on', 'pump'); return; }
 el.classList.add('on');
 el.classList.toggle('t3', s >= 3 && s < 5); el.classList.toggle('t5', s >= 5);
 STK.n.textContent = s; STK.t.textContent = streakName(s);
-STK.heat.forEach((i, k) => i.classList.toggle('f', k < Math.min(s, 5)));
+STK.heat.forEach((i, k) => {
+const f = k < Math.min(s, 5);
+if (f && !i.classList.contains('f') && mode === 'pump' && !REDUCED) hudAnim(i, 'pop', [{ transform: 'scaleY(2.2)' }, { transform: 'scaleY(1)' }], { duration: 320, easing: EASE_OUT });
+i.classList.toggle('f', f);
+});
 STK.next.textContent = 'Next swish ' + fmtX(E.hoopMultiplier(PAY.PAYTABLE[run.di][run.level - 1], 'S', s + 1));
 if (mode === 'pump' && !REDUCED) hudAnim(el, 'pump', [{ transform: 'scale(1)' }, { transform: 'scale(1.09)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 350, easing: 'ease-out' });
 if (mode === 'pump' && !REDUCED && (s === 3 || s === 5)) {
@@ -7302,7 +7306,12 @@ const BUST_TITLES = { rimhit: 'Rim hit', rimout: 'Rimmed out', over: 'Over the r
 function onBust(kind, h) {
 phase = 'over';
 run.lost = true; run.lastPing = null; setHeat(0);
-if (run.mode === 'run' || run.mode === 'practice') { ui.mult.classList.add('lost'); ui.potCap.classList.add('lost'); }
+if (run.mode === 'run' || run.mode === 'practice') {
+ui.mult.classList.add('lost'); ui.potCap.classList.add('lost');
+if (!REDUCED) hudAnim(ui.mult, 'lose', [{ transform: 'none' }, { transform: 'translateX(-5px)', offset: 0.15 }, { transform: 'translateX(4px)', offset: 0.35 }, { transform: 'translateX(-2px) translateY(2px)', offset: 0.55 }, { transform: 'translateY(2px)', offset: 0.75 }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
+const pe = run.st && ui.pips.children[run.st.next];
+if (pe) hudAnim(pe, 'out', REDUCED ? [{ background: 'rgba(255,255,255,0.55)' }, {}] : [{ background: 'rgba(255,255,255,0.8)', opacity: 1 }, { opacity: 0.25, offset: 0.2 }, { opacity: 0.9, offset: 0.35 }, { opacity: 0.2, offset: 0.55 }, { opacity: 0.6, offset: 0.7 }, { background: 'rgba(255,255,255,0.16)', opacity: 1 }], { duration: 700, easing: 'linear' });
+}
 clearCallouts(); clearNotices();
 if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
 if (practicing() && !run.watch) { const pk = (run.drill ? run.drill + ':' : '') + run.di + ':' + run.level; PRAC_MISS[pk] = (PRAC_MISS[pk] || 0) + 1; }
