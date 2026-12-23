@@ -833,8 +833,10 @@ export function mountAdmin(app, ctx) {
     }
     if (next.play !== true || !cur.play) delete next.playWhy; // a pause set or lifted by hand is the admin's own
     await t.putSetting('pause', next);
-    // play back on: what the house lost before now has been looked at, so the loss breaker counts from here
-    if (cur.play && next.play === false) await t.putSetting('houseLossFrom', { at: Date.now(), by: actor(req) });
+    // play back on after the breaker paused it: what the house lost before now has been looked at, so the loss breaker
+    // counts from here. Lifting an admin's own pause doesn't start the count afresh (security round 761): pausing and
+    // resuming alone, every so often, would otherwise keep the hour's and the day's counts from ever reaching the line
+    if (cur.play && next.play === false && cur.playWhy === 'house-loss') await t.putSetting('houseLossFrom', { at: Date.now(), by: actor(req) });
     await t.audit(actor(req), 'pause', null, forced ? { ...next, forced } : next);
     t.afterCommit(() => { resetPauses(); log.alert('pause-' + JSON.stringify(next) + (forced ? '-forced' : ''), `Pause switches set: ${JSON.stringify(next)}${forced ? `. ${resuming.join(' and ')} resumed by ${nameOf(req)} on the hot wallet ${forced}, which was evacuated: its key may be in someone else's hands` : ''}`, { level: forced ? 'error' : undefined, everyMs: 0 }); });
     return { pause: next };

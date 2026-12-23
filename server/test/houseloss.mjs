@@ -105,6 +105,15 @@ try {
     const ok = await ben('/pause', { play: false, approval: ask.approval });
     check(ok.pause && ok.pause.play === false && !ok.pause.playWhy && !(await on()), 'a second admin confirms it and play is back on');
     check((await ann('/pause', { play: true })).pause.play === true && (await ann('/pause', { play: false })).pause.play === false, 'an admin\'s own pause is lifted alone');
+    // but lifting it doesn't start the loss count afresh (security round 761): one admin pausing and resuming alone every
+    // so often would otherwise keep the count from ever reaching the line
+    await p3.query(`insert into ledger (address, delta, kind, ref, balance_after) values ('LossTestWallet', $1, 'payout', 't2', 0)`, [3 * SOL]);
+    await wait(2500);
+    check(!(await on()), '3 SOL lost since play came back: under the 4 SOL line');
+    await ann('/pause', { play: true }); await ann('/pause', { play: false });
+    await p3.query(`insert into ledger (address, delta, kind, ref, balance_after) values ('LossTestWallet', $1, 'payout', 't3', 0)`, [1.5 * SOL]);
+    await wait(2500);
+    check(await on(), 'an admin\'s own pause and resume in between doesn\'t hide the first 3 SOL: 4.5 SOL pauses it');
     await p3.end(); s3.kill(); }
 
   // off, and a small bankroll
