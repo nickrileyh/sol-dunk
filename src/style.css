@@ -440,8 +440,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   display: inline-block; padding: 0 8px;
   font-family: var(--font-round); font-weight: 700; font-size: 42px; line-height: 1.05;
   color: #ffffff; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+  text-wrap: balance; /* a callout that takes two lines on a phone breaks evenly ("Past your / last try"), never one word alone */
 }
-#callout .c2 { margin-top: 6px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.8); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
+#callout .c2 { margin-top: 6px; padding: 0 12px; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.8); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); text-wrap: balance; }
 #callout .c2:empty { display: none; }
 #callout.fire .c1 { color: rgb(var(--heat-text)); }
 #callout.nova .c1 { color: rgb(var(--nova-text)); }
