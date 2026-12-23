@@ -5904,8 +5904,14 @@
       const x = u + shift + 200 + h * 900, y = BLIMP_Y + (h * 7 % 1) * 8 + (REDUCED ? 0 : Math.sin(t * 0.5 + h * 20) * 1.2);
       if (x < left - BLIMP_W || x > left + width + BLIMP_W) continue;
       c.globalAlpha = 0.8;
-      c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H);
-      const e = CROWD.e; // a cheer lights its belly green from the crowd below, and its letters with it
+      const e = CROWD.e;
+      // a small searchlight under its belly sweeps slowly to and fro, a short green cone that fades out by y 140,
+      // well above the ring band (brighter with a cheer; held still with reduced motion)
+      c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.14 + 0.12 * Math.min(1, e);
+      c.translate(x + 4, y + 11); c.rotate(REDUCED ? 0.15 : 0.42 * Math.sin(t * 0.33 + h * 9));
+      c.drawImage(beamSprite(false), -9, 0, 18, 36); c.restore();
+      c.globalAlpha = 0.8;
+      c.drawImage(blimpSprite(), x - BLIMP_W / 2, y - 10, BLIMP_W, BLIMP_H); // a cheer lights its belly green from the crowd below, and its letters with it
       if (e > 0.01) { c.globalAlpha = 1; c.globalCompositeOperation = 'lighter'; softGlow(c, x + 3, y + 3, BLIMP_W * 0.36, 6, '20,241,149', 0.2 * e, 0); c.globalCompositeOperation = 'source-over'; }
       c.globalAlpha = 0.7 + 0.3 * Math.min(1, e);
       drawText(c, textSprite('SOL DUNK', 700, 7 * K, FONT_DISPLAY, 'rgba(20,241,149,0.6)'), x + 3, y, K);
