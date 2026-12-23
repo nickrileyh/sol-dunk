@@ -5198,7 +5198,7 @@ let potShown = 0, potUpTimer = 0, multShown = null;
 const fmtPts = (v) => String(Math.round(v));
 function setMult(v, fmt, animate) {
 if (animate && fmt === fmtMult && multShown != null && multShown.f === fmt && v >= 2 && Math.floor(v) > Math.floor(multShown.v)) {
-if (!REDUCED) hudAnim(ui.mult, 'mile', [{ filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }, { filter: 'drop-shadow(0 0 14px rgba(20,241,149,0.85))', offset: 0.25 }, { filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }], { duration: 1100, easing: 'ease-out' });
+if (!REDUCED) hudAnim(ui.mult, 'mile', [{ color: '#14f195', filter: 'drop-shadow(0 0 12px rgba(20,241,149,0.8))' }, { color: '#14f195', filter: 'drop-shadow(0 0 12px rgba(20,241,149,0.8))', offset: 0.3 }, { filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }], { duration: 1100, easing: 'ease-out' });
 boardSay(Math.floor(v) + '×');
 }
 if (animate && multShown != null && multShown.f === fmt && v > multShown.v) countUp(ui.mult, multShown.v, v, fmt, 320);
