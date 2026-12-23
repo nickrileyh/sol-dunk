@@ -8546,7 +8546,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     greenLight();
     boardSay('Level ' + run.level + ' cleared'); // the board (and the scoreboard up in the roof) says so; a perfect level says that instead
     // the level's name in the HUD lights green for a moment, the green ring's colour, as the level is cleared
-    if (!REDUCED) hudAnim(ui.level, 'clr', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7), 0 1px 8px rgba(0,0,0,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7), 0 1px 8px rgba(0,0,0,0.7)', offset: 0.35 }, {}], { duration: 8000, easing: 'ease-out' });
+    if (!REDUCED) hudAnim(ui.level, 'clr', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7), 0 1px 8px rgba(0,0,0,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7), 0 1px 8px rgba(0,0,0,0.7)', offset: 0.35 }, {}], { duration: 1400, easing: 'ease-out' });
     confetti(ball.x, ball.y - 30, 56);
     cheer(0.75);
     Sound.checkpoint(); buzz([12, 40, 12]);
