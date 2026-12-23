@@ -116,6 +116,19 @@ try {
     check(await on(), 'an admin\'s own pause and resume in between doesn\'t hide the first 3 SOL: 4.5 SOL pauses it');
     await p3.end(); s3.kill(); }
 
+  // the line is a share of the house's own SOL, not of players' balances beside it (security round 763): with 1,000 SOL
+  // of players' balances in the hot wallet and 20 SOL of the house's own, the hour's line was 204 SOL
+  { const s4 = await bootServer({ LOG_LEVEL: 'warn', ADMIN_TOKEN: T('g'), MOCK_RESERVE_LAMPORTS: String(1020 * SOL), BOOKS_CHECK_MS: '1000' });
+    const op4 = admin(s4.url, T('g')), p4 = new pg.Pool({ connectionString: s4.dbUrl }); p4.on('error', () => {});
+    for (let i = 0; i < 10; i++) { const w = apiClient(s4.url); await w.signIn(); await w.api('/api/dev/faucet', { lamports: 100 * SOL }); }
+    await p4.query(`insert into ledger (address, delta, kind, ref, balance_after) values ('LossTestWallet', $1, 'payout', 't', 0)`, [3 * SOL]);
+    await wait(2500);
+    check(!(await op4('/overview')).pause.play, 'players hold 1,000 SOL beside the house\'s 20: 3 SOL lost doesn\'t pause play');
+    await p4.query(`insert into ledger (address, delta, kind, ref, balance_after) values ('LossTestWallet', $1, 'payout', 't2', 0)`, [2.5 * SOL]);
+    await wait(2500);
+    check((await op4('/overview')).pause.play && /Play paused itself: the house lost 5\.5\d* SOL in the last hour \(the line is 5\.1\d* SOL\), against 25\.5\d* SOL of the house's own/.test(s4.output()), '5.5 SOL lost, past a fifth of the house\'s own 20 SOL: play pauses, though the reserves are 1,020 SOL: ' + s4.output().split('\n').filter((l) => /paused itself/.test(l)).join(' ').slice(0, 200));
+    await p4.end(); s4.kill(); }
+
   // off, and a small bankroll
   const s2 = await bootServer({ LOG_LEVEL: 'warn', ADMIN_TOKEN: T('a'), MOCK_RESERVE_LAMPORTS: String(2 * SOL), BOOKS_CHECK_MS: '1000', HOUSE_LOSS_DAY_SHARE: '0' });
   const op2 = admin(s2.url, T('a'));

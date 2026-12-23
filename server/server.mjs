@@ -2839,12 +2839,18 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       return Number(r.s) + Number(early.s);
     };
     const hour = await lost(3_600_000), day = await lost(86_400_000);
-    const line = (share) => Math.max(CFG.houseLossMinLamports, Math.floor(share * reserves));
+    // a share of the house's own SOL, not of everything it holds (security round 763): players' balances are in the
+    // reserves too, so players who deposit a lot raised the line, and with 1,000 SOL of theirs beside 20 SOL of the
+    // house's own the hour's line was 204 SOL, past all the house had. What the house had when the window began is about
+    // what is free now plus what it lost since (a loss is owed to the winner, so it left the free part); it is never
+    // counted above all the reserves.
+    const own = (lost) => Math.min(reserves, Math.max(0, Number(b.free) + lost));
+    const line = (share, lost) => Math.max(CFG.houseLossMinLamports, Math.floor(share * own(lost)));
     const over = [];
-    if (CFG.houseLossHourShare && hour >= line(CFG.houseLossHourShare)) over.push(`${solText(hour)} SOL in the last hour (the line is ${solText(line(CFG.houseLossHourShare))} SOL)`);
-    if (CFG.houseLossDayShare && day >= line(CFG.houseLossDayShare)) over.push(`${solText(day)} SOL in the last 24 hours (the line is ${solText(line(CFG.houseLossDayShare))} SOL)`);
+    if (CFG.houseLossHourShare && hour >= line(CFG.houseLossHourShare, hour)) over.push(`${solText(hour)} SOL in the last hour (the line is ${solText(line(CFG.houseLossHourShare, hour))} SOL)`);
+    if (CFG.houseLossDayShare && day >= line(CFG.houseLossDayShare, day)) over.push(`${solText(day)} SOL in the last 24 hours (the line is ${solText(line(CFG.houseLossDayShare, day))} SOL)`);
     if (!over.length) {
-      if (CFG.houseLossHourShare && hour >= line(CFG.houseLossHourShare) / 2) log.alert('house-loss-half', `The house is down ${solText(hour)} SOL in play in the last hour, half the line where play pauses itself (${solText(line(CFG.houseLossHourShare))} SOL). Look at the biggest wins (npm run admin -- report).`, { everyMs: 30 * 60 * 1000 });
+      if (CFG.houseLossHourShare && hour >= line(CFG.houseLossHourShare, hour) / 2) log.alert('house-loss-half', `The house is down ${solText(hour)} SOL in play in the last hour, half the line where play pauses itself (${solText(line(CFG.houseLossHourShare, hour))} SOL). Look at the biggest wins (npm run admin -- report).`, { everyMs: 30 * 60 * 1000 });
       return;
     }
     if (await isPaused('play')) return;
@@ -2855,7 +2861,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       await t.audit('server', 'pause.house-loss', null, { hour, day, reserves });
     });
     pauseCache.at = 0;
-    log.alert('house-loss', `Play paused itself: the house lost ${over.join(' and ')}, against ${solText(reserves)} SOL of reserves. Balances, deposits and withdrawals carry on. Look at the biggest wins and any account that is far ahead (npm run admin -- report, reviews), then turn play back on: npm run admin -- resume play`, { level: 'error', everyMs: 0 });
+    log.alert('house-loss', `Play paused itself: the house lost ${over.join(' and ')}, against ${solText(own(hour))} SOL of the house's own (${solText(reserves)} SOL of reserves, players' balances included). Balances, deposits and withdrawals carry on. Look at the biggest wins and any account that is far ahead (npm run admin -- report, reviews), then turn play back on: npm run admin -- resume play`, { level: 'error', everyMs: 0 });
   }
   async function watchBooks() {
     // first, and on its own: it reads only the database, so a network that isn't answering (the bankroll reading below
