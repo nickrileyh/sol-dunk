@@ -25,7 +25,7 @@ try {
   check(!/add-only guard is off/.test(s.output()), 'with the guards on, no alert');
   await pool.query(`alter table ledger disable trigger ledger_add_only`);
   await wait(2500);
-  check(/add-only guard is off or missing \(ledger_add_only\)/.test(s.output()), 'a guard switched off is alerted within the books check');
+  check(/add-only guard is off, missing or changed \(ledger_add_only\)/.test(s.output()), 'a guard switched off is alerted within the books check');
   await pool.query(`alter table ledger enable trigger ledger_add_only`);
   // a trigger set to fire only for replication never fires for the app's own statements (security round 747): it
   // counts as off
@@ -34,8 +34,22 @@ try {
   await pool.query(`alter table audit enable replica trigger audit_add_only`);
   check(!/is add-only/.test(await err(`delete from audit where action = 'test.row'`) || ''), 'set to fire only for replication, the guard stops nothing');
   await wait(2500);
-  check(/add-only guard is off or missing \(audit_add_only\)/.test(s.output().slice(seen)), 'and that is alerted too');
+  check(/add-only guard is off, missing or changed \(audit_add_only\)/.test(s.output().slice(seen)), 'and that is alerted too');
   await pool.query(`alter table audit enable trigger audit_add_only`);
+  // the function replaced by one that lets changes through, or a trigger of the same name on another function, still
+  // reads as switched on: it counts as changed (security round 749)
+  const fn = (await pool.query(`select pg_get_functiondef('soldunk_add_only'::regproc) as d`)).rows[0].d;
+  await wait(2500);
+  let mark = s.output().length;
+  await pool.query(`create or replace function soldunk_add_only() returns trigger language plpgsql as $$ begin if tg_op = 'TRUNCATE' then return null; end if; return old; end $$`);
+  check(!/is add-only/.test(await err(`delete from audit where action = 'test.none'`) || ''), 'a replaced function stops nothing');
+  await wait(2500);
+  check(/add-only guard is off, missing or changed \(ledger_add_only, ledger_no_truncate, audit_add_only, audit_no_truncate\)/.test(s.output().slice(mark)), 'a replaced function is alerted for all four');
+  await pool.query(fn);
+  await pool.query(`create function soldunk_let_through() returns trigger language plpgsql as $$ begin return old; end $$`);
+  await pool.query(`drop trigger ledger_add_only on ledger; create trigger ledger_add_only before update or delete on ledger for each row execute function soldunk_let_through()`);
+  await wait(2500); mark = s.output().length; await wait(2500);
+  check(/add-only guard is off, missing or changed \(ledger_add_only\)/.test(s.output().slice(mark)), 'a trigger of the same name on another function is alerted');
   await pool.end();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();

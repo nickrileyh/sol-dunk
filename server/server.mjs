@@ -2872,14 +2872,23 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
   }
   // the ledger and the audit log refuse changes and removals (migration 16, security round 624), but the app's role owns
   // them and could switch a trigger off: say so at once, since nothing the server does needs that
+  // what migration 16 put in: each trigger's function, its body, and when it fires (before update or delete, for each
+  // row; before truncate). The owner can change any of them without switching a trigger off: replace the function with
+  // one that lets the change through, or point a trigger of the same name at another function (security round 749)
+  const ADD_ONLY_BODY = "begin raise exception 'the % is add-only: rows are never changed or removed (security round 624)', tg_table_name using errcode = '42501'; end";
+  const ADD_ONLY = { ledger_add_only: ['ledger', 27], ledger_no_truncate: ['ledger', 34], audit_add_only: ['audit', 27], audit_no_truncate: ['audit', 34] };
   async function watchAddOnly() {
-    const r = (await db.pool.query(`select c.relname, t.tgname, t.tgenabled from pg_class c left join pg_trigger t on t.tgrelid = c.oid and t.tgname in ('ledger_add_only', 'ledger_no_truncate', 'audit_add_only', 'audit_no_truncate')
+    const r = (await db.pool.query(`select c.relname, t.tgname, t.tgenabled, t.tgtype, p.proname, p.pronamespace = 'public'::regnamespace as pub, p.prosrc
+      from pg_class c left join pg_trigger t on t.tgrelid = c.oid and t.tgname in ('ledger_add_only', 'ledger_no_truncate', 'audit_add_only', 'audit_no_truncate')
+      left join pg_proc p on p.oid = t.tgfoid
       where c.relname in ('ledger', 'audit') and c.relkind = 'r' and c.relnamespace = 'public'::regnamespace`)).rows;
     // 'O' and 'A' fire in an ordinary session; 'D' is off, and 'R' (ENABLE REPLICA TRIGGER) fires only for replication,
     // so it is off for every statement the app runs too (security round 747)
-    const on = new Set(r.filter((x) => x.tgname && (x.tgenabled === 'O' || x.tgenabled === 'A')).map((x) => x.tgname));
-    const off = ['ledger_add_only', 'ledger_no_truncate', 'audit_add_only', 'audit_no_truncate'].filter((n) => !on.has(n));
-    if (off.length) log.alert('add-only-off', `The ledger's or audit log's add-only guard is off or missing (${off.join(', ')}). Nothing the server does turns it off: someone with the database's app role did. Check the audit log and the ledger (ledger-check), then switch it back on: alter table <ledger|audit> enable trigger <name>.`, { level: 'error', everyMs: 60 * 60 * 1000 });
+    const flat = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    const on = new Set(r.filter((x) => x.tgname && (x.tgenabled === 'O' || x.tgenabled === 'A') && ADD_ONLY[x.tgname][0] === x.relname && Number(x.tgtype) === ADD_ONLY[x.tgname][1]
+      && x.proname === 'soldunk_add_only' && x.pub && flat(x.prosrc) === ADD_ONLY_BODY).map((x) => x.tgname));
+    const off = Object.keys(ADD_ONLY).filter((n) => !on.has(n));
+    if (off.length) log.alert('add-only-off', `The ledger's or audit log's add-only guard is off, missing or changed (${off.join(', ')}). Nothing the server does touches it: someone with the database's app role did. Check the audit log and the ledger (ledger-check), then put it back as migration 16 made it (the soldunk_add_only function and its four triggers, enabled).`, { level: 'error', everyMs: 60 * 60 * 1000 });
   }
   // every balance against the sum of its ledger lines: a mismatch means a balance changed without a ledger line
   async function watchLedger() {
