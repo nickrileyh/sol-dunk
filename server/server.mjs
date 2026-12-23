@@ -2858,6 +2858,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     log.alert('house-loss', `Play paused itself: the house lost ${over.join(' and ')}, against ${solText(reserves)} SOL of reserves. Balances, deposits and withdrawals carry on. Look at the biggest wins and any account that is far ahead (npm run admin -- report, reviews), then turn play back on: npm run admin -- resume play`, { level: 'error', everyMs: 0 });
   }
   async function watchBooks() {
+    // first, and on its own: it reads only the database, so a network that isn't answering (the bankroll reading below
+    // throws) mustn't stop it, nor anything after it (security round 752)
+    await watchAddOnly().catch((e) => log.warn('add-only check failed', { err: e }));
     const b = await bankroll({ fresh: true });
     if (b.free < 0) {
       log.alert('solvency', `Reserves (${solText(b.reserves.total)} SOL) are below what players are owed (${solText(b.owed.total)} SOL): short by ${solText(-b.free)} SOL. New bets are refused. Top up the cold wallet, or pause withdrawals while you look into it.`, { level: 'error', everyMs: 30 * 60 * 1000 });
@@ -2868,7 +2871,6 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       log.alert('owed-drift', `The running total of what's owed (${solText(a.balances)} SOL in balances) doesn't match a full count (${solText(c.balances)} SOL). Bets are sized from it: pause play and run ledger-check.`, { level: 'error', everyMs: 60 * 60 * 1000 });
     }
     await watchHouseLoss(b);
-    await watchAddOnly();
   }
   // the ledger and the audit log refuse changes and removals (migration 16, security round 624), but the app's role owns
   // them and could switch a trigger off: say so at once, since nothing the server does needs that

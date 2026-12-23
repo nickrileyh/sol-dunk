@@ -3,6 +3,8 @@
 // who did what. No code changes or removes a row of either, and now the database refuses to. The owner could still
 // switch a trigger off, so the books watch alerts while one is off.
 import pg from 'pg';
+import bs58 from 'bs58';
+import { Keypair } from '@solana/web3.js';
 import { bootServer, apiClient, stopAll, check, failed } from './lib/harness.mjs';
 
 const SOL = 1e9, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +53,17 @@ try {
   await wait(2500); mark = s.output().length; await wait(2500);
   check(/add-only guard is off, missing or changed \(ledger_add_only\)/.test(s.output().slice(mark)), 'a trigger of the same name on another function is alerted');
   await pool.end();
+
+  // with the network not answering, the books check's bankroll reading fails every time: the add-only check runs
+  // before it and on its own, so a guard switched off then is still noticed (security round 752)
+  { const house = Keypair.generate(), cold = Keypair.generate();
+    const d = await bootServer({ LOG_LEVEL: 'warn', BOOKS_CHECK_MS: '1000', MOCK_CHAIN: '0', NETWORK: 'localnet', RPC_URL: 'http://127.0.0.1:9/', RPC_TIMEOUT_MS: '1000',
+      HOUSE_SECRET: bs58.encode(house.secretKey), COLD_ADDRESS: cold.publicKey.toBase58(), WATCH_DEPOSITS: '0', ADMIN_TOKEN: 'z'.repeat(40) });
+    const dp = new pg.Pool({ connectionString: d.dbUrl }); dp.on('error', () => {});
+    await dp.query(`alter table ledger disable trigger ledger_add_only`);
+    await wait(9000);
+    check(/books check failed/.test(d.output()) && /add-only guard is off, missing or changed \(ledger_add_only\)/.test(d.output()), 'with the network down and the books check failing, a guard switched off is still alerted');
+    await dp.end(); }
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
 if (failed()) console.log(`add-only: ${failed()} check(s) failed`); else console.log('add-only: all checks passed');
