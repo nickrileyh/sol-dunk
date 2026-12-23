@@ -5702,10 +5702,14 @@ const potTop = () => (run.others || []).reduce((a, o) => Math.max(a, o.score), -
 function potLeadText() {
 const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
 if (mine >= 0 && mine >= top) return 'You lead · ' + pointsText(mine);
+const c = run.myBest ? POTS.chase(run.myBest, run.others || []) : null;
+if (c) return (mine + c.points) + ' takes ' + ordinal(c.place);
 return top >= 0 ? 'Leader: ' + pointsText(top) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board';
 }
 function potPrompt() {
 const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
+const c = run.myBest && top > mine ? POTS.chase(run.myBest, run.others || []) : null;
+if (c) return 'Your best is ' + ordinal(POTS.placeOf(run.myBest, run.others || [])) + '. Score ' + (mine + c.points) + ' to take ' + ordinal(c.place) + '.';
 if (top > mine) return 'The leader has ' + pointsText(top) + '. Beat it.';
 if (run.myBest) return 'You lead with ' + pointsText(mine) + '. Beat your best.';
 return 'Nobody has flown it yet. Set the mark.';
