@@ -1923,7 +1923,7 @@
     STK.heat.forEach((i, k) => {
       const f = k < Math.min(s, 5);
       // a bar that lights with this swish pops up and settles, like the level's ring segments
-      if (f && !i.classList.contains('f') && mode === 'pump' && !REDUCED) hudAnim(i, 'pop', [{ transform: 'scaleY(2.2)' }, { transform: 'scaleY(1)' }], { duration: 6000, easing: 'linear' });
+      if (f && !i.classList.contains('f') && mode === 'pump' && !REDUCED) hudAnim(i, 'pop', [{ transform: 'scaleY(2.2)' }, { transform: 'scaleY(1)' }], { duration: 320, easing: EASE_OUT });
       i.classList.toggle('f', f);
     });
     STK.next.textContent = 'Next swish ' + fmtX(E.hoopMultiplier(PAY.PAYTABLE[run.di][run.level - 1], 'S', s + 1));
