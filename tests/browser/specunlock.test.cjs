@@ -79,3 +79,34 @@ test('specials unlock: a checkpoint 1 cash-out leaves it where it was, a lost ru
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
+
+// Security round 306's other half: a cash-out that pays back no more than its bet is risk-free play too. Easy's levels 1
+// and 2 pay 1x a ring, so a checkpoint 2 cash-out returns just the bet and counts nothing toward the specials (it is kept
+// apart with checkpoint 1's), while a checkpoint 3 cash-out pays more than the bet and counts in full.
+test('specials unlock: an Easy checkpoint 2 cash-out (just the bet back) adds nothing, a checkpoint 3 cash-out counts its bet', { skip, timeout: 420000 }, async () => {
+  const { ctx, page, errors } = await open(PHONE, PREFS);
+  try {
+    const cashAt = async (cp) => { // a perfect run cashed out at checkpoint cp (a miss before it is tried again)
+      let r = null;
+      for (let i = 0; i < 4 && !(r && r.run.level === cp && !r.run.lost); i++) {
+        if (i) await back(page);
+        r = await playRun(page, 0, 'perfect', cp);
+      }
+      assert.ok(r && r.run.level === cp && !r.run.lost, 'a run was cashed out at checkpoint ' + cp + ' ' + JSON.stringify(r && r.run));
+      await back(page);
+      return r.run;
+    };
+    const a = await row(page), r2 = await cashAt(2), b = await row(page);
+    const tag2 = JSON.stringify({ a, b, run: r2 });
+    assert.ok(Math.abs(r2.total - 1) < 1e-9, 'Easy pays 1x a ring through level 2: ' + tag2);
+    assert.ok(Math.abs(b.played - a.played) < 1e-9 && b.shown === a.shown && b.width === a.width, 'a checkpoint 2 cash-out adds nothing toward the specials: ' + tag2);
+    assert.ok(Math.abs(b.cp1 - a.cp1 - r2.bet) < 1e-9, 'its bet is kept apart with checkpoint 1\'s: ' + tag2);
+    const r3 = await cashAt(3), c = await row(page);
+    const tag3 = JSON.stringify({ b, c, run: r3 });
+    assert.ok(r3.total > 1 + 1e-9, 'level 3 pays more than the bet: ' + tag3);
+    assert.ok(Math.abs(c.played - b.played - r3.bet) < 1e-9, 'a checkpoint 3 cash-out counts its whole bet: ' + tag3);
+    assert.ok(Math.abs(c.cp1 - b.cp1) < 1e-9, 'and isn\'t kept apart: ' + tag3);
+    assert.ok(Math.abs(c.shown - Math.floor(c.played * 100 + 1e-6) / 100) < 1e-9, 'the row reads what was played: ' + c.text);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});

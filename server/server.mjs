@@ -21,7 +21,7 @@ import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { loadConfig, LAMPORTS } from './lib/config.mjs';
-import { sharpAdd, sharpPvp, sharpWhy, sharpResults } from './lib/sharp.mjs';
+import { sharpAdd, sharpPvp, sharpWhy, sharpResults, sharpLead } from './lib/sharp.mjs';
 import { createLog } from './lib/log.mjs';
 import { openDb, OPEN } from './lib/db.mjs';
 import { RpcChain, MockChain, loadHouseKey, validAddress, checkNetwork } from './lib/chain.mjs';
@@ -60,7 +60,7 @@ export async function createServer(CFG, log) {
     dbUrl = await devPg.createDb('soldunk');
     log.info('using a local Postgres (set DATABASE_URL for a real one)', { port: devPg.port });
   }
-  const db = await openDb(dbUrl, log);
+  const db = await openDb(dbUrl, log, { max: CFG.dbPoolMax, waitMs: CFG.dbWaitMs });
   const tx = db.tx;
   // closed beta: wallets named in ALLOWLIST are added to the list (the operator API adds and removes others)
   for (const a of CFG.allowlist) if (validAddress(a)) await db.pool.query(`insert into allowlist (address, note) values ($1, 'ALLOWLIST') on conflict do nothing`, [a]);
@@ -214,7 +214,11 @@ export async function createServer(CFG, log) {
   // 165), and on their balance and withdrawals for as long as the stranger kept going (round 166). A stranger can't
   // fill a wallet's own count. Signing in stays counted by address (30 steps a minute, two to a sign-in), so one address
   // can add about 15 wallets a minute; a flood from one address with many fresh wallets is for the proxy or CDN in front to stop.
-  app.use('/api', limit('ip', 600, 60_000, who));
+  // Except signing out everywhere (security round 404): a thief flooding this count with a stolen token filled it for the
+  // player too (same wallet, same sign-in count), so the player got "too many requests" when they tried to end it. It has
+  // a limit of its own by wallet, and a thief can't use it to block anyone: their first call ends the token.
+  const perPlayer = limit('ip', 600, 60_000, who);
+  app.use('/api', (req, res, next) => (req.method === 'POST' && req.path === '/auth/signout' ? next() : perPlayer(req, res, next)));
   // Requests with no sign-in from a whole IPv6 /48: at most 3,000 a minute (security round 244). Counted by /64 alone,
   // one free tunnel /48 is 65,536 /64s at 600 each: asking for the duel page over and over from them, with no account,
   // slowed every player's bets from 9 ms to a third of a second. Signed-in requests still count by wallet only.
@@ -297,6 +301,30 @@ export async function createServer(CFG, log) {
       return { token: makeToken(u), ...publicMe(u) };
     });
   }));
+  // A player can end every sign-in of theirs, here and on other devices (security round 403): a stolen token could pass the
+  // player's balance to another account through duels it loses on purpose (about 90% of each stake) for TOKEN_DAYS, and
+  // only an operator could stop it. Signing in with the wallet again gives a fresh token. The launch branch has the
+  // fuller version (one sign-in or, with everywhere: true, all of them, and a Sign out button); this one always ends all.
+  app.post('/api/auth/signout', limit('signout', 30, 60_000, who), wrap(async (req) => tx(async (t) => {
+    const u = await auth(t, req);
+    u.tv = (u.tv || 0) + 1;
+    // The player's duel marks still waiting for a rival stay up, noted as posted before this sign-out, and whoever beats
+    // one of MARK_OUT_REVIEW or more is held for review (security round 407). A thief could post marks flown badly on purpose with a stolen token
+    // and take them from their own wallet once the player signed out; giving the marks back instead (round 406) let any
+    // player take back a badly flown mark for free by signing out.
+    // Only marks posted from another network than this sign-out's (round 429): noting every mark held whoever beat an
+    // honest player's mark after an ordinary sign-out, the usual case, while a thief's marks come from the thief's network.
+    // A mark still being flown counts too (round 432): left unfinished, it lands as a flight of no rings once it's swept.
+    // So does a mark a rival is racing right now (round 447): the thief's own wallet could be mid-flight on it.
+    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and doc->>'mark' is null and status in ('waiting', 'playing', 'matched') order by created_at for update`, [u.address]);
+    const here = netOf(req);
+    let marksNoted = 0;
+    for (const row of w.rows) {
+      const run = await t.run(row.id);
+      if (run && !run.mark && ['waiting', 'playing', 'matched'].includes(run.status) && run.net !== here) { run.ownerOut = Date.now(); marksNoted++; }
+    }
+    return { ok: true, everywhere: true, marksWaiting: w.rows.filter((x) => x.status === 'waiting').length, marksNoted };
+  })));
   app.get('/api/me', wrap(async (req) => tx(async (t) => {
     const u = await auth(t, req, { lock: false });
     return { ...publicMe(u), withdrawals: (await t.recentWithdrawals(u.address, 5)).map((w) => ({ id: w.id, lamports: w.lamports, status: w.status, signature: w.signature, at: w.created_at })) };
@@ -400,9 +428,19 @@ export async function createServer(CFG, log) {
       // catches it (round 119: +26 SOL over 75 Easy runs at 0.03 SOL, limited at the 75th).
       // Results count by stake (sharpResults), or 75 runs at the smallest bet would stand in for them (round 120).
       const ahead = Number(await t.withdrawnTotal(u.address)) + lamports - Number(await t.paidInTotal(u.address));
-      if (CFG.newWinReview && (botScore(u.bot).score == null || sharpResults(u) < CFG.newWinResults)) {
+      // The winner check first judges at SHARP_Z_MIN_RUNS, the same 75 results as NEW_WIN_RESULTS, so a pro that has
+      // not yet crossed its line could take its winnings out unreviewed in the runs before it does (round 537: 1.9 SOL
+      // of winnings at run 76, limited at 77). Past NEW_WIN_RESULTS, an account stays new until NEW_WIN_SOFT_X times that
+      // many results while it is already more than NEW_WIN_SOFT_Z standard errors ahead (round 539: a checkpoint-4 pro
+      // window goes from ~39% of accounts to ~0%, at the cost of ~3% of honest good players waiting longer)
+      // That later part counts from where a person last approved one of its withdrawals (u.winSeen), as the far-ahead
+      // review does: an honest player who is simply well ahead isn't held again for winnings a person has already seen
+      // (round 545), while each further NEW_WIN_REVIEW_LAMPORTS of winnings still waits.
+      const nr = sharpResults(u);
+      const soft = nr < CFG.newWinResults * CFG.newWinSoftX && sharpLead(u) > CFG.newWinSoftZ;
+      if (CFG.newWinReview && (botScore(u.bot).score == null || nr < CFG.newWinResults)) {
         if (ahead > CFG.newWinReview) reasons.push('new account ahead');
-      }
+      } else if (CFG.newWinReview && soft && ahead - (u.winSeen || 0) > CFG.newWinReview) reasons.push('new account ahead');
       // Any account: a bot that plans each level picks its own results, so it can mix deep wins with runs it loses on
       // purpose, keeping its return under the line and its spread wide enough that the winner check takes a long time
       // (round 125: +95 SOL over 1,500 Easy runs at 0.08 SOL, never limited, nothing for a person to look at). So winnings
@@ -410,6 +448,13 @@ export async function createServer(CFG, log) {
       // a person last approved one of its withdrawals (u.winSeen, set in lib/admin.mjs), so an honest big winner waits
       // once per CFG.winReview, not on every withdrawal after.
       if (CFG.winReview && ahead - (u.winSeen || 0) > CFG.winReview) reasons.push('far ahead of deposits');
+      // Duels and the pot are players against each other, so the winner check never judges them, and the new-account
+      // review above ends on results against the house, counted by their own stakes: 75 runs lost at the smallest bet
+      // (0.075 SOL) made a duel-planning bot "judged", and it won 14 of 14 duels at 0.1 SOL and took its winnings out with
+      // no one looking (round 558). So winnings from player games past CFG.newWinReview always wait for a person (what
+      // round 121 meant), counted from where a person last approved one of its withdrawals, like the reviews above.
+      const pvpNet = ((u.sharp && u.sharp.pw) || 0) - ((u.sharp && u.sharp.pb) || 0);
+      if (CFG.newWinReview && pvpNet > CFG.newWinReview && ahead - (u.winSeen || 0) > CFG.newWinReview && !reasons.includes('new account ahead')) reasons.push('player-game winnings ahead');
       // new accounts (made in the last CFG.youngDays, or less than CFG.youngWagered bet against the house) that withdrew in
       // that window share one budget for winnings taken out: one skilled player with many fresh wallets gets the edge of
       // each until the winner flag (a few SOL apiece), and changing networks or waiting out the days doesn't help
@@ -453,7 +498,16 @@ export async function createServer(CFG, log) {
       await t.insertWithdrawal({ id, address: u.address, lamports, status, auto: !reasons.length, reason: reasons.join('; ') || null });
       if (status === 'review') {
         // aheadLamports: how far past what they put in this would take the player (below 0: their own money going back)
-        await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }) });
+        // held for player-game winnings: the person deciding sees the duel record too (round 561), since a duel bot's tell
+        // is its win rate (round 121: 94% against a mixed field, where a strong player wins 60-70%)
+        let playerGames;
+        if (reasons.includes('player-game winnings ahead')) {
+          const d = (await t.q(`select count(*) filter (where kind = 'duel' and status = 'won')::int as won, count(*) filter (where kind = 'duel' and status = 'lost')::int as lost,
+            count(*) filter (where kind = 'duel' and status = 'draw')::int as draw, count(*) filter (where kind = 'pot')::int as pot from runs where address = $1 and kind in ('duel', 'pot')`, [u.address])).rows[0];
+          // and the pot: its attempts and the prizes it took (round 582: a pot planner's prize was held with only an empty duel record to show)
+          playerGames = { netLamports: ((u.sharp && u.sharp.pw) || 0) - ((u.sharp && u.sharp.pb) || 0), duelsWon: d.won, duelsLost: d.lost, duelsDrawn: d.draw, potAttempts: d.pot, potWonLamports: u.potWon || 0 };
+        }
+        await t.addReview('withdrawal', u.address, id, { lamports, reasons, aheadLamports: ahead, ...(breaker == null ? {} : { todayWinningsLamports: breaker }), ...(playerGames ? { playerGames } : {}) });
         t.afterCommit(() => log.alert('review-' + id, `Withdrawal of ${solText(lamports)} SOL by ${u.address} is waiting for review (${reasons.join('; ')}).`));
       }
       return { id, status, u: publicMe(u) };
@@ -534,7 +588,16 @@ export async function createServer(CFG, log) {
   // longest flight started at the entry cutoff may be handed in right at the end of the day, and the grace lets that
   // hand-in reach the database before the standings are read (otherwise a valid last best could be left out).
   const POT_GRACE_MS = 30_000;
-  async function settlePots() {
+  // One settle at a time in this process; requests that come while it runs wait for it with no connection of their own
+  // (security round 378). Each used to open a transaction and wait for the pot's lock inside it, so at midnight the pot
+  // readers held the pool for as long as the settle took (about 1.6 s at 20,000 entrants, longer with many copies to
+  // drop) and every other request waited too.
+  let settling = null;
+  function settlePots() {
+    if (!settling) settling = settlePotsNow().finally(() => { settling = null; });
+    return settling;
+  }
+  async function settlePotsNow() {
     for (let guard = 0; guard < 400; guard++) {
       const did = await tx(async (t) => {
         const due = (await t.unsettledPots()).filter((p) => POTS.closesAt(p.day) + POT_GRACE_MS <= potNow());
@@ -605,12 +668,56 @@ export async function createServer(CFG, log) {
   // (the best ten), every entrant's best as [rings, score] for the live rank in a run (up to 300), the leader's rings
   // and score, and the player's own best (with its taps, for the ghost).
   async function potView(t, p, u) {
-    // while the pot is open everything the standings would add is sealed (POTS.seal), so only the count is read: loading
-    // every entry's best flight took about 0.6 s at 20,000 entrants, inside the pot start that holds the pot's row
-    // (speed round 49)
-    if (!p.settled) return POTS.seal(await potViewOf(t, p, u, null, await t.potEntrants(p.day)));
-    const list = await potStandings(t, p.day);
+    // the board is open while the pot is open too (fun round 61, Nick's call): everyone sees the scores and places live
+    const list = p.settled ? await potStandings(t, p.day) : await openStandings(t, p.day, u);
     return potViewOf(t, p, u, list, list.length);
+  }
+  // An open pot's standings, read as rings and score only and kept for a second (security round 357): reading every
+  // entry's whole best flight, taps and all, on each pot read took about 300 ms at 20,000 entrants, so 20 reads at once
+  // took 2.6 s and pot starts, which read it while holding the pot's row, went one at a time. A hand-in that improves a
+  // best clears it (potFinish), so the player sees their new place at once; the leader's taps come from their own entry.
+  // Reads that come while one is under way wait for it rather than starting their own. A hand-in improving a best clears
+  // it only once it has committed (potFinish).
+  const openBoard = new Map(); // day -> { at, rows: Promise }
+  async function openStandings(t, day, u) {
+    // The read runs on the caller's own connection (security round 372). It ran on a separate pool connection, so 20
+    // pot reads at once (the pool's size) each held a connection inside their transaction while waiting for the shared
+    // read, which waited for a free connection: every later request that needed the database waited too, for good,
+    // after 40 anonymous reads of the pot page. Others waiting on it need no connection of their own. A transaction
+    // that has written its own pot entry (potFinish) doesn't fill the shared copy, so nobody else sees a best that may
+    // still roll back; if the shared read fails, a waiter reads for itself.
+    const read = () => t.q(`select address, (doc->'best'->>'rings')::int as rings, (doc->'best'->>'score')::float8 as score, (doc->'best'->>'at')::float8 as at
+        from pot_entries where day = $1 and has_best and doc->'copied' is null`, [day]).then((r) => r.rows);
+    // The standings built from a shared read are kept with it (security round 392): building them sorts every entry, about
+    // 4 ms of the server's time at 20,000 entrants on each read, so a few blocks of addresses reading the pot page with no
+    // sign-in (3,000 a minute each) could keep a core busy. A reader whose own best is as the shared read has it gets
+    // the kept standings; one whose transaction sees another (a hand-in not yet in the shared read) gets their own.
+    let c = openBoard.get(day), got, shared = false;
+    if (c && Date.now() - c.at <= 1000) { try { got = await c.rows; shared = true; } catch { got = await read(); } }
+    else if (t.potWrote) got = await read();
+    else {
+      for (const k of openBoard.keys()) if (k !== day) openBoard.delete(k);
+      const p = read();
+      c = { at: Date.now(), rows: p }; openBoard.set(day, c);
+      p.catch(() => { if (openBoard.get(day) === c) openBoard.delete(day); });
+      got = await p; shared = true;
+    }
+    // among a tie the earlier hand-in comes first, so every reader sees the same leader (security round 358: two flights
+    // tied for first each saw the other as the leader, so the real leader lost their own "you lead")
+    const build = (who, mine) => {
+      const rows = got.map((x) => ({ id: x.address, rings: x.rings, score: x.score, at: x.at }));
+      if (who) { const i = rows.findIndex((x) => x.id === who); if (i >= 0) rows.splice(i, 1); if (mine) rows.push(mine); }
+      rows.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return POTS.standings(rows);
+    };
+    // the player's own best as this transaction sees it, so a hand-in that just improved it is placed at once
+    const own = async () => { const e = await t.potEntry(day, u.address); return e && e.best && !e.copied ? { id: u.address, rings: e.best.rings, score: e.best.score, at: e.best.at } : null; };
+    if (!shared) return u ? build(u.address, await own()) : build();
+    if (!c.list) c.list = build();
+    if (!u) return c.list;
+    const mine = await own(), kept = c.list.find((x) => x.id === u.address);
+    if (mine ? kept && kept.rings === mine.rings && kept.score === mine.score && (kept.at || 0) === (mine.at || 0) : !kept) return c.list;
+    return build(u.address, mine);
   }
   async function potViewOf(t, p, u, list, entrants) {
     const pool = Math.floor(POTS.poolOf(p.paidIn, p.carryIn)), T = POTS.THEME_BY[p.theme];
@@ -628,6 +735,7 @@ export async function createServer(CFG, log) {
     if (u) {
       const e = await t.potEntry(p.day, u.address), best = e && e.best ? e.best : null, mine = best && list ? list.find((x) => x.id === u.address) : null;
       out.me = { attempts: (e && e.attempts) || 0, best: best ? { rings: best.rings, score: best.score, taps: best.taps || [] } : null, place: mine ? mine.place : null, blocked: !!u.flagged };
+      if (out.leader && out.leader.me && !list[0].taps) out.leader.taps = out.me.best ? out.me.best.taps : []; // an open pot's list has no taps (openStandings)
     }
     return out;
   }
@@ -662,7 +770,7 @@ export async function createServer(CFG, log) {
       if (POTS.closesAt(day) - potNow() < POTS.CUTOFF_MS) throw bad('This pot is about to close. The next one opens at midnight UTC.');
       if (u.balance < p.fee) throw bad('Not enough balance for the entry');
       await youngStake(t, u, p.fee);
-      const v0 = await potView(t, p, u);
+      const v0 = await potViewOf(t, p, u, null, 0); // only the player's own best is read here, for the ghost
       await t.credit(u, -p.fee, 'pot_entry', day);
       u.wagered += p.fee; sharpPvp(u, p.fee, 0);
       rakeAdd(u, 'pot', p.fee);
@@ -681,7 +789,7 @@ export async function createServer(CFG, log) {
       };
       await t.insertRun(run);
       await t.flush();
-      // the ghost is the player's own best: nobody gets another player's flight while the pot is open (potView)
+      // the ghost is the player's own best: nobody gets another player's flight (potViewOf hands the leader's taps only to the leader)
       const ghost = v0.me.best ? { name: 'Your best', taps: v0.me.best.taps, rings: v0.me.best.rings, score: v0.me.best.score } : null;
       return { runId: run.id, seed: p.seed, theme: p.theme, feeLamports: p.fee, ghost, missions: { ready, view: missionView(u) }, pot: await potView(t, await t.pot(day), u), ...publicMe(u) };
     });
@@ -692,8 +800,10 @@ export async function createServer(CFG, log) {
     run.levels.push({ level: 1, taps: taps.length, outcomes: f.outcomes.join(''), result: f.result, ticks: f.ticks });
     u.runs++;
     const p = await t.pot(run.day), e = (await t.potEntry(run.day, u.address)) || { at: potNow(), attempts: 1, best: null };
-    const late = !p || p.settled, improved = !late && POTS.better(f, e.best);
-    if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); }
+    // late once the pot is settled, or once its grace is over even if no request has settled it yet (security round 366:
+    // the hand-in limits keep a real flight inside the day only while the longest pot course and the cutoff agree)
+    const late = !p || p.settled || POTS.closesAt(run.day) + POT_GRACE_MS <= potNow(), improved = !late && POTS.better(f, e.best);
+    if (improved) { e.best = { rings: f.rings, score: f.score, at: potNow(), taps, runId: run.id }; await t.putPotEntry(run.day, u.address, e); t.potWrote = true; t.afterCommit(() => openBoard.delete(run.day)); }
     return { late, improved, best: e.best ? { rings: e.best.rings, score: e.best.score } : null };
   }
   app.post('/api/pot/finish', limit('runs', 120, 60_000, who), wrap(async (req) => {
@@ -730,7 +840,7 @@ export async function createServer(CFG, log) {
       const ms = Math.floor(Number((req.body || {}).ms)); // tests: a smaller step than a day
       potClock += ms > 0 && ms <= POTS.DAY_MS ? ms : POTS.DAY_MS;
       await tx((t) => t.putSetting('potClock', potClock));
-      await settlePots();
+      await settlePots(); await settlePots(); // a settle already under way read the clock before it moved
       return { ok: true, houseRake: Number(await tx((t) => t.setting('houseRake', 0))) };
     }));
   }
@@ -951,6 +1061,10 @@ export async function createServer(CFG, log) {
     const deferred = run.kind !== 'special' && run.pc, cp1 = deferred && status === 'cashout' && (run.level === 1 || payout <= run.bet);
     const counts = !deferred || (status !== 'void' && !cp1);
     if (cp1) u.cp1 = (u.cp1 || 0) + run.bet;
+    // and the winner check's return line leaves them out too (security round 355): at about 100% back, 40 of them pulled a
+    // planning bot's return back under SHARP_RTP. Counted from here on (u.cpx), so older cash-outs, whose payouts weren't
+    // kept, can't make an account's return look higher than it is
+    if (cp1) { const x = u.cpx || (u.cpx = { b: 0, r: 0, n: 0 }); x.b += run.bet; x.r += payout; x.n++; if (payout > run.bet) x.e = (x.e || 0) + 1; }
     if (!cp1) sharpAdd(u, run.bet, payout, run.kind !== 'special', CFG);
     else if (payout > run.bet) sharpAdd(u, run.bet, payout, true, CFG, true);
     // the specials open on play that was at risk (security round 306): a cash-out at checkpoint 1 paid the bet back at
@@ -1257,6 +1371,10 @@ export async function createServer(CFG, log) {
   // takes on within CFG.duelWaitMs is refunded in full. The entry counts as play (missions, rakeback, trophy SOL)
   // only once a duel settles, so parking marks that get refunded earns nothing.
   const DUEL_MARKS = 3; // marks one player can have waiting at once
+  // A mark whose owner signed out everywhere after posting it holds whoever beats it for review (round 407), but only at
+  // this stake or more (round 408): at 0.01 SOL a griefer posted 3 bad marks, signed out and held 12 honest players for
+  // 0.12 SOL. Below it a thief's leftover marks take at most DUEL_MARKS x 0.05 SOL; at it each held winner costs 0.1 SOL.
+  const MARK_OUT_REVIEW = 100_000_000;
   const duelDef = (run) => DU.generate(levelSeed(run, 'duel'));
   const duelDay = (u) => { const day = SP.dayKey(potNow()); if (!u.duel || u.duel.day !== day) u.duel = { day, w: 0, l: 0, d: 0, last: u.duel ? u.duel.last : null }; return u.duel; };
   async function duelView(t, u) {
@@ -1264,7 +1382,7 @@ export async function createServer(CFG, log) {
     // the stakes on offer, each with what the winner takes and how many other players' marks are waiting at it
     // the bet column is the mark's stake (doc.bet, set when the mark is made and never changed)
     const m = await t.q(`select bet, count(*)::int as n from runs where kind = 'duel' and status = 'waiting' and address <> $1
-      and address not in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object') group by 1`, [u ? u.address : '']);
+      and not exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or jsonb_typeof(x.flagged) = 'object')) group by 1`, [u ? u.address : '']);
     const open = new Map(m.rows.map((x) => [Number(x.bet), x.n]));
     out.stakes = CFG.duelStakes.map((st) => ({ stakeLamports: st, prizeLamports: DU.pot(st), waiting: open.get(st) || 0 }));
     if (!u) return out;
@@ -1294,13 +1412,24 @@ export async function createServer(CFG, log) {
     }
   }
   // one flight is over: a mark waits for a rival, a rival's flight settles the duel
-  async function duelFinish(t, u, run, f, taps) {
+  async function duelFinish(t, u, run, f, taps, wasOut = !!(u.hold || u.flagged)) {
     run.flight = { rings: f.rings, score: f.score, cleared: f.cleared }; run.taps = taps; run.endedAt = Date.now();
     run.levels.push({ level: 1, taps: taps.length, outcomes: f.outcomes.join(''), result: f.result, ticks: f.ticks });
     u.runs++;
     if (run.mark) {
-      const a = await t.run(run.mark), ua = await t.user(a.address);
+      const a = await t.run(run.mark), ua = await t.user(a.address), aWasOut = !!(ua.hold || ua.flagged);
       await duelSettle(t, a, ua, run, u);
+      // a mark whose owner signed out everywhere after posting it may have been posted by a thief with a stolen token,
+      // flown badly for their own wallet to beat (security round 407): the winner waits for a person, from MARK_OUT_REVIEW
+      if (a.ownerOut && run.status === 'won' && a.bet >= MARK_OUT_REVIEW) await hold(t, u, 'beat a duel mark whose owner then signed out everywhere (a stolen sign-in?)', { ref: run.id, mark: a.id, markOwner: a.address, signedOutAt: a.ownerOut });
+      // A hold or a limit stops an account starting duels and gives back its waiting marks (round 341), but one landing
+      // while a partner was already racing its mark, or while it was racing a partner's mark and could lose on purpose,
+      // let the duel settle and pass the stake on (round 450): the winner of a duel against an account under a hold or a
+      // limit waits for a person too. Only a hold or limit in place before this flight's own checks and the settle counts
+      // (round 452): a precise bot could trip its own tap-precision hold with a losing flight and so have the honest
+      // player whose mark it lost to held
+      const loser = run.status === 'won' ? ua : run.status === 'lost' ? u : null, winner = loser === ua ? u : loser === u ? ua : null;
+      if (loser && winner && (loser === ua ? aWasOut : wasOut)) await hold(t, winner, 'won a duel against an account under a hold or limit (passing its money on?)', { ref: run.id, other: loser.address });
       await review(t, ua);
     } else { run.status = 'waiting'; duelDay(u); }
     await review(t, u);
@@ -1323,9 +1452,15 @@ export async function createServer(CFG, log) {
       await youngStake(t, u, stake);
       // the oldest mark at this stake from another wallet, if there is one (skipping any that another player is taking right now)
       // never a mark of an account under a hold or a limit (security round 341): it was flown before the hold, badly on
-      // purpose if need be, and its rival sees the flight, so a partner could beat it and take the held account's stake
-      const m = await t.q(`select id from runs where kind = 'duel' and status = 'waiting' and address <> $1 and bet = $2
-        and address not in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object') order by created_at limit 1 for update skip locked`, [u.address, stake]);
+      // purpose if need be, and its rival sees the flight, so a partner could beat it and take the held account's stake.
+      // A join on the users key, not a scan of every account: 0.02 ms against 24 ms at 300,000 accounts (round 344)
+      // The mark's account row is share-locked with the mark, skipping one that another transaction holds (round 345): a
+      // hold being set right now locks that row, and without this the start waited on it and then took the mark its
+      // snapshot had read as clear. Skipping, not waiting, also keeps two players who take each other's marks at the same
+      // moment from waiting on each other's rows.
+      const m = await t.q(`select runs.id from runs join users x on x.address = runs.address where runs.kind = 'duel' and runs.status = 'waiting'
+        and runs.address <> $1 and runs.bet = $2 and jsonb_typeof(x.hold) is distinct from 'object' and jsonb_typeof(x.flagged) is distinct from 'object'
+        order by runs.created_at limit 1 for update of runs skip locked for share of x skip locked`, [u.address, stake]);
       const mark = m.rows.length ? await t.run(m.rows[0].id) : null;
       const fee = stake;
       if (!mark) {
@@ -1337,7 +1472,8 @@ export async function createServer(CFG, log) {
         id: crypto.randomUUID(), address: u.address, kind: 'duel', di: 0, bet: fee, exposure: fee, mark: mark ? mark.id : null,
         // a rival flies the mark's own course, so the seeds are the mark's
         serverSeed: mark ? mark.serverSeed : crypto.randomBytes(32).toString('hex'), clientSeed: mark ? mark.clientSeed : clientSeed, nonce: mark ? mark.nonce : u.nonce++,
-        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now()
+        level: 1, total: 1, status: 'playing', levels: [], createdAt: Date.now(), levelStartedAt: Date.now(), updatedAt: Date.now(),
+        net: netOf(req) // the network it was posted from: a sign-out from another network notes it (round 429)
       };
       if (mark) { mark.status = 'matched'; mark.takenBy = run.id; }
       await t.insertRun(run);
@@ -1361,6 +1497,7 @@ export async function createServer(CFG, log) {
       if (stop != null && !(Number.isInteger(stop) && stop > 0 && stop <= def.maxTicks)) throw bad('Invalid tap data');
       // a player already past a rival who's out stops there; a mark is always flown to its end
       let f = DU.fly(def, taps, run.mark && stop != null ? stop : null);
+      const wasOut = !!(u.hold || u.flagged); // before this flight's own checks (round 452)
       const tb = badTiming(f.ticks * E.DT * 1000, run.levelStartedAt);
       // the mark's flight was handed over as the ghost: a rival flight that replays it counts for nothing (DU.copied)
       const mk = run.mark ? await t.run(run.mark) : null, cp = mk ? DU.copied(mk.taps, taps) : null;
@@ -1376,7 +1513,7 @@ export async function createServer(CFG, log) {
         await flightCheck(t, u, f, DU.RINGS, run.id);
         await botCheck(t, u, def, taps, run.id); // the flight's XP comes when the duel settles (duelSettle): a mark that's refunded earns nothing
       }
-      await duelFinish(t, u, run, f, taps);
+      await duelFinish(t, u, run, f, taps, wasOut);
       await t.flush(); // the view below reads the runs table
       const a = run.mark ? await t.run(run.mark) : null;
       return {
@@ -1391,7 +1528,7 @@ export async function createServer(CFG, log) {
   async function sweepDuels() {
     // marks nobody took in time, and at once the marks of an account under a hold or a limit (round 341)
     const r = await db.pool.query(`select id, address from runs where kind = 'duel' and status = 'waiting' and ((doc->>'endedAt')::bigint < $1
-      or address in (select address from users where jsonb_typeof(hold) = 'object' or jsonb_typeof(flagged) = 'object')) limit 200`, [Date.now() - CFG.duelWaitMs]);
+      or exists (select 1 from users x where x.address = runs.address and (jsonb_typeof(x.hold) = 'object' or jsonb_typeof(x.flagged) = 'object'))) limit 200`, [Date.now() - CFG.duelWaitMs]);
     for (const row of r.rows) {
       await tx(async (t) => {
         const u = await t.user(row.address), run = await t.run(row.id);

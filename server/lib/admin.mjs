@@ -156,7 +156,18 @@ export function mountAdmin(app, ctx) {
     if (b.status === 'verified' && u.kyc !== 'verified') tellOwner(t, req, `Identity marked verified for ${u.address}: large withdrawals are now open to this wallet`);
     u.kyc = b.status;
   });
-  userAction('revoke', async (t, u) => { u.tv = (u.tv || 0) + 1; }); // signs the player out everywhere
+  // signs the player out everywhere; like the player's own sign-out, their duel marks still waiting are noted, so whoever
+  // beats one of 0.1 SOL or more is held for review (security round 411): a thief's marks flown badly with the stolen
+  // token otherwise stayed up after the revoke for the thief's own wallet to win
+  userAction('revoke', async (t, u) => {
+    u.tv = (u.tv || 0) + 1;
+    // as at the player's own sign-out, a mark being flown (round 432) or raced (round 447) counts too (round 448); the
+    // operator acts on a suspected theft, so every network's marks are noted
+    const w = await t.q(`select id, status from runs where address = $1 and kind = 'duel' and doc->>'mark' is null and status in ('waiting', 'playing', 'matched') order by created_at for update`, [u.address]);
+    let marksNoted = 0;
+    for (const row of w.rows) { const run = await t.run(row.id); if (run && !run.mark && ['waiting', 'playing', 'matched'].includes(run.status)) { run.ownerOut = Date.now(); marksNoted++; } }
+    return { marksWaiting: w.rows.filter((x) => x.status === 'waiting').length, marksNoted };
+  });
   userAction('adjust', async (t, u, b, req) => {
     const lamports = Number(b.lamports);
     if (!Number.isSafeInteger(lamports) || lamports === 0) throw bad('lamports must be a whole, non-zero number');

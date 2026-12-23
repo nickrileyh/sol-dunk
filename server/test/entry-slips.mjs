@@ -19,6 +19,8 @@ for (const [k, v] of [['POT_ENTRY_LAMPORTS', -0.05 * SOL], ['DUEL_ENTRY_LAMPORTS
 check(/duel and special stake/.test(err({ DUEL_ENTRY_LAMPORTS: '-1' })), 'a duel stake below 0 is refused');
 check(/NEW_WIN_RESULTS must be a whole number, 0 or more/.test(err({ NEW_WIN_RESULTS: '-1' })), 'a results count below 0 (the new-account review ends at once) is refused');
 check(!/NEW_WIN_RESULTS must/.test(err({ NEW_WIN_RESULTS: '0' })), 'a count of 0 is still allowed (mainnet warns about it)');
+check(/NEW_WIN_SOFT_X must be 1 or more/.test(err({ NEW_WIN_SOFT_X: '0.5' })) && /NEW_WIN_SOFT_Z must be 0 or more/.test(err({ NEW_WIN_SOFT_Z: '-1' })), 'a soft window below 1x or a line below 0 is refused (round 539)');
+check(!/NEW_WIN_SOFT/.test(err({})), 'the soft window defaults pass');
 check(/MISSION_DAY_LAMPORTS and MISSION_WEEK/.test(err({ MISSION_DAY_LAMPORTS: "-1" })), "a mission need below 0 is refused");
 check(/SPECIAL_ENTRY_LAMPORTS must be a whole number above 0/.test(err({ SPECIAL_ENTRY_LAMPORTS: "-1" })), "a special entry below 0 is refused");
 check(loadConfig({ DUEL_MAX_STAKE_LAMPORTS: '-1' }).CFG.duelStakes.every((x) => x > 0), 'a duel max stake below 0 leaves only the entry on offer');

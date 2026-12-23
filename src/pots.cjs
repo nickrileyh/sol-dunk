@@ -126,14 +126,16 @@
   // what each place would take of it now
   const placePays = (pool) => PLACES.map((p) => pool * p);
 
-  // While a pot is open its scores are sealed: nobody sees anyone's score, rings or place (their own place included),
-  // only how many are in, the pool and their own best. A planner that flies the public course offline can no longer
-  // aim just past the leader (which kept it under the 92% swish hold that catches a near-perfect flight); it has to
-  // fly near its best, and that hold catches it. The board, places and winners show once the pot closes (lastPot).
-  function seal(v) {
-    v.sealed = true; v.board = []; v.marks = []; v.leader = null;
-    if (v.me) v.me.place = null;
-    return v;
+  // The live board is open all day (Nick, Dec 18: "i want the leaders exact score too"): every player sees the scores,
+  // their own place and how far the next place up is. Only the leader's taps stay with the leader (server potViewOf).
+  // A planner that flies the public course offline can aim just past the leader, so it stays under the 92% swish hold;
+  // the copy checks and reviews at the close still run, and the pot is the players' money less the house's cut, so
+  // the house's edge doesn't move. The next place up from a flight, among marks [{ rings, score }] (which may hold the
+  // flight itself): its place, and the points that pass it. null when nobody is ahead.
+  function chase(mine, marks) {
+    let up = null;
+    for (const o of marks) if (cmp(o, mine) < 0 && (!up || cmp(o, up) > 0)) up = o;
+    return up ? { place: placeOf(up, marks), points: up.score - mine.score + 1 } : null;
   }
-  return { RAKE, ENTRY, DAY_MS, PLACES, RINGS, CUTOFF_MS, THEMES, RETIRED, THEME_BY, rng, dayKey, dayStart, closesAt, themeFor, course, cmp, same, better, standings, placeOf, settle, poolOf, placePays, seal };
+  return { RAKE, ENTRY, DAY_MS, PLACES, RINGS, CUTOFF_MS, THEMES, RETIRED, THEME_BY, rng, dayKey, dayStart, closesAt, themeFor, course, cmp, same, better, standings, placeOf, chase, settle, poolOf, placePays };
 });

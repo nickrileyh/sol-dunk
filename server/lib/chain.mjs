@@ -45,7 +45,7 @@ export function loadHouseKey(CFG, log) {
   if (fs.existsSync(f)) return parse(fs.readFileSync(f, 'utf8'), f);
   fs.mkdirSync(CFG.dataDir, { recursive: true });
   const kp = Keypair.generate();
-  fs.writeFileSync(f, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
+  fs.writeFileSync(f, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600, flag: 'wx' }); // new or not at all (round 443)
   log.info('made a new house wallet for ' + CFG.network, { address: kp.publicKey.toBase58(), file: f });
   return kp;
 }
@@ -193,11 +193,17 @@ export const GENESIS = { 'mainnet-beta': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147
 // asks the RPC node which cluster it is on: { error } if that contradicts NETWORK, { warning } if it can't tell
 export async function checkNetwork(CFG, fetchImpl = fetch) {
   let hash;
+  // With the dev endpoints on (a free faucet), not knowing is refused too (security round 457): an RPC node that
+  // wouldn't say which network it is on (a blocked method, a timeout at start) left a server with NETWORK=devnet and
+  // DEV_ENDPOINTS=1 running on whatever node RPC_URL named, a mainnet one included, where faucet SOL could be withdrawn
+  const unknown = (why) => (CFG.devEndpoints && !CFG.mock && CFG.network !== 'mainnet-beta'
+    ? { error: `${why}, and DEV_ENDPOINTS is on: its faucet must never run on a mainnet node, so the server only starts once the RPC node says it isn't one` }
+    : { warning: why });
   try {
     const r = await fetchImpl(CFG.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), signal: AbortSignal.timeout(5000) });
     hash = (await r.json()).result;
-  } catch (e) { return { warning: `couldn't ask the RPC node which network it is on (${e.message || e})` }; }
-  if (typeof hash !== 'string') return { warning: 'the RPC node didn\'t say which network it is on' };
+  } catch (e) { return unknown(`couldn't ask the RPC node which network it is on (${e.message || e})`); }
+  if (typeof hash !== 'string') return unknown('the RPC node didn\'t say which network it is on');
   const actual = Object.keys(GENESIS).find((k) => GENESIS[k] === hash);
   if (actual === CFG.network) return {};
   if (actual === 'mainnet-beta') return { error: `RPC_URL is a mainnet node but NETWORK is ${CFG.network}: set NETWORK=mainnet-beta, so the checks real SOL needs apply` };

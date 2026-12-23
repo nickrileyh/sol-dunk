@@ -93,6 +93,6 @@ try {
   for (let n = 1; n <= 40; n++) for (let i = 0; i < 7; i++) { const st = await ask(`2001:db8:dd:${n}::1`); if (st === 200) made++; else if (st === 429) refused++; }
   check(made === 240 && refused === 40, 'one /48 over 40 of its /64s gets 240 messages a minute, not 280: ' + JSON.stringify([made, refused]));
   check(await ask('2001:db8:ee:1::1') === 200 && await ask('198.51.100.9') === 200, 'another /48 and an IPv4 address still get theirs');
-} catch (e) { check(false, 'error: ' + (e.stack || e)); } finally { stopAll(); }
+} catch (e) { check(false, 'error: ' + (e.stack || e)); } finally { await stopAll(); }
 if (failed()) { console.log(`nonce swap: ${failed()} check(s) failed`); process.exit(1); }
 console.log('nonce swap: ok');

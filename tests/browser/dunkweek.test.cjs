@@ -7,6 +7,9 @@ const { skip, PHONE, launch, close, open } = require('./lib.cjs');
 
 test.before(launch);
 test.after(close);
+// these tests are about today and this week's days, which turn at midnight UTC: a test that starts in the last 10
+// minutes of the day waits for the new one (as dunk.test does)
+test.beforeEach(async () => { const left = 864e5 - (Date.now() % 864e5); if (left < 10 * 60000) await new Promise((r) => setTimeout(r, left + 30000)); }, { timeout: 11 * 60000 });
 
 const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 const weekday = (d) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(d + 'T12:00:00Z').getUTCDay()];

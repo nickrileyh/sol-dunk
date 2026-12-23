@@ -103,6 +103,8 @@ export function loadConfig(env = process.env) {
 
     // abuse
     minRealtime: num('MIN_REALTIME', 0.9),
+    dbPoolMax: num('DB_POOL_MAX', 20),                         // database connections the server may hold (a managed database caps them; the tests run with 1, security round 382)
+    dbWaitMs: num('DB_WAIT_MS', 15_000),                       // the longest a request waits for a free database connection before it fails (security round 384: a freeze becomes errors)
     maxLateMs: num('MAX_LATE_MS', 10_000),                     // a level handed in later than its game time plus this is void (slow motion, pauses)
     lateRatio: num('LATE_RATIO', 0.1),                         // ... plus this share of its game time, for a phone that drops frames
     sharpRtp: num('SHARP_RTP', 1.08),
@@ -119,6 +121,12 @@ export function loadConfig(env = process.env) {
     newWinResults: num('NEW_WIN_RESULTS', 75),                 // ... and until it has this many results against the house, for the winner check
                                                                // (SHARP_Z_MIN_RUNS) to judge it: a bot that plans each level from its seed flies
                                                                // like a person, so only its winning shows it (0 = rings only)
+    newWinSoftX: num('NEW_WIN_SOFT_X', 2),                    // ... and past that, until NEW_WIN_RESULTS times this many results, while the account is
+                                                               // more than NEW_WIN_SOFT_Z standard errors ahead (1 = off). The winner check first judges
+                                                               // at SHARP_Z_MIN_RUNS (75), so with the review ending there too a deep-flying pro could
+                                                               // take its winnings out unreviewed in the runs before it is limited (security round 537);
+                                                               // a fixed 100 or 150 instead holds 40-60% of honest good players longer (round 539)
+    newWinSoftZ: num('NEW_WIN_SOFT_Z', 2),
     winReview: num('WIN_REVIEW_LAMPORTS', sol(10)),             // any account: taking out more than this beyond what it put in, counted from where it
                                                                // stood when a person last approved one of its withdrawals, waits for review. A bot
                                                                // that picks its own results can stay under the winner check for a long time (round
@@ -167,6 +175,8 @@ export function loadConfig(env = process.env) {
 
   // ---- checks
   const errors = [], warnings = [];
+  if (!(Number.isInteger(CFG.dbPoolMax) && CFG.dbPoolMax >= 1 && CFG.dbPoolMax <= 500)) errors.push('DB_POOL_MAX must be a whole number from 1 to 500');
+  if (!(Number.isInteger(CFG.dbWaitMs) && CFG.dbWaitMs >= 1000)) errors.push('DB_WAIT_MS must be a whole number of milliseconds, at least 1000');
   // money amounts below 0 pay players instead of charging them (security round 159, the launch branch's rounds 84 and
   // 157 brought here): POT_ENTRY_LAMPORTS at -0.05 SOL paid 0.05 SOL on each pot entry, and a duel entry below 0 put a
   // stake below 0 on offer; a results count below 0 ends the new-account review at once
@@ -175,6 +185,8 @@ export function loadConfig(env = process.env) {
   if (!CFG.duelStakes.every((x) => Number.isSafeInteger(x) && x > 0) || !CFG.specialStakes.every((x) => Number.isSafeInteger(x) && x > 0)) errors.push('Every duel and special stake must be a whole number above 0 (see DUEL_ENTRY_LAMPORTS, SPECIAL_ENTRY_LAMPORTS and their MAX_STAKE settings)');
   if (!(CFG.missionNeed.day > 0) || !(CFG.missionNeed.week > 0)) errors.push('MISSION_DAY_LAMPORTS and MISSION_WEEK_LAMPORTS must be above 0 (a mission reward is a share of them: at 0 or below, missions pay nothing or take SOL)');
   if (!(Number.isInteger(CFG.newWinResults) && CFG.newWinResults >= 0)) errors.push('NEW_WIN_RESULTS must be a whole number, 0 or more');
+  if (!(CFG.newWinSoftX >= 1)) errors.push('NEW_WIN_SOFT_X must be 1 or more (1 = off)');
+  if (!(CFG.newWinSoftZ >= 0)) errors.push('NEW_WIN_SOFT_Z must be 0 or more');
   // the winner check (lib/sharp.mjs): a slip that turns it off or flags everyone (security round 161). A regular run counts
   // at most SHARP_RUN_CAP x its bet toward the line, so at or below SHARP_RTP no run, however good, can push an account
   // over the line: a steady 114% player (1.9x on 6 runs in 10) was flagged at about 150 runs at the default cap of 2 and

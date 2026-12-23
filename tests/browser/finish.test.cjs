@@ -20,14 +20,21 @@ const SPY = `localStorage.setItem('soldunk.prefs', '{"tour":1}');
   }`;
 const labels = (page) => page.evaluate(() => window.__labels.slice());
 
-test('a regular run: the green ring says Checkpoint, and Finish only on the last level', { skip, timeout: 300000 }, async () => {
+test('a regular run: the green ring says Checkpoint, and Finish only on the last level', { skip, timeout: 700000 }, async () => {
   const { ctx, page, errors } = await open(PHONE, SPY);
-  const r = await playRun(page, 0, 'perfect', 8);
-  const L = await labels(page), why = JSON.stringify({ seen: r.seen, level: r.run.level, L });
+  // fly until a run reaches the end of level 8 (three tries at most): a perfect bot misses there now and then
+  let r = await playRun(page, 0, 'perfect', 8);
+  for (let k = 0; k < 2 && (r.run.level < 8 || r.run.lost); k++) {
+    await page.click('#lobbyBtn'); await page.waitForFunction(() => __solDunk.phase() === 'lobby', null, { timeout: 10000 });
+    r = await playRun(page, 0, 'perfect', 8);
+  }
+  const L = await labels(page), why = JSON.stringify({ seen: r.seen, level: r.run.level, lost: r.run.lost, L });
   assert.ok(L.some((x) => x.t === 'Checkpoint'), 'the checkpoint ring says Checkpoint: ' + why);
   const fin = L.filter((x) => x.t === 'Finish');
   assert.ok(fin.every((x) => x.lv >= 8), 'no Finish before the last level: ' + why);
-  if (r.run.level >= 8) assert.ok(fin.length >= 1, 'the last level\'s green ring says Finish: ' + why);
+  // the label is drawn when the finish ring comes into view, so it is owed only by a run that flew level 8 to its end
+  // (main 06b31e2: a perfect bot missed early on level 8, before that ring showed, and this failed)
+  if (r.run.level >= 8 && !r.run.lost) assert.ok(fin.length >= 1, 'the last level\'s green ring says Finish: ' + why);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

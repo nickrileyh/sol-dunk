@@ -14,16 +14,23 @@ export const SERVER = path.join(here, '..', '..', 'server.mjs');
 
 let pg = null, dbN = 0;
 const procs = new Set();
+// every temporary folder a test makes (the database cluster, each server's DATA_DIR), removed when the test stops: the
+// database's own clean-up runs in an exit hook that process.exit skips, so each run left 50-100 MB behind and repeated
+// suite runs filled the disk until a run died mid-suite with "No space left on device" (security round 548)
+const temps = new Set();
+const tempDir = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); temps.add(d); return d; };
+const removeTemps = () => { for (const d of temps) try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* in use or gone */ } temps.clear(); };
 export async function testPostgres() {
-  if (!pg) pg = await startDevPostgres(fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-pg-')) + '/data', { persistent: false });
+  if (!pg) pg = await startDevPostgres(tempDir('soldunk-pg-') + '/data', { persistent: false });
   return pg;
 }
 export async function stopAll() {
   for (const p of procs) p.kill('SIGKILL');
   procs.clear();
   if (pg) { await pg.stop().catch(() => {}); pg = null; }
+  removeTemps();
 }
-process.on('exit', () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } });
+process.on('exit', () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } if (!pg) removeTemps(); });
 
 // a server in mock mode unless env says otherwise; returns { port, url, proc, dbUrl, kill() }
 // The daily pot takes no entry in its last minutes (POTS.CUTOFF_MS) and closes at midnight UTC, so a test that enters a
@@ -38,11 +45,20 @@ export async function clearOfMidnight(url) {
   try { await fetch(url + '/api/dev/pot/advance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ms: left + 60000 }) }); } catch { /* no dev endpoints: nothing to move */ }
 }
 
-export async function bootServer(env = {}, { quiet = true } = {}) {
+// freePort finds a port that is free now, but another process can take it before the server listens on it: the server
+// then exits with EADDRINUSE (a launch suite stopped on this, Dec 19). Start again on a new port, same database.
+export async function bootServer(env = {}, opts = {}) {
+  for (let tries = 1; ; tries++) {
+    try { return await bootOnce(env, opts); } catch (e) {
+      if (tries >= 3 || !/EADDRINUSE/.test(String(e && e.message))) throw e;
+    }
+  }
+}
+async function bootOnce(env = {}, { quiet = true } = {}) {
   const port = await freePort();
   const p = await testPostgres();
   const dbUrl = await p.createDb('t' + process.pid + '_' + (++dbN));
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soldunk-data-'));
+  const dataDir = tempDir('soldunk-data-');
   const proc = spawn(process.execPath, [SERVER], {
     env: { ...process.env, MOCK_CHAIN: '1', PORT: String(port), DATABASE_URL: dbUrl, DATA_DIR: dataDir, MIN_REALTIME: '0', RATE_LIMIT: '0', LOG_LEVEL: quiet ? 'error' : 'info', ...env },
     stdio: ['ignore', 'pipe', 'pipe']
