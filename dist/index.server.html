@@ -8040,7 +8040,7 @@ if (h.v) spawn({ x: hx + 30, y: hy, kind: 13, life: 0.5, max: 0.5, size: 26, gro
 else spawn({ x: hx, y: hy, kind: 12, life: 0.5, max: 0.5, size: 46 + 6 * Math.min(streak, 5), w: hw * 0.36, a: 0.2 + 0.035 * Math.min(streak, 5), color: lc });
 }
 cheer(streak >= 10 ? 1 : streak >= 5 ? 0.85 : streak >= 3 ? 0.6 : 0.18 * streak, streak >= 3 ? null : 0);
-boardRipple(hx);
+boardRipple(hx); confetti(hx, hy + 200, 40);
 if (streak === 3 || streak === 5) { ignite(nova ? 1 : 0); if (!REDUCED) spawn({ x: ball.x, y: ball.y, kind: 13, life: 0.55, max: 0.55, size: RV * 2, grow: 150, a: 0.5, color: heatRgb(nova ? 1 : 0) }); }
 if (!REDUCED && streak >= 2) ball.flareT = Math.max(ball.flareT || 0, streak === 3 || streak === 5 ? 1.6 : 0.9);
 Sound.swish(streak); buzz(10);
