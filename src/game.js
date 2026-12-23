@@ -1926,7 +1926,7 @@
     // reaching a new heat (3 in a row, then 5) sends a ring of the flame's light out from the badge's edge, once
     if (mode === 'pump' && !REDUCED && (s === 3 || s === 5)) {
       const c = s === 5 ? '20,241,149' : '153,69,255';
-      hudAnim(el, 'tier', [{ outline: '2px solid rgba(' + c + ',0.85)', outlineOffset: '0px' }, { outline: '2px solid rgba(' + c + ',0)', outlineOffset: '12px' }], { duration: 9000, easing: 'linear' });
+      hudAnim(el, 'tier', [{ outline: '2px solid rgba(' + c + ',0.85)', outlineOffset: '0px' }, { outline: '2px solid rgba(' + c + ',0)', outlineOffset: '12px' }], { duration: 600, easing: 'ease-out' });
     }
   }
 
