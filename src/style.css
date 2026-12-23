@@ -1138,6 +1138,10 @@ body.hud-play.card-up #dim { opacity: 1; }
 .delta { text-shadow: 0 0 12px rgba(20, 241, 149, 0.5), 0 1px 8px rgba(0, 0, 0, 0.6); }
 .seg-i.on.sw { box-shadow: 0 0 7px rgba(var(--heat), 0.7); }
 .seg-i.cp.on { box-shadow: 0 0 9px rgba(20, 241, 149, 0.75); }
+/* the green ring is the next one: its segment breathes green, so the level's last ring is felt coming */
+.seg-i.cp.now:not(.on) { animation: cp-next 1.2s ease-in-out infinite; }
+@keyframes cp-next { 0%, 100% { background: rgba(20, 241, 149, 0.3); box-shadow: 0 0 0 rgba(20, 241, 149, 0); } 50% { background: rgba(20, 241, 149, 0.75); box-shadow: 0 0 8px rgba(20, 241, 149, 0.6); } }
+@media (prefers-reduced-motion: reduce) { .seg-i.cp.now:not(.on) { animation: none; background: rgba(20, 241, 149, 0.55); } }
 .streak.t3 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--heat), 0.55), 0 0 22px rgba(var(--heat), 0.34); }
 .streak.t5 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 0 1px rgba(var(--nova), 0.5), 0 0 22px rgba(var(--nova), 0.3); }
 .streak.t3 .heat i.f { box-shadow: 0 0 7px rgba(var(--heat), 0.85); }
