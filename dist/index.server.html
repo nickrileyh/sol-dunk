@@ -8031,7 +8031,7 @@ if (ball.fire > 0.3) v.heat = 1;
 const hx = view.offset + h.x, hy = E.hoopY(h, st.tick * DT);
 if (o !== 'S' && !REDUCED) { const sx = (st.ball.x - h.x) * h.c + (st.ball.y - hy) * h.s; v.wob = rat ? 1 : 0.6; v.wt = 0; v.wd = sx < 0 ? -1 : 1; }
 const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
-const shave = o === "S" && !center;
+const shave = o === 'S' && !center && E.hoopW(h, st.tick * DT) / 2 - P.R - P.RP - lx < CLOSE_EDGE;
 if (shave) run.shaves = (run.shaves || 0) + 1;
 if (center) run.centers = (run.centers || 0) + 1;
 run.cRow = center ? (run.cRow || 0) + 1 : 0;

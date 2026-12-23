@@ -5058,7 +5058,7 @@
     // Read only for what the player is shown, like the rattle; the engine and the payouts never see it.
     const b = st.ball, lx = Math.abs((b.x - h.x) * h.c + (b.y - hy) * h.s), center = o === 'S' && lx < CENTER_EDGE;
     // a close shave: a swish that passed within CLOSE_EDGE px of the rim without touching it (about 1 swish in 20)
-    const shave = o === "S" && !center;
+    const shave = o === 'S' && !center && E.hoopW(h, st.tick * DT) / 2 - P.R - P.RP - lx < CLOSE_EDGE;
     if (shave) run.shaves = (run.shaves || 0) + 1;
     if (center) run.centers = (run.centers || 0) + 1;
     // dead centers back to back (about 1 swish pair in 100) count up on the ring's label: "Dead center ×2"
