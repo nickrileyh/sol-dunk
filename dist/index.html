@@ -6834,11 +6834,16 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   function potLeadText() {
     const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
     if (mine >= 0 && mine >= top) return 'You lead · ' + pointsText(mine);
+    const c = run.myBest ? POTS.chase(run.myBest, run.others || []) : null;
+    if (c) return (mine + c.points) + ' takes ' + ordinal(c.place);
     return top >= 0 ? 'Leader: ' + pointsText(top) : run.ghostOf ? pointsText(run.ghostOf.score) + ' to beat' : 'First on the board';
   }
   // before the first tap: the leader's score to beat, or your own best when you lead
   function potPrompt() {
     const top = potTop(), mine = run.myBest ? run.myBest.score : -1;
+    // with a best behind the leader, the nearer target: the score that takes the next place up (fun round 66)
+    const c = run.myBest && top > mine ? POTS.chase(run.myBest, run.others || []) : null;
+    if (c) return 'Your best is ' + ordinal(POTS.placeOf(run.myBest, run.others || [])) + '. Score ' + (mine + c.points) + ' to take ' + ordinal(c.place) + '.';
     if (top > mine) return 'The leader has ' + pointsText(top) + '. Beat it.';
     if (run.myBest) return 'You lead with ' + pointsText(mine) + '. Beat your best.';
     return 'Nobody has flown it yet. Set the mark.';
