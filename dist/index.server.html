@@ -7304,7 +7304,7 @@ phase = 'over';
 run.lost = true; run.lastPing = null; setHeat(0);
 if (run.mode === 'run' || run.mode === 'practice') {
 ui.mult.classList.add('lost'); ui.potCap.classList.add('lost');
-if (!REDUCED) hudAnim(ui.mult, 'lose', [{ transform: 'none' }, { transform: 'translateX(-5px)', offset: 0.15 }, { transform: 'translateX(4px)', offset: 0.35 }, { transform: 'translateX(-2px) translateY(2px)', offset: 0.55 }, { transform: 'translateY(2px)', offset: 0.75 }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
+if (!REDUCED) hudAnim(ui.mult, 'lose', [{ transform: 'none' }, { transform: 'translateX(-5px)', offset: 0.15 }, { transform: 'translateX(4px)', offset: 0.35 }, { transform: 'translateX(-2px) translateY(2px)', offset: 0.55 }, { transform: 'translateY(2px)', offset: 0.75 }, { transform: 'none' }], { duration: 6000, easing: 'linear' });
 }
 clearCallouts(); clearNotices();
 if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
