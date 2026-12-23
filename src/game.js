@@ -2184,7 +2184,7 @@
   let bannerTimer = 0, bannerUntil = 0;
   function banner(t, s, ms) {
     ui.bannerT.textContent = t; ui.bannerS.textContent = s || '';
-    ui.banner.classList.toggle('ground', true); // a level never reached before is lit green, the colour of progress
+    ui.banner.classList.toggle('ground', /^New ground/.test(s || '')); // a level never reached before is lit green, the colour of progress
     ui.banner.classList.add('show'); clearTimeout(bannerTimer);
     bannerUntil = performance.now() + (ms || 1300) + 350; // until it has faded out
     bannerTimer = setTimeout(() => ui.banner.classList.remove('show'), ms || 1300);
