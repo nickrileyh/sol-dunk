@@ -4240,6 +4240,9 @@
       ui.mult.classList.add('lost'); ui.potCap.classList.add('lost');
       // as it goes grey the multiplier gives a small shake and settles a little lower, so the loss reads at the top too
       if (!REDUCED) hudAnim(ui.mult, 'lose', [{ transform: 'none' }, { transform: 'translateX(-5px)', offset: 0.15 }, { transform: 'translateX(4px)', offset: 0.35 }, { transform: 'translateX(-2px) translateY(2px)', offset: 0.55 }, { transform: 'translateY(2px)', offset: 0.75 }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
+      // the missed ring's segment in the HUD flickers like the ring's own light going out
+      const pe = run.st && ui.pips.children[run.st.next];
+      if (pe) hudAnim(pe, 'out', REDUCED ? [{ background: 'rgba(255,255,255,0.55)' }, {}] : [{ background: 'rgba(255,255,255,0.8)', opacity: 1 }, { opacity: 0.25, offset: 0.2 }, { opacity: 0.9, offset: 0.35 }, { opacity: 0.2, offset: 0.55 }, { opacity: 0.6, offset: 0.7 }, { background: 'rgba(255,255,255,0.16)', opacity: 1 }], { duration: 700, easing: 'linear' });
     }
     clearCallouts(); clearNotices();
     if (run.log && run.log.length) run.log[run.log.length - 1].push('X');
