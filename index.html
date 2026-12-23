@@ -5623,7 +5623,10 @@ if (L.me.won > 0) stats.returned = round9(stats.returned + L.me.won);
 saveAll();
 if (L.me.won > 0) { toast('Pot closed: you came ' + ordinal(L.me.place) + ' and won ' + fmtAmt(L.me.won) + ' SOL'); Sound.cash(); setBalance(); celebrate(130); }
 else if (L.refunded) toast('The old challenge pot closed: your entry came back');
-else toast('Pot closed: you came ' + (L.me.place ? ordinal(L.me.place) : 'in') + ' of ' + L.entrants);
+else {
+const third = L.me.place > 3 && L.results.length >= 3 ? L.results[2] : null, gap = third ? third.score - L.me.score + 1 : 0;
+toast('Pot closed: you came ' + (L.me.place ? ordinal(L.me.place) : 'in') + ' of ' + L.entrants + (gap > 0 && gap <= 10 ? ', ' + pointsText(gap) + ' short of a share' : ''));
+}
 }
 potPassed();
 }
