@@ -27,6 +27,15 @@ try {
   await wait(2500);
   check(/add-only guard is off or missing \(ledger_add_only\)/.test(s.output()), 'a guard switched off is alerted within the books check');
   await pool.query(`alter table ledger enable trigger ledger_add_only`);
+  // a trigger set to fire only for replication never fires for the app's own statements (security round 747): it
+  // counts as off
+  await wait(2500);
+  const seen = s.output().length;
+  await pool.query(`alter table audit enable replica trigger audit_add_only`);
+  check(!/is add-only/.test(await err(`delete from audit where action = 'test.row'`) || ''), 'set to fire only for replication, the guard stops nothing');
+  await wait(2500);
+  check(/add-only guard is off or missing \(audit_add_only\)/.test(s.output().slice(seen)), 'and that is alerted too');
+  await pool.query(`alter table audit enable trigger audit_add_only`);
   await pool.end();
 } catch (e) { console.log('  FAIL', e.stack || e); process.exitCode = 1; }
 await stopAll();
