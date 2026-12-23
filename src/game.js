@@ -6024,7 +6024,7 @@
   }
   // Now and then a seat light up in the far deck twinkles, brightening for a moment and fading, a few at a time
   // across the view, so the upper hall feels lived in (in the deck, y 90 to 126, far above the ring band; held still,
-  // a few faintly on, with reduced motion). Drawn only.
+  // a few on, with reduced motion). Drawn only.
   const TWINK = (() => { const r = E.makeRng('twinkles'), out = []; for (let i = 0; i < 12; i++) out.push({ u: r() * RAFT_W, y: DECK_Y - 28 + r() * 32, per: 3.5 + r() * 5, ph: r() }); return out; })();
   function drawTwinkles(c, left, width, shift) {
     const t = view.time;
@@ -6037,7 +6037,7 @@
         if (q >= 0.16) continue; // lit for a sixth of its time
         const a = Math.sin(Math.PI * q / 0.16);
         softGlow(c, x, s.y, 5, 5, '214,196,255', 0.22 * a, 0);
-        c.globalAlpha = 0.55 * a; c.fillStyle = '#efe8ff'; c.fillRect(x - 0.6, s.y - 0.6, 1.2, 1.2);
+        c.globalAlpha = 0.7 * a; c.fillStyle = '#efe8ff'; c.fillRect(x - 0.7, s.y - 0.7, 1.4, 1.4);
       }
     }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;

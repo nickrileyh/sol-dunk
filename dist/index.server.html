@@ -8874,7 +8874,7 @@ const q = REDUCED ? (s.ph < 0.3 ? 0.08 : 1) : (t / s.per + s.ph) % 1;
 if (q >= 0.16) continue;
 const a = Math.sin(Math.PI * q / 0.16);
 softGlow(c, x, s.y, 5, 5, '214,196,255', 0.22 * a, 0);
-c.globalAlpha = 0.55 * a; c.fillStyle = '#efe8ff'; c.fillRect(x - 0.6, s.y - 0.6, 1.2, 1.2);
+c.globalAlpha = 0.7 * a; c.fillStyle = '#efe8ff'; c.fillRect(x - 0.7, s.y - 0.7, 1.4, 1.4);
 }
 }
 c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
