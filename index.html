@@ -9049,15 +9049,15 @@ spawn({ x: ball.x, y: ball.y - 10, kind: 3, life: 0.8, max: 0.8, size: 40, grow:
 CPSHOW.t = 0;
 }
 function drawFollowSpot(c) {
-const a = ball.hidden || phase === 'lobby' ? 0 : ball.fire * ball.nova;
+const nv = ball.nova, a = ball.hidden || phase === 'lobby' ? 0 : ball.fire * (0.55 + 0.45 * nv);
 if (a < 0.02) return;
 const tx = view.drawX != null ? view.drawX : ball.x, ty = (view.drawY != null ? view.drawY : ball.y) + 14;
 const sx = tx - 70, sy = VIEW_TOP - 30, dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy);
 c.save();
 c.globalCompositeOperation = 'lighter';
 c.translate(sx, sy); c.rotate(Math.atan2(dy, dx) - Math.PI / 2);
-c.globalAlpha = 0.1 * a;
-c.drawImage(beamSprite(), -len * 0.07, 0, len * 0.14, len);
+if (nv < 0.99) { c.globalAlpha = 0.1 * a * (1 - nv); c.drawImage(beamSprite(true), -len * 0.07, 0, len * 0.14, len); }
+if (nv > 0.01) { c.globalAlpha = 0.1 * a * nv; c.drawImage(beamSprite(), -len * 0.07, 0, len * 0.14, len); }
 c.restore();
 }
 function drawCpShow(c) {

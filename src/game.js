@@ -6248,19 +6248,19 @@
     }
     CPSHOW.t = 0;
   }
-  // A supernova gets a follow spot: one faint beam of green light from above the view onto the ball, the lamp a
-  // little behind it so the beam leans the way the ball flies, fading out with the streak. Drawn with the hall, behind
-  // the rings and the ball, and narrow where it lands, so it never lights the rings ahead.
+  // A burning ball gets a follow spot: one faint beam from above the view onto the ball, the lamp a little behind it so
+  // the beam leans the way the ball flies, violet and dimmer on fire, green and full at supernova, fading out with the
+  // streak. Drawn with the hall, behind the rings and the ball, and narrow where it lands, so it never lights the rings ahead.
   function drawFollowSpot(c) {
-    const a = ball.hidden || phase === 'lobby' ? 0 : ball.fire * ball.nova;
+    const nv = ball.nova, a = ball.hidden || phase === 'lobby' ? 0 : ball.fire * (0.55 + 0.45 * nv);
     if (a < 0.02) return;
     const tx = view.drawX != null ? view.drawX : ball.x, ty = (view.drawY != null ? view.drawY : ball.y) + 14;
     const sx = tx - 70, sy = VIEW_TOP - 30, dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy);
     c.save();
     c.globalCompositeOperation = 'lighter';
     c.translate(sx, sy); c.rotate(Math.atan2(dy, dx) - Math.PI / 2);
-    c.globalAlpha = 0.1 * a;
-    c.drawImage(beamSprite(), -len * 0.07, 0, len * 0.14, len);
+    if (nv < 0.99) { c.globalAlpha = 0.1 * a * (1 - nv); c.drawImage(beamSprite(true), -len * 0.07, 0, len * 0.14, len); }
+    if (nv > 0.01) { c.globalAlpha = 0.1 * a * nv; c.drawImage(beamSprite(), -len * 0.07, 0, len * 0.14, len); }
     c.restore();
   }
   function drawCpShow(c) {
