@@ -6577,6 +6577,15 @@
       const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt), near = (1 - hgt) * (1 - hgt);
       softGlow(c, bx, F + 3, sw * (1.25 + 0.6 * hgt), sw * (0.24 + 0.08 * hgt), '0,0,0', 0.3 + 0.45 * (1 - hgt), 0.25);
       softGlow(c, bx, F + 3, sw * 0.72, sw * 0.11, '0,0,0', 0.7 * near, 0.45);
+      if (ball.fire > 0.02) {
+        // while it burns, the flame's light reaches the boards round the shadow: purple on fire, green at supernova,
+        // brighter the lower the ball flies (on the floor only, far below every ring)
+        const nv = ball.nova, fa = 0.16 * ball.fire * (0.35 + 0.65 * (1 - hgt));
+        const rgb = Math.round(153 - 133 * nv) + ',' + Math.round(69 + 172 * nv) + ',' + Math.round(255 - 106 * nv);
+        c.globalCompositeOperation = 'lighter';
+        softGlow(c, bx, F + 4, sw * (2.2 + 0.8 * hgt), sw * 0.32, rgb, fa, 0);
+        c.globalCompositeOperation = 'source-over';
+      }
       c.globalAlpha = 1;
       // the ball seen again in the polished boards once it comes down near them: a faint copy of its body, mirrored
       // and squashed like the board's reflection, only within a few ball widths of the floor (far below every ring),
