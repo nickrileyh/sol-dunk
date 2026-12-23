@@ -89,6 +89,24 @@ try {
   await pool.end();
   s.kill();
 
+  // with two admins, turning back on play that paused itself takes both (security round 742): turning it on starts the
+  // loss count afresh, so one stolen admin token with a bot that beats the game could otherwise let the house lose a
+  // fifth of its reserves again each time it tripped. An admin's own pause is lifted alone, as before.
+  { const s3 = await bootServer({ LOG_LEVEL: 'warn', ADMIN_TOKENS: `ann=${T('e')},ben=${T('f')}`, MOCK_RESERVE_LAMPORTS: String(20 * SOL), BOOKS_CHECK_MS: '1000' });
+    const ann = admin(s3.url, T('e')), ben = admin(s3.url, T('f'));
+    const p3 = new pg.Pool({ connectionString: s3.dbUrl }); p3.on('error', () => {});
+    const on = async () => !!(await ann('/overview')).pause.play;
+    await p3.query(`insert into ledger (address, delta, kind, ref, balance_after) values ('LossTestWallet', $1, 'payout', 't', 0)`, [4.5 * SOL]);
+    await wait(2500);
+    check(await on(), 'two admins: the loss pauses play by itself');
+    const ask = await ann('/pause', { play: false });
+    check(ask.pending === true && await on(), 'one admin alone can\'t turn it back on: it\'s a request: ' + JSON.stringify(ask).slice(0, 120));
+    check((await ann('/pause', { play: false, approval: ask.approval })).status === 403, 'and can\'t confirm their own request');
+    const ok = await ben('/pause', { play: false, approval: ask.approval });
+    check(ok.pause && ok.pause.play === false && !ok.pause.playWhy && !(await on()), 'a second admin confirms it and play is back on');
+    check((await ann('/pause', { play: true })).pause.play === true && (await ann('/pause', { play: false })).pause.play === false, 'an admin\'s own pause is lifted alone');
+    await p3.end(); s3.kill(); }
+
   // off, and a small bankroll
   const s2 = await bootServer({ LOG_LEVEL: 'warn', ADMIN_TOKEN: T('a'), MOCK_RESERVE_LAMPORTS: String(2 * SOL), BOOKS_CHECK_MS: '1000', HOUSE_LOSS_DAY_SHARE: '0' });
   const op2 = admin(s2.url, T('a'));

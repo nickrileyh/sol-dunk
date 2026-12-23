@@ -823,6 +823,15 @@ export function mountAdmin(app, ctx) {
       if (pend) return pend;
       forced = chain.address;
     }
+    // play that paused itself because the house lost fast: turning it back on also starts the loss count afresh (below),
+    // so one stolen admin token, with a bot that beats the game, could turn it back on each time it trips and let the
+    // house lose a fifth of its reserves an hour, again and again. With two admins it takes both (security round 742).
+    // An admin's own pause is lifted as before.
+    if (cur.play && next.play === false && cur.playWhy === 'house-loss') {
+      const pend = await second(t, req, { action: 'pause.resume-play', target: 'house-loss', lamports: 0, always: true });
+      if (pend) return pend;
+    }
+    if (next.play !== true || !cur.play) delete next.playWhy; // a pause set or lifted by hand is the admin's own
     await t.putSetting('pause', next);
     // play back on: what the house lost before now has been looked at, so the loss breaker counts from here
     if (cur.play && next.play === false) await t.putSetting('houseLossFrom', { at: Date.now(), by: actor(req) });

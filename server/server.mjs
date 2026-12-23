@@ -2851,7 +2851,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
     await tx(async (t) => {
       const cur = await t.setting('pause', {});
       if (cur.play) return;
-      await t.putSetting('pause', { ...cur, play: true });
+      await t.putSetting('pause', { ...cur, play: true, playWhy: 'house-loss' }); // turning it back on takes two admins (lib/admin.mjs /pause)
       await t.audit('server', 'pause.house-loss', null, { hour, day, reserves });
     });
     pauseCache.at = 0;
