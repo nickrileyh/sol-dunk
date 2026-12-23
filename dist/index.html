@@ -10466,6 +10466,26 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (e > 0.01) softGlow(c, x0 + JUMBO_W / 2, y0 + 20, JUMBO_W * 0.45, 12, '20,241,149', 0.16 * e, 0); // lifts with a cheer
     c.globalCompositeOperation = 'source-over';
   }
+  // Now and then a seat light up in the far deck twinkles, brightening for a moment and fading, a few at a time
+  // across the view, so the upper hall feels lived in (in the deck, y 90 to 126, far above the ring band; held still,
+  // a few faintly on, with reduced motion). Drawn only.
+  const TWINK = (() => { const r = E.makeRng('twinkles'), out = []; for (let i = 0; i < 12; i++) out.push({ u: r() * RAFT_W, y: DECK_Y - 28 + r() * 32, per: 3.5 + r() * 5, ph: r() }); return out; })();
+  function drawTwinkles(c, left, width, shift) {
+    const t = view.time;
+    c.globalCompositeOperation = 'lighter';
+    for (let u0 = Math.floor((left - shift) / RAFT_W) * RAFT_W; u0 < left - shift + width; u0 += RAFT_W) {
+      for (const s of TWINK) {
+        const x = u0 + shift + s.u;
+        if (x < left - 6 || x > left + width + 6) continue;
+        const q = REDUCED ? (s.ph < 0.3 ? 0.08 : 1) : (t / s.per + s.ph) % 1;
+        if (q >= 0.16) continue; // lit for a sixth of its time
+        const a = Math.sin(Math.PI * q / 0.16);
+        softGlow(c, x, s.y, 5, 5, '214,196,255', 0.22 * a, 0);
+        c.globalAlpha = 0.55 * a; c.fillStyle = '#efe8ff'; c.fillRect(x - 0.6, s.y - 0.6, 1.2, 1.2);
+      }
+    }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  }
   function drawRafters(c, left, width) {
     drawBlimps(c, left, width);
     drawBanners(c, left, width);
@@ -10473,6 +10493,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     for (let u = Math.floor((left - shift) / RAFT_W) * RAFT_W; u < left - shift + width; u += RAFT_W) {
       c.drawImage(tile, u + shift, RAFT_Y0, RAFT_W + 0.05, RAFT_H);
     }
+    drawTwinkles(c, left, width, shift);
     if (LASER.a > 0.01) drawLasers(c, left, width, shift);
     const e = CROWD.e;
     if (e > 0.01) softBand(c, left - 20, width + 40, DECK_Y - 8, 26, '20,241,149', 0.09 * e); // the upper deck lifts with the crowd, in green
