@@ -5870,7 +5870,7 @@
   // envelope lit along its top by the lamps, SOL DUNK down its side in the board's green, and a light at its tail
   // that blinks. It flies on slowly by itself as well as drifting with the hall, behind the banners, and ends above y 108, far above the
   // rings (no rim rises above about y 165). Drawn only; reduced motion holds it still and its light on.
-  const BLIMP_SP = 300, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
+  const BLIMP_SP = 1500, BLIMP_W = 78, BLIMP_H = 24, BLIMP_Y = 84, BLIMP_V = 9;
   let blimpEl = null, blimpK = 0;
   function blimpSprite() {
     const k = Math.max(1, Math.round(scale * dpr));
