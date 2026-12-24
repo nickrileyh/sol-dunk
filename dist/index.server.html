@@ -9592,10 +9592,11 @@ if (k < 1) dying = (1 - k) * (REDUCED ? 1 : Math.sin(view.time * 47 + k * 9) > -
 c.save();
 c.translate(x, y);
 const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play' && ghost && ghost.st.done && ghost.st.result !== 'clear' && run.hoops === ghost.st.outcomes.length;
-const lf = !back && next && (h.cp || winRing) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
+const lastOut = !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h;
+const lf = !back && next && (h.cp || winRing || lastOut) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
 if (lf > 0) {
 c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-drawText(c, textSprite(winRing ? 'Wins it' : phase !== 'lobby' && (course() || run.level >= NL) ? 'Finish' : 'Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+drawText(c, lastOut ? textSprite('Last try ended here', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(214,192,255,0.95)', 'rgba(4,2,10,0.9)') : textSprite(winRing ? 'Wins it' : phase !== 'lobby' && (course() || run.level >= NL) ? 'Finish' : 'Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
 c.globalAlpha = 1;
 }
 c.rotate(h.tilt);
