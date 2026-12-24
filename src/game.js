@@ -4373,7 +4373,7 @@
     if (s.outcomes.length !== was) {
       setPot();
       const o = s.outcomes[s.outcomes.length - 1], h = s.hoops[s.outcomes.length - 1];
-      if (!REDUCED) { g.fr = 1; if (h && h.cp) g.fg = 1; }
+      if (!REDUCED) { if (o === 'S') g.fx = 1; else g.fr = 1; if (h && h.cp) g.fg = 1; }
     }
     if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
@@ -4400,8 +4400,8 @@
     if (g.st.done || phase === 'over') g.a = Math.max(0, g.a - dt * 1.6); // out, or the player's own flight is over
     if (g.a <= 0.01 || g.st.tick === 0) return;
     // a rim hit gives the ghost a small knock: a quick shake that dies away in a quarter second (drawn only)
-    if (g.fr) g.fr = Math.max(0, g.fr - dt * 0.3);
-    const kn = g.fr ? g.fr * g.fr * Math.sin(view.time * 70) * 30 : 0;
+    if (g.fr) g.fr = Math.max(0, g.fr - dt * 4);
+    const kn = g.fr ? g.fr * g.fr * Math.sin(view.time * 70) * 2.2 : 0;
     const x = view.offset + g.px + (g.x - g.px) * alpha + kn, y = g.py + (g.y - g.py) * alpha - kn * 0.5, R = P.R - 1;
     c.save();
     // a faint violet halo (the rings' violet: the old lavender read as grey), so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
@@ -4434,7 +4434,7 @@
     ghostWing(c, R, wa, false, g.a);
     c.restore();
     c.globalAlpha = 0.85 * g.a;
-    drawText(c, textSprite(g.label, 700, 11 * scale * dpr, FONT_DISPLAY, '#cdb4ff'), x, y - P.R - 22, scale * dpr);
+    drawText(c, textSprite(g.label, 700, 11 * scale * dpr, FONT_DISPLAY, '#cdb4ff'), x - kn, y + kn * 0.5 - P.R - 22, scale * dpr); // its name stays still through a knock
     c.restore();
   }
   // a ghost's wing: the feathered wing's outline in the ghost's pale violet, faintly filled (the far one fainter, behind the ball)
