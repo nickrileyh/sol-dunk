@@ -8285,6 +8285,11 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     if (gdSay && run.told) run.told.guide = 1;
     run.showGuide = false;
     ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, re.name || 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+    if (ghost && (rc || bo)) { // the record's or the best run's flight on this level: where it went out, so that ring can name itself (drawRing)
+      const s2 = E.createState(def), tp = rc || bo; let i = 0;
+      while (!s2.done && s2.tick <= def.maxTicks) { const tap = i < tp.length && tp[i] === s2.tick; if (tap) i++; E.step(s2, tap); }
+      if (s2.done && s2.result !== 'clear') { ghost.outAt = s2.outcomes.length; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
+    }
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.raced = re || null; run.retryOf = null; // the try it raced stays for the result card's strip
     if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {}); // where the run stood, for a retry
@@ -11342,7 +11347,9 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     // and racing a friend's link, or a free try beside your own try (today's or yesterday's), the ring where that flight went
     // out names itself too, before you get there (its rings are counted by replay, never from the link)
     const gw = !df && !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && !run.dk.sw && !run.watch && run.ghostOf && (run.dk.beat || run.ghostOf.mine) && Number.isInteger(run.ghostOf.rings) && run.st && run.st.hoops[run.ghostOf.rings] === h ? run.ghostOf : null;
-    const lastOut = df ? (df.gap ? 'The pace pulled ahead here' : df.hard ? 'Today’s hardest ring' : 'Today’s try fell here') : gw ? (gw.mine ? (gw.yday ? 'Your try went out here' : 'Today’s try fell here') : gw.name + ' went out here') : !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h ? 'Last try ended here' : null;
+    // and on a practice course raced against your record or your best run, the ring where it went out on this level
+    const gx = !df && !gw && !back && next && !h.cp && !winRing && practicing() && !run.watch && ghost && ghost.outLbl && run.st && run.st.hoops[ghost.outAt] === h ? ghost.outLbl : null;
+    const lastOut = df ? (df.gap ? 'The pace pulled ahead here' : df.hard ? 'Today’s hardest ring' : 'Today’s try fell here') : gw ? (gw.mine ? (gw.yday ? 'Your try went out here' : 'Today’s try fell here') : gw.name + ' went out here') : gx || !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h ? 'Last try ended here' : null;
     const lf = !back && next && (h.cp || winRing || lastOut) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives: on a challenge's
       // course (no checkpoints) and on a run's last level the green ring is where it ends, so it says Finish

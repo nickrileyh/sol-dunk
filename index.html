@@ -6983,6 +6983,11 @@ const gdSay = gd && !(run.told && run.told.guide);
 if (gdSay && run.told) run.told.guide = 1;
 run.showGuide = false;
 ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, re.name || 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
+if (ghost && (rc || bo)) {
+const s2 = E.createState(def), tp = rc || bo; let i = 0;
+while (!s2.done && s2.tick <= def.maxTicks) { const tap = i < tp.length && tp[i] === s2.tick; if (tap) i++; E.step(s2, tap); }
+if (s2.done && s2.result !== 'clear') { ghost.outAt = s2.outcomes.length; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
+}
 run.beat = re ? re.rings : null;
 run.raced = re || null; run.retryOf = null;
 if (practicing()) run.lvlSnap = LVL_KEYS.reduce((o, k) => ((o[k] = run[k]), o), {});
@@ -9594,7 +9599,8 @@ c.translate(x, y);
 const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play' && ghost && ghost.st.done && ghost.st.result !== 'clear' && run.hoops === ghost.st.outcomes.length;
 const df = !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && run.dk.from && !(run.told && run.told.fell) && run.st && run.st.hoops[run.dk.from.ring] === h ? run.dk.from : null;
 const gw = !df && !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && !run.dk.sw && !run.watch && run.ghostOf && (run.dk.beat || run.ghostOf.mine) && Number.isInteger(run.ghostOf.rings) && run.st && run.st.hoops[run.ghostOf.rings] === h ? run.ghostOf : null;
-const lastOut = df ? (df.gap ? 'The pace pulled ahead here' : df.hard ? 'Today’s hardest ring' : 'Today’s try fell here') : gw ? (gw.mine ? (gw.yday ? 'Your try went out here' : 'Today’s try fell here') : gw.name + ' went out here') : !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h ? 'Last try ended here' : null;
+const gx = !df && !gw && !back && next && !h.cp && !winRing && practicing() && !run.watch && ghost && ghost.outLbl && run.st && run.st.hoops[ghost.outAt] === h ? ghost.outLbl : null;
+const lastOut = df ? (df.gap ? 'The pace pulled ahead here' : df.hard ? 'Today’s hardest ring' : 'Today’s try fell here') : gw ? (gw.mine ? (gw.yday ? 'Your try went out here' : 'Today’s try fell here') : gw.name + ' went out here') : gx || !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h ? 'Last try ended here' : null;
 const lf = !back && next && (h.cp || winRing || lastOut) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
 if (lf > 0) {
 c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
