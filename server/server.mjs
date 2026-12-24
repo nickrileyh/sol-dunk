@@ -2147,6 +2147,9 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // checkpoint is one, so a run at a checkpoint can only be cashed out (the operator pausing over a payout they
       // don't understand, or the house-loss breaker, would otherwise leave every open run free to fly on to its biggest win)
       if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Cash out this run now, or wait: your balance is safe.', 'paused');
+      // and a stake the account can no longer place (security round 811): a flagged account's bets are capped, but a run
+      // started before the flag went on from each checkpoint at its old stake, level after level, to its biggest win
+      if (run.bet > maxBetFor(u, run.di, Infinity)) throw bad(`Your bets are limited to ${solText(maxBetFor(u, run.di, Infinity))} SOL now, so this run can only be cashed out.`);
       // going on takes back the run's whole cover (its biggest possible win), under the same checks as a new bet
       const need = run.bet * E.DIFFS[run.di].maxWin, held = Number(run.exposure) || 0;
       if (need > held) {

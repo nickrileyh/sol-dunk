@@ -1,6 +1,7 @@
 // Security round 805: what pausing play stops. A pause refuses new runs, specials, duels and pot attempts, and going
 // on from a checkpoint takes the run's whole cover back like a new bet, so it is refused too: a run at a checkpoint can
 // only be cashed out while play is paused. A level already in flight when the pause comes can still be finished.
+// Round 811: the same for a stake the account can no longer place, after an admin flags it.
 import { createRequire } from 'node:module';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url);
@@ -38,6 +39,22 @@ try {
   await op('/pause', { play: false });
   const c2 = await A.api('/api/run/continue', { runId: r2.runId, from: 1 });
   check(!c2.error && c2.level === 2, 'once play is back on, the run goes on: ' + JSON.stringify(c2).slice(0, 120));
+  // security round 811: a run started before its account was flagged can't go on at a stake the account can no longer
+  // place (a flagged account's bets are capped at 10 times the minimum); it can be cashed out
+  const F = apiClient(s.url); const fa = (await F.signIn()).address; await F.api('/api/dev/faucet', { lamports: 2 * SOL });
+  const r3 = await F.api('/api/run/start', { difficulty: 0, lamports: 0.2 * SOL, clientSeed: 'flagcp1' });
+  const l3 = await F.api('/api/run/level', { runId: r3.runId, level: 1, taps: fly(r3.levelSeed, 0, 1, 'c') });
+  check(l3.status === 'checkpoint', 'a 0.2 SOL run reaches checkpoint 1: ' + l3.status);
+  check((await op('/users/' + fa + '/flag', { reason: 'suspected bot' })).status === 200, 'an admin flags the account');
+  const c3 = await F.api('/api/run/continue', { runId: r3.runId, from: 1 });
+  check(c3.status === 400 && /limited to 0\.01 SOL/.test(c3.error) && /only be cashed out/.test(c3.error), 'going on at the old stake is refused: ' + JSON.stringify(c3).slice(0, 160));
+  const co3 = await F.api('/api/run/cashout', { runId: r3.runId });
+  check(!co3.error && co3.payoutLamports > 0, 'and the run is cashed out at its checkpoint: ' + JSON.stringify(co3).slice(0, 120));
+  // a stake inside the cap goes on as before
+  const r4 = await F.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'flagsmall' });
+  const l4 = await F.api('/api/run/level', { runId: r4.runId, level: 1, taps: fly(r4.levelSeed, 0, 1, 'd') });
+  const c4 = l4.status === 'checkpoint' ? await F.api('/api/run/continue', { runId: r4.runId, from: 1 }) : l4;
+  check(!c4.error && c4.level === 2, 'a flagged account\'s run at a stake inside its cap goes on: ' + JSON.stringify(c4).slice(0, 120));
   const books = await op('/ledger-check');
   check(books.ok === true, 'the books match');
 } catch (e) { check(false, 'pause-continue threw: ' + (e && e.stack || e)); } finally { await stopAll(); }
