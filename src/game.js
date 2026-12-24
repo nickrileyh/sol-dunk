@@ -5327,7 +5327,7 @@
     // the multiplier it came to swells and lights green at the top for a moment, the colour of money taken; so does
     // the count of a won duel or a cleared special, and the points of a pot best or a Daily Dunk medal (winFx runs only
     // on those)
-    if ((bars || (run.mode !== 'run' && !practicing())) && !REDUCED) hudAnim(ui.mult, 'win', [{ transform: 'scale(1)', color: '#14f195', filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }, { transform: 'scale(1.18)', color: '#14f195', filter: 'drop-shadow(0 0 16px rgba(20,241,149,0.85))', offset: 0.25 }, { transform: 'scale(1)', color: '#14f195', filter: 'drop-shadow(0 0 6px rgba(20,241,149,0.4))', offset: 0.9 }, { transform: 'scale(1)' }], { duration: 15000 });
+    if ((bars || (run.mode !== 'run' && !practicing())) && !REDUCED) hudAnim(ui.mult, 'win', [{ transform: 'scale(1)', color: '#14f195', filter: 'drop-shadow(0 0 0 rgba(20,241,149,0))' }, { transform: 'scale(1.18)', color: '#14f195', filter: 'drop-shadow(0 0 16px rgba(20,241,149,0.85))', offset: 0.25 }, { transform: 'scale(1)', color: '#14f195', filter: 'drop-shadow(0 0 6px rgba(20,241,149,0.4))', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 1600, easing: 'ease-out' });
     const n = Math.round(26 * (k || 1));
     for (let i = 0; i < n; i++) spawn({ x: ball.x + rnd(-20, 20), y: ball.y + rnd(-20, 10), vx: rnd(-220, 220), vy: rnd(-560, -220), g: 1000, life: rnd(1.2, 1.9), max: 1.9, size: rnd(7, 10), color: i % 2 ? '#14f195' : '#b98cff', kind: 4, rot: rnd(0, 6), vr: rnd(-8, 8) });
     confetti(ball.x, ball.y - 40, Math.round(36 * (k || 1)));
