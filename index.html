@@ -7451,9 +7451,9 @@ if (g.st.done || phase === 'over') g.a = Math.max(0, g.a - dt * 1.6);
 if (g.a <= 0.01 || g.st.tick === 0) return;
 const x = view.offset + g.px + (g.x - g.px) * alpha, y = g.py + (g.y - g.py) * alpha, R = P.R - 1;
 c.save();
-if (g.fx) g.fx = Math.max(0, g.fx - dt * 0.3);
+if (g.fx) g.fx = Math.max(0, g.fx - dt * 2);
 const fx = g.fx ? g.fx * g.fx : 0;
-c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + 1.2 * fx), R * (2.4 + 1.2 * fx), '190,150,255', (0.1 + 0.9 * fx) * g.a, 0.25); c.globalCompositeOperation = 'source-over';
+c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + 1.2 * fx), R * (2.4 + 1.2 * fx), '190,150,255', (0.1 + 0.22 * fx) * g.a, 0.25); c.globalCompositeOperation = 'source-over';
 if (g.kick) { g.fv = -20; g.kick = 0; }
 g.fv = (g.fv || 0) + (-200 * (g.fl || 0) - 16 * g.fv) * dt; g.fl = (g.fl || 0) + g.fv * dt;
 g.tl = (g.tl || 0) + (clamp(g.st.ball.vy / P.VMAX, -1, 1) * 0.2 - (g.tl || 0)) * (1 - Math.exp(-dt * 12));
