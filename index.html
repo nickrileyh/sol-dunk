@@ -8512,6 +8512,7 @@ if (lp && phase === 'play' && view.wr != null && view.offset + lp.x < view.wr - 
 run.lastPing = null; hoopVis(lp).flash = 1; Sound.lastRing();
 const onLine = (run.mode === 'run' || practicing()) && run.st && run.st.hoops.length === NH && run.lvlSw === NH - 1;
 if (run.mode === 'run' && run.level >= NL) callout('Final ring', onLine ? 'Perfect on the line too' : 'Get through to finish all ' + NL + ' levels', 'gold');
+else if (run.mode === 'special' && run.prize) callout('Final ring', 'Get through to win ' + fmtAmt(run.prize) + ' SOL', 'gold');
 else if (onLine && !run.lineSaid) { run.lineSaid = true; callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold'); }
 else if (onLine && run.perfRow >= 1) callout((run.perfRow + 1) + ' perfect in a row on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold');
 }

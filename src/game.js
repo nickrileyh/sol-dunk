@@ -5616,6 +5616,8 @@
       // the last ring of the last level finishes the whole run: said once as it comes in, with the perfect level
       // folded into it when that's on the line too
       if (run.mode === 'run' && run.level >= NL) callout('Final ring', onLine ? 'Perfect on the line too' : 'Get through to finish all ' + NL + ' levels', 'gold');
+      // a special pays only at its green finish ring: say what it's worth as it comes in (display only)
+      else if (run.mode === 'special' && run.prize) callout('Final ring', 'Get through to win ' + fmtAmt(run.prize) + ' SOL', 'gold');
       // said in full once a run; after that only when it would make perfect levels in a row (the ping still plays),
       // so a good player isn't told the same thing every level
       else if (onLine && !run.lineSaid) { run.lineSaid = true; callout('Perfect on the line', 'Swish the green ring for +' + PERFECT_BONUS, 'gold'); }
