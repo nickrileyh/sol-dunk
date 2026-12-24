@@ -4369,7 +4369,7 @@
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
-    if (s.outcomes.length !== was) setPot();
+    if (s.outcomes.length !== was) { setPot(); if (s.outcomes[s.outcomes.length - 1] === 'S' && !REDUCED) g.fx = 1; } // a swish: its light flares for a moment (drawGhost)
     if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
   }
@@ -4397,7 +4397,10 @@
     const x = view.offset + g.px + (g.x - g.px) * alpha, y = g.py + (g.y - g.py) * alpha, R = P.R - 1;
     c.save();
     // a faint violet halo (the rings' violet: the old lavender read as grey), so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
-    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * 2.4, R * 2.4, '190,150,255', 0.1 * g.a, 0.25); c.globalCompositeOperation = 'source-over';
+    // and when it swishes a ring that light flares and settles back over half a second (none with reduced motion)
+    if (g.fx) g.fx = Math.max(0, g.fx - dt * 2);
+    const fx = g.fx ? g.fx * g.fx : 0;
+    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + 1.2 * fx), R * (2.4 + 1.2 * fx), '190,150,255', (0.1 + 0.22 * fx) * g.a, 0.25); c.globalCompositeOperation = 'source-over';
     // its wings, as pale outlines of light like the ball: a beat on each of its own taps, on the same spring as yours,
     // leaning with its climb and fall (drawn only; the ghost never touches anything)
     if (g.kick) { g.fv = -20; g.kick = 0; }
