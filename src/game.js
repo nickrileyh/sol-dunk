@@ -4368,6 +4368,8 @@
     if (tap) { g.ti++; g.kick = 1; } // its wings beat on its own taps (drawGhost)
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
+    // a short trail of its light, a dot every 6 ticks, the last 7 kept (drawGhost)
+    if (s.tick % 6 === 0) { (g.tr || (g.tr = [])).push(s.ball.x, s.ball.y); if (g.tr.length > 14) g.tr.splice(0, 2); }
     if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
     // a swish: its light flares for a moment; a rim: a small knock; through the green ring: a green flare (drawGhost)
     if (s.outcomes.length !== was) {
@@ -4404,6 +4406,17 @@
     const kn = g.fr ? g.fr * g.fr * Math.sin(view.time * 70) * 2.2 : 0;
     const x = view.offset + g.px + (g.x - g.px) * alpha + kn, y = g.py + (g.y - g.py) * alpha - kn * 0.5, R = P.R - 1;
     c.save();
+    // its trail: small dots of its violet behind it, fading and shrinking with age (drawn only, behind the ball, so nothing ahead of it is covered)
+    if (g.tr && g.tr.length > 2) {
+      const n = g.tr.length / 2;
+      c.fillStyle = 'rgb(190,150,255)';
+      for (let i = 0; i < n - 1; i++) {
+        const k = (i + 1) / n;
+        c.globalAlpha = 0.16 * k * k * g.a;
+        c.beginPath(); c.arc(view.offset + g.tr[i * 2], g.tr[i * 2 + 1], R * (0.18 + 0.22 * k), 0, Math.PI * 2); c.fill();
+      }
+      c.globalAlpha = 1;
+    }
     // a faint violet halo (the rings' violet: the old lavender read as grey), so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
     // and when it swishes a ring that light flares and settles back over half a second (none with reduced motion)
     if (g.fx) g.fx = Math.max(0, g.fx - dt * 2);

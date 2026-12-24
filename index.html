@@ -7426,6 +7426,7 @@ const tap = g.ti < g.taps.length && g.taps[g.ti] === s.tick;
 if (tap) { g.ti++; g.kick = 1; }
 E.step(s, tap);
 g.x = s.ball.x; g.y = s.ball.y;
+if (s.tick % 6 === 0) { (g.tr || (g.tr = [])).push(s.ball.x, s.ball.y); if (g.tr.length > 14) g.tr.splice(0, 2); }
 if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true;
 if (s.outcomes.length !== was) {
 setPot();
@@ -7457,6 +7458,16 @@ if (g.fr) g.fr = Math.max(0, g.fr - dt * 4);
 const kn = g.fr ? g.fr * g.fr * Math.sin(view.time * 70) * 2.2 : 0;
 const x = view.offset + g.px + (g.x - g.px) * alpha + kn, y = g.py + (g.y - g.py) * alpha - kn * 0.5, R = P.R - 1;
 c.save();
+if (g.tr && g.tr.length > 2) {
+const n = g.tr.length / 2;
+c.fillStyle = 'rgb(190,150,255)';
+for (let i = 0; i < n - 1; i++) {
+const k = (i + 1) / n;
+c.globalAlpha = 0.16 * k * k * g.a;
+c.beginPath(); c.arc(view.offset + g.tr[i * 2], g.tr[i * 2 + 1], R * (0.18 + 0.22 * k), 0, Math.PI * 2); c.fill();
+}
+c.globalAlpha = 1;
+}
 if (g.fx) g.fx = Math.max(0, g.fx - dt * 2);
 const fx = g.fx ? g.fx * g.fx : 0;
 if (g.fg) g.fg = Math.max(0, g.fg - dt * 1.4);
