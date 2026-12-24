@@ -6986,7 +6986,7 @@ ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) &&
 if (ghost && (rc || bo)) {
 const s2 = E.createState(def), tp = rc || bo; let i = 0;
 while (!s2.done && s2.tick <= def.maxTicks) { const tap = i < tp.length && tp[i] === s2.tick; if (tap) i++; E.step(s2, tap); }
-if (s2.done && s2.result !== 'clear') { ghost.outAt = s2.outcomes.length; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
+if (s2.done) { ghost.outAt = 1; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
 }
 run.beat = re ? re.rings : null;
 run.raced = re || null; run.retryOf = null;
