@@ -2454,7 +2454,7 @@
       recordPot(r);
       const you = r.you, best = r.best, wait = bustWait(), top = r.place && r.place <= 3;
       const sub = r.late ? 'The pot had closed before this flight came in' : potSub(r, you, best);
-      const title = r.improved && (you.score > 0 || run.myBest) ? (r.place === 1 ? 'In the lead' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
+      const title = r.improved && (you.score > 0 || run.myBest) ? (r.place === 1 ? 'In the lead' : r.place <= 3 && !(run.potFrom >= 1 && run.potFrom <= 3) ? 'Into the top three' : 'New best') : how === 'clear' ? 'Course cleared' : BUST_TITLES[kind] || 'Missed';
       const beat = !top && r.improved && run.myBest && you.score > run.myBest.score; // a new best outside the top three gets a smaller cheer
       if (r.improved && top) { confetti(ball.x, ball.y - 30, 40); winFx(0.8); } else if (beat) { confetti(ball.x, ball.y - 30, 18); winFx(0.4); }
       setTimeout(() => showResult(title, String(you.score), r.improved && top ? 'win' : '', sub), r.improved && top || beat ? 700 : wait);
