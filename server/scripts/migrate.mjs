@@ -12,6 +12,14 @@ import { openDb } from '../lib/db.mjs';
 const url = process.env.DATABASE_OWNER_URL;
 const appRole = process.env.APP_ROLE || 'soldunk_app';
 if (!url) { console.error('Set DATABASE_OWNER_URL to the owner role\'s address (not the app\'s)'); process.exit(2); }
+// on mainnet, the owner's password can't be the example's (.env.example's change-me) or guessable, as DATABASE_URL's can't
+if (process.env.NETWORK === 'mainnet-beta') {
+  let pw = ''; try { pw = decodeURIComponent(new URL(url).password || ''); } catch { /* not a URL: openDb says so */ }
+  if (!pw || /^(change-?me|changeit|password|postgres|soldunk|admin|secret|pw|pass)$/i.test(pw) || new Set(pw).size < 8) {
+    console.error('migrate: the owner\'s password in DATABASE_OWNER_URL (OWNER_DB_PASSWORD in the deploy kit) is missing, the example\'s or guessable: make it with openssl rand -hex 24');
+    process.exit(1);
+  }
+}
 const out = (level) => (msg, f) => console.log(JSON.stringify({ level, msg, ...(f || {}) }));
 const log = { info: out('info'), warn: out('warn'), error: out('error'), debug() {}, alert: out('alert') };
 try {

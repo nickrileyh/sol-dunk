@@ -26,8 +26,10 @@ services:
       POSTGRES_DB: soldunk
       POSTGRES_USER: soldunk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      # the app's own role, made once with the database (deploy/db-init.sh): it owns the tables and can do nothing else
+      # the database's two roles, made once with the database (deploy/db-init.sh): soldunk_owner owns the tables and runs
+      # the migrations (the migrate service); soldunk_app is the app's, and only reads and writes them
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?set OWNER_DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db-init.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
@@ -60,6 +62,33 @@ services:
       timeout: 3s
       retries: 30
 
+  # the migrations, run as the tables' owner before the app starts, then it stops (security round 624, launch prep round
+  # 165). The app connects as soldunk_app, which can't change the schema, and can only add and read ledger and audit rows;
+  # it refuses to start if a migration of its release hasn't run. Only this service has the owner's password.
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    logging: *logging
+    restart: "no"
+    command: ["node", "server/scripts/migrate.mjs"]
+    # not env_file: it needs the owner's address and the network, nothing else of .env (no house key, no RPC keys)
+    environment:
+      DATABASE_OWNER_URL: postgres://soldunk_owner:${OWNER_DB_PASSWORD:?set OWNER_DB_PASSWORD in .env}@db:5432/soldunk
+      APP_ROLE: soldunk_app
+      NETWORK: ${NETWORK:-devnet}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    pids_limit: 64
+    mem_limit: ${MIGRATE_MEM_LIMIT:-256m}
+
   app:
     build:
       context: ..
@@ -76,11 +105,16 @@ services:
       # database server) or the off-site backups' copy command (mainnet refuses to start with either set: round 110)
       POSTGRES_PASSWORD: ""
       BACKUP_COPY_CMD: ""
+      # the tables' owner's password is the migrate service's alone: with it, code running in the app could sign in as the
+      # owner and change or remove ledger rows (round 165)
+      OWNER_DB_PASSWORD: ""
     secrets:
       - house_key
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     # the blocked wallets list (BLOCKED_WALLETS_FILE=/screening/blocked-wallets.txt): update the file here, the server re-reads it
     volumes:
       - ./screening:/screening:ro
@@ -128,7 +162,7 @@ services:
       BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}
       BACKUP_COPY_TIMEOUT_SECONDS: ${BACKUP_COPY_TIMEOUT_SECONDS:-3600}
       BACKUP_ENCRYPT_KEY: ${BACKUP_ENCRYPT_KEY:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD}   # restore.sh loads a backup as the app's role
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD}   # restore.sh loads a backup as the tables' owner, then grants the app's role
       RESTORE_WORK: /restore-work   # restore.sh's own copy of the backup it restores (security round 292)
     volumes:
       - ./backup.sh:/backup.sh:ro

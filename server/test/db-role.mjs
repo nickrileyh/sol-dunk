@@ -1,7 +1,8 @@
 // The app's own database role (launch prep round 107). The deploy kit's app connected as soldunk, the database's
 // superuser, so any SQL a bug let through could run a shell command on the database server (COPY ... TO PROGRAM), read
-// its files or make itself new roles. deploy/db-init.sh now makes soldunk_app, which owns the database and its tables
-// and nothing more; the app connects as it, and on mainnet the server refuses to start as a role with any such power.
+// its files or make itself new roles. deploy/db-init.sh now makes soldunk_owner, which owns the database and its tables
+// and runs the migrations (the migrate service, round 165), and soldunk_app, which owns nothing; the app connects as it,
+// and on mainnet the server refuses to start as a role with any such power.
 // Checks: the old setup (the superuser) is refused when refusing; the init script's role runs the migrations and a
 // player's bet; it can't reach the shell, files or roles; a power granted to it (directly or through another role) is
 // refused by name; mainnet's config refuses and other networks warn.
@@ -40,23 +41,35 @@ try {
 
   // ---- the deploy kit's init script, as the db service runs it on a new volume
   await su('postgres', 'create database r_app');
-  const pw = crypto.randomBytes(16).toString('hex');
-  const run = spawnSync('sh', [INIT], { encoding: 'utf8', env: { PATH: process.env.PATH, PGHOST: admin.hostname, PGPORT: admin.port, PGPASSWORD: admin.password, POSTGRES_USER: admin.username, POSTGRES_DB: 'r_app', APP_DB_PASSWORD: pw } });
-  check(run.status === 0 && /made the app's database role soldunk_app/.test(run.stdout), 'deploy/db-init.sh makes the app\'s role: ' + run.status + ' ' + (run.stdout + run.stderr).slice(-300));
+  const pw = crypto.randomBytes(16).toString('hex'), opw = crypto.randomBytes(16).toString('hex');
+  const initEnv = { PATH: process.env.PATH, PGHOST: admin.hostname, PGPORT: admin.port, PGPASSWORD: admin.password, POSTGRES_USER: admin.username, POSTGRES_DB: 'r_app' };
+  check(spawnSync('sh', [INIT], { encoding: 'utf8', env: { ...initEnv, APP_DB_PASSWORD: pw, OWNER_DB_PASSWORD: pw } }).status !== 0, 'deploy/db-init.sh refuses the same password for the owner and the app (round 165)');
+  const run = spawnSync('sh', [INIT], { encoding: 'utf8', env: { ...initEnv, APP_DB_PASSWORD: pw, OWNER_DB_PASSWORD: opw } });
+  check(run.status === 0 && /soldunk_owner .*soldunk_app/.test(run.stdout), 'deploy/db-init.sh makes the owner\'s and the app\'s roles: ' + run.status + ' ' + (run.stdout + run.stderr).slice(-300));
   check(spawnSync('sh', [INIT], { encoding: 'utf8', env: { PATH: process.env.PATH, POSTGRES_USER: 'x', POSTGRES_DB: 'y' } }).status !== 0, 'and refuses to run without APP_DB_PASSWORD');
-  const role = (await su('postgres', "select rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls from pg_roles where rolname = 'soldunk_app'"))[0];
-  check(role && !role.rolsuper && !role.rolcreaterole && !role.rolcreatedb && !role.rolreplication && !role.rolbypassrls, 'soldunk_app has no powers: ' + JSON.stringify(role));
-  const APP = urlFor('soldunk_app', pw, 'r_app');
+  check(spawnSync('sh', [INIT], { encoding: 'utf8', env: { PATH: process.env.PATH, POSTGRES_USER: 'x', POSTGRES_DB: 'y', APP_DB_PASSWORD: pw } }).status !== 0, 'or without OWNER_DB_PASSWORD');
+  for (const name of ['soldunk_app', 'soldunk_owner']) {
+    const role = (await su('postgres', `select rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls from pg_roles where rolname = '${name}'`))[0];
+    check(role && !role.rolsuper && !role.rolcreaterole && !role.rolcreatedb && !role.rolreplication && !role.rolbypassrls, name + ' has no powers: ' + JSON.stringify(role));
+  }
+  const APP = urlFor('soldunk_app', pw, 'r_app'), OWNER = urlFor('soldunk_owner', opw, 'r_app');
 
-  // the server's migrations run as it, refusing mode included, and it owns what they make
+  // the migrate service: scripts/migrate.mjs as the owner, refusing mode included; the owner owns what they make, and the
+  // app's role starts a refusing server on them (round 165; before, the app's role owned the tables and ran the migrations)
+  const mig = spawnSync(process.execPath, [path.join(here, '..', 'scripts', 'migrate.mjs')], { encoding: 'utf8', env: { PATH: process.env.PATH, DATABASE_OWNER_URL: OWNER, APP_ROLE: 'soldunk_app', NETWORK: 'mainnet-beta' } });
+  check(mig.status === 0 && /migrations done/.test(mig.stdout), 'the migrate service runs every migration as the owner, mainnet\'s checks included: ' + mig.status + ' ' + (mig.stdout + mig.stderr).slice(-300));
+  const weak = spawnSync(process.execPath, [path.join(here, '..', 'scripts', 'migrate.mjs')], { encoding: 'utf8', env: { PATH: process.env.PATH, DATABASE_OWNER_URL: urlFor('soldunk_owner', 'change-me', 'r_app'), NETWORK: 'mainnet-beta' } });
+  check(weak.status !== 0 && /example's or guessable/.test(weak.stderr), 'on mainnet it refuses the example owner password: ' + (weak.stdout + weak.stderr).slice(-160));
   let db = null;
-  try { db = await openDb(APP, quiet, { roleCheck: 'refuse' }); } catch (e) { check(false, 'the app\'s role starts a refusing server: ' + e.message); }
+  try { db = await openDb(APP, watch, { roleCheck: 'refuse' }); } catch (e) { check(false, 'the app\'s role starts a refusing server: ' + e.message); }
   if (db) {
-    check(true, 'the app\'s role starts a server that refuses a superuser, and runs every migration');
+    check(true, 'the app\'s role starts a server that refuses a superuser');
     await db.pool.end();
   }
-  const notOurs = await su('r_app', "select tablename, tableowner from pg_tables where schemaname = 'public' and tableowner <> 'soldunk_app'");
-  check(notOurs.length === 0 && (await su('r_app', "select count(*)::int n from pg_tables where schemaname = 'public'"))[0].n > 20, 'and owns every table they made: ' + JSON.stringify(notOurs.slice(0, 3)));
+  const notOurs = await su('r_app', "select tablename, tableowner from pg_tables where schemaname = 'public' and tableowner <> 'soldunk_owner'");
+  check(notOurs.length === 0 && (await su('r_app', "select count(*)::int n from pg_tables where schemaname = 'public'"))[0].n > 20, 'and the owner owns every table they made: ' + JSON.stringify(notOurs.slice(0, 3)));
+  const as0 = async (url, q) => { const k = new pg.Client({ connectionString: url }); await k.connect(); try { await k.query(q); return 'ok'; } catch (e) { return e.message; } finally { await k.end(); } };
+  check(/permission denied/.test(await as0(APP, 'delete from ledger')) && /must be owner/.test(await as0(APP, 'alter table ledger disable trigger ledger_add_only')), 'the app\'s role can\'t remove ledger rows or switch their guard off');
 
   // a whole server on it: a player signs in, gets test SOL and bets
   const srv = await bootServer({}, { dbUrl: APP });
@@ -106,8 +119,9 @@ try {
   check(loadConfig({ NETWORK: 'mainnet-beta' }).CFG.dbRoleCheck === 'refuse' && loadConfig({ NETWORK: 'devnet' }).CFG.dbRoleCheck === 'warn', 'mainnet refuses a powerful role, devnet warns');
   check(loadConfig({ NETWORK: 'mainnet-beta', DATABASE_URL: 'postgres://soldunk_app:change-me@db:5432/soldunk' }).errors.some((e) => /example's or guessable/.test(e)), 'the example APP_DB_PASSWORD is refused on mainnet');
   const compose = fs.readFileSync(path.join(here, '..', '..', 'deploy', 'docker-compose.yml'), 'utf8');
+  check(/condition: service_completed_successfully/.test(compose) && /DATABASE_OWNER_URL: postgres:\/\/soldunk_owner:/.test(compose) && /scripts\/migrate\.mjs/.test(compose) && /OWNER_DB_PASSWORD: ""/.test(compose), 'docker-compose runs the migrate service as the owner before the app, and blanks the owner\'s password in the app');
   check(/DATABASE_URL: \$\{DATABASE_URL:-postgres:\/\/soldunk_app:\$\{APP_DB_PASSWORD\}@db/.test(compose) && /db-init\.sh:\/docker-entrypoint-initdb\.d\//.test(compose), 'docker-compose runs the init script and connects the app as soldunk_app');
-  check(/^APP_DB_PASSWORD=/m.test(fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8')), 'and .env.example has APP_DB_PASSWORD');
+  check(/^APP_DB_PASSWORD=/m.test(fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8')) && /^OWNER_DB_PASSWORD=/m.test(fs.readFileSync(path.join(here, '..', '..', 'deploy', '.env.example'), 'utf8')), 'and .env.example has APP_DB_PASSWORD and OWNER_DB_PASSWORD');
   check((fs.statSync(INIT).mode & 0o111) !== 0, 'the init script is executable (the db image runs it rather than sourcing it)');
 } catch (e) {
   check(false, 'db role: ' + (e.stack || e));

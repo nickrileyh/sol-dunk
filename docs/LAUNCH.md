@@ -90,18 +90,30 @@ Before real money:
   one you take out stops counting at once.
 - **Back up the hot key** (`deploy/secrets/house.json`) offline. If the server's disk is lost, so is whatever the hot
   wallet holds; that's why it stays small.
-- **The app's database role.** The app connects as `soldunk_app`, a role that owns its database and tables and can do
-  nothing else, never as the database's superuser: as the superuser, SQL a bug let through could run a shell command on
-  the database server, read its files or make new roles. With the bundled database, `deploy/db-init.sh` makes it when
-  the database is first made: set `APP_DB_PASSWORD` in `.env` (`openssl rand -hex 24`, not the same as
-  `POSTGRES_PASSWORD`). A mainnet server refuses to start as a superuser or a role that can run programs on, or read or
-  write files on, the database server, or make roles; on devnet it says so in the log. A database made before this
-  (an older `pgdata` volume) needs the role once, as the superuser (`docker compose exec db psql -U soldunk soldunk`):
-  `create role soldunk_app login password '<APP_DB_PASSWORD>';` then
-  `alter database soldunk owner to soldunk_app; alter schema public owner to soldunk_app;` then, for every table,
-  `do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' loop execute format('alter table %I owner to soldunk_app', t); end loop; end $$;`
-  and the same with `pg_sequences` (`alter sequence`). On a managed Postgres, make a role with no extra powers the
-  owner of the database and connect as it, not as the provider's admin user.
+- **The app's database role.** The database has two roles of its own, and the app never connects as its superuser:
+  as the superuser, SQL a bug let through could run a shell command on the database server, read its files or make new
+  roles. `soldunk_owner` owns the database and its tables; only the `migrate` service connects as it, runs the
+  migrations (`server/scripts/migrate.mjs`) and stops, and the app starts once it has finished. `soldunk_app`, the role
+  the app connects as, owns nothing: it reads and writes the game's tables, but on the ledger and the audit log it can only
+  add and read rows. So code that gets to run in the app can't change or remove the money record, or switch off, replace
+  or drop the guard that refuses that (security round 624). The app refuses to start if a migration of its release hasn't
+  run, and a mainnet server warns if it connects as the tables' owner. With the bundled database, `deploy/db-init.sh`
+  makes both roles when the database is first made: set `APP_DB_PASSWORD` and `OWNER_DB_PASSWORD` in `.env` (each
+  `openssl rand -hex 24`, all three database passwords different). The app's service blanks `OWNER_DB_PASSWORD`. A mainnet
+  server refuses to start as a superuser or a role that can run programs on, or read or write files on, the database
+  server, or make roles; on devnet it says so in the log. A database made before round 165, where `soldunk_app` owns the
+  tables, needs the owner once. Stop the app (`docker compose stop app`), then as the superuser
+  (`docker compose exec db psql -U soldunk soldunk`):
+  `create role soldunk_owner login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password '<OWNER_DB_PASSWORD>';`
+  then `reassign owned by soldunk_app to soldunk_owner; grant connect on database soldunk to soldunk_app;`, and then
+  `docker compose up -d`: the migrate service grants the app what it may do before the app starts. A database older
+  still, made before round 107 (the app on the superuser), first needs `soldunk_app` made with
+  `create role soldunk_app login password '<APP_DB_PASSWORD>';`, then the owner as above with
+  `alter database soldunk owner to soldunk_owner; alter schema public owner to soldunk_owner;` and, for every table,
+  `do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' loop execute format('alter table %I owner to soldunk_owner', t); end loop; end $$;`
+  and the same with `pg_sequences` (`alter sequence`) in place of the `reassign`. On a managed Postgres, make two roles
+  with no extra powers: the owner of the database, for `DATABASE_OWNER_URL` and the migrations, and the app's, for
+  `DATABASE_URL`; never connect as the provider's admin user.
 - **What the app's container can reach.** `.env` reaches the app whole (`env_file`), but it also holds the
   superuser's password and `BACKUP_COPY_CMD`, which only the `db` and `backup` services use. The app service blanks both,
   so a bug that runs code in the app can't read them (with the superuser's password it could run shell commands on the
@@ -133,7 +145,8 @@ Before real money:
 - **A cap on memory for each container.** Without one, a leak or a runaway request in the server, or a huge query in
   the database, can take the whole server's memory, and the kernel then kills the biggest process, often Postgres in the
   middle of a write. Each service has a cap: `DB_MEM_LIMIT` (1536m out of the box), `APP_MEM_LIMIT` (1g),
-  `BACKUP_MEM_LIMIT` (512m) and `CADDY_MEM_LIMIT` (256m), which together fit a 4 GB server with room for the host. On a
+  `BACKUP_MEM_LIMIT` (512m) and `CADDY_MEM_LIMIT` (256m), which together fit a 4 GB server with room for the host
+  (`MIGRATE_MEM_LIMIT`, 256m, is the migrate service's, which runs only before the app starts and then stops). On a
   bigger server raise them in `deploy/.env`: about 40% of its memory for the database, 25% for the app (never more than
   the database), and leave at least 15% free for the host. Node sizes its heap to the app's cap, so a leak restarts the
   app alone (the healthcheck and `restart: unless-stopped` bring it back) while the database keeps running. The database
@@ -167,8 +180,9 @@ Before real money:
   Each "backup written" line in the backup job's log gives the file's sha256: note it somewhere off the server (a
   password manager, a notebook). To restore for real, stop the app, then
   `docker compose exec backup sh /restore.sh /backups/<file>.dump <its sha256>`, then start the app. It loads the
-  backup as `soldunk_app`, the app's own role, into a new database (loaded as `soldunk`, every table would belong to the
-  superuser and the app couldn't read them, so it wouldn't start), refuses a file whose sha256 isn't the one you give,
+  backup as `soldunk_owner`, the tables' owner, into a new database and grants `soldunk_app` what the migrate service
+  does (loaded as `soldunk`, every table would belong to the superuser and the app couldn't read them, so it wouldn't
+  start; it needs `OWNER_DB_PASSWORD`, which the backup service has), refuses a file whose sha256 isn't the one you give,
   a database the app is still connected to and a backup whose balances don't match their ledger, and only then swaps
   it in. The database it replaced is kept as `soldunk_before_<time>`; drop it once you're sure. A copy kept off the
   server is a `.dump.gpg`: decrypt it where the private key lives, copy the `.dump` into `deploy/backups`, and check

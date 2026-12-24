@@ -2,8 +2,8 @@
 // soldunk_app, which owns its tables and can do nothing else. The runbook's restore said only "restore the latest
 // backup", and the way anyone would do that, pg_restore as the database's superuser, leaves every table owned by the
 // superuser: the app can't read them and doesn't start, at the moment the game is already down. It would also run a
-// changed backup's statements with the superuser's powers (security round 237). restore.sh loads the backup as the app's
-// role into a new database, refuses a file whose sha256 isn't the one the operator noted, a database the app is still
+// changed backup's statements with the superuser's powers (security round 237). restore.sh loads the backup as the
+// tables' owner (round 165; the app's role before) into a new database, grants the app's role what the migrate service does, refuses a file whose sha256 isn't the one the operator noted, a database the app is still
 // connected to and a backup whose balances don't match its ledger, and only then swaps it in, keeping the old one.
 // Needs PostgreSQL's server and client programs of one version (pg_config); without them this test is skipped.
 import fs from 'node:fs';
@@ -31,6 +31,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-real-'));
 fs.chmodSync(tmp, 0o777);
 const data = path.join(tmp, 'data'), marker = path.join(tmp, 'ran-a-shell-command');
 const PW = 'app-' + crypto.randomBytes(6).toString('hex');
+const OPW = 'own-' + crypto.randomBytes(6).toString('hex');
 let pgProc = null, hold = null;
 try {
   fs.mkdirSync(data); if (root) execFileSync('chown', ['postgres:postgres', data]);
@@ -46,14 +47,19 @@ try {
   const dump = (db, f) => execFileSync(path.join(bin, 'pg_dump'), ['--format=custom', '--no-owner', '-f', f, db], { env });
   // the copy of the backup goes in RESTORE_WORK, as the backup service sets it (security round 292)
   const work = path.join(tmp, 'restore-work'); fs.mkdirSync(work);
-  const restore = (file, sum) => spawnSync('sh', [SCRIPT, file, sum], { env: { ...env, PGDATABASE: 'live', APP_DB_PASSWORD: PW, RESTORE_WORK: work }, encoding: 'utf8', timeout: 120_000 });
+  const restore = (file, sum) => spawnSync('sh', [SCRIPT, file, sum], { env: { ...env, PGDATABASE: 'live', OWNER_DB_PASSWORD: OPW, RESTORE_WORK: work }, encoding: 'utf8', timeout: 120_000 });
   const say = (r) => (r.status + ' ' + (r.stdout + r.stderr).trim().split('\n').slice(-2).join(' | ')).slice(0, 300);
   const before = () => sql('postgres', `select count(*) from pg_database where datname like 'live_before_%'`);
   const appUrl = (db) => `postgres://soldunk_app:${PW}@127.0.0.1:${port}/${db}`;
+  const ownerUrl = (db) => `postgres://soldunk_owner:${OPW}@127.0.0.1:${port}/${db}`;
+  // the deploy kit's migrate service: the migrations as the owner, before the app starts (launch prep round 165)
+  const migrate = (db) => spawnSync(process.execPath, [path.join(here, '..', 'scripts', 'migrate.mjs')], { env: { PATH: process.env.PATH, DATABASE_OWNER_URL: ownerUrl(db), APP_ROLE: 'soldunk_app' }, encoding: 'utf8', timeout: 120_000 });
 
   // ---- the live database as the Docker setup makes it: db-init.sh, then the server as soldunk_app, a player who bets
   sql('postgres', 'create database live');
-  execFileSync('sh', [INIT], { env: { ...env, POSTGRES_USER: 'postgres', POSTGRES_DB: 'live', APP_DB_PASSWORD: PW }, stdio: 'ignore' });
+  execFileSync('sh', [INIT], { env: { ...env, POSTGRES_USER: 'postgres', POSTGRES_DB: 'live', APP_DB_PASSWORD: PW, OWNER_DB_PASSWORD: OPW }, stdio: 'ignore' });
+  const m0 = migrate('live');
+  check(m0.status === 0, 'the migrate service runs the migrations as the owner: ' + say(m0));
   let srv = await bootServer({}, { dbUrl: appUrl('live') });
   const kp = nacl.sign.keyPair();
   let c = apiClient(srv.url); await c.signIn(kp);
@@ -115,11 +121,16 @@ try {
   // is SQL loaded as it, and one SET ROLE in it ran a shell command as the superuser it was granted
   sql('postgres', 'create role boss nologin superuser; create role middle nologin; grant boss to middle; grant middle to soldunk_app');
   const s1 = restore(good, goodSum);
-  check(s1.status !== 0 && /only owns its tables/.test(s1.stdout + s1.stderr) && before() === '0', 'a restore as an app role that can become a superuser is refused: ' + say(s1));
+  check(s1.status !== 0 && /no powers/.test(s1.stdout + s1.stderr) && before() === '0', 'a restore as an app role that can become a superuser is refused: ' + say(s1));
   sql('postgres', 'revoke middle from soldunk_app; create role filers nologin; grant pg_execute_server_program to filers; grant filers to soldunk_app');
   const s2 = restore(good, goodSum);
-  check(s2.status !== 0 && /only owns its tables/.test(s2.stdout + s2.stderr) && before() === '0', 'and one that can run programs on the server through another role: ' + say(s2));
+  check(s2.status !== 0 && /no powers/.test(s2.stdout + s2.stderr) && before() === '0', 'and one that can run programs on the server through another role: ' + say(s2));
   sql('postgres', 'revoke filers from soldunk_app');
+  // round 165: the app's role must not be able to become the owner, or it could change the ledger rows after all
+  sql('postgres', 'grant soldunk_owner to soldunk_app');
+  const s3 = restore(good, goodSum);
+  check(s3.status !== 0 && /can become soldunk_owner/.test(s3.stdout + s3.stderr) && before() === '0', 'and an app role that can become the tables\' owner: ' + say(s3));
+  sql('postgres', 'revoke soldunk_owner from soldunk_app');
 
   // ---- the real backup, with its sha256: restored, owned by the app's role, and the server starts on it
   sql('live', 'update users set balance = 0');  // the live database after something went wrong
@@ -129,9 +140,13 @@ try {
   check(before() === '1', 'the database it replaced is kept beside it');
   // security round 682: a player's next run seed in the backup may have been used and shown since; the restore drops them
   check(sql('live', `select count(*) from users where doc ? 'seedNext'`) === '0', 'the restore drops every player\'s next run seed (they may have seen it since the backup)');
-  const notApp = sql('live', `select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and pg_get_userbyid(c.relowner) <> 'soldunk_app'`);
-  check(notApp === '0', 'every table, index and sequence in the restored database belongs to the app\'s role: ' + notApp + ' don\'t');
-  check(sql('postgres', `select pg_get_userbyid(datdba) from pg_database where datname = 'live'`) === 'soldunk_app', 'and so does the database');
+  const notOwner = sql('live', `select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and pg_get_userbyid(c.relowner) <> 'soldunk_owner'`);
+  check(notOwner === '0', 'every table, index and sequence in the restored database belongs to the tables\' owner, as the migrate service left them: ' + notOwner + ' don\'t');
+  check(sql('postgres', `select pg_get_userbyid(datdba) from pg_database where datname = 'live'`) === 'soldunk_owner', 'and so does the database');
+  const asApp = (q) => { try { execFileSync(path.join(bin, 'psql'), ['-v', 'ON_ERROR_STOP=1', '-qAt', '-d', appUrl('live'), '-c', q], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); return 'ok'; } catch (e) { return String(e.stderr || e.message); } };
+  check(/permission denied/.test(asApp('delete from ledger')) && /must be owner/.test(asApp('alter table ledger disable trigger ledger_add_only')), 'the app\'s role can\'t remove the restored ledger\'s rows or switch their guard off');
+  check(asApp('select count(*) from ledger') === 'ok', 'but it reads them');
+  check(sql('live', `select count(*) from pg_trigger where tgname in ('ledger_add_only', 'ledger_no_truncate', 'audit_add_only', 'audit_no_truncate')`) === '4', 'and the add-only guard came back with the backup');
   srv = await bootServer({}, { dbUrl: appUrl('live') });
   c = apiClient(srv.url); await c.signIn(kp);
   const me = await c.api('/api/me');
@@ -152,7 +167,7 @@ try {
   const fake = path.join(tmp, 'fakebin'); fs.mkdirSync(fake);
   const real = execFileSync('sh', ['-c', 'command -v sha256sum'], { encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(fake, 'sha256sum'), `#!/bin/sh\n${real} "$@"; s=$?\nif [ -f '${evil}' ]; then mv '${evil}' '${given}'; fi\nexit $s\n`, { mode: 0o755 });
-  const sw = spawnSync('sh', [SCRIPT, given, goodSum], { env: { ...env, PATH: fake + ':' + env.PATH, PGDATABASE: 'live', APP_DB_PASSWORD: PW }, encoding: 'utf8', timeout: 120_000 });
+  const sw = spawnSync('sh', [SCRIPT, given, goodSum], { env: { ...env, PATH: fake + ':' + env.PATH, PGDATABASE: 'live', OWNER_DB_PASSWORD: OPW }, encoding: 'utf8', timeout: 120_000 });
   check(!fs.existsSync(evil) && sha(given) !== goodSum, 'the given file was swapped for a changed backup after it was hashed');
   const steal = sql('live', `select count(*) from pg_trigger where tgname = 'steal'`);
   check(steal === '0', 'the changed backup\'s trigger is not in the live database (' + steal + '): ' + say(sw));
@@ -164,7 +179,7 @@ try {
   fs.writeFileSync(path.join(tiny, 'df'), `#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted'\necho 'tmpfs 1024 0 1024 0% /restore-work'\n`, { mode: 0o755 });
   const kept = before(), liveNow = sql('live', 'select count(*) || \':\' || coalesce(sum(balance), 0) from users');
   const big = path.join(tmp, 'big.dump'); fs.writeFileSync(big, Buffer.concat([fs.readFileSync(good), Buffer.alloc(2 << 20)]));
-  const sp = spawnSync('sh', [SCRIPT, big, sha(big)], { env: { ...env, PATH: tiny + ':' + env.PATH, PGDATABASE: 'live', APP_DB_PASSWORD: PW, RESTORE_WORK: work }, encoding: 'utf8', timeout: 120_000 });
+  const sp = spawnSync('sh', [SCRIPT, big, sha(big)], { env: { ...env, PATH: tiny + ':' + env.PATH, PGDATABASE: 'live', OWNER_DB_PASSWORD: OPW, RESTORE_WORK: work }, encoding: 'utf8', timeout: 120_000 });
   check(sp.status !== 0 && /REFUSED/.test(sp.stdout + sp.stderr) && /free/.test(sp.stdout + sp.stderr), 'a backup bigger than the room where its copy goes is refused, saying so: ' + say(sp));
   check(before() === kept && sql('live', 'select count(*) || \':\' || coalesce(sum(balance), 0) from users') === liveNow, 'and nothing about the live database changes');
 

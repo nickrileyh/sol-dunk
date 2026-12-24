@@ -69,6 +69,28 @@ try {
   err = null; try { const d = await openDb(APP, quiet, { roleCheck: 'refuse' }); await d.pool.end(); } catch (e) { err = e; }
   check(err && /haven't run/.test(err.message), 'with one migration not run, the app role refuses to start: ' + (err ? err.message.slice(0, 100) : 'it started'));
 
+  // a database from before the split, owned by the app's role (launch prep round 165): docs/LAUNCH.md's SQL, then the
+  // migrate service, leaves the tables with the owner and the app with the grants
+  const doc = (await import('node:fs')).readFileSync(path.join(here, '..', '..', 'docs', 'LAUNCH.md'), 'utf8');
+  check(/reassign owned by soldunk_app to soldunk_owner; grant connect on database soldunk to soldunk_app;/.test(doc), 'docs/LAUNCH.md has the SQL that hands an older database to the owner');
+  const cpw = crypto.randomBytes(12).toString('hex'), copw = crypto.randomBytes(12).toString('hex');
+  await su('postgres', `create role conv_app login nosuperuser nocreatedb nocreaterole password '${cpw}'`);
+  await su('postgres', 'create database r_conv owner conv_app');
+  await su('postgres', 'revoke all on database r_conv from public');
+  await su('r_conv', 'alter schema public owner to conv_app; revoke all on schema public from public');
+  const CAPP = urlFor('conv_app', cpw, 'r_conv');
+  { const d = await openDb(CAPP, quiet, {}); await d.pool.end(); }  // as before the split: the app's role runs the migrations
+  await su('postgres', `create role conv_owner login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password '${copw}'`);
+  await su('r_conv', 'reassign owned by conv_app to conv_owner; grant connect on database r_conv to conv_app');
+  const cm = mig({ DATABASE_OWNER_URL: urlFor('conv_owner', copw, 'r_conv'), APP_ROLE: 'conv_app' });
+  check(cm.status === 0, 'after the SQL, the migrate service runs on the older database: ' + (cm.stdout + cm.stderr).slice(-160));
+  const cown = await su('r_conv', "select distinct tableowner from pg_tables where schemaname = 'public'");
+  check(cown.length === 1 && cown[0].tableowner === 'conv_owner', 'its tables now belong to the owner: ' + JSON.stringify(cown));
+  warned.length = 0;
+  try { const d = await openDb(CAPP, watch, { roleCheck: 'refuse' }); await d.pool.end(); check(!warned.some((w) => /connects as the owner/.test(w)), 'the app\'s role starts on it, no longer the owner'); } catch (e) { check(false, 'the app\'s role starts on the converted database: ' + e.message); }
+  const cas = async (q) => { const k = new pg.Client({ connectionString: CAPP }); await k.connect(); try { await k.query(q); return 'ok'; } catch (e) { return e.message; } finally { await k.end(); } };
+  check(/permission denied/.test(await cas('delete from ledger')) && /must be owner/.test(await cas('alter table ledger disable trigger ledger_add_only')) && await cas('select count(*) from users') === 'ok', 'and can no longer remove ledger rows or switch their guard off, but still reads');
+
   // the owner itself on mainnet: a warning to split the roles
   await su('postgres', `create role own_only login nosuperuser password '${opw}'`); await su('postgres', 'create database r_own owner own_only');
   await su('r_own', 'alter schema public owner to own_only');
