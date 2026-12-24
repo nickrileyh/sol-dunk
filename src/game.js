@@ -6883,7 +6883,7 @@
     c.save();
     c.translate(x, y);
     // in a duel whose rival is out, the ring that wins it names itself the same way (display only)
-    const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play';
+    const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play' && ghost && ghost.st.done && ghost.st.result !== 'clear' && run.hoops === ghost.st.outcomes.length;
     const lf = !back && next && (h.cp || winRing) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives: on a challenge's
       // course (no checkpoints) and on a run's last level the green ring is where it ends, so it says Finish
