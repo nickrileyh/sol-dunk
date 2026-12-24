@@ -2133,6 +2133,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
 
   app.post('/api/run/continue', limit('runs', 240, 60_000, who), wrap(async (req) => {
     const reserves = await chain.reserves(), now = await freeNow();
+    // read before the transaction (security round 816): the pause switches are read in a transaction of their own when
+    // the cache is stale, and asked inside this one, every Continue held one connection while waiting for another, and
+    // under the 200-player load test the pool ran dry (124 server errors, requests waiting 15 s)
+    const pausedNow = await isPaused('play');
     const out = await tx(async (t) => {
       const u = await auth(t, req);
       const run = await getRun(t, u, (req.body || {}).runId), from = (req.body || {}).from;
@@ -2149,7 +2153,7 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // and the same while play is paused (security round 805): a pause stops new stakes, and going on from a
       // checkpoint is one, so a run at a checkpoint can only be cashed out (the operator pausing over a payout they
       // don't understand, or the house-loss breaker, would otherwise leave every open run free to fly on to its biggest win)
-      if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Cash out this run now (it is on the Wallet page), or wait: your balance is safe.', 'paused');
+      if (pausedNow) throw new HttpError(503, 'Play is paused for maintenance. Cash out this run now (it is on the Wallet page), or wait: your balance is safe.', 'paused');
       // and a stake the account can no longer place (security round 811): a flagged account's bets are capped, but a run
       // started before the flag went on from each checkpoint at its old stake, level after level, to its biggest win
       if (run.bet > maxBetFor(u, run.di, Infinity)) throw bad(`Your bets are limited to ${solText(maxBetFor(u, run.di, Infinity))} SOL now, so this run can only be cashed out (on the Wallet page).`);
