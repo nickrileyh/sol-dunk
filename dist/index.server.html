@@ -9591,7 +9591,7 @@ if (k < 1) dying = (1 - k) * (REDUCED ? 1 : Math.sin(view.time * 47 + k * 9) > -
 }
 c.save();
 c.translate(x, y);
-const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play' && ghost && ghost.st.done && ghost.st.result !== 'clear' && run.hoops === ghost.st.outcomes.length;
+const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play';
 const lf = !back && next && (h.cp || winRing) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
 if (lf > 0) {
 c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
