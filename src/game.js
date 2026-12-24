@@ -4369,7 +4369,12 @@
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
-    if (s.outcomes.length !== was) { setPot(); if (s.outcomes[s.outcomes.length - 1] === 'S' && !REDUCED) g.fx = 1; if (s.hoops[s.outcomes.length - 1] && s.hoops[s.outcomes.length - 1].cp && !REDUCED) g.fg = 1; } // through the green ring: a green flare // a swish: its light flares for a moment (drawGhost)
+    // a swish: its light flares for a moment; a rim: a small knock; through the green ring: a green flare (drawGhost)
+    if (s.outcomes.length !== was) {
+      setPot();
+      const o = s.outcomes[s.outcomes.length - 1], h = s.hoops[s.outcomes.length - 1];
+      if (!REDUCED) { if (o === 'S') g.fx = 1; else g.fr = 1; if (h && h.cp) g.fg = 1; }
+    }
     if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
   }
@@ -4394,7 +4399,10 @@
     const g = ghost;
     if (g.st.done || phase === 'over') g.a = Math.max(0, g.a - dt * 1.6); // out, or the player's own flight is over
     if (g.a <= 0.01 || g.st.tick === 0) return;
-    const x = view.offset + g.px + (g.x - g.px) * alpha, y = g.py + (g.y - g.py) * alpha, R = P.R - 1;
+    // a rim hit gives the ghost a small knock: a quick shake that dies away in a quarter second (drawn only)
+    if (g.fr) g.fr = Math.max(0, g.fr - dt * 4);
+    const kn = g.fr ? g.fr * g.fr * Math.sin(view.time * 70) * 2.2 : 0;
+    const x = view.offset + g.px + (g.x - g.px) * alpha + kn, y = g.py + (g.y - g.py) * alpha - kn * 0.5, R = P.R - 1;
     c.save();
     // a faint violet halo (the rings' violet: the old lavender read as grey), so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
     // and when it swishes a ring that light flares and settles back over half a second (none with reduced motion)
