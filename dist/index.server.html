@@ -5737,7 +5737,7 @@ if (run.myBest) return 'You lead with ' + pointsText(mine) + '. Beat your best.'
 return 'Nobody has flown it yet. Set the mark.';
 }
 function potLive() {
-const pl = potPlace();
+const pl = potPlace(), climbed = !!run.place && pl < run.place;
 if (pl < run.place || !run.place) {
 if (run.place && pl <= 3 && !run.told['pl' + pl]) { run.told['pl' + pl] = 1; notice('n-pot', ICON.trophy, pl === 1 ? 'In the lead' : 'Into ' + ordinal(pl) + ' place', pl === 1 ? 'Best flight on today’s course so far' : 'In the money if it holds', true); }
 run.place = pl;
@@ -5745,6 +5745,7 @@ run.place = pl;
 const b = run.myBest;
 if (b && !run.told.pb && run.score > b.score) { run.told.pb = 1; notice('n-pot', ICON.check, 'New best', 'Past your best of ' + pointsText(b.score), true); }
 setPot();
+if (climbed && !REDUCED && !(b && run.score <= b.score)) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
 }
 function potFinish(how, kind) {
 phase = 'over';
