@@ -4379,7 +4379,7 @@
         if (o === 'S') {
           g.fx = 1;
           // and the ring it swished gives a faint ripple of its own light, so you can see where it went through (drawn only)
-          if (h) spawn({ x: view.offset + h.x, y: E.hoopY(h, s.tick * DT), kind: 3, life: 0.5, max: 0.5, size: E.hoopW(h, s.tick * DT) / 2 + P.RP, grow: 30, lw: 2, a: 0.24 * g.a, color: h.cp ? '#a6ffd6' : '#cdb0ff', rot: h.v ? -Math.PI / 2 : 0 });
+          if (h) spawn({ x: view.offset + h.x, y: E.hoopY(h, s.tick * DT), kind: 3, life: 0.5, max: 0.5, size: E.hoopW(h, s.tick * DT) / 2 + P.RP, grow: 30, lw: 6, a: 1, life: 2, max: 2, color: h.cp ? '#a6ffd6' : '#cdb0ff', rot: h.v ? -Math.PI / 2 : 0 });
         } else g.fr = 1;
         if (h && h.cp) g.fg = 1;
       }
