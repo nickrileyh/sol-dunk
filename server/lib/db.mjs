@@ -822,6 +822,34 @@ export async function rolePowers(c) {
   return { name: r.name, list };
 }
 
+const migrationSum = (m) => crypto.createHash('sha256').update((typeof m === 'string' ? m : String(m.run)).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+// the app role's check at start (see openDb): every migration this release knows has run, and the owed trophy rate is
+// this release's, since both need the owner to change
+async function appModeCheck(c, limits) {
+  if (limits.migrating) throw new Error('scripts/migrate.mjs must connect as the owner of the tables (DATABASE_OWNER_URL), not as the app role');
+  // the owner grants the schema only once its migrations have run (grantApp), so a role without it is one they haven't
+  const may = (await c.query(`select has_schema_privilege(current_user, 'public', 'usage') as u`)).rows[0].u;
+  if (!may) throw new Error('Refusing to start: this server connects as the app role, and the migrations of this release haven\'t run (the app role has no use of the schema yet). Run them as the owner first: DATABASE_OWNER_URL=... node scripts/migrate.mjs (the deploy kit\'s migrate service does this before the app starts).');
+  const has = (await c.query(`select to_regclass('public.schema_migrations') is not null as t`)).rows[0].t;
+  const done = new Set(has ? (await c.query('select sum from schema_migrations')).rows.map((r) => r.sum) : []);
+  const missing = MIGRATIONS.map((m, i) => [i + 1, migrationSum(m)]).filter(([, x]) => !done.has(x)).map(([i]) => i);
+  if (missing.length) throw Object.assign(new Error(`Refusing to start: ${missing.length} migration${missing.length === 1 ? '' : 's'} of this release (${missing.join(', ')}) haven't run, and this server connects as the app role, which can't run them. Run them as the owner first: DATABASE_OWNER_URL=... node scripts/migrate.mjs (the deploy kit's migrate service does this before the app starts).`), { migrationsMissing: missing });
+  const rate = (await c.query(`select value from settings where key = 'owed_tr_rate'`)).rows[0], form = (await c.query(`select value from settings where key = 'owed_tr_form'`)).rows[0];
+  if (!rate || Number(rate.value) !== Number(TR.RATE) || !form || form.value !== OWED_TR_FORM) throw new Error(`Refusing to start: the database counts what's owed for trophies at another rate than this release (${rate ? Number(rate.value) : 'none'} against ${Number(TR.RATE)}), and only the owner can change it. Run node scripts/migrate.mjs with DATABASE_OWNER_URL first.`);
+}
+// What the app role may do (run by the owner, in scripts/migrate.mjs, after the migrations): read and write the game's
+// tables, but only add and read ledger and audit rows; use the sequences. Run again every time, so new tables are covered.
+export async function grantApp(c, role) {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(role)) throw new Error('APP_ROLE must be a plain role name: ' + role);
+  const exists = (await c.query('select 1 from pg_roles where rolname = $1', [role])).rows.length;
+  if (!exists) throw new Error(`No role ${role}: deploy/db-init.sh makes it (APP_ROLE names another)`);
+  await c.query(`grant usage on schema public to "${role}"`);
+  await c.query(`grant select, insert, update, delete on all tables in schema public to "${role}"`);
+  await c.query(`revoke update, delete, truncate, trigger, references on ledger, audit from "${role}"`);
+  await c.query(`grant usage, select on all sequences in schema public to "${role}"`);
+  await c.query(`grant execute on all functions in schema public to "${role}"`);
+}
+
 export async function openDb(url, log, limits = {}) {
   const { statementMs = 30_000, lockMs = 10_000, idleTxMs = 60_000, slowMs = 600_000 } = limits;
   // connectionTimeoutMillis: when every connection is busy, a request gives up after this long instead of waiting forever,
@@ -849,6 +877,16 @@ export async function openDb(url, log, limits = {}) {
     const powers = await rolePowers(c);
     if (powers.list.length && limits.roleCheck === 'refuse') throw Object.assign(new Error(`Refusing to start: the database role ${powers.name} can ${powers.list.join(', ')}. With real SOL the server must connect as a role that only owns its own tables, so a bug can never reach the database server's shell or files. The deploy kit makes one (soldunk_app, deploy/db-init.sh); docs/LAUNCH.md, "The app's database role", has the SQL for a database made before it.`), { rolePowers: powers.list });
     if (powers.list.length && limits.roleCheck === 'warn') log.warn('the server connects to its database as a role that can do more than it needs (on mainnet it would refuse to start)', { role: powers.name, can: powers.list });
+    // A role that doesn't own the schema (security round 624, launch prep round 164): the tables belong to an owner role
+    // that only scripts/migrate.mjs connects as, and the app role may add and read ledger and audit rows but never change
+    // or remove them, nor switch their guards off. Such a server runs no migrations: it checks that every migration it
+    // knows has run, and the owed trophy rate it counts with is the one in the database, and refuses to start if not.
+    const own = (await c.query(`select pg_has_role(current_user, n.nspowner, 'usage') as own from pg_namespace n where n.nspname = 'public'`)).rows[0];
+    if (own && own.own === false) {
+      await appModeCheck(c, limits);
+      log.info('connected as the app role: migrations are run by their owner (scripts/migrate.mjs)');
+    } else {
+    if (limits.roleCheck === 'refuse' && !limits.migrating) log.warn('the server connects as the owner of its tables, so a bug that let SQL through could change or remove ledger and audit rows and switch their guard off: run migrations as a separate owner role and connect the app as a role that only adds and reads them (docs/LAUNCH.md, "The app\'s database role")', { role: powers.name });
     // a migration or a recount over every account may take longer than a request may, and waits for the other server
     await c.query("set statement_timeout = 0; set lock_timeout = 0; set idle_in_transaction_session_timeout = 0");
     await c.query('select pg_advisory_lock(7311000)');
@@ -865,7 +903,7 @@ export async function openDb(url, log, limits = {}) {
     if (!(await c.query(`select 1 from pg_attribute where attrelid = 'schema_migrations'::regclass and attname = 'sum' and not attisdropped`)).rows.length) {
       await waitForLocks(c, log, () => c.query('alter table schema_migrations add column if not exists sum text'), 'schema_migrations');
     }
-    const sumOf = (m) => crypto.createHash('sha256').update((typeof m === 'string' ? m : String(m.run)).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+    const sumOf = migrationSum;
     const sums = MIGRATIONS.map(sumOf);
     // rows from before fingerprints were kept were counted by place: they name the migration at that place in this list
     // (true of every database main set up, whose migrations this list starts with, word for word: test/migrations-main.mjs)
@@ -902,6 +940,8 @@ export async function openDb(url, log, limits = {}) {
       log.info('migrated', { v, place: i + 1 });
     }
     await syncOwedRate(c, log);
+    if (limits.appRole) await grantApp(c, limits.appRole);
+    }
   } finally {
     await c.query('select pg_advisory_unlock(7311000)').catch(() => {});
     await c.end().catch(() => {});
