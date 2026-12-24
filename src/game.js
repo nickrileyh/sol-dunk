@@ -4369,7 +4369,7 @@
     E.step(s, tap);
     g.x = s.ball.x; g.y = s.ball.y;
     if (g.swOnly && s.outcomes.length !== was && s.outcomes[s.outcomes.length - 1] !== 'S') s.done = true; // Swish only: its rim ends it too
-    if (s.outcomes.length !== was) { setPot(); if (s.outcomes[s.outcomes.length - 1] === 'S' && !REDUCED) g.fx = 1; if (s.hoops[s.outcomes.length - 1] && s.hoops[s.outcomes.length - 1].cp && !REDUCED) g.fg = 1; } // through the green ring: a green flare // a swish: its light flares for a moment (drawGhost)
+    if (s.outcomes.length !== was) { setPot(); if (s.outcomes[s.outcomes.length - 1] === 'S' && !REDUCED) g.fx = 1; if (!REDUCED) g.fg = 1; } // through the green ring: a green flare // a swish: its light flares for a moment (drawGhost)
     if (s.done) ghostGone(g);
     if (s.done && run.mode === 'duel') rivalOut();
   }
@@ -4401,7 +4401,7 @@
     if (g.fx) g.fx = Math.max(0, g.fx - dt * 2);
     const fx = g.fx ? g.fx * g.fx : 0;
     // through a green ring (a checkpoint or a course's finish) it flares green instead, a little longer
-    if (g.fg) g.fg = Math.max(0, g.fg - dt * 1.4);
+    if (g.fg) g.fg = Math.max(0, g.fg - dt * 0.3);
     const fg = g.fg ? g.fg * g.fg : 0;
     c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + 1.2 * fx), R * (2.4 + 1.2 * fx), '190,150,255', (0.1 + 0.22 * fx) * (1 - fg) * g.a, 0.25);
     if (fg > 0.01) softGlow(c, x, y, R * (2.4 + 1.4 * fg), R * (2.4 + 1.4 * fg), '20,241,149', (0.1 + 0.2 * fg) * fg * g.a, 0.25);
