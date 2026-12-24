@@ -6894,7 +6894,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
   // the line under the points lights green for a moment, the colour of progress: a place climbed on the pot's board,
   // or the Daily Dunk's ghost passed or a medal won in flight (none with reduced motion). Display only
   function capGlow() {
-    if (!REDUCED) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
+    if (!REDUCED) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.9 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 8000 });
   }
   // the attempt is over: the bank replays it and says whether it's the player's best and where it stands
   function potFinish(how, kind) {

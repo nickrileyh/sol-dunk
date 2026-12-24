@@ -5748,7 +5748,7 @@ setPot();
 if (climbed && !(b && run.score <= b.score)) capGlow();
 }
 function capGlow() {
-if (!REDUCED) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
+if (!REDUCED) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.9 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 8000 });
 }
 function potFinish(how, kind) {
 phase = 'over';
