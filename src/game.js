@@ -2437,9 +2437,13 @@
     const b = run.myBest;
     if (b && !run.told.pb && run.score > b.score) { run.told.pb = 1; notice('n-pot', ICON.check, 'New best', 'Past your best of ' + pointsText(b.score), true); }
     setPot();
-    // a place climbed on the board: the place under the points lights green for a moment, the colour of progress (only
-    // once the line names the place, past your own best; none with reduced motion). Display only
-    if (climbed && !REDUCED && !(b && run.score <= b.score)) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
+    // a place climbed on the board, once the line names the place (past your own best)
+    if (climbed && !(b && run.score <= b.score)) capGlow();
+  }
+  // the line under the points lights green for a moment, the colour of progress: a place climbed on the pot's board,
+  // or the Daily Dunk's ghost passed or a medal won in flight (none with reduced motion). Display only
+  function capGlow() {
+    if (!REDUCED) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
   }
   // the attempt is over: the bank replays it and says whether it's the player's best and where it stands
   function potFinish(how, kind) {
@@ -2696,11 +2700,13 @@
     if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
     if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
     if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
-    if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
+    let glow = false;
+    if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; glow = true; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
     const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
     // a medal won mid-flight: the board's bars name it (one to three, drawSweep) and the crowd cheers
-    if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
+    if (m && run.told.medal !== m) { run.told.medal = m; glow = true; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
     setPot();
+    if (glow) capGlow(); // the line under the points takes the moment too, in green
   }
   // today's counted try, kept: the streak (with its saver), the best, and the flight itself for the ghost
   function dunkCount(k, you, f) {

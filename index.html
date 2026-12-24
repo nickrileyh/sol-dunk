@@ -5745,7 +5745,10 @@ run.place = pl;
 const b = run.myBest;
 if (b && !run.told.pb && run.score > b.score) { run.told.pb = 1; notice('n-pot', ICON.check, 'New best', 'Past your best of ' + pointsText(b.score), true); }
 setPot();
-if (climbed && !REDUCED && !(b && run.score <= b.score)) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
+if (climbed && !(b && run.score <= b.score)) capGlow();
+}
+function capGlow() {
+if (!REDUCED) hudAnim(ui.pot, 'climb', [{ color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)' }, { color: '#14f195', textShadow: '0 0 10px rgba(20,241,149,0.7)', offset: 0.35 }, { textShadow: '0 0 0 rgba(20,241,149,0)' }], { duration: 1000, easing: 'ease-out' });
 }
 function potFinish(how, kind) {
 phase = 'over';
@@ -5966,10 +5969,12 @@ const fr = run.dk.from;
 if (run.dk.sw && !run.told.swTop) { const top = dunkSwTop(run.dk.day); if (top && run.swishes > top) { run.told.swTop = 1; notice('n-pot', ICON.star, 'Past the autopilot', 'Its best today: ' + top + ' in a row', true); } }
 if (run.dk.sw && !run.told.sw && run.dk.swFrom && run.swishes > run.dk.swFrom) { run.told.sw = 1; notice('n-pot', ICON.check, 'New swish best', 'Past ' + run.dk.swFrom + ' in a row', true); }
 if (fr && !run.told.fell && run.hoops > fr.ring) { run.told.fell = 1; notice('n-pot', ICON.check, fr.gap ? (run.st.outcomes[fr.ring] === 'S' ? 'Swished it this time' : 'Through ring ' + (fr.ring + 1)) : fr.hard ? 'Past today’s hardest' : 'Past where you fell', 'Ring ' + (fr.ring + 1) + ' done', true); }
-if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
+let glow = false;
+if (g && !run.dk.sw && !run.told.past && run.score > g.score) { run.told.past = 1; glow = true; notice('n-pot', ICON.check, g.yday ? 'Past yesterday’s try' : g.mine ? 'Past today’s try' : 'Past ' + g.name, 'Beat ' + pointsText(g.score), true); }
 const pc = g || run.dk.sw || run.dk.watch || run.dk.yday ? null : dunkPct(run.dk.day, run.score), m = pc == null ? null : medalOf(pc);
-if (m && run.told.medal !== m) { run.told.medal = m; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
+if (m && run.told.medal !== m) { run.told.medal = m; glow = true; const mi = MEDALS.findIndex(([k]) => k === m); sweep(mi + 1); boardSay(medalName(m)); cheer(0.32 + 0.14 * mi, 5); const nx = dunkNextMedal(run.dk.day, run.score); notice('n-pot', ICON.star, medalName(m), nx ? medalName(nx[0]) + ' at ' + pointsText(nx[1]) : 'Better than 9 in 10 of the autopilot’s flights', true); }
 setPot();
+if (glow) capGlow();
 }
 function dunkCount(k, you, f) {
 const skip = dunk.last === ddPrev(ddPrev(k.day)) && dunk.streak > 0 && saverReady(k.day);
