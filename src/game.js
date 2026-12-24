@@ -2187,7 +2187,7 @@
   function hidePrompt() { ui.prompt.classList.remove('show'); }
   let bannerTimer = 0, bannerUntil = 0;
   function banner(t, s, ms) {
-    ui.bannerT.textContent = t; ui.bannerS.textContent = s || '';
+    ui.bannerT.textContent = t; ui.bannerS.textContent = (s || '').replace(/ · /g, '\u00a0· '); // a line that wraps keeps its dot at the end of the first line, never opening the second
     ui.banner.classList.toggle('ground', /^New ground/.test(s || '')); // a level never reached before is lit green, the colour of progress
     ui.banner.classList.add('show'); clearTimeout(bannerTimer);
     bannerUntil = performance.now() + (ms || 1300) + 350; // until it has faded out

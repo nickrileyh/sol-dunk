@@ -5522,7 +5522,7 @@ function showPrompt(t, s) { ui.promptT.textContent = t; ui.promptS.textContent =
 function hidePrompt() { ui.prompt.classList.remove('show'); }
 let bannerTimer = 0, bannerUntil = 0;
 function banner(t, s, ms) {
-ui.bannerT.textContent = t; ui.bannerS.textContent = s || '';
+ui.bannerT.textContent = t; ui.bannerS.textContent = (s || '').replace(/ · /g, '\u00a0· ');
 ui.banner.classList.toggle('ground', /^New ground/.test(s || ''));
 ui.banner.classList.add('show'); clearTimeout(bannerTimer);
 bannerUntil = performance.now() + (ms || 1300) + 350;
