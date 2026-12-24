@@ -409,7 +409,7 @@ The numbers name no wallet address, no run and no path a visitor typed: answers 
 
 | What you see | What to do |
 |---|---|
-| Anything you don't understand involving money | `npm run admin -- pause play deposits withdrawals`. Balances are safe while paused; queued withdrawals wait. |
+| Anything you don't understand involving money | `npm run admin -- pause play deposits withdrawals`. Balances are safe while paused; queued withdrawals wait. Pausing play stops new runs, specials, duels and pot attempts only: a run already open can still be played on and cashed out, within the cover held when it started, so players aren't cut off mid-run (security round 805). `npm run admin -- overview` shows the cover still held for open runs. |
 | "The hot wallet can't pay a queued withdrawal" | Send SOL from the cold multisig to the hot address. The queue sends by itself within seconds. |
 | A withdrawal stuck in `sending` | It's waiting for the chain to settle it; it re-sends by itself only once the old transaction can no longer land. If it's stuck for more than 10 minutes, check the RPC provider's status. Never pay it by hand while it's `sending`. |
 | An alert says RESERVE_ADDRESSES lists an address the bankroll has never counted | If your team added it, check it is the house's, then `node scripts/admin.mjs reserve-addresses <address>` (a second admin confirms). If nobody did, take it out and treat the `.env` as tampered with, as for COLD_ADDRESS below. Until then max bets don't grow on it. |
