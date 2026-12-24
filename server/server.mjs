@@ -2143,6 +2143,10 @@ export async function createServer(CFG, log, { onLockTaken = () => {}, configWar
       // closed to play since the run started: the level in flight was theirs to finish, the next one is a new stake
       // of what the run has won, so at a checkpoint it can only be cashed out
       if (closedView(u)) return { __closed: true };
+      // and the same while play is paused (security round 805): a pause stops new stakes, and going on from a
+      // checkpoint is one, so a run at a checkpoint can only be cashed out (the operator pausing over a payout they
+      // don't understand, or the house-loss breaker, would otherwise leave every open run free to fly on to its biggest win)
+      if (await isPaused('play')) throw new HttpError(503, 'Play is paused for maintenance. Cash out this run now, or wait: your balance is safe.', 'paused');
       // going on takes back the run's whole cover (its biggest possible win), under the same checks as a new bet
       const need = run.bet * E.DIFFS[run.di].maxWin, held = Number(run.exposure) || 0;
       if (need > held) {
