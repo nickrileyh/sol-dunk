@@ -175,7 +175,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 @keyframes tapHint { 0% { transform: scale(0.36); opacity: 0.95; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes tapDot { 0%, 100% { transform: scale(1); } 9% { transform: scale(0.7); } 26% { transform: scale(1); } }
 #banner {
-  position: fixed; left: 0; right: 0; top: calc(var(--safe-t) + max(21%, 154px)); z-index: 4; /* never under the streak chip on a short phone */ pointer-events: none; text-align: center;
+  position: fixed; left: var(--aheadl, 0px); width: var(--aheadw, 100%); top: calc(var(--safe-t) + max(21%, 154px)); /* centred in the window ahead of the ball, so a long line never runs over it */ z-index: 4; /* never under the streak chip on a short phone */ pointer-events: none; text-align: center;
   opacity: 0; transform: translateY(8px) scale(0.98); transition: opacity 0.3s, transform 0.35s cubic-bezier(.2, .9, .2, 1);
 }
 #banner.show { opacity: 1; transform: none; }
@@ -1657,7 +1657,7 @@ body.inwin #lobby .controls { opacity: 0.36; transition: opacity 0.3s; }
 body.inwin #lobby #playBtn, body.inwin #lobby .practice-link, body.inwin #lobby .err { visibility: hidden; }
 body.desk.inwin:not(.hud-lobby) #hud { left: var(--runl); top: var(--stt); width: var(--runw); transform: none; padding: 16px 18px 0; }
 body.inwin #prompt { left: calc(var(--runl) + var(--runw) / 2); top: calc(var(--stt) + var(--sth) * 0.63); max-width: calc(var(--runw) - 32px); }
-body.inwin #banner { left: var(--runl); right: auto; width: var(--runw); top: calc(var(--stt) + var(--sth) * 0.21); }
+body.inwin #banner { left: var(--aheadl); right: auto; width: var(--aheadw); top: calc(var(--stt) + var(--sth) * 0.21); }
 body.inwin #callout { left: var(--runl); right: auto; width: var(--runw); top: calc(var(--stt) + max(var(--sth) * 0.21, 168px)); }
 body.inwin #notice { left: calc(var(--runl) + var(--runw) / 2); bottom: calc(var(--stb) + 18px); max-width: calc(var(--runw) - 28px); }
 body.inwin .card { left: calc(var(--runl) + var(--runw) / 2); top: calc(var(--stt) + var(--sth) / 2); width: min(430px, calc(var(--runw) - 24px)); }
@@ -5846,6 +5846,10 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
     const css = document.documentElement.style, px = (v) => Math.round(v) + 'px';
     css.setProperty('--runw', px(runW)); // a run's window (wider on a desktop)
     css.setProperty('--runl', px(runL)); css.setProperty('--stt', px(stT)); css.setProperty('--sth', px(stH)); css.setProperty('--stb', px(vh - stT - stH));
+    // the run's window ahead of the ball (past its right edge, with a little room): the level banner is centred in it, so on a
+    // phone its lines never run over the ball, which waits at the left while the banner shows
+    const aheadL = runBX + (P.R + 4) * scale + 6;
+    css.setProperty('--aheadl', px(aheadL)); css.setProperty('--aheadw', px(runR - aheadL));
     HUD_DIRTY.on = true;
   }
   // into the Play tab's window for a desktop run, if it's big enough for the cards; false keeps the screen-wide run

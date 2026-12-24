@@ -1395,6 +1395,10 @@
     const css = document.documentElement.style, px = (v) => Math.round(v) + 'px';
     css.setProperty('--runw', px(runW)); // a run's window (wider on a desktop)
     css.setProperty('--runl', px(runL)); css.setProperty('--stt', px(stT)); css.setProperty('--sth', px(stH)); css.setProperty('--stb', px(vh - stT - stH));
+    // the run's window ahead of the ball (past its right edge, with a little room): the level banner is centred in it, so on a
+    // phone its lines never run over the ball, which waits at the left while the banner shows
+    const aheadL = runBX + (P.R + 4) * scale + 6;
+    css.setProperty('--aheadl', px(aheadL)); css.setProperty('--aheadw', px(runR - aheadL));
     HUD_DIRTY.on = true;
   }
   // into the Play tab's window for a desktop run, if it's big enough for the cards; false keeps the screen-wide run
