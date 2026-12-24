@@ -6882,11 +6882,13 @@
     }
     c.save();
     c.translate(x, y);
-    const lf = !back && next && h.cp ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
+    // in a duel whose rival is out, the ring that wins it names itself the same way (display only)
+    const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play' && ghost && ghost.st.done && ghost.st.result !== 'clear' && run.hoops === ghost.st.outcomes.length;
+    const lf = !back && next && (h.cp || winRing) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives: on a challenge's
       // course (no checkpoints) and on a run's last level the green ring is where it ends, so it says Finish
       c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-      drawText(c, textSprite(phase !== 'lobby' && (course() || run.level >= NL) ? 'Finish' : 'Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+      drawText(c, textSprite(winRing ? 'Wins it' : phase !== 'lobby' && (course() || run.level >= NL) ? 'Finish' : 'Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
