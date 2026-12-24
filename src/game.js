@@ -6885,12 +6885,15 @@
     // in a duel whose rival is out, the ring that wins it names itself the same way (display only)
     const winRing = !back && next && !h.cp && run.mode === 'duel' && phase === 'play' && ghost && ghost.st.done && ghost.st.result !== 'clear' && run.hoops === ghost.st.outcomes.length;
     // a practice retry: the ring where the last try went out says so, in the rings' violet (display only)
-    const lastOut = !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h;
+    // and a Daily Dunk try from a ring (where today's try fell, today's hardest, where the gold pace pulled ahead) names
+    // that ring the same way until it's passed
+    const df = !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && run.dk.from && !(run.told && run.told.fell) && run.st && run.st.hoops[run.dk.from.ring] === h ? run.dk.from : null;
+    const lastOut = df ? (df.gap ? 'The pace pulled ahead here' : df.hard ? 'Today’s hardest ring' : 'Today’s try fell here') : !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h ? 'Last try ended here' : null;
     const lf = !back && next && (h.cp || winRing || lastOut) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives: on a challenge's
       // course (no checkpoints) and on a run's last level the green ring is where it ends, so it says Finish
       c.globalAlpha = (0.62 + 0.18 * Math.sin(view.time * 5)) * lf;
-      drawText(c, lastOut ? textSprite('Last try ended here', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(214,192,255,0.95)', 'rgba(4,2,10,0.9)') : textSprite(winRing ? 'Wins it' : phase !== 'lobby' && (course() || run.level >= NL) ? 'Finish' : 'Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
+      drawText(c, lastOut ? textSprite(lastOut, 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(214,192,255,0.95)', 'rgba(4,2,10,0.9)') : textSprite(winRing ? 'Wins it' : phase !== 'lobby' && (course() || run.level >= NL) ? 'Finish' : 'Checkpoint', 700, 12 * scale * dpr, FONT_DISPLAY, 'rgba(178,255,222,0.95)', 'rgba(4,2,10,0.9)'), 0, -(wn / 2) * (h.v ? 1 : RING_RY) - P.RP - 13, scale * dpr);
       c.globalAlpha = 1;
     }
     c.rotate(h.tilt);
