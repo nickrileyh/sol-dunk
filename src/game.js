@@ -4398,9 +4398,9 @@
     c.save();
     // a faint violet halo (the rings' violet: the old lavender read as grey), so the ghost reads as a light flying beside you, not a grey disc (outside the ball's outline only adds light)
     // and when it swishes a ring that light flares and settles back over half a second (none with reduced motion)
-    if (g.fx) g.fx = Math.max(0, g.fx - dt * 2);
+    if (g.fx) g.fx = Math.max(0, g.fx - dt * 0.3);
     const fx = g.fx ? g.fx * g.fx : 0;
-    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + 1.2 * fx), R * (2.4 + 1.2 * fx), '190,150,255', (0.1 + 0.22 * fx) * g.a, 0.25); c.globalCompositeOperation = 'source-over';
+    c.globalCompositeOperation = 'lighter'; softGlow(c, x, y, R * (2.4 + 1.2 * fx), R * (2.4 + 1.2 * fx), '190,150,255', (0.1 + 0.9 * fx) * g.a, 0.25); c.globalCompositeOperation = 'source-over';
     // its wings, as pale outlines of light like the ball: a beat on each of its own taps, on the same spring as yours,
     // leaning with its climb and fall (drawn only; the ghost never touches anything)
     if (g.kick) { g.fv = -20; g.kick = 0; }
