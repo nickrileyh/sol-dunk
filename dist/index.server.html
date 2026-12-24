@@ -9433,8 +9433,8 @@ c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }
 drawLastLight(c);
 if (rings && ghost && phase !== 'lobby' && ghost.st.tick > 0 && ghost.a > 0.01) {
-const g = ghost, gh = clamp((F - g.y) / 420, 0, 1), k = (1 - gh) * (1 - gh);
-if (k > 0.01) { c.globalCompositeOperation = 'lighter'; softGlow(c, view.offset + g.x, F + 4, RV * (1.3 + 0.9 * gh), RV * 0.24, '190,150,255', 0.16 * k * g.a, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
+const g = ghost, gh = clamp((F - g.y) / 4000, 0, 1), k = (1 - gh) * (1 - gh);
+if (k > 0.01) { c.globalCompositeOperation = 'lighter'; softGlow(c, view.offset + g.x, F + 4, RV * (1.3 + 0.9 * gh), RV * 0.24, '190,150,255', 0.9 * k * g.a, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
 }
 if (!ball.hidden) {
 const hgt = clamp((F - by) / 560, 0, 1), sw = RV * (1.7 - 0.8 * hgt), near = (1 - hgt) * (1 - hgt);
