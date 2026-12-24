@@ -8863,7 +8863,7 @@ html.boot body::after { content: 'Loading\2026'; position: fixed; left: 0; right
       c.fillStyle = 'rgb(190,150,255)';
       for (let i = 0; i < n - 1; i++) {
         const k = (i + 1) / n;
-        c.globalAlpha = 0.16 * k * k * g.a;
+        c.globalAlpha = 0.9 * k * g.a;
         c.beginPath(); c.arc(view.offset + g.tr[i * 2], g.tr[i * 2 + 1], R * (0.18 + 0.22 * k), 0, Math.PI * 2); c.fill();
       }
       c.globalAlpha = 1;
