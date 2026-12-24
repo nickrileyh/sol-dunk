@@ -3836,7 +3836,7 @@
     ghost = du && run.rival ? newGhost(def, run.rival.taps, 'Rival') : (pt || dk) && run.ghostOf ? newGhost(def, run.ghostOf.taps, run.ghostOf.name, run.ghostOf.swOnly) : re ? newGhost(def, re.taps, re.name || 'Last try', re.sw) : rc ? newGhost(def, rc, run.recOf.friend || 'Your record') : bo ? newGhost(def, bo, 'Your best run') : gd ? newGhost(def, guideTaps(def), 'Guide') : null;
     if (ghost && (rc || bo)) { // the record's or the best run's flight on this level: where it went out, so that ring can name itself (drawRing)
       const s2 = E.createState(def), tp = rc || bo; let i = 0;
-      while (!s2.done && s2.tick <= def.maxTicks) { const tap = i < tp.length && tp[i] === s2.tick; if (tap) i++; E.step(s2, tap); }
+      while (!s2.done && s2.tick <= s2.maxTicks) { const tap = i < tp.length && tp[i] === s2.tick; if (tap) i++; E.step(s2, tap); }
       if (s2.done) { ghost.outAt = 0; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
     }
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
