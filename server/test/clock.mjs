@@ -43,6 +43,9 @@ try {
   }
 
   // ---- a server whose clock jumps while levels are in flight (the mock chain; the test steps its wall clock)
+  // the jumps below move the server's clock 4 minutes on, so a run started in the last minutes before midnight UTC lands
+  // in the next day's pot (every check from the pot's on failed at 23:56 on Dec 23): wait for the new day first
+  { const left = 864e5 - (Date.now() % 864e5); if (left < 12 * 60000) await sleep(left + 60000); }
   const s = await bootServer({ POT_THEME: 'doors', MIN_REALTIME: '0.9', MAX_LATE_MS: '1500', LATE_RATIO: '0', LOG_LEVEL: 'warn' });
   const A = apiClient(s.url);
   await A.signIn(); await A.api('/api/dev/faucet', { lamports: 2e9 });
