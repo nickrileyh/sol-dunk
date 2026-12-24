@@ -6890,7 +6890,7 @@
     const df = !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && run.dk.from && !(run.told && run.told.fell) && run.st && run.st.hoops[run.dk.from.ring] === h ? run.dk.from : null;
     // and racing a friend's link, or a free try beside your own try (today's or yesterday's), the ring where that flight went
     // out names itself too, before you get there (its rings are counted by replay, never from the link)
-    const gw = !df && !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && !run.dk.sw && !run.watch && run.ghostOf && (run.dk.beat || run.ghostOf.mine) && Number.isInteger(run.ghostOf.rings) && run.st && run.st.hoops[run.ghostOf.rings] === h ? run.ghostOf : null;
+    const gw = !df && !back && next && !h.cp && !winRing && run.mode === 'dunk' && run.dk && !run.dk.sw && !run.watch && run.ghostOf && (run.dk.beat || run.ghostOf.mine) && Number.isInteger(run.ghostOf.rings) && run.st && true ? run.ghostOf : null;
     const lastOut = df ? (df.gap ? 'The pace pulled ahead here' : df.hard ? 'Today’s hardest ring' : 'Today’s try fell here') : gw ? (gw.mine ? (gw.yday ? 'Your try went out here' : 'Today’s try fell here') : gw.name + ' went out here') : !back && next && !h.cp && !winRing && practicing() && run.beat != null && !(run.raced && run.raced.name) && run.st && run.st.hoops[run.beat] === h ? 'Last try ended here' : null;
     const lf = !back && next && (h.cp || winRing || lastOut) ? clamp((x - (view.drawX || 0) - 70) / 80, 0, 1) : 0;
     if (lf > 0) { // the checkpoint ring ahead says what it is, and gets out of the way as the ball arrives: on a challenge's
