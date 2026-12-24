@@ -3837,7 +3837,7 @@
     if (ghost && (rc || bo)) { // the record's or the best run's flight on this level: where it went out, so that ring can name itself (drawRing)
       const s2 = E.createState(def), tp = rc || bo; let i = 0;
       while (!s2.done && s2.tick <= def.maxTicks) { const tap = i < tp.length && tp[i] === s2.tick; if (tap) i++; E.step(s2, tap); }
-      if (s2.done) { ghost.outAt = 1; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
+      if (s2.done) { ghost.outAt = 0; ghost.outLbl = rc ? (run.recOf.friend ? run.recOf.friend + ' went out here' : 'Your record ended here') : 'Your best run ended here'; }
     }
     run.beat = re ? re.rings : null; // the ring count to pass to beat the last try
     run.raced = re || null; run.retryOf = null; // the try it raced stays for the result card's strip
