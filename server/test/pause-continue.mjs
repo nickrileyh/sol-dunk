@@ -1,8 +1,10 @@
 // Security round 805: what pausing play stops. A pause refuses new runs, specials, duels and pot attempts, and going
 // on from a checkpoint takes the run's whole cover back like a new bet, so it is refused too: a run at a checkpoint can
 // only be cashed out while play is paused. A level already in flight when the pause comes can still be finished.
-// Round 811: the same for a stake the account can no longer place, after an admin flags it.
+// Round 811: the same for a stake the account can no longer place, after an admin flags it. Round 812: and for a wallet
+// taken off the closed beta's list.
 import { createRequire } from 'node:module';
+import nacl from 'tweetnacl'; import bs58 from 'bs58';
 import { bootServer, apiClient, admin, stopAll, check, failed } from './lib/harness.mjs';
 const require = createRequire(import.meta.url);
 const E = require('../../src/engine.cjs'), B = require('../../src/bot.cjs');
@@ -57,6 +59,22 @@ try {
   check(!c4.error && c4.level === 2, 'a flagged account\'s run at a stake inside its cap goes on: ' + JSON.stringify(c4).slice(0, 120));
   const books = await op('/ledger-check');
   check(books.ok === true, 'the books match');
+  // security round 812: the closed beta. A wallet taken off the list mid-run can't go on from its checkpoint either
+  await stopAll();
+  const kp = nacl.sign.keyPair(), addr = bs58.encode(kp.publicKey);
+  const s2 = await bootServer({ RATE_LIMIT: '0', ADMIN_TOKEN: T, ACCESS: 'allowlist', ALLOWLIST: addr });
+  const op2 = admin(s2.url, T);
+  const L = apiClient(s2.url); await L.signIn(kp); await L.api('/api/dev/faucet', { lamports: 1 * SOL });
+  const r5 = await L.api('/api/run/start', { difficulty: 0, lamports: 0.01 * SOL, clientSeed: 'betacp1' });
+  const l5 = await L.api('/api/run/level', { runId: r5.runId, level: 1, taps: fly(r5.levelSeed, 0, 1, 'e') });
+  check(l5.status === 'checkpoint', 'a beta player reaches checkpoint 1: ' + l5.status);
+  await op2('/allowlist', { remove: [addr] });
+  const c5 = await L.api('/api/run/continue', { runId: r5.runId, from: 1 });
+  check(c5.status === 403 && /closed beta/.test(c5.error || ''), 'taken off the list, going on is refused: ' + JSON.stringify(c5).slice(0, 160));
+  const co5 = await L.api('/api/run/cashout', { runId: r5.runId });
+  check(!co5.error && co5.payoutLamports > 0, 'and the run can still be cashed out: ' + JSON.stringify(co5).slice(0, 120));
+  const books2 = await op2('/ledger-check');
+  check(books2.ok === true, 'the books match there too');
 } catch (e) { check(false, 'pause-continue threw: ' + (e && e.stack || e)); } finally { await stopAll(); }
 if (failed()) console.log(`pause and continue: ${failed()} check(s) failed`); else console.log('pause and continue: all checks passed');
 process.exit(failed() ? 1 : 0);
