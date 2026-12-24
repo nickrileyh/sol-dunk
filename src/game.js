@@ -2191,7 +2191,7 @@
     ui.banner.classList.toggle('ground', /^New ground/.test(s || '')); // a level never reached before is lit green, the colour of progress
     ui.banner.classList.add('show'); clearTimeout(bannerTimer);
     bannerUntil = performance.now() + (ms || 1300) + 350; // until it has faded out
-    bannerTimer = setTimeout(() => ui.banner.classList.remove('show'), ms || 1300);
+    bannerTimer = setTimeout(() => ui.banner.classList.remove('show'), 60000);
   }
   let toastTimer = 0;
   function toast(msg) { ui.toast.textContent = msg; ui.toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 2600); }
